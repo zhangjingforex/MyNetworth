@@ -4,10 +4,11 @@
     if (!d) return;
     const k = d.kpis;
 
-    const setTxt = (id, text, cls = null) => {
+    const setTxt = (id, text, cls = null, title = null) => {
       const n = document.getElementById(id);
       if (!n) return;
       n.textContent = text;
+      if (title !== null) n.title = title;
       if (cls !== null) {
         n.classList.remove("pos", "neg");
         if (cls) n.classList.add(cls);
@@ -15,7 +16,7 @@
     };
 
     setTxt("kpi-networth", fmtMoney(k.totalNetWorth));
-    setTxt("kpi-asof", k.asOf !== "--" ? fmtShortDate(k.asOf) : "--");
+    setTxt("kpi-asof", k.asOf !== "--" ? fmtMonthDay(k.asOf) : "--", null, k.asOf !== "--" ? `As of ${fmtShortDate(k.asOf)}` : "");
     const acctSub = k.activityOnlyCount > 0
       ? `${k.valuedAccountCount} valued • ${k.activityOnlyCount} activity-only`
       : `${k.accountCount} acct${k.accountCount === 1 ? "" : "s"} • ${d.positions.length} holdings`;
@@ -23,7 +24,7 @@
 
     const dayCls = k.dayGain > 0 ? "pos" : (k.dayGain < 0 ? "neg" : "");
     setTxt("kpi-day", fmtMoney(k.dayGain, { signed: true }), dayCls);
-    setTxt("kpi-day-ref", k.dayPrevDate ? `vs ${fmtShortDate(k.dayPrevDate)}` : "");
+    setTxt("kpi-day-ref", k.dayPrevDate ? `vs ${fmtMonthDay(k.dayPrevDate)}` : "", null, k.dayPrevDate ? `Change vs ${fmtShortDate(k.dayPrevDate)}` : "");
     setTxt("kpi-day-pct", fmtPct(k.dayPct), dayCls);
 
     setTxt("kpi-tf-tag", APP.timeframe);
@@ -35,10 +36,11 @@
     setTxt("kpi-unrealized-pct", `${fmtPct(k.unrealizedPct)} on ${fmtMoney(k.costBasis, { compact: true })} cost`);
 
     setTxt("kpi-realized", fmtMoney(k.realizedPlusIncome, { signed: true }), k.realizedPlusIncome >= 0 ? "pos" : "neg");
-    setTxt("kpi-income-sub", `Trades ${fmtMoney(k.realizedPnl, { compact: true, signed: true })} • Inc ${fmtMoney(k.totalIncome, { compact: true })}`);
+    const incSubFull = `Trades ${fmtMoney(k.realizedPnl, { compact: true, signed: true })} • Income ${fmtMoney(k.totalIncome, { compact: true })}`;
+    setTxt("kpi-income-sub", `Trd ${fmtMoney(k.realizedPnl, { compact: true, signed: true })} • Inc ${fmtMoney(k.totalIncome, { compact: true })}`, null, incSubFull);
 
     setTxt("kpi-cash", fmtMoney(k.totalCash));
-    setTxt("kpi-cash-pct", `${k.cashPct.toFixed(1)}% cash & core reserve`);
+    setTxt("kpi-cash-pct", `${k.cashPct.toFixed(1)}% of net worth`, null, `${k.cashPct.toFixed(1)}% cash & core reserve`);
   }
 
   function renderAllocationLegend() {
@@ -107,7 +109,7 @@
       const row = el("div", { class: "mover-row" }, [
         el("div", { class: "mover-sym", text: h.symbol }),
         el("div", { class: "mover-bar-wrap" }, [
-          el("div", { class: "mover-desc", text: `${h.description} • ${h.weight.toFixed(1)}%` }),
+          el("div", { class: "mover-desc", text: `${h.weight.toFixed(1)}% • ${h.description}`, title: `${h.symbol} — ${h.description} (${h.weight.toFixed(1)}%)` }),
           el("div", { class: "mover-bar-track" }, [
             el("div", { class: "mover-bar-fill", style: { width: `${Math.min(100, (h.weight / maxWt) * 100)}%`, background: assetClassColor(h.assetClass) } }),
           ]),

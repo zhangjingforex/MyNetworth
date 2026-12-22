@@ -137,7 +137,7 @@
 
   .st-sync-box {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
     align-items: end;
     padding: 10px;
@@ -152,7 +152,7 @@
 
   .st-meta-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
   }
 
@@ -164,6 +164,11 @@
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
     background: var(--bg);
+    min-width: 0;
+  }
+
+  .st-meta-cell.st-meta-wide {
+    grid-column: 1 / -1;
   }
 
   .st-meta-k {
@@ -178,9 +183,9 @@
     font-size: 12px;
     font-weight: 600;
     color: var(--text);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 
   button:disabled,
@@ -191,7 +196,7 @@
 
   .sync-grid {
     display: grid;
-    grid-template-columns: 1.05fr 0.95fr;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
     gap: 16px;
   }
 
@@ -210,6 +215,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+    min-width: 0;
   }
 
   .sync-step-head {
@@ -248,7 +254,7 @@
 
   .fid-links-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
   }
 
@@ -262,6 +268,7 @@
     background: var(--bg);
     color: var(--text);
     text-decoration: none;
+    min-width: 0;
     transition: border-color 0.12s ease, background 0.12s ease;
   }
   .fid-link-card:hover {
@@ -489,7 +496,7 @@
 
   .form-row-2 {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
   }
 
@@ -500,6 +507,7 @@
     font-size: 12px;
     font-weight: 600;
     color: var(--text-2);
+    min-width: 0;
   }
 
   .field input,

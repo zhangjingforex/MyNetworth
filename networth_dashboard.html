@@ -399,6 +399,13 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  .acct-pop-item-left > div {
+    min-width: 0;
+    overflow: hidden;
   }
 
   .acct-pop-name {
@@ -569,6 +576,61 @@
     animation: nw-spin 0.9s linear infinite;
   }
 
+  @media (max-width: 1380px) {
+    .topbar {
+      gap: 6px;
+      padding: 0 8px;
+    }
+    .topbar-left,
+    .topbar-right {
+      gap: 5px;
+    }
+    .brand {
+      gap: 5px;
+      padding-right: 0;
+    }
+    .brand-title {
+      font-size: 13px;
+    }
+    .acct-btn {
+      max-width: 142px;
+      height: 30px;
+      padding: 0 7px;
+      font-size: 11.5px;
+      gap: 4px;
+    }
+    .view-tab {
+      height: 26px;
+      padding: 0 6px;
+      font-size: 11.5px;
+    }
+    .tf-btn {
+      height: 28px;
+      padding: 0 4.5px;
+      font-size: 10.5px;
+    }
+    .icon-btn {
+      width: 28px;
+      height: 28px;
+    }
+    .sync-cta {
+      height: 28px;
+      padding: 0 8px;
+      font-size: 11.5px;
+      gap: 5px;
+    }
+  }
+
+  @media (max-width: 1160px) {
+    .topbar {
+      height: auto;
+      min-height: 44px;
+      padding: 6px 8px;
+      flex-wrap: wrap;
+      row-gap: 6px;
+    }
+  }
+
 /* === 02-kpi-stage.css === */
   .main-col {
     flex: 1 1 auto;
@@ -611,7 +673,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
+    gap: 4px;
   }
 
   .kpi-label {
@@ -626,13 +688,17 @@
 
   .kpi-sub-tag {
     font-family: var(--mono);
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 600;
     color: var(--accent);
     background: var(--accent-soft);
-    padding: 1px 5px;
+    padding: 1px 4px;
     border-radius: 4px;
     flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .kpi-sub-tag:empty {
+    display: none;
   }
 
   .kpi-val {
@@ -650,7 +716,8 @@
   .kpi-foot {
     font-family: var(--mono);
     font-variant-numeric: tabular-nums;
-    font-size: 11px;
+    font-size: 10.5px;
+    letter-spacing: -0.015em;
     color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
@@ -1331,6 +1398,10 @@
     overflow: hidden;
   }
 
+  .status-right {
+    flex-shrink: 0;
+  }
+
   .status-chip {
     display: inline-flex;
     align-items: center;
@@ -1448,7 +1519,7 @@
   .data-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 12px;
+    font-size: 11.5px;
   }
 
   .data-table thead th {
@@ -1457,10 +1528,10 @@
     z-index: 2;
     background: var(--surface);
     color: var(--muted);
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 700;
     text-align: left;
-    padding: 7px 9px;
+    padding: 6px 7px;
     border-bottom: 1px solid var(--border);
     white-space: nowrap;
     user-select: none;
@@ -1484,7 +1555,7 @@
   .data-table thead th.active-sort.asc::after { content: " ↑"; }
 
   .data-table tbody td {
-    padding: 6px 9px;
+    padding: 5.5px 7px;
     border-bottom: 1px solid var(--border);
     color: var(--text);
     white-space: nowrap;
@@ -1503,7 +1574,13 @@
     display: flex;
     flex-direction: column;
     gap: 1px;
-    max-width: 240px;
+    max-width: 185px;
+  }
+
+  .acct-cell {
+    max-width: 170px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .sym-ticker {
@@ -1687,10 +1764,37 @@
   @media (max-width: 1280px) {
     .kpi-strip {
       grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      padding: 6px 8px;
+    }
+    .kpi-card {
+      padding: 6px 9px;
+    }
+    .kpi-val {
+      font-size: 16.5px;
+    }
+    .side-rail {
+      width: 256px;
+      flex: 0 0 256px;
+    }
+    .status-right {
+      display: none;
+    }
+  }
+
+  @media (max-width: 1100px) {
+    .overview-grid {
+      overflow-y: auto;
     }
     .overview-bottom-row,
     .spend-mid-grid {
       grid-template-columns: 1fr;
+      flex: 0 0 auto;
+      min-height: 0;
+    }
+    .overview-bottom-row > *,
+    .spend-mid-grid > * {
+      min-height: 225px;
     }
   }
 
@@ -1843,7 +1947,7 @@
 
   .st-sync-box {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
     align-items: end;
     padding: 10px;
@@ -1858,7 +1962,7 @@
 
   .st-meta-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
   }
 
@@ -1870,6 +1974,11 @@
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
     background: var(--bg);
+    min-width: 0;
+  }
+
+  .st-meta-cell.st-meta-wide {
+    grid-column: 1 / -1;
   }
 
   .st-meta-k {
@@ -1884,9 +1993,9 @@
     font-size: 12px;
     font-weight: 600;
     color: var(--text);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 
   button:disabled,
@@ -1897,7 +2006,7 @@
 
   .sync-grid {
     display: grid;
-    grid-template-columns: 1.05fr 0.95fr;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
     gap: 16px;
   }
 
@@ -1916,6 +2025,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+    min-width: 0;
   }
 
   .sync-step-head {
@@ -1954,7 +2064,7 @@
 
   .fid-links-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
   }
 
@@ -1968,6 +2078,7 @@
     background: var(--bg);
     color: var(--text);
     text-decoration: none;
+    min-width: 0;
     transition: border-color 0.12s ease, background 0.12s ease;
   }
   .fid-link-card:hover {
@@ -2195,7 +2306,7 @@
 
   .form-row-2 {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
   }
 
@@ -2206,6 +2317,7 @@
     font-size: 12px;
     font-weight: 600;
     color: var(--text-2);
+    min-width: 0;
   }
 
   .field input,
@@ -2963,7 +3075,7 @@
       <span id="status-last-sync">Never synced</span>
     </div>
     <div class="status-right">
-      <span class="status-kbd">1-7 Views • P Privacy • I Sync • Drag chart to measure Δ</span>
+      <span class="status-kbd">1-7 Views • P Privacy • I Sync • Drag to measure Δ</span>
     </div>
   </footer>
   <!-- GUIDED MULTI-INSTITUTION SYNC & IMPORT MODAL -->
@@ -3101,11 +3213,11 @@
                   <span class="st-meta-k">Synced Accounts</span>
                   <span class="st-meta-v mono" id="st-meta-accts">0</span>
                 </div>
-                <div class="st-meta-cell">
+                <div class="st-meta-cell st-meta-wide">
                   <span class="st-meta-k">Connected Institutions</span>
                   <span class="st-meta-v" id="st-meta-insts">--</span>
                 </div>
-                <div class="st-meta-cell">
+                <div class="st-meta-cell st-meta-wide">
                   <span class="st-meta-k">Last Sync</span>
                   <span class="st-meta-v mono" id="st-meta-last">Never</span>
                 </div>
@@ -3666,6 +3778,14 @@
     const m = SHORT_MONTHS[Number(parts[1]) - 1] || parts[1];
     if (parts.length < 3) return `${m} ${y}`;
     return `${m} ${Number(parts[2])}, ${y}`;
+  }
+
+  function fmtMonthDay(iso) {
+    if (!iso || iso.length < 7) return "--";
+    const parts = iso.split("-");
+    const m = SHORT_MONTHS[Number(parts[1]) - 1] || parts[1];
+    if (parts.length < 3) return `${m} ${parts[0]}`;
+    return `${m} ${Number(parts[2])}`;
   }
 
   function fmtMonthLabel(ym) {
@@ -10014,12 +10134,19 @@
       ctx.textBaseline = "middle";
       for (const tv of ticks) ctx.fillText(fmtMoney(tv, { compact: true, signed: true }), padL + plotW + 8, valToY(tv));
 
-      const xStep = Math.max(1, Math.ceil(items.length / Math.max(3, Math.floor(plotW / 100))));
+      const xStep = Math.max(1, Math.ceil(items.length / Math.max(3, Math.floor(plotW / 108))));
       ctx.textBaseline = "top";
+      let lastRight = -Infinity;
       for (let i = 0; i < items.length; i += xStep) {
         const x = idxToX(i);
-        ctx.textAlign = x < padL + 36 ? "left" : (x > padL + plotW - 36 ? "right" : "center");
-        ctx.fillText(fmtShortDate(items[i].date), x, padT + plotH + 6);
+        const lbl = fmtShortDate(items[i].date);
+        const w = ctx.measureText(lbl).width;
+        const align = x < padL + 36 ? "left" : (x > padL + plotW - 36 ? "right" : "center");
+        const leftEdge = align === "left" ? x : (align === "right" ? x - w : x - w / 2);
+        if (leftEdge < lastRight + 14) continue;
+        ctx.textAlign = align;
+        ctx.fillText(lbl, x, padT + plotH + 6);
+        lastRight = leftEdge + w;
       }
       drawRightAxisPill(ctx, padL + plotW, valToY(lastPnl), axisR, fmtMoney(lastPnl, { compact: true, signed: true }), strokeCol);
       ctx.restore();
@@ -10077,7 +10204,15 @@
       const xStep = Math.max(1, Math.ceil(items.length / Math.max(3, Math.floor(plotW / 72))));
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      for (let i = 0; i < items.length; i += xStep) ctx.fillText(fmtMonthLabel(items[i].month), idxToX(i), padT + plotH + 6);
+      let lastRightMo = -Infinity;
+      for (let i = 0; i < items.length; i += xStep) {
+        const x = idxToX(i);
+        const lbl = fmtMonthLabel(items[i].month);
+        const w = ctx.measureText(lbl).width;
+        if (x - w / 2 < lastRightMo + 10) continue;
+        ctx.fillText(lbl, x, padT + plotH + 6);
+        lastRightMo = x + w / 2;
+      }
       ctx.restore();
 
       this.geom = { kind: "monthly", padL, axisR, padT, plotW, plotH, items, idxToX, valToY };
@@ -11310,10 +11445,11 @@
     if (!d) return;
     const k = d.kpis;
 
-    const setTxt = (id, text, cls = null) => {
+    const setTxt = (id, text, cls = null, title = null) => {
       const n = document.getElementById(id);
       if (!n) return;
       n.textContent = text;
+      if (title !== null) n.title = title;
       if (cls !== null) {
         n.classList.remove("pos", "neg");
         if (cls) n.classList.add(cls);
@@ -11321,7 +11457,7 @@
     };
 
     setTxt("kpi-networth", fmtMoney(k.totalNetWorth));
-    setTxt("kpi-asof", k.asOf !== "--" ? fmtShortDate(k.asOf) : "--");
+    setTxt("kpi-asof", k.asOf !== "--" ? fmtMonthDay(k.asOf) : "--", null, k.asOf !== "--" ? `As of ${fmtShortDate(k.asOf)}` : "");
     const acctSub = k.activityOnlyCount > 0
       ? `${k.valuedAccountCount} valued • ${k.activityOnlyCount} activity-only`
       : `${k.accountCount} acct${k.accountCount === 1 ? "" : "s"} • ${d.positions.length} holdings`;
@@ -11329,7 +11465,7 @@
 
     const dayCls = k.dayGain > 0 ? "pos" : (k.dayGain < 0 ? "neg" : "");
     setTxt("kpi-day", fmtMoney(k.dayGain, { signed: true }), dayCls);
-    setTxt("kpi-day-ref", k.dayPrevDate ? `vs ${fmtShortDate(k.dayPrevDate)}` : "");
+    setTxt("kpi-day-ref", k.dayPrevDate ? `vs ${fmtMonthDay(k.dayPrevDate)}` : "", null, k.dayPrevDate ? `Change vs ${fmtShortDate(k.dayPrevDate)}` : "");
     setTxt("kpi-day-pct", fmtPct(k.dayPct), dayCls);
 
     setTxt("kpi-tf-tag", APP.timeframe);
@@ -11341,10 +11477,11 @@
     setTxt("kpi-unrealized-pct", `${fmtPct(k.unrealizedPct)} on ${fmtMoney(k.costBasis, { compact: true })} cost`);
 
     setTxt("kpi-realized", fmtMoney(k.realizedPlusIncome, { signed: true }), k.realizedPlusIncome >= 0 ? "pos" : "neg");
-    setTxt("kpi-income-sub", `Trades ${fmtMoney(k.realizedPnl, { compact: true, signed: true })} • Inc ${fmtMoney(k.totalIncome, { compact: true })}`);
+    const incSubFull = `Trades ${fmtMoney(k.realizedPnl, { compact: true, signed: true })} • Income ${fmtMoney(k.totalIncome, { compact: true })}`;
+    setTxt("kpi-income-sub", `Trd ${fmtMoney(k.realizedPnl, { compact: true, signed: true })} • Inc ${fmtMoney(k.totalIncome, { compact: true })}`, null, incSubFull);
 
     setTxt("kpi-cash", fmtMoney(k.totalCash));
-    setTxt("kpi-cash-pct", `${k.cashPct.toFixed(1)}% cash & core reserve`);
+    setTxt("kpi-cash-pct", `${k.cashPct.toFixed(1)}% of net worth`, null, `${k.cashPct.toFixed(1)}% cash & core reserve`);
   }
 
   function renderAllocationLegend() {
@@ -11413,7 +11550,7 @@
       const row = el("div", { class: "mover-row" }, [
         el("div", { class: "mover-sym", text: h.symbol }),
         el("div", { class: "mover-bar-wrap" }, [
-          el("div", { class: "mover-desc", text: `${h.description} • ${h.weight.toFixed(1)}%` }),
+          el("div", { class: "mover-desc", text: `${h.weight.toFixed(1)}% • ${h.description}`, title: `${h.symbol} — ${h.description} (${h.weight.toFixed(1)}%)` }),
           el("div", { class: "mover-bar-track" }, [
             el("div", { class: "mover-bar-fill", style: { width: `${Math.min(100, (h.weight / maxWt) * 100)}%`, background: assetClassColor(h.assetClass) } }),
           ]),
@@ -11791,11 +11928,11 @@
       const acctObj = acctMap[p.accountId];
       const instName = acctObj ? acctObj.institution : "";
       const acctCell = (!APP.holdingsAggregate && instName)
-        ? el("td", { title: `${instName} — ${p.accountName}` }, [
+        ? el("td", { class: "acct-cell", title: `${instName} — ${p.accountName}` }, [
             el("span", { class: "rail-inst-dot", style: { background: institutionColor(instName), marginRight: "5px" } }),
             document.createTextNode(`${institutionShort(instName)} • ${p.accountName}`),
           ])
-        : el("td", { text: p.accountName });
+        : el("td", { class: "acct-cell", text: p.accountName, title: p.accountName });
       const tr = el("tr", {}, [
         el("td", {}, [
           el("div", { class: "sym-cell" }, [

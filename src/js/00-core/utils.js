@@ -107,6 +107,14 @@
     return `${m} ${Number(parts[2])}, ${y}`;
   }
 
+  function fmtMonthDay(iso) {
+    if (!iso || iso.length < 7) return "--";
+    const parts = iso.split("-");
+    const m = SHORT_MONTHS[Number(parts[1]) - 1] || parts[1];
+    if (parts.length < 3) return `${m} ${parts[0]}`;
+    return `${m} ${Number(parts[2])}`;
+  }
+
   function fmtMonthLabel(ym) {
     if (!ym || ym.length < 7) return ym || "";
     const y = ym.slice(0, 4);

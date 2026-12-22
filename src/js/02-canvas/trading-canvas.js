@@ -149,12 +149,19 @@
       ctx.textBaseline = "middle";
       for (const tv of ticks) ctx.fillText(fmtMoney(tv, { compact: true, signed: true }), padL + plotW + 8, valToY(tv));
 
-      const xStep = Math.max(1, Math.ceil(items.length / Math.max(3, Math.floor(plotW / 100))));
+      const xStep = Math.max(1, Math.ceil(items.length / Math.max(3, Math.floor(plotW / 108))));
       ctx.textBaseline = "top";
+      let lastRight = -Infinity;
       for (let i = 0; i < items.length; i += xStep) {
         const x = idxToX(i);
-        ctx.textAlign = x < padL + 36 ? "left" : (x > padL + plotW - 36 ? "right" : "center");
-        ctx.fillText(fmtShortDate(items[i].date), x, padT + plotH + 6);
+        const lbl = fmtShortDate(items[i].date);
+        const w = ctx.measureText(lbl).width;
+        const align = x < padL + 36 ? "left" : (x > padL + plotW - 36 ? "right" : "center");
+        const leftEdge = align === "left" ? x : (align === "right" ? x - w : x - w / 2);
+        if (leftEdge < lastRight + 14) continue;
+        ctx.textAlign = align;
+        ctx.fillText(lbl, x, padT + plotH + 6);
+        lastRight = leftEdge + w;
       }
       drawRightAxisPill(ctx, padL + plotW, valToY(lastPnl), axisR, fmtMoney(lastPnl, { compact: true, signed: true }), strokeCol);
       ctx.restore();
@@ -212,7 +219,15 @@
       const xStep = Math.max(1, Math.ceil(items.length / Math.max(3, Math.floor(plotW / 72))));
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      for (let i = 0; i < items.length; i += xStep) ctx.fillText(fmtMonthLabel(items[i].month), idxToX(i), padT + plotH + 6);
+      let lastRightMo = -Infinity;
+      for (let i = 0; i < items.length; i += xStep) {
+        const x = idxToX(i);
+        const lbl = fmtMonthLabel(items[i].month);
+        const w = ctx.measureText(lbl).width;
+        if (x - w / 2 < lastRightMo + 10) continue;
+        ctx.fillText(lbl, x, padT + plotH + 6);
+        lastRightMo = x + w / 2;
+      }
       ctx.restore();
 
       this.geom = { kind: "monthly", padL, axisR, padT, plotW, plotH, items, idxToX, valToY };

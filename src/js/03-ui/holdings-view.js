@@ -141,11 +141,11 @@
       const acctObj = acctMap[p.accountId];
       const instName = acctObj ? acctObj.institution : "";
       const acctCell = (!APP.holdingsAggregate && instName)
-        ? el("td", { title: `${instName} — ${p.accountName}` }, [
+        ? el("td", { class: "acct-cell", title: `${instName} — ${p.accountName}` }, [
             el("span", { class: "rail-inst-dot", style: { background: institutionColor(instName), marginRight: "5px" } }),
             document.createTextNode(`${institutionShort(instName)} • ${p.accountName}`),
           ])
-        : el("td", { text: p.accountName });
+        : el("td", { class: "acct-cell", text: p.accountName, title: p.accountName });
       const tr = el("tr", {}, [
         el("td", {}, [
           el("div", { class: "sym-cell" }, [

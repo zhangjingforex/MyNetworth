@@ -521,6 +521,19 @@ def main() -> int:
         wait_ms(200)
         st_visible = cdp.eval("!document.getElementById('sync-tab-snaptrade').hidden && !document.getElementById('st-server-grid').hidden")
         assert st_visible, "SnapTrade Direct API tab should be visible in local server mode"
+        # Verify Sync modal metadata grid (including long LAST SYNC local timestamp) never clips outside modal-card
+        modal_fit = cdp.eval("""(() => {
+          const el = document.getElementById('st-meta-last');
+          const inst = document.getElementById('st-meta-insts');
+          if (el) el.textContent = 'Dec 22, 2026, 10:08:23 AM PST';
+          if (inst) inst.textContent = 'Bank of America, Charles Schwab, Citi, Fidelity';
+          const card = document.querySelector('#sync-modal .modal-card');
+          const grid = document.getElementById('st-server-grid');
+          const mr = card.getBoundingClientRect();
+          const lr = el.getBoundingClientRect();
+          return { rightOver: +(lr.right - mr.right).toFixed(1), gridOverflow: grid.scrollWidth - grid.clientWidth };
+        })()""")
+        assert modal_fit["rightOver"] <= 1.0 and modal_fit["gridOverflow"] <= 1, f"Sync modal clipped: {modal_fit}"
         if args.screenshots_dir:
           cdp.screenshot(args.screenshots_dir / "09_snaptrade_modal.png")
         cdp.eval("document.querySelector('[data-close=\"sync-modal\"]').click()")
