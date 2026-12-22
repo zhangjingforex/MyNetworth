@@ -1,0 +1,31 @@
+# Personal financial data, API secrets & local runtime state (NEVER commit!)
+vault.json
+vault*.json
+user_state.json
+snaptrade_config.json
+.env
+.env.*
+*.key
+*.pem
+imports/
+statements_archive/
+backups/
+*.csv
+*.pdf
+*.ofx
+*.qfx
+*.log
+
+# Python bytecode & test artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.tmp/
+*.tmp
+*.bak
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

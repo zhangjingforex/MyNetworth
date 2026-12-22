@@ -1,0 +1,781 @@
+"""Local loopback HTTP server for MyNetWorth with atomic vault sync & auto-watcher.
+
+Serves standalone networth_dashboard.html over http://127.0.0.1:8780, hydrates
+local vault state, parses uploaded Fidelity CSV/PDF files (via pdftotext), and
+runs the background folder auto-ingest watcher.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+from collections import deque
+import datetime as dt
+import gzip
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import threading
+from urllib.parse import parse_qs, unquote, urlparse
+import webbrowser
+
+from py.builder import build_html
+from py.fidelity_parser import merge_parsed_into_vault, parse_fidelity_file
+from py.io_utils import write_bytes_atomic, write_json_atomic
+from py.snaptrade_client import (
+    DEFAULT_SNAPTRADE_BASE_URL,
+    SnapTradeApiError,
+    SnapTradeManager,
+    repair_snaptrade_vault_anomalies,
+)
+from py.state_schema import empty_vault
+from py.watcher import FidelityFolderWatcher
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_HTML = PROJECT_DIR / "networth_dashboard.html"
+DEFAULT_VAULT = PROJECT_DIR / "vault.json"
+DEFAULT_SNAPTRADE_CFG = PROJECT_DIR / "snaptrade_config.json"
+DEFAULT_IMPORTS = PROJECT_DIR / "imports"
+DEFAULT_ARCHIVE = PROJECT_DIR / "statements_archive"
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8780
+MAX_BODY_BYTES = 50 * 1024 * 1024  # 50 MiB
+STATE_MARKER = b"<!--__SERVER_STATE__-->"
+
+_STMT_ID_RE = re.compile(r"^[a-f0-9]{8,24}$")
+_LOCAL_ORIGIN_RE = re.compile(r"^https?://(?:127\.0\.0\.1|localhost)(?::\d+)?$", re.IGNORECASE)
+
+
+def _now_iso() -> str:
+  return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _escape_inline_json_bytes(raw: bytes) -> bytes:
+  return (
+      raw.replace(b"</", b"<\\/")
+      .replace("\u2028".encode("utf-8"), b"\\u2028")
+      .replace("\u2029".encode("utf-8"), b"\\u2029")
+  )
+
+
+def _safe_inline_json(obj: object) -> bytes:
+  raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+  return _escape_inline_json_bytes(raw)
+
+
+class VaultStore:
+  """Thread-safe, crash-safe JSON vault store with monotonic revision counter."""
+
+  def __init__(self, path: Path) -> None:
+    self.path = path.resolve()
+    self._lock = threading.Lock()
+    self._vault: dict[str, object] = empty_vault()
+    self._cached_vault_json: bytes = b""
+    self._rev = 1
+    self._load_locked()
+
+  def _refresh_cache_locked(self) -> None:
+    self._cached_vault_json = json.dumps(
+        self._vault, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+
+  def _load_locked(self) -> None:
+    if not self.path.is_file():
+      self._vault = empty_vault()
+      self._refresh_cache_locked()
+      return
+    try:
+      raw = json.loads(self.path.read_text(encoding="utf-8"))
+      if isinstance(raw, dict) and "accounts" in raw:
+        base = empty_vault()
+        base.update(raw)
+        if isinstance(raw.get("settings"), dict):
+          merged_settings = dict(empty_vault()["settings"])
+          merged_settings.update(raw["settings"])
+          base["settings"] = merged_settings
+        self._vault = base
+        rep = repair_snaptrade_vault_anomalies(self._vault)
+        if rep["balancePointsFixed"] or rep["parTxPricesFixed"] or rep["fdicSweepsFixed"] or rep.get("institutionsFixed"):
+          self._save_locked()
+          return
+    except Exception:
+      self._vault = empty_vault()
+    self._refresh_cache_locked()
+
+  def _save_locked(self) -> None:
+    self._vault["updatedAt"] = _now_iso()
+    self._refresh_cache_locked()
+    txs = self._vault.get("transactions")
+    if isinstance(txs, list) and len(txs) > 1000:
+      # Compact single-line JSON for multi-thousand-row vaults (fast writes & ~35% smaller)
+      write_bytes_atomic(self.path, self._cached_vault_json + b"\n", mode=0o600, fsync=True)
+    else:
+      write_json_atomic(self.path, self._vault, mode=0o600, fsync=True)
+    self._rev += 1
+
+  def snapshot(self) -> tuple[int, dict[str, object]]:
+    with self._lock:
+      return (self._rev, json.loads(self._cached_vault_json.decode("utf-8")))
+
+  def snapshot_json_bytes(self) -> tuple[int, bytes]:
+    with self._lock:
+      return (self._rev, self._cached_vault_json)
+
+  def rev(self) -> int:
+    with self._lock:
+      return self._rev
+
+  def ingest_parsed(self, parsed: dict[str, object]) -> tuple[dict[str, object], int]:
+    with self._lock:
+      summary = merge_parsed_into_vault(self._vault, parsed)
+      self._save_locked()
+      return (summary, self._rev)
+
+  def replace_or_update(self, payload: dict[str, object]) -> int:
+    with self._lock:
+      if payload.get("replaceFull") and isinstance(payload.get("vault"), dict):
+        base = empty_vault()
+        incoming = payload["vault"]
+        for k in ("isDemo", "accounts", "positions", "positionSnapshots", "transactions", "balanceHistory", "statements", "imports"):
+          if k in incoming:
+            base[k] = incoming[k]
+        if isinstance(incoming.get("settings"), dict):
+          s = dict(base["settings"])
+          s.update(incoming["settings"])
+          base["settings"] = s
+        self._vault = base
+      else:
+        if isinstance(payload.get("settings"), dict):
+          cur_s = dict(self._vault.get("settings") or {})
+          cur_s.update(payload["settings"])
+          self._vault["settings"] = cur_s
+        if isinstance(payload.get("accounts"), dict):
+          cur_a = dict(self._vault.get("accounts") or {})
+          for aid, patch in payload["accounts"].items():
+            if isinstance(patch, dict) and aid in cur_a and isinstance(cur_a[aid], dict):
+              for allowed in ("name", "type", "taxBucket"):
+                if allowed in patch:
+                  cur_a[aid][allowed] = patch[allowed]
+          self._vault["accounts"] = cur_a
+        if isinstance(payload.get("balanceHistory"), list):
+          self._vault["balanceHistory"] = payload["balanceHistory"]
+        if isinstance(payload.get("statements"), list):
+          self._vault["statements"] = payload["statements"]
+      self._save_locked()
+      return self._rev
+
+  def reset(self) -> int:
+    with self._lock:
+      saved_settings = dict(self._vault.get("settings") or {})
+      self._vault = empty_vault()
+      self._vault["settings"].update(saved_settings)
+      self._save_locked()
+      return self._rev
+
+
+class ImportJobManager:
+  """Non-blocking background CSV/PDF import queue with live progress reporting.
+
+  Mirrors SnapTradeManager's threading & RLock discipline so large multi-MB
+  Empower/Fidelity imports never freeze the UI or stall status/vault polling.
+  """
+
+  def __init__(self, vault_store: VaultStore, archive_dir: Path) -> None:
+    self._store = vault_store
+    self._archive_dir = archive_dir
+    self._lock = threading.RLock()
+    self._queue: deque[tuple[str, bytes]] = deque()
+    self._worker: threading.Thread | None = None
+    self._importing = False
+    self._file_index = 0
+    self._total_files = 0
+    self._current_file = ""
+    self._message = ""
+    self._rows_done = 0
+    self._rows_total = 0
+    self._percent = 0
+    self._updated_at: str | None = None
+    self._last_completed_at: str | None = None
+    self._last_summaries: list[dict[str, object]] = []
+    self._last_errors: list[str] = []
+
+  def _public_status_locked(self) -> dict[str, object]:
+    return {
+        "importing": bool(self._importing),
+        "fileIndex": self._file_index,
+        "totalFiles": self._total_files,
+        "queuedFiles": len(self._queue),
+        "filename": self._current_file,
+        "message": self._message,
+        "rowsDone": self._rows_done,
+        "rowsTotal": self._rows_total,
+        "percent": self._percent,
+        "updatedAt": self._updated_at,
+        "lastCompletedAt": self._last_completed_at,
+        "lastSummaries": list(self._last_summaries),
+        "lastErrors": list(self._last_errors),
+    }
+
+  def public_status(self) -> dict[str, object]:
+    with self._lock:
+      return self._public_status_locked()
+
+  def _update_progress(self, msg: str, done: int, total: int, pct: int) -> None:
+    with self._lock:
+      self._message = msg
+      self._rows_done = done
+      self._rows_total = total
+      # Scale per-file pct cleanly across batch when multiple files are queued
+      tf = max(1, self._total_files)
+      fi = max(1, self._file_index)
+      base_pct = ((fi - 1) / tf) * 100.0
+      scaled = int(min(99, max(0, base_pct + (pct / tf))))
+      self._percent = scaled
+      self._updated_at = _now_iso()
+
+  def enqueue(self, filename: str, raw_bytes: bytes) -> dict[str, object]:
+    with self._lock:
+      if not self._importing:
+        self._importing = True
+        self._file_index = 0
+        self._total_files = 1
+        self._current_file = filename
+        self._message = f"Queued {filename}..."
+        self._rows_done = 0
+        self._rows_total = 0
+        self._percent = 3
+        self._updated_at = _now_iso()
+        self._last_summaries = []
+        self._last_errors = []
+      else:
+        self._total_files += 1
+        self._updated_at = _now_iso()
+
+      self._queue.append((filename, raw_bytes))
+      if self._worker is None or not self._worker.is_alive():
+        self._worker = threading.Thread(
+            target=self._run_worker,
+            name="mynetworth-import",
+            daemon=True,
+        )
+        self._worker.start()
+      return self._public_status_locked()
+
+  def _run_worker(self) -> None:
+    while True:
+      with self._lock:
+        if not self._queue:
+          self._importing = False
+          self._percent = 100 if (self._last_summaries and not self._last_errors) else (100 if self._last_summaries else 0)
+          self._last_completed_at = _now_iso()
+          self._updated_at = self._last_completed_at
+          if self._last_summaries and not self._last_errors:
+            last = self._last_summaries[-1]
+            self._message = f"Imported {last.get('filename', 'file')} (+{int(last.get('added') or 0):,})"
+          elif self._last_errors:
+            self._message = self._last_errors[-1]
+          return
+        filename, raw_bytes = self._queue.popleft()
+        self._file_index += 1
+        self._current_file = filename
+        self._rows_done = 0
+        self._rows_total = 0
+
+      self._update_progress(f"Starting import of {filename}...", 0, 0, 5)
+      try:
+        parsed = parse_fidelity_file(
+            filename,
+            raw_bytes,
+            archive_dir=self._archive_dir,
+            on_progress=self._update_progress,
+        )
+        rc = int(parsed.get("rowCount") or 0)
+        self._update_progress(f"Linking accounts & saving {filename} to vault...", rc, rc, 82)
+        summary, _ = self._store.ingest_parsed(parsed)
+        self._update_progress(f"Finished {filename}", rc, rc, 99)
+        with self._lock:
+          self._last_summaries.append(summary)
+      except Exception as exc:
+        with self._lock:
+          self._last_errors.append(f"{filename}: {exc}")
+
+
+class NetWorthServer(ThreadingHTTPServer):
+  allow_reuse_address = True
+
+  def __init__(
+      self,
+      server_address: tuple[str, int],
+      *,
+      html_path: Path,
+      vault_store: VaultStore,
+      watcher: FidelityFolderWatcher,
+      archive_dir: Path,
+      snaptrade_mgr: SnapTradeManager,
+  ) -> None:
+    super().__init__(server_address, NetWorthHandler)
+    self.html_path = html_path.resolve()
+    self.vault_store = vault_store
+    self.watcher = watcher
+    self.archive_dir = archive_dir.resolve()
+    self.snaptrade_mgr = snaptrade_mgr
+    self.import_mgr = ImportJobManager(vault_store, self.archive_dir)
+
+
+class NetWorthHandler(BaseHTTPRequestHandler):
+  server: NetWorthServer
+
+  def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+    # Concise access log only for errors or API writes
+    if args and str(args[1]) not in ("200", "304"):
+      super().log_message(format, *args)
+
+  def _is_local_origin_ok(self) -> bool:
+    origin = self.headers.get("Origin")
+    if origin and not _LOCAL_ORIGIN_RE.match(origin.strip()):
+      return False
+    return True
+
+  def _send_bytes(self, status: int, content_type: str, body: bytes, extra_headers: dict[str, str] | None = None) -> None:
+    use_gzip = (
+        len(body) > 2048
+        and content_type.startswith(("text/", "application/json"))
+        and "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+    )
+    payload = gzip.compress(body, compresslevel=5) if use_gzip else body
+    self.send_response(status)
+    self.send_header("Content-Type", content_type)
+    self.send_header("Content-Length", str(len(payload)))
+    self.send_header("Cache-Control", "no-store")
+    self.send_header("X-Content-Type-Options", "nosniff")
+    if use_gzip:
+      self.send_header("Content-Encoding", "gzip")
+      self.send_header("Vary", "Accept-Encoding")
+    if extra_headers:
+      for k, v in extra_headers.items():
+        self.send_header(k, v)
+    try:
+      self.end_headers()
+      self.wfile.write(payload)
+    except (BrokenPipeError, ConnectionResetError):
+      pass
+
+  def _send_json(self, status: int, obj: object) -> None:
+    data = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    self._send_bytes(status, "application/json; charset=utf-8", data)
+
+  def _send_json_with_vault_bytes(self, status: int, meta: dict[str, object], vault_bytes: bytes) -> None:
+    """Emit JSON response embedding pre-serialized vault bytes without double-encoding."""
+    prefix = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    # Insert ,"vault":<vault_bytes> before closing brace
+    body = prefix[:-1] + b',"vault":' + vault_bytes + b"}"
+    self._send_bytes(status, "application/json; charset=utf-8", body)
+
+  def _read_body(self) -> bytes:
+    raw_len = self.headers.get("Content-Length", "0")
+    try:
+      length = int(raw_len)
+    except ValueError:
+      raise ValueError("Invalid Content-Length header")
+    if length < 0 or length > MAX_BODY_BYTES:
+      raise ValueError(f"Request body exceeds limit ({MAX_BODY_BYTES} bytes)")
+    if length == 0:
+      return b""
+    return self.rfile.read(length)
+
+  def do_GET(self) -> None:  # noqa: N802
+    parsed_url = urlparse(self.path)
+    path = unquote(parsed_url.path)
+    qs = parse_qs(parsed_url.query)
+
+    if path in ("/", "/index.html", "/networth_dashboard.html"):
+      if not self.server.html_path.is_file():
+        build_html(self.server.html_path)
+      html_bytes = self.server.html_path.read_bytes()
+      rev, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+      meta_bytes = _safe_inline_json({
+          "serverMode": True,
+          "rev": rev,
+          "watcher": self.server.watcher.status(),
+          "snaptrade": self.server.snaptrade_mgr.public_status(),
+          "importStatus": self.server.import_mgr.public_status(),
+      })
+      boot_json = meta_bytes[:-1] + b',"vault":' + _escape_inline_json_bytes(vault_bytes) + b"}"
+      injection = b'<script type="application/json" id="nw-server-boot">' + boot_json + b"</script>"
+      if STATE_MARKER in html_bytes:
+        html_bytes = html_bytes.replace(STATE_MARKER, injection, 1)
+      self._send_bytes(HTTPStatus.OK, "text/html; charset=utf-8", html_bytes)
+      return
+
+    if path == "/api/vault":
+      since_str = (qs.get("since") or [""])[0]
+      cur_rev = self.server.vault_store.rev()
+      if since_str.isdigit() and int(since_str) == cur_rev:
+        self._send_json(HTTPStatus.OK, {
+            "rev": cur_rev,
+            "unchanged": True,
+            "watcher": self.server.watcher.status(),
+            "snaptrade": self.server.snaptrade_mgr.public_status(),
+            "importStatus": self.server.import_mgr.public_status(),
+        })
+        return
+      rev, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+      self._send_json_with_vault_bytes(
+          HTTPStatus.OK,
+          {
+              "rev": rev,
+              "unchanged": False,
+              "watcher": self.server.watcher.status(),
+              "snaptrade": self.server.snaptrade_mgr.public_status(),
+              "importStatus": self.server.import_mgr.public_status(),
+          },
+          vault_bytes,
+      )
+      return
+
+    if path == "/api/import/status":
+      self._send_json(HTTPStatus.OK, self.server.import_mgr.public_status())
+      return
+
+    if path == "/api/watch/status":
+      self._send_json(HTTPStatus.OK, self.server.watcher.status())
+      return
+
+    if path == "/api/snaptrade/status":
+      self._send_json(HTTPStatus.OK, self.server.snaptrade_mgr.public_status())
+      return
+
+    if path.startswith("/api/statements/"):
+      fname = path[len("/api/statements/"):]
+      if not fname.endswith(".pdf"):
+        self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid statement path"})
+        return
+      stmt_id = fname[:-4]
+      if not _STMT_ID_RE.match(stmt_id):
+        self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid statement id"})
+        return
+      target = (self.server.archive_dir / f"{stmt_id}.pdf").resolve()
+      if not target.is_relative_to(self.server.archive_dir) or not target.is_file():
+        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Statement PDF not found"})
+        return
+      self._send_bytes(
+          HTTPStatus.OK,
+          "application/pdf",
+          target.read_bytes(),
+          extra_headers={"Content-Disposition": f'inline; filename="statement_{stmt_id}.pdf"'},
+      )
+      return
+
+    self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+
+  def do_POST(self) -> None:  # noqa: N802
+    if not self._is_local_origin_ok():
+      self._send_json(HTTPStatus.FORBIDDEN, {"error": "Cross-origin writes are forbidden"})
+      return
+
+    path = unquote(urlparse(self.path).path)
+    try:
+      body = self._read_body()
+    except ValueError as exc:
+      self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": str(exc)})
+      return
+
+    if path == "/api/import":
+      try:
+        ctype = (self.headers.get("Content-Type") or "").lower()
+        if "application/json" in ctype:
+          data = json.loads(body.decode("utf-8"))
+          filename = str(data.get("filename") or "upload.csv").strip()
+          if "contentBase64" in data:
+            raw_bytes = base64.b64decode(data["contentBase64"])
+          elif "contentText" in data:
+            raw_bytes = str(data["contentText"]).encode("utf-8")
+          else:
+            raise ValueError("Missing contentBase64 or contentText")
+        else:
+          filename = unquote(self.headers.get("X-Filename") or "upload.csv").strip()
+          raw_bytes = body
+        safe_name = Path(filename).name or "upload.csv"
+        qs = parse_qs(urlparse(self.path).query)
+        run_async = (qs.get("async") or ["0"])[0] in ("1", "true", "yes")
+        if run_async:
+          ist = self.server.import_mgr.enqueue(safe_name, raw_bytes)
+          self._send_json(HTTPStatus.ACCEPTED, {
+              "ok": True,
+              "importing": True,
+              "rev": self.server.vault_store.rev(),
+              "importStatus": ist,
+          })
+          return
+        parsed = parse_fidelity_file(safe_name, raw_bytes, archive_dir=self.server.archive_dir)
+        summary, rev = self.server.vault_store.ingest_parsed(parsed)
+        _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+        self._send_json_with_vault_bytes(
+            HTTPStatus.OK,
+            {
+                "ok": True,
+                "importing": False,
+                "summary": summary,
+                "rev": rev,
+                "watcher": self.server.watcher.status(),
+                "importStatus": self.server.import_mgr.public_status(),
+            },
+            vault_bytes,
+        )
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/vault":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          raise ValueError("Expected JSON object")
+        rev = self.server.vault_store.replace_or_update(payload)
+        if payload.get("settingsOnly") and not payload.get("replaceFull"):
+          self._send_json(HTTPStatus.OK, {"ok": True, "rev": rev})
+        else:
+          _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+          self._send_json_with_vault_bytes(HTTPStatus.OK, {"ok": True, "rev": rev}, vault_bytes)
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/watch/scan":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        force = bool(payload.get("force")) if isinstance(payload, dict) else False
+        res = self.server.watcher.scan_now(force=force)
+        rev, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+        self._send_json_with_vault_bytes(
+            HTTPStatus.OK,
+            {
+                "ok": True,
+                "scan": res,
+                "rev": rev,
+                "watcher": self.server.watcher.status(),
+            },
+            vault_bytes,
+        )
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/watch/config":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        watch_dl = payload.get("watchDownloads") if isinstance(payload, dict) else None
+        extra = payload.get("watchDirs") if isinstance(payload, dict) else None
+        status = self.server.watcher.configure(
+            watch_downloads=watch_dl if isinstance(watch_dl, bool) else None,
+            extra_dirs=extra if isinstance(extra, list) else None,
+        )
+        self.server.vault_store.replace_or_update({
+            "settings": {
+                "watchDownloads": status["watchDownloads"],
+                "watchDirs": extra if isinstance(extra, list) else [],
+            }
+        })
+        if watch_dl:
+          self.server.watcher.scan_now()
+        rev, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+        self._send_json_with_vault_bytes(
+            HTTPStatus.OK,
+            {
+                "ok": True,
+                "rev": rev,
+                "watcher": self.server.watcher.status(),
+            },
+            vault_bytes,
+        )
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/snaptrade/config":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          raise ValueError("Expected JSON object")
+        st = self.server.snaptrade_mgr.configure_and_register(
+            auth_mode=payload.get("authMode"),
+            client_id=payload.get("clientId"),
+            consumer_key=payload.get("consumerKey"),
+            user_id=payload.get("userId"),
+            user_secret=payload.get("userSecret"),
+            broker_slug=payload.get("brokerSlug"),
+            only_fidelity=payload.get("onlyFidelity"),
+            auto_sync_minutes=payload.get("autoSyncMinutes"),
+        )
+        self._send_json(HTTPStatus.OK, {"ok": True, "snaptrade": st})
+      except (ValueError, SnapTradeApiError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/snaptrade/connect":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        broker = payload.get("broker") if isinstance(payload, dict) else None
+        host_hdr = self.headers.get("Host") or f"127.0.0.1:{self.server.server_address[1]}"
+        custom_redirect = f"http://{host_hdr}/?snaptrade=connected"
+        redirect_uri = self.server.snaptrade_mgr.create_connect_url(
+            custom_redirect=custom_redirect,
+            broker=broker,
+        )
+        self._send_json(HTTPStatus.OK, {
+            "ok": True,
+            "redirectURI": redirect_uri,
+            "snaptrade": self.server.snaptrade_mgr.public_status(),
+        })
+      except (ValueError, SnapTradeApiError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/snaptrade/sync":
+      try:
+        qs = parse_qs(urlparse(self.path).query)
+        wait_sync = (qs.get("wait") or ["0"])[0] in ("1", "true", "yes")
+        if wait_sync:
+          summary, rev = self.server.snaptrade_mgr.sync_now()
+          _, vault = self.server.vault_store.snapshot()
+          self._send_json(HTTPStatus.OK, {
+              "ok": True,
+              "syncing": False,
+              "summary": summary,
+              "rev": rev,
+              "vault": vault,
+              "snaptrade": self.server.snaptrade_mgr.public_status(),
+          })
+        else:
+          started, st = self.server.snaptrade_mgr.start_sync_async()
+          self._send_json(HTTPStatus.ACCEPTED, {
+              "ok": True,
+              "started": started,
+              "syncing": True,
+              "rev": self.server.vault_store.rev(),
+              "snaptrade": st,
+          })
+      except (ValueError, SnapTradeApiError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {
+            "ok": False,
+            "error": str(exc),
+            "snaptrade": self.server.snaptrade_mgr.public_status(),
+        })
+      return
+
+    if path == "/api/snaptrade/disconnect":
+      st = self.server.snaptrade_mgr.disconnect()
+      self._send_json(HTTPStatus.OK, {"ok": True, "snaptrade": st})
+      return
+
+    if path == "/api/reset":
+      rev = self.server.vault_store.reset()
+      _, vault = self.server.vault_store.snapshot()
+      self._send_json(HTTPStatus.OK, {
+          "ok": True,
+          "rev": rev,
+          "vault": vault,
+          "watcher": self.server.watcher.status(),
+      })
+      return
+
+    self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+
+
+def create_server(
+    *,
+    host: str = DEFAULT_HOST,
+    port: int = DEFAULT_PORT,
+    html_path: Path = DEFAULT_HTML,
+    vault_path: Path = DEFAULT_VAULT,
+    imports_dir: Path = DEFAULT_IMPORTS,
+    archive_dir: Path = DEFAULT_ARCHIVE,
+    snaptrade_config_path: Path = DEFAULT_SNAPTRADE_CFG,
+    snaptrade_base_url: str = DEFAULT_SNAPTRADE_BASE_URL,
+    watch_downloads: bool = False,
+    watch_interval: float = 5.0,
+) -> NetWorthServer:
+  store = VaultStore(vault_path)
+  _, init_vault = store.snapshot()
+  saved_watch_dl = bool((init_vault.get("settings") or {}).get("watchDownloads", False))
+  saved_extra = (init_vault.get("settings") or {}).get("watchDirs") or []
+  watcher = FidelityFolderWatcher(
+      imports_dir=imports_dir,
+      archive_dir=archive_dir,
+      on_parsed=lambda parsed: store.ingest_parsed(parsed)[0],
+      watch_downloads=bool(watch_downloads or saved_watch_dl),
+      extra_dirs=[Path(p).expanduser() for p in saved_extra if isinstance(p, str) and p.strip()],
+      interval_sec=watch_interval,
+  )
+  snaptrade_mgr = SnapTradeManager(
+      config_path=snaptrade_config_path,
+      on_synced=lambda parsed: store.ingest_parsed(parsed),
+      base_url=snaptrade_base_url,
+  )
+  return NetWorthServer(
+      (host, port),
+      html_path=html_path,
+      vault_store=store,
+      watcher=watcher,
+      archive_dir=archive_dir,
+      snaptrade_mgr=snaptrade_mgr,
+  )
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+  p = argparse.ArgumentParser(description="Run local MyNetWorth server + SnapTrade multi-institution sync & auto-ingest watcher")
+  p.add_argument("--host", default=DEFAULT_HOST, help="Bind host (default 127.0.0.1)")
+  p.add_argument("--port", type=int, default=DEFAULT_PORT, help="Bind port (default 8780)")
+  p.add_argument("--vault", type=Path, default=DEFAULT_VAULT, help="Vault JSON path")
+  p.add_argument("--snaptrade-config", type=Path, default=DEFAULT_SNAPTRADE_CFG, help="SnapTrade local 0600 credentials JSON path")
+  p.add_argument("--imports", type=Path, default=DEFAULT_IMPORTS, help="Watched imports folder")
+  p.add_argument("--archive", type=Path, default=DEFAULT_ARCHIVE, help="Archived statement PDF folder")
+  p.add_argument("--watch-downloads", action="store_true", help="Also watch ~/Downloads for brokerage/bank CSV & Statement PDF exports")
+  p.add_argument("--rebuild", action="store_true", help="Rebuild networth_dashboard.html before serving")
+  p.add_argument("--open", action="store_true", help="Open dashboard in default browser")
+  return p.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+  args = parse_args(argv)
+  if args.rebuild or not DEFAULT_HTML.is_file():
+    build_html(DEFAULT_HTML)
+
+  srv = create_server(
+      host=args.host,
+      port=args.port,
+      html_path=DEFAULT_HTML,
+      vault_path=args.vault,
+      imports_dir=args.imports,
+      archive_dir=args.archive,
+      snaptrade_config_path=args.snaptrade_config,
+      watch_downloads=args.watch_downloads,
+  )
+  srv.watcher.start()
+  srv.snaptrade_mgr.start_auto_sync()
+  url = f"http://{args.host}:{srv.server_address[1]}/"
+  st_stat = srv.snaptrade_mgr.public_status()
+  print(f"MyNetWorth running at {url}")
+  print(f"  Vault:     {args.vault.resolve()}")
+  print(f"  SnapTrade: {'Configured (user=' + st_stat['userId'] + ')' if st_stat['registered'] else 'Not configured (click Sync Fidelity in UI)'}")
+  print(f"  Imports:   {args.imports.resolve()} (auto-watch ON)")
+  if srv.watcher.status()["watchDownloads"]:
+    print(f"  Downloads watch: ON ({Path.home() / 'Downloads'})")
+  if args.open:
+    webbrowser.open(url)
+  try:
+    srv.serve_forever()
+  except KeyboardInterrupt:
+    print("\nShutting down MyNetWorth server...")
+  finally:
+    srv.snaptrade_mgr.stop_auto_sync()
+    srv.watcher.stop()
+    srv.server_close()
+  return 0
+
+
+if __name__ == "__main__":
+  raise SystemExit(main())

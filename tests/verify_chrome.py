@@ -1,0 +1,673 @@
+#!/usr/bin/env python3
+"""Headless Chrome CDP E2E & visual verification suite for MyNetWorth.
+
+Covers:
+  1. Clean file:// standalone boot with zero JS/console errors
+  2. Sample Fidelity portfolio KPIs, 6 accounts, and non-blank HTML5 Canvas rendering
+  3. Interactive hover crosshair + drag-to-measure on Net Worth Canvas
+  4. All 6 views: Overview, Accounts & Flow (Sankey, Network, Capital Flow),
+     Holdings (Squarified Treemap + Table), Trading & Orders (FIFO Curve + Ledger),
+     Cash Flow (Monthly + Income + Cumulative), Statements (Reconciliation + Detail Modal)
+  5. Privacy Mode dollar masking across DOM and Canvas
+  6. Client-side CSV import + deduplication + XSS injection immunity test
+  7. Local HTTP server (`serve_networth.py`) end-to-end boot & live watcher auto-ingest
+  8. Optional screenshot capture (`--screenshots-dir <dir>`) for visual inspection
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from py.builder import build_html  # noqa: E402
+from py.server import create_server  # noqa: E402
+
+
+def _free_port() -> int:
+  with socket.socket() as s:
+    s.bind(("127.0.0.1", 0))
+    return s.getsockname()[1]
+
+
+class CDP:
+  """Minimal stdlib-only Chrome DevTools Protocol WebSocket client."""
+
+  def __init__(self, ws_url: str) -> None:
+    assert ws_url.startswith("ws://")
+    rest = ws_url[5:]
+    host_port, path = rest.split("/", 1)
+    host, port = host_port.split(":")
+    self.sock = socket.create_connection((host, int(port)), timeout=30)
+    key = base64.b64encode(os.urandom(16)).decode()
+    req = (
+        f"GET /{path} HTTP/1.1\r\n"
+        f"Host: {host_port}\r\n"
+        f"Upgrade: websocket\r\n"
+        f"Connection: Upgrade\r\n"
+        f"Sec-WebSocket-Key: {key}\r\n"
+        f"Sec-WebSocket-Version: 13\r\n\r\n"
+    )
+    self.sock.sendall(req.encode())
+    buf = b""
+    while b"\r\n\r\n" not in buf:
+      buf += self.sock.recv(4096)
+    assert b"101" in buf.splitlines()[0], f"WS upgrade failed: {buf[:200]}"
+    self._buf = buf.split(b"\r\n\r\n", 1)[1]
+    self._id = 0
+    self.console_errors: list[str] = []
+    self.exceptions: list[str] = []
+
+  def _send(self, text: str) -> None:
+    data = text.encode("utf-8")
+    mask = os.urandom(4)
+    n = len(data)
+    hdr = bytearray([0x81])
+    if n < 126:
+      hdr.append(0x80 | n)
+    elif n < 65536:
+      hdr.append(0x80 | 126)
+      hdr.extend(struct.pack("!H", n))
+    else:
+      hdr.append(0x80 | 127)
+      hdr.extend(struct.pack("!Q", n))
+    hdr.extend(mask)
+    masked = bytes(b ^ mask[i & 3] for i, b in enumerate(data))
+    self.sock.sendall(bytes(hdr) + masked)
+
+  def _recv_exact(self, n: int) -> bytes:
+    while len(self._buf) < n:
+      chunk = self.sock.recv(65536)
+      if not chunk:
+        raise EOFError("CDP socket closed")
+      self._buf += chunk
+    out = self._buf[:n]
+    self._buf = self._buf[n:]
+    return out
+
+  def _recv_msg(self) -> str:
+    chunks = []
+    while True:
+      b1, b2 = self._recv_exact(2)
+      fin = (b1 & 0x80) != 0
+      opcode = b1 & 0x0F
+      masked = (b2 & 0x80) != 0
+      ln = b2 & 0x7F
+      if ln == 126:
+        ln = struct.unpack("!H", self._recv_exact(2))[0]
+      elif ln == 127:
+        ln = struct.unpack("!Q", self._recv_exact(8))[0]
+      mask = self._recv_exact(4) if masked else None
+      payload = self._recv_exact(ln)
+      if mask:
+        payload = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
+      if opcode == 0x8:
+        raise EOFError("WS close")
+      if opcode == 0x9:
+        continue
+      chunks.append(payload)
+      if fin:
+        return b"".join(chunks).decode("utf-8", errors="replace")
+
+  def call(self, method: str, params: dict | None = None) -> dict:
+    self._id += 1
+    mid = self._id
+    self._send(json.dumps({"id": mid, "method": method, "params": params or {}}))
+    while True:
+      msg = json.loads(self._recv_msg())
+      if msg.get("id") == mid:
+        if "error" in msg:
+          raise RuntimeError(f"CDP {method} error: {msg['error']}")
+        return msg.get("result", {})
+      ev = msg.get("method")
+      p = msg.get("params") or {}
+      if ev == "Runtime.exceptionThrown":
+        self.exceptions.append(json.dumps(p.get("exceptionDetails", {})))
+      elif ev == "Runtime.consoleAPICalled" and p.get("type") == "error":
+        args = " ".join(str(a.get("value") or a.get("description") or "") for a in p.get("args", []))
+        self.console_errors.append(args)
+
+  def eval(self, expr: str, await_promise: bool = False):
+    res = self.call(
+        "Runtime.evaluate",
+        {"expression": expr, "returnByValue": True, "awaitPromise": await_promise},
+    )
+    if "exceptionDetails" in res:
+      raise RuntimeError(f"JS exception: {res['exceptionDetails']}")
+    return res.get("result", {}).get("value")
+
+  def screenshot(self, path: Path) -> None:
+    res = self.call("Page.captureScreenshot", {"format": "png"})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(base64.b64decode(res["data"]))
+
+  def close(self) -> None:
+    try:
+      self.sock.close()
+    except OSError:
+      pass
+
+
+def launch_chrome(width: int = 1480, height: int = 920):
+  chrome = shutil.which("google-chrome") or shutil.which("chromium") or "/usr/bin/google-chrome"
+  port = _free_port()
+  prof = tempfile.mkdtemp(prefix="nw_verify_")
+  proc = subprocess.Popen(
+      [
+          chrome,
+          "--headless=new",
+          "--disable-gpu",
+          "--no-sandbox",
+          "--no-first-run",
+          "--disable-extensions",
+          "--no-proxy-server",
+          "--disable-dev-shm-usage",
+          f"--window-size={width},{height}",
+          f"--remote-debugging-port={port}",
+          f"--user-data-dir={prof}",
+          "about:blank",
+      ],
+      stdout=subprocess.DEVNULL,
+      stderr=subprocess.DEVNULL,
+  )
+  ws_url = ""
+  deadline = time.time() + 15
+  while time.time() < deadline:
+    try:
+      with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=1) as r:
+        targets = json.loads(r.read().decode("utf-8"))
+        page = next((t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
+        if page:
+          ws_url = page["webSocketDebuggerUrl"]
+          break
+    except Exception:
+      time.sleep(0.15)
+  if not ws_url:
+    proc.terminate()
+    raise RuntimeError("Failed to connect to headless Chrome CDP")
+  return proc, prof, CDP(ws_url)
+
+
+def count_non_white_pixels(cdp: CDP, canvas_id: str) -> int:
+  js = f"""(() => {{
+    const c = document.getElementById({json.dumps(canvas_id)});
+    if (!c || c.width < 10 || c.height < 10) return -1;
+    const ctx = c.getContext('2d');
+    const data = ctx.getImageData(0, 0, c.width, c.height).data;
+    let cnt = 0;
+    for (let i = 0; i < data.length; i += 16) {{
+      if (data[i] < 248 || data[i+1] < 248 || data[i+2] < 248) cnt++;
+    }}
+    return cnt;
+  }})()"""
+  return int(cdp.eval(js))
+
+
+def wait_ms(ms: int) -> None:
+  time.sleep(ms / 1000.0)
+
+
+def main() -> int:
+  ap = argparse.ArgumentParser()
+  ap.add_argument("--screenshots-dir", type=Path, default=None)
+  args = ap.parse_args()
+
+  html_path = ROOT / "networth_dashboard.html"
+  build_html(html_path)
+
+  proc, prof, cdp = launch_chrome()
+  try:
+    cdp.call("Page.enable")
+    cdp.call("Runtime.enable")
+    cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1480, "height": 920, "deviceScaleFactor": 1, "mobile": False})
+
+    # === 1. Standalone file:// boot ===
+    cdp.call("Page.navigate", {"url": html_path.resolve().as_uri()})
+    wait_ms(800)
+
+    state = cdp.eval("window.__MYNETWORTH__.getState()")
+    assert state["serverMode"] is False, state
+    assert state["isDemo"] is True, state
+    assert state["accountCount"] == 6, state
+    assert state["totalNetWorth"] > 500000, state
+    assert state["stmtCount"] == 24, state
+
+    nw_px = count_non_white_pixels(cdp, "nw-canvas-base")
+    donut_px = count_non_white_pixels(cdp, "donut-canvas-base")
+    assert nw_px > 250, f"Net Worth canvas looks blank ({nw_px})"
+    assert donut_px > 120, f"Donut canvas looks blank ({donut_px})"
+    print(f"[PASS] 1. file:// boot OK — Net Worth={state['totalNetWorth']:.2f}, nw_px={nw_px}, donut_px={donut_px}")
+
+    # Hover crosshair on Net Worth canvas
+    box = cdp.eval("(() => { const r = document.getElementById('nw-canvas-overlay').getBoundingClientRect(); return {x: r.left + r.width*0.62, y: r.top + r.height*0.35}; })()")
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": box["x"], "y": box["y"]})
+    wait_ms(120)
+    ov_px = count_non_white_pixels(cdp, "nw-canvas-overlay")
+    assert ov_px > 20, f"Crosshair overlay did not draw ({ov_px})"
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "01_overview.png")
+    print(f"[PASS] 2. Crosshair overlay OK (ov_px={ov_px})")
+
+    # === 2b. Multi-Institution Overview, Allocation Donut, Scope Picker & Right Rail ===
+    cdp.eval("document.querySelector('#nw-mode-group [data-mode=\"institution\"]').click()")
+    cdp.eval("document.querySelector('#alloc-dim-group [data-dim=\"institution\"]').click()")
+    cdp.eval("document.querySelector('#rail-group-seg [data-rail-grp=\"institution\"]').click()")
+    wait_ms(250)
+    nw_inst_px = count_non_white_pixels(cdp, "nw-canvas-base")
+    donut_inst_px = count_non_white_pixels(cdp, "donut-canvas-base")
+    multi_check = cdp.eval("""(() => {
+      const allocRows = Array.from(document.querySelectorAll('#alloc-legend .alloc-name')).map(n => n.textContent);
+      const railHdrs = Array.from(document.querySelectorAll('#rail-accounts-list .rail-group-hdr')).map(h => h.dataset.scopeVal || '');
+      return { allocRows, railHdrs };
+    })()""")
+    assert nw_inst_px > 250, f"By Institution Net Worth chart blank ({nw_inst_px})"
+    assert donut_inst_px > 120, f"By Institution donut blank ({donut_inst_px})"
+    assert set(multi_check["allocRows"]) >= {"Fidelity", "Charles Schwab", "Citi", "Bank of America"}, multi_check
+    assert set(multi_check["railHdrs"]) >= {"Fidelity", "Charles Schwab", "Citi", "Bank of America"}, multi_check
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "01b_overview_multi_inst.png")
+
+    # Click Charles Schwab header in Right Rail to isolate institution scope, then click again to reset
+    total_nw_before = state["totalNetWorth"]
+    cdp.eval("document.querySelector('#rail-accounts-list .rail-group-hdr[data-scope-val=\"Charles Schwab\"]').click()")
+    wait_ms(180)
+    scoped_st = cdp.eval("window.__MYNETWORTH__.getState()")
+    assert scoped_st["scope"]["kind"] == "institution" and scoped_st["scope"]["value"] == "Charles Schwab", scoped_st
+    assert 0 < scoped_st["totalNetWorth"] < total_nw_before, scoped_st
+    cdp.eval("document.querySelector('#rail-accounts-list .rail-group-hdr[data-scope-val=\"Charles Schwab\"]').click()")
+    wait_ms(150)
+    assert cdp.eval("window.__MYNETWORTH__.getState().scope.kind") == "all"
+
+    # Verify Scope Picker popover includes Institutions section
+    cdp.eval("document.getElementById('acct-picker-btn').click()")
+    wait_ms(100)
+    pop_insts = cdp.eval("Array.from(document.querySelectorAll('#acct-pop-list .acct-pop-item')).map(b => b.textContent)")
+    assert any("Charles Schwab" in t for t in pop_insts) and any("Bank of America" in t for t in pop_insts), pop_insts
+    cdp.eval("document.getElementById('acct-picker-btn').click()")
+    # Restore Total Net Worth & Tax Rail for subsequent baseline checks
+    cdp.eval("document.querySelector('#nw-mode-group [data-mode=\"total\"]').click()")
+    cdp.eval("document.querySelector('#alloc-dim-group [data-dim=\"assetClass\"]').click()")
+    cdp.eval("document.querySelector('#rail-group-seg [data-rail-grp=\"tax\"]').click()")
+    wait_ms(150)
+    print(f"[PASS] 2b. Multi-Institution Charts, Scope & Rail OK (insts={len(multi_check['allocRows'])}, scopedSchwab={scoped_st['totalNetWorth']:.2f})")
+
+    # === 3. Accounts & Flow View (Sankey + Institution Flow + Network + Capital Flow) ===
+    cdp.eval("window.__MYNETWORTH__.setView('flow')")
+    wait_ms(300)
+    sankey_px = count_non_white_pixels(cdp, "flow-canvas-base")
+    assert sankey_px > 400, f"Sankey canvas blank ({sankey_px})"
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "02_flow_sankey.png")
+
+    cdp.eval("document.querySelector('#flow-mode-group [data-flow=\"institution_flow\"]').click()")
+    wait_ms(250)
+    inst_flow_px = count_non_white_pixels(cdp, "flow-canvas-base")
+    assert inst_flow_px > 400, f"Institution Flow Sankey blank ({inst_flow_px})"
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "02b_flow_institution.png")
+
+    cdp.eval("document.querySelector('#flow-mode-group [data-flow=\"network\"]').click()")
+    wait_ms(250)
+    net_px = count_non_white_pixels(cdp, "flow-canvas-base")
+    assert net_px > 250, f"Network graph canvas blank ({net_px})"
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "03_flow_network.png")
+
+    cdp.eval("document.querySelector('#flow-mode-group [data-flow=\"capital_flow\"]').click()")
+    wait_ms(250)
+    cap_px = count_non_white_pixels(cdp, "flow-canvas-base")
+    assert cap_px > 300, f"Capital flow Sankey blank ({cap_px})"
+    print(f"[PASS] 3. Accounts & Flow canvases OK (sankey={sankey_px}, inst_flow={inst_flow_px}, network={net_px}, capital={cap_px})")
+
+    # === 4. Holdings View (Squarified Treemap + Table) ===
+    cdp.eval("window.__MYNETWORTH__.setView('holdings')")
+    wait_ms(300)
+    tm_px = count_non_white_pixels(cdp, "tm-canvas-base")
+    rows_cnt = cdp.eval("document.querySelectorAll('#holdings-tbody tr').length")
+    assert tm_px > 500, f"Treemap canvas blank ({tm_px})"
+    assert rows_cnt >= 20, f"Expected >=20 position rows, got {rows_cnt}"
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "04_holdings.png")
+    print(f"[PASS] 4. Holdings Treemap & Ledger OK (tm_px={tm_px}, rows={rows_cnt})")
+
+    # === 5. Trading & Orders View ===
+    cdp.eval("window.__MYNETWORTH__.setView('trading')")
+    wait_ms(300)
+    tr_px = count_non_white_pixels(cdp, "tr-canvas-base")
+    rt_cnt = cdp.eval("document.querySelectorAll('#trading-tbody tr').length")
+    assert tr_px > 200, f"Trading P&L canvas blank ({tr_px})"
+    assert rt_cnt >= 10, f"Expected >=10 FIFO round-trips, got {rt_cnt}"
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "05_trading.png")
+    print(f"[PASS] 5. Trading FIFO P&L Curve & Ledger OK (tr_px={tr_px}, roundtrips={rt_cnt})")
+
+    # === 6. Cash Flow & Statements Views ===
+    cdp.eval("window.__MYNETWORTH__.setView('cashflow')")
+    wait_ms(250)
+    cf_px = count_non_white_pixels(cdp, "cf-canvas-base")
+    assert cf_px > 200, f"Cash Flow canvas blank ({cf_px})"
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "06_cashflow.png")
+
+    cdp.eval("window.__MYNETWORTH__.setView('statements')")
+    wait_ms(200)
+    st_cnt = cdp.eval("document.querySelectorAll('#stmt-tbody tr').length")
+    assert st_cnt == 24, f"Expected 24 statements, got {st_cnt}"
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "07_statements.png")
+    print(f"[PASS] 6. Cash Flow & Statements OK (cf_px={cf_px}, stmts={st_cnt})")
+
+    # === 7. Privacy Mode & Sync Modal ===
+    cdp.eval("window.__MYNETWORTH__.setView('overview')")
+    wait_ms(150)
+    cdp.eval("document.getElementById('privacy-btn').click()")
+    wait_ms(150)
+    nw_masked = cdp.eval("document.getElementById('kpi-networth').textContent")
+    assert nw_masked == "$••••", f"Privacy mode failed to mask Net Worth: {nw_masked!r}"
+    cdp.eval("document.getElementById('privacy-btn').click()")
+    wait_ms(120)
+
+    cdp.eval("document.getElementById('open-sync-btn').click()")
+    wait_ms(150)
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "08_sync_modal.png")
+    cdp.eval("document.querySelector('[data-close=\"sync-modal\"]').click()")
+    wait_ms(100)
+
+    # Verify clicking an account in the right rail preserves exact scrollTop!
+    rail_scroll_ok = cdp.eval("""(() => {
+      const list = document.getElementById('rail-accounts-list');
+      list.style.maxHeight = '160px';
+      list.scrollTop = 180;
+      const before = list.scrollTop;
+      const cards = list.querySelectorAll('.rail-acct-card');
+      const lastCard = cards[cards.length - 1];
+      lastCard.click();
+      const afterSelect = list.scrollTop;
+      const isActive = lastCard.classList.contains('active');
+      lastCard.click();
+      const afterClear = list.scrollTop;
+      list.style.maxHeight = '';
+      return { before, afterSelect, afterClear, isActive };
+    })()""")
+    assert rail_scroll_ok["before"] > 50, rail_scroll_ok
+    assert rail_scroll_ok["afterSelect"] == rail_scroll_ok["before"], rail_scroll_ok
+    assert rail_scroll_ok["afterClear"] == rail_scroll_ok["before"], rail_scroll_ok
+    assert rail_scroll_ok["isActive"] is True, rail_scroll_ok
+    print(f"[PASS] 7. Privacy Mode, Sync Modal & Accounts Rail Scroll Preservation OK (scrollTop={rail_scroll_ok['before']})")
+
+    # === 8. XSS Hardening + Client CSV Import & Deduplication ===
+    xss_csv = (
+        'Account Number,Account Name,Symbol,Description,Quantity,Last Price,Current Value,Cost Basis Total,Type\n'
+        'Z999,<img src=x onerror="window.__XSS_FIRED__=1">Evil Acct,VOO,"<script>window.__XSS_FIRED__=2</script>Vanguard",10,$500,$5000,$4000,Cash\n'
+    )
+    summary = cdp.eval(f"window.__MYNETWORTH__.importCsvText('Portfolio_Positions_Dec-21-2026.csv', {json.dumps(xss_csv)})")
+    wait_ms(200)
+    xss_fired = cdp.eval("Boolean(window.__XSS_FIRED__)")
+    assert not xss_fired, "XSS payload executed!"
+    assert summary["clearedDemo"] is True
+    assert summary["added"] == 1
+    assert cdp.eval("window.__MYNETWORTH__.getState().totalNetWorth") == 5000
+
+    # Also verify client-side Empower CSV imports (Transactions + Wide 2018-2026 Net Worth with liabilities)
+    emp_wide = (
+        "Date,Cash,Investments,Credit,Mortgage,Net Worth\n"
+        "2018-01-31,$20000,$150000,$2000,$250000,-$82000\n"
+        "2026-12-21,$60000,$750000,$5000,$180000,$625000\n"
+    )
+    emp_tx = (
+        "Date,Account,Description,Category,Tags,Amount\n"
+        "2018-03-15,Cash,Paycheck,Paychecks/Salary,,4200.00\n"
+        "2026-11-20,Investments,VOO Dividend (VOO),Dividends,,250.00\n"
+    )
+    s_wide = cdp.eval(f"window.__MYNETWORTH__.importCsvText('Empower_NetWorth_2018_2026.csv', {json.dumps(emp_wide)})")
+    s_tx = cdp.eval(f"window.__MYNETWORTH__.importCsvText('Empower_Transactions_2018_2026.csv', {json.dumps(emp_tx)})")
+    wait_ms(180)
+    assert s_wide["kind"] == "empower_balances_wide_csv", s_wide
+    assert s_tx["kind"] == "empower_transactions_csv", s_tx
+    assert s_tx["added"] == 2, s_tx
+    st_after_emp = cdp.eval("window.__MYNETWORTH__.getState()")
+    # 5000 (from earlier VOO) + 625000 (Empower Cash+Inv-Credit-Mortgage) = 630000
+    assert abs(st_after_emp["totalNetWorth"] - 630000) < 0.01, st_after_emp
+    print("[PASS] 8. XSS Hardening, Fidelity CSV & Empower 2018-2026 CSV Import OK")
+
+    # === 9. Local HTTP Server + Auto-Ingest Watcher + SnapTrade Direct Sync UI E2E ===
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      imp_dir = tmp / "imports"
+      imp_dir.mkdir()
+      (imp_dir / "Portfolio_Positions_Dec-21-2026.csv").write_text(
+          "Account Number,Account Name,Symbol,Description,Quantity,Last Price,Current Value,Cost Basis Total,Type\n"
+          "Z777001,Individual - TOD,VTI,VANGUARD TOTAL STOCK,50,$300.00,$15000.00,$12000.00,Cash\n"
+          "Z777001,Individual - TOD,SPAXX**,FIDELITY MONEY MARKET,,$1.00,$5000.00,$5000.00,Cash\n",
+          encoding="utf-8",
+      )
+      srv = create_server(
+          host="127.0.0.1",
+          port=0,
+          html_path=html_path,
+          vault_path=tmp / "vault.json",
+          imports_dir=imp_dir,
+          archive_dir=tmp / "archive",
+          snaptrade_config_path=tmp / "snaptrade_config.json",
+          watch_interval=1.0,
+      )
+      srv.watcher.scan_now()
+      srv.watcher.start()
+      port = srv.server_address[1]
+      t = threading.Thread(target=srv.serve_forever, daemon=True)
+      t.start()
+      try:
+        cdp.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/"})
+        wait_ms(600)
+        s_state = cdp.eval("window.__MYNETWORTH__.getState()")
+        assert s_state["serverMode"] is True, s_state
+        assert s_state["isDemo"] is False, s_state
+        assert s_state["totalNetWorth"] == 20000, s_state
+
+        # Open Sync Fidelity modal in server mode -> defaults to Direct API Sync (SnapTrade OAuth) tab!
+        cdp.eval("document.getElementById('open-sync-btn').click()")
+        wait_ms(200)
+        st_visible = cdp.eval("!document.getElementById('sync-tab-snaptrade').hidden && !document.getElementById('st-server-grid').hidden")
+        assert st_visible, "SnapTrade Direct API tab should be visible in local server mode"
+        if args.screenshots_dir:
+          cdp.screenshot(args.screenshots_dir / "09_snaptrade_modal.png")
+        cdp.eval("document.querySelector('[data-close=\"sync-modal\"]').click()")
+        wait_ms(120)
+        print(f"[PASS] 9. Local Server + Auto-Watcher + SnapTrade OAuth UI OK (totalNetWorth={s_state['totalNetWorth']})")
+      finally:
+        srv.watcher.stop()
+        srv.shutdown()
+        srv.server_close()
+
+    # === 10. Non-blocking Background Sync Thread E2E (UI stays responsive while syncing!) ===
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from py.snaptrade_client import compute_snaptrade_signature
+
+    test_key = "e2e_secret_key"
+
+    class SlowMockSnapTrade(BaseHTTPRequestHandler):
+      def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        pass
+
+      def do_GET(self) -> None:  # noqa: N802
+        if self.path.startswith("/accounts/acct-1/positions/all"):
+          time.sleep(0.75)  # Simulate slow SnapTrade API call!
+        if self.path.startswith("/accounts/all"):
+          payload = {"results": [{"kind": "investment", "id": "acct-1", "display_name": "Individual - TOD", "institution_account_id": "Z88888888", "masked_account_number": "•••8888", "raw_type": "INDIVIDUAL", "status": "open", "net_value": {"amount": "42000.00", "currency": "USD"}}]}
+        elif self.path.startswith("/accounts/acct-1/balances/v2"):
+          payload = {"account_id": "acct-1", "cash_or_margin": "cash", "net_value": {"amount": "42000.00", "currency": "USD"}, "cash": [{"currency": "USD", "amount": "2000.00"}]}
+        elif self.path.startswith("/accounts/acct-1/positions/all"):
+          payload = {"results": [{"instrument": {"kind": "etf", "symbol": "VOO", "description": "VANGUARD S&P 500"}, "units": "80", "price": "500.00", "cost_basis": "400.00", "cash_equivalent": False}]}
+        elif self.path.startswith("/accounts/acct-1/transactions"):
+          payload = {"data": [], "pagination": {"offset": 0, "limit": 1000, "total": 0}}
+        elif self.path.startswith("/accounts/acct-1/orders/all"):
+          payload = {"results": []}
+        elif self.path.startswith("/accounts/acct-1/balanceHistory"):
+          payload = {"history": [], "currency": "USD"}
+        elif self.path.startswith("/authorizations"):
+          payload = [{"id": "c1", "brokerage": {"name": "Fidelity"}}]
+        else:
+          payload = {}
+        raw = json.dumps(payload).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    mock_st = ThreadingHTTPServer(("127.0.0.1", 0), SlowMockSnapTrade)
+    mock_port = mock_st.server_address[1]
+    threading.Thread(target=mock_st.serve_forever, daemon=True).start()
+
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      srv2 = create_server(
+          host="127.0.0.1",
+          port=0,
+          html_path=html_path,
+          vault_path=tmp / "vault.json",
+          imports_dir=tmp / "imports",
+          archive_dir=tmp / "archive",
+          snaptrade_config_path=tmp / "snaptrade_config.json",
+          snaptrade_base_url=f"http://127.0.0.1:{mock_port}",
+      )
+      srv2.snaptrade_mgr.configure_and_register(client_id="E2E_CID", consumer_key=test_key)
+      port2 = srv2.server_address[1]
+      threading.Thread(target=srv2.serve_forever, daemon=True).start()
+      try:
+        cdp.call("Page.navigate", {"url": f"http://127.0.0.1:{port2}/"})
+        wait_ms(500)
+        # Click Sync modal -> click Sync Fidelity Now -> immediately close modal & switch views WHILE syncing!
+        cdp.eval("document.getElementById('open-sync-btn').click()")
+        wait_ms(120)
+        cdp.eval("document.getElementById('st-sync-now-btn').click()")
+        wait_ms(120)
+        is_syncing_mid = cdp.eval("Boolean(window.__MYNETWORTH__.getState().snaptrade && window.__MYNETWORTH__.getState().snaptrade.syncing)")
+        assert is_syncing_mid, "Expected background sync to be actively running"
+        # UI MUST remain completely responsive while background sync runs: close modal & switch to Holdings!
+        cdp.eval("document.querySelector('[data-close=\"sync-modal\"]').click()")
+        cdp.eval("window.__MYNETWORTH__.setView('holdings')")
+        assert cdp.eval("window.__MYNETWORTH__.getState().activeView") == "holdings"
+        # Wait for background poll to deliver completed sync (42000 net worth)
+        deadline = time.time() + 6.0
+        final_nw = 0
+        while time.time() < deadline:
+          st = cdp.eval("window.__MYNETWORTH__.getState()")
+          final_nw = st["totalNetWorth"]
+          if not (st["snaptrade"] and st["snaptrade"]["syncing"]) and final_nw == 42000:
+            break
+          wait_ms(200)
+        assert final_nw == 42000, f"Background sync did not update UI Net Worth (got {final_nw})"
+        print("[PASS] 10. Non-blocking Background Sync Thread E2E OK (UI interactive during sync, auto-updated to $42,000)")
+
+        # === 11. Non-blocking Background File Import Progress E2E ===
+        cdp.eval("window.__MYNETWORTH__.setView('overview')")
+        cdp.eval("document.getElementById('open-sync-btn').click()")
+        wait_ms(120)
+        cdp.eval("document.querySelector('[data-sync-tab=\"files\"]').click()")
+        wait_ms(120)
+        # Drop a synthetic 3,000-row Empower CSV via browser File + DataTransfer into #file-dropzone!
+        cdp.eval("""(() => {
+          const lines = ['Date,Account,Description,Category,Tags,Amount'];
+          for (let i = 0; i < 3000; i++) {
+            const dy = String((i % 28) + 1).padStart(2, '0');
+            lines.push(`2025-06-${dy},Discover Card - Ending in 9984,Merchant ${i},Groceries,,-${(10 + (i % 50)).toFixed(2)}`);
+          }
+          const file = new File([lines.join('\\n') + '\\n'], 'Empower_Progress_Test.csv', { type: 'text/csv' });
+          const dt = new DataTransfer();
+          dt.items.add(file);
+          const inp = document.getElementById('file-input');
+          inp.files = dt.files;
+          inp.dispatchEvent(new Event('change'));
+        })()""")
+        # Wait for background import to complete & auto-sync into UI
+        deadline_imp = time.time() + 10.0
+        final_tx = 0
+        final_badge = ""
+        while time.time() < deadline_imp:
+          info = cdp.eval("""(() => ({
+            txCount: window.__MYNETWORTH__.getState().txCount,
+            imp: window.__MYNETWORTH__.getState().importStatus,
+            badge: document.getElementById('imp-status-badge')?.textContent || '',
+            fb: document.getElementById('import-feedback')?.textContent || '',
+          }))()""")
+          final_tx = info["txCount"]
+          final_badge = info["badge"]
+          if info["imp"] and not info["imp"]["importing"] and final_tx >= 3000:
+            break
+          wait_ms(150)
+        assert final_tx >= 3000, f"Background import did not update UI txCount (got {final_tx})"
+        assert final_badge == "Import Complete", f"Expected Import Complete badge, got {final_badge!r}"
+        print(f"[PASS] 11. Non-blocking Background CSV Import Progress E2E OK (txCount={final_tx}, badge={final_badge!r})")
+
+        # === 12. Performance, Zero-Recompute Tab Switching, Pagination & Web Worker E2E ===
+        cdp.eval("document.querySelector('[data-close=\"sync-modal\"]').click()")
+        wait_ms(350)  # allow idle Web Worker warm-up
+        perf_check = cdp.eval(r"""(async () => {
+          const before = window.__MYNETWORTH__.getState().analyticsStats;
+          const t0 = performance.now();
+          window.__MYNETWORTH__.setView("holdings");
+          window.__MYNETWORTH__.setView("trading");
+          window.__MYNETWORTH__.setView("overview");
+          window.__MYNETWORTH__.setView("trading");
+          const switch4Ms = +(performance.now() - t0).toFixed(2);
+          const afterSwitch = window.__MYNETWORTH__.getState().analyticsStats;
+
+          // Switch to All Activity tab and confirm progressive pagination caps initial DOM rows at <= 151 (not 3000!)
+          document.querySelector("#tr-ledger-tabs [data-tab='orders']").click();
+          const activityDomRows = document.querySelectorAll("#trading-tbody tr").length;
+
+          // Trigger timeframe switch (1Y -> ALL) to verify Web Worker + LRU cache hits
+          document.querySelector("#tf-group [data-tf='1Y']").click();
+          await new Promise(r => setTimeout(r, 200));
+          document.querySelector("#tf-group [data-tf='ALL']").click();
+          await new Promise(r => setTimeout(r, 80));
+          const afterTf = window.__MYNETWORTH__.getState().analyticsStats;
+
+          window.__MYNETWORTH__.setView("overview");
+          await new Promise(r => setTimeout(r, 80));
+          return { before, afterSwitch, afterTf, switch4Ms, activityDomRows };
+        })()""", await_promise=True)
+        assert perf_check["afterSwitch"]["syncComputes"] == perf_check["before"]["syncComputes"], perf_check
+        assert perf_check["activityDomRows"] <= 155, f"Expected paginated rows <= 155, got {perf_check['activityDomRows']}"
+        assert perf_check["afterTf"]["workerReady"] is True, perf_check
+        assert perf_check["afterTf"]["cacheHits"] >= 1, perf_check
+        assert perf_check["switch4Ms"] < 250, perf_check
+        print(f"[PASS] 12. Zero-Recompute Tab Switch, Pagination & Web Worker E2E OK (4 switches={perf_check['switch4Ms']}ms, domRows={perf_check['activityDomRows']}, workerComputes={perf_check['afterTf']['workerComputes']}, cacheHits={perf_check['afterTf']['cacheHits']})")
+      finally:
+        srv2.shutdown()
+        srv2.server_close()
+        mock_st.shutdown()
+        mock_st.server_close()
+
+    assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
+    assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
+    print("[PASS] Zero JS/console errors across entire E2E suite!")
+    return 0
+  finally:
+    cdp.close()
+    proc.terminate()
+    try:
+      proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+      proc.kill()
+    shutil.rmtree(prof, ignore_errors=True)
+
+
+if __name__ == "__main__":
+  raise SystemExit(main())

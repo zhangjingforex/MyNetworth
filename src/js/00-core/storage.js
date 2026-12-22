@@ -1,0 +1,421 @@
+  // --- Dual-Mode Persistence (Local Loopback Server + Standalone file:// localStorage) ---
+  const LS_VAULT_KEY = "mynetworth.vault.v1";
+  let saveTimer = null;
+  let pollTimer = null;
+
+  function readServerBoot() {
+    const node = document.getElementById("nw-server-boot");
+    if (!node) return null;
+    try {
+      return JSON.parse(node.textContent || "null");
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function loadLocalStorageVault() {
+    try {
+      const raw = localStorage.getItem(LS_VAULT_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && parsed.accounts) {
+        const base = createEmptyVault();
+        Object.assign(base, parsed);
+        base.settings = Object.assign(base.settings, parsed.settings || {});
+        return base;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function saveLocalStorageVault(vault) {
+    try {
+      localStorage.setItem(LS_VAULT_KEY, JSON.stringify(vault));
+      return true;
+    } catch (err) {
+      console.warn("[MyNetWorth] localStorage quota warning:", err);
+      return false;
+    }
+  }
+
+  function persistVault({ replaceFull = false, settingsOnly = false } = {}) {
+    APP.vault.settings = Object.assign({}, APP.vault.settings, {
+      privacyMode: APP.privacyMode,
+      theme: APP.theme,
+      defaultTimeframe: APP.timeframe,
+      chartMode: APP.nwMode,
+      chartScale: APP.nwScale,
+      flowMode: APP.flowMode,
+      railGroupBy: APP.railGroupBy,
+    });
+    if (!APP.serverMode) {
+      saveLocalStorageVault(APP.vault);
+      return Promise.resolve();
+    }
+    const payload = replaceFull
+      ? { replaceFull: true, vault: APP.vault }
+      : (settingsOnly
+          ? { settingsOnly: true, settings: APP.vault.settings }
+          : {
+              settings: APP.vault.settings,
+              balanceHistory: APP.vault.balanceHistory,
+              statements: APP.vault.statements,
+            });
+    return fetch("/api/vault", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+      .then((r) => r.json())
+      .then((res) => {
+        if (res && res.ok && res.rev) {
+          APP.serverRev = res.rev;
+        }
+      })
+      .catch((err) => console.warn("[MyNetWorth] server save error:", err));
+  }
+
+  function scheduleSettingsSave() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      persistVault({ replaceFull: false, settingsOnly: true });
+    }, 350);
+  }
+
+  function arrayBufferToBase64(buf) {
+    const bytes = new Uint8Array(buf);
+    const chunk = 0x8000;
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  function formatImportSummaryLine(summary) {
+    if (!summary) return "";
+    const parts = [`+${(summary.added || 0).toLocaleString("en-US")}`];
+    if (summary.accountsLinked) parts.push(`${summary.accountsLinked} accts linked`);
+    if (summary.crossSourceDedup) parts.push(`${summary.crossSourceDedup.toLocaleString("en-US")} overlap deduped`);
+    else if (summary.skippedDup) parts.push(`${summary.skippedDup.toLocaleString("en-US")} dup skipped`);
+    return `${summary.filename} (${summary.kind}): ${parts.join(", ")}`;
+  }
+
+  function setClientImportStatus(patch) {
+    APP.importStatus = Object.assign({
+      importing: false,
+      fileIndex: 1,
+      totalFiles: 1,
+      queuedFiles: 0,
+      filename: "",
+      message: "",
+      rowsDone: 0,
+      rowsTotal: 0,
+      percent: 0,
+      lastSummaries: [],
+      lastErrors: [],
+    }, APP.importStatus || {}, patch || {});
+    if (typeof renderHeaderAndStatus === "function") renderHeaderAndStatus();
+    if (typeof renderSyncModalState === "function") renderSyncModalState();
+  }
+
+  function nextPaintTick() {
+    return new Promise((resolve) => setTimeout(resolve, 16));
+  }
+
+  async function importFileUniversal(file, { fileIndex = 1, totalFiles = 1 } = {}) {
+    const filename = file.name || "upload.csv";
+    const isPdf = filename.toLowerCase().endsWith(".pdf") || file.type === "application/pdf";
+
+    if (APP.serverMode) {
+      setClientImportStatus({
+        importing: true,
+        fileIndex,
+        totalFiles,
+        filename,
+        message: `Uploading ${filename} to local server...`,
+        percent: 5,
+      });
+      // Non-blocking background import (?async=1 -> HTTP 202 Accepted) matching SnapTrade sync!
+      const resp = await fetch("/api/import?async=1", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-Filename": encodeURIComponent(filename),
+        },
+        body: file,
+      });
+      const res = await resp.json();
+      if (!resp.ok || !res.ok) {
+        setClientImportStatus({ importing: false, lastErrors: [res.error || `Failed to import ${filename}`] });
+        throw new Error(res.error || `Failed to import ${filename}`);
+      }
+      if (res.importStatus) APP.importStatus = res.importStatus;
+      if (res.vault) {
+        APP.vault = res.vault;
+        APP.serverRev = res.rev || APP.serverRev;
+        APP.watcher = res.watcher || APP.watcher;
+        notify("import");
+        return res.summary;
+      }
+      wasImporting = true;
+      if (typeof renderHeaderAndStatus === "function") renderHeaderAndStatus();
+      if (typeof renderSyncModalState === "function") renderSyncModalState();
+      scheduleFastPoll(250);
+      return { async: true, filename, importStatus: res.importStatus };
+    }
+
+    // Standalone file:// mode (staged progress updates yielding to paint loop)
+    if (isPdf) {
+      throw new Error(
+        `PDF Statement parsing requires pdftotext via the local server. Run "python3 serve_networth.py --open" and drop "${filename}" there (or enter the monthly totals manually in the Statements tab).`
+      );
+    }
+    const basePct = ((fileIndex - 1) / Math.max(1, totalFiles)) * 100;
+    const scalePct = (p) => Math.min(99, Math.round(basePct + (p / Math.max(1, totalFiles))));
+    setClientImportStatus({ importing: true, fileIndex, totalFiles, filename, message: `Reading ${filename}...`, percent: scalePct(15), lastErrors: [] });
+    await nextPaintTick();
+    const text = await file.text();
+
+    setClientImportStatus({ importing: true, fileIndex, totalFiles, filename, message: `Parsing ${filename}...`, percent: scalePct(55) });
+    await nextPaintTick();
+    const parsed = parseFidelityCsvClient(filename, text);
+
+    setClientImportStatus({ importing: true, fileIndex, totalFiles, filename, message: `Linking accounts & deduplicating ${filename}...`, percent: scalePct(85) });
+    await nextPaintTick();
+    const summary = mergeParsedIntoVaultClient(APP.vault, parsed);
+    const saved = saveLocalStorageVault(APP.vault);
+    if (!saved) {
+      summary.quotaWarning = true;
+      showToast("Large CSV loaded into session (>5 MB browser storage limit). Run serve_networth.py to persist to disk.", "info", 6500);
+    }
+    const done = fileIndex >= totalFiles;
+    setClientImportStatus({
+      importing: !done,
+      fileIndex,
+      totalFiles,
+      filename,
+      message: done ? formatImportSummaryLine(summary) : `Finished ${filename}`,
+      percent: done ? 100 : scalePct(99),
+      lastSummaries: [...(APP.importStatus?.lastSummaries || []), summary],
+      lastErrors: [],
+    });
+    notify("import");
+    return summary;
+  }
+
+  async function triggerWatcherScan(force = false) {
+    if (!APP.serverMode) return null;
+    const resp = await fetch("/api/watch/scan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force }),
+    });
+    const res = await resp.json();
+    if (res && res.ok) {
+      APP.vault = res.vault;
+      APP.serverRev = res.rev || APP.serverRev;
+      APP.watcher = res.watcher || APP.watcher;
+      notify("watcher-scan");
+      return res.scan;
+    }
+    throw new Error((res && res.error) || "Folder scan failed");
+  }
+
+  async function updateWatcherConfig(watchDownloads) {
+    if (!APP.serverMode) return null;
+    const resp = await fetch("/api/watch/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ watchDownloads: Boolean(watchDownloads) }),
+    });
+    const res = await resp.json();
+    if (res && res.ok) {
+      APP.vault = res.vault;
+      APP.serverRev = res.rev || APP.serverRev;
+      APP.watcher = res.watcher || APP.watcher;
+      notify("watcher-config");
+      return res.watcher;
+    }
+    throw new Error((res && res.error) || "Failed to update watcher config");
+  }
+
+  async function resetVaultAll() {
+    if (APP.serverMode) {
+      const resp = await fetch("/api/reset", { method: "POST" });
+      const res = await resp.json();
+      if (res && res.ok) {
+        APP.vault = res.vault;
+        APP.serverRev = res.rev || APP.serverRev;
+        APP.watcher = res.watcher || APP.watcher;
+      }
+    } else {
+      const savedSettings = Object.assign({}, APP.vault.settings);
+      APP.vault = createEmptyVault();
+      APP.vault.settings = savedSettings;
+      saveLocalStorageVault(APP.vault);
+    }
+    APP.scope = { kind: "all", value: "all", label: "All Accounts" };
+    notify("reset");
+  }
+
+  async function saveSnapTradeConfig(payload) {
+    const resp = await fetch("/api/snaptrade/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const res = await resp.json();
+    if (!resp.ok || !res.ok) throw new Error(res.error || "Failed to save SnapTrade config");
+    APP.snaptrade = res.snaptrade;
+    notify("snaptrade-config");
+    return res.snaptrade;
+  }
+
+  async function requestSnapTradeConnectUrl(broker = undefined) {
+    const body = broker !== undefined ? { broker } : {};
+    const resp = await fetch("/api/snaptrade/connect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const res = await resp.json();
+    if (!resp.ok || !res.ok) throw new Error(res.error || "Failed to generate SnapTrade OAuth link");
+    APP.snaptrade = res.snaptrade || APP.snaptrade;
+    return res.redirectURI;
+  }
+
+  async function syncSnapTradeNow() {
+    const resp = await fetch("/api/snaptrade/sync", { method: "POST" });
+    const res = await resp.json();
+    if (res && res.snaptrade) APP.snaptrade = res.snaptrade;
+    if (!resp.ok || !res.ok) throw new Error(res.error || "SnapTrade sync failed");
+    if (res.vault) {
+      APP.vault = res.vault;
+      APP.serverRev = res.rev || APP.serverRev;
+    }
+    notify("snaptrade-sync-start");
+    if (APP.snaptrade && APP.snaptrade.syncing) {
+      scheduleFastPoll();
+    }
+    return res;
+  }
+
+  async function disconnectSnapTrade() {
+    const resp = await fetch("/api/snaptrade/disconnect", { method: "POST" });
+    const res = await resp.json();
+    if (res && res.snaptrade) APP.snaptrade = res.snaptrade;
+    notify("snaptrade-disconnect");
+    return APP.snaptrade;
+  }
+
+  let fastPollTimer = null;
+  let wasSnapSyncing = false;
+  let wasImporting = false;
+  let pollInFlight = false;
+
+  async function pollServerOnce() {
+    if (!APP.serverMode || pollInFlight) return;
+    pollInFlight = true;
+    try {
+      const resp = await fetch(`/api/vault?since=${APP.serverRev}`);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const prevSyncing = wasSnapSyncing || Boolean(APP.snaptrade && APP.snaptrade.syncing);
+      const prevImporting = wasImporting || Boolean(APP.importStatus && APP.importStatus.importing);
+      APP.watcher = data.watcher || APP.watcher;
+      APP.snaptrade = data.snaptrade || APP.snaptrade;
+      APP.importStatus = data.importStatus || APP.importStatus;
+      const nowSyncing = Boolean(APP.snaptrade && APP.snaptrade.syncing);
+      const nowImporting = Boolean(APP.importStatus && APP.importStatus.importing);
+      wasSnapSyncing = nowSyncing;
+      wasImporting = nowImporting;
+
+      if (!data.unchanged && data.vault) {
+        APP.vault = data.vault;
+        APP.serverRev = data.rev;
+        notify("server-sync");
+        if (typeof renderSyncModalState === "function") renderSyncModalState();
+        if (prevImporting && !nowImporting) {
+          const ist = APP.importStatus || {};
+          const okLines = (ist.lastSummaries || []).map(formatImportSummaryLine);
+          const errLines = ist.lastErrors || [];
+          const combined = [...okLines, ...errLines].join(" | ");
+          if (typeof setImportFeedback === "function" && combined) {
+            setImportFeedback(combined, errLines.length && !okLines.length ? "err" : "ok");
+          }
+          if (okLines.length) showToast(okLines[0], "ok", 5200);
+          if (errLines.length) showToast(errLines[0], "err", 5600);
+        } else if (prevSyncing && !nowSyncing && APP.snaptrade && APP.snaptrade.lastSyncSummary) {
+          const s = APP.snaptrade.lastSyncSummary;
+          const instSuffix = (s.institutions && s.institutions.length) ? ` across ${s.institutions.join(", ")}` : "";
+          const msg = `Account sync complete: ${s.accountCount} account(s)${instSuffix}, ${s.positionCount} position(s), ${s.transactionCount} transaction(s)`;
+          showToast(msg, "ok", 5200);
+          if (typeof setSnapTradeFeedback === "function") setSnapTradeFeedback(msg, "ok");
+        } else if (!nowImporting) {
+          const latest = (data.vault.imports || [])[0];
+          if (latest) {
+            showToast(`Synced ${latest.filename} (+${(latest.rowsAdded || 0).toLocaleString("en-US")})`, "ok");
+          }
+        }
+      } else if (prevImporting && !nowImporting) {
+        const ist = APP.importStatus || {};
+        const errLines = ist.lastErrors || [];
+        const okLines = (ist.lastSummaries || []).map(formatImportSummaryLine);
+        if (errLines.length) {
+          showToast(`Import failed: ${errLines[0]}`, "err", 6000);
+          if (typeof setImportFeedback === "function") setImportFeedback(errLines.join(" | "), "err");
+        } else if (okLines.length) {
+          showToast(okLines[0], "ok", 5000);
+          if (typeof setImportFeedback === "function") setImportFeedback(okLines.join(" | "), "ok");
+        }
+        renderHeaderAndStatus();
+        if (typeof renderSyncModalState === "function") renderSyncModalState();
+      } else if (prevSyncing && !nowSyncing) {
+        if (APP.snaptrade && APP.snaptrade.lastSyncError) {
+          showToast(`Account sync failed: ${APP.snaptrade.lastSyncError}`, "err", 6000);
+          if (typeof setSnapTradeFeedback === "function") setSnapTradeFeedback(APP.snaptrade.lastSyncError, "err");
+        }
+        renderHeaderAndStatus();
+        if (typeof renderSyncModalState === "function") renderSyncModalState();
+      } else if (nowSyncing || nowImporting) {
+        // Live progress update without triggering heavy chart recompute
+        renderHeaderAndStatus();
+        if (typeof renderSyncModalState === "function") renderSyncModalState();
+      }
+
+      if (nowImporting) {
+        scheduleFastPoll(300);
+      } else if (nowSyncing) {
+        scheduleFastPoll(1000);
+      } else if (fastPollTimer) {
+        clearTimeout(fastPollTimer);
+        fastPollTimer = null;
+      }
+    } catch (_) {
+    } finally {
+      pollInFlight = false;
+    }
+  }
+
+  function scheduleFastPoll(delayMs = 1000) {
+    if (fastPollTimer) clearTimeout(fastPollTimer);
+    fastPollTimer = setTimeout(() => {
+      fastPollTimer = null;
+      pollServerOnce();
+    }, delayMs);
+  }
+
+  function startServerPoller() {
+    if (!APP.serverMode || pollTimer) return;
+    wasSnapSyncing = Boolean(APP.snaptrade && APP.snaptrade.syncing);
+    wasImporting = Boolean(APP.importStatus && APP.importStatus.importing);
+    if (wasImporting) scheduleFastPoll(300);
+    else if (wasSnapSyncing) scheduleFastPoll(1000);
+    pollTimer = setInterval(() => {
+      const busy = Boolean((APP.snaptrade && APP.snaptrade.syncing) || (APP.importStatus && APP.importStatus.importing));
+      if (document.hidden && !busy) return;
+      pollServerOnce();
+    }, 4500);
+  }

@@ -1,0 +1,963 @@
+#!/usr/bin/env python3
+"""Comprehensive stdlib unit & integration test suite for MyNetWorth."""
+
+from __future__ import annotations
+
+import base64
+import gzip
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+from urllib.parse import parse_qs, urlparse
+import urllib.request
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from py.builder import build_html  # noqa: E402
+from py.fidelity_parser import (  # noqa: E402
+    detect_file_kind,
+    merge_parsed_into_vault,
+    parse_activity_csv,
+    parse_balances_csv,
+    parse_fidelity_file,
+    parse_positions_csv,
+    parse_statement_text,
+)
+from py.server import create_server  # noqa: E402
+from py.snaptrade_client import (  # noqa: E402
+    compute_snaptrade_signature,
+    normalize_institution_name,
+    repair_snaptrade_vault_anomalies,
+)
+from py.state_schema import classify_account_type, classify_asset_class, empty_vault  # noqa: E402
+from py.watcher import FidelityFolderWatcher, is_candidate_file  # noqa: E402
+
+SAMPLE_POSITIONS_CSV = """\ufeffAccount Number,Account Name,Symbol,Description,Quantity,Last Price,Last Price Change,Current Value,Today's Gain/Loss Dollar,Today's Gain/Loss Percent,Total Gain/Loss Dollar,Total Gain/Loss Percent,Percent Of Account,Cost Basis Total,Average Cost Basis,Type
+Z12345678,Individual - TOD,VOO,VANGUARD S&P 500 ETF,100,$550.00,+$3.50,"$55,000.00",+$350.00,+0.64%,"$12,000.00",+27.91%,73.33%,"$43,000.00",$430.00,Cash
+Z12345678,Individual - TOD,SPAXX**,FIDELITY GOVERNMENT MONEY MARKET,,,--,"$15,000.00",--,--,--,--,20.00%,--,--,Cash
+Z12345678,Individual - TOD,Pending Activity,Pending Activity,,,--,"$5,000.00",--,--,--,--,6.67%,--,--,Cash
+234567890,Roth IRA,NVDA,NVIDIA CORP,200,$150.00,-$2.00,"$30,000.00",-$400.00,-1.32%,"$10,000.00",+50.00%,100.00%,"$20,000.00",$100.00,Cash
+
+"The data and information in this spreadsheet is provided to you solely for your use."
+"Date downloaded Dec-21-2026 4:15 p.m ET"
+"""
+
+SAMPLE_ACTIVITY_CSV = """
+
+Run Date,Account,Account Number,Action,Symbol,Description,Type,Quantity,Price ($),Commission ($),Fees ($),Accrued Interest ($),Amount ($),Cash Balance ($),Settlement Date
+01/15/2026,Individual - TOD,Z12345678,ELECTRONIC FUNDS TRANSFER RECEIVED,,,,0,0,0,0,0,5000.00,5000.00,01/15/2026
+01/16/2026,Individual - TOD,Z12345678,YOU BOUGHT FIDELITY GOVERNMENT MONEY MARKET (SPAXX) (Cash),SPAXX,FIDELITY GOVERNMENT MONEY MARKET,Cash,5000,1.00,0,0,0,-5000.00,0.00,01/16/2026
+02/03/2026,Individual - TOD,Z12345678,YOU BOUGHT NVIDIA CORP (NVDA) (Cash),NVDA,NVIDIA CORP,Cash,20,120.00,0,0,0,-2400.00,2600.00,02/04/2026
+02/03/2026,Individual - TOD,Z12345678,YOU BOUGHT NVIDIA CORP (NVDA) (Cash),NVDA,NVIDIA CORP,Cash,20,120.00,0,0,0,-2400.00,200.00,02/04/2026
+04/10/2026,Individual - TOD,Z12345678,YOU SOLD NVIDIA CORP (NVDA) (Cash),NVDA,NVIDIA CORP,Cash,-40,145.00,0,0.16,0,5799.84,5999.84,04/11/2026
+06/28/2026,Individual - TOD,Z12345678,DIVIDEND RECEIVED VANGUARD S&P 500 ETF (VOO),VOO,VANGUARD S&P 500 ETF,Cash,0,0,0,0,0,215.50,6215.34,06/28/2026
+06/30/2026,Roth IRA,234567890,CONTRIBUTION CURRENT YEAR,,,,0,0,0,0,0,7000.00,7000.00,06/30/2026
+07/12/2026,Individual - TOD,Z12345678,ELECTRONIC FUNDS TRANSFER PAID,,,,0,0,0,0,0,-1000.00,5215.34,07/12/2026
+
+"The data and information in this spreadsheet is provided solely for informational purposes."
+"""
+
+SAMPLE_STATEMENT_TEXT = """
+Fidelity Investments
+INVESTMENT REPORT
+November 1, 2026 - November 30, 2026
+
+Account Summary
+Account Name                 Account Number   Beginning Value   Additions   Subtractions   Change in Investment Value   Ending Value
+Individual - TOD             Z12-345678       $70,000.00        $2,000.00   ($500.00)      $3,500.00                    $75,000.00
+Roth IRA                     234-567890       $28,000.00        $500.00     $0.00          $1,500.00                    $30,000.00
+Total                                         $98,000.00        $2,500.00   ($500.00)      $5,000.00                    $105,000.00
+
+Income Summary
+Taxable Dividends            $182.40
+Taxable Interest             $64.10
+Net Realized Gain/Loss       $1,240.00
+"""
+
+
+class FidelityParserTests(unittest.TestCase):
+  def test_account_and_asset_classifiers(self) -> None:
+    self.assertEqual(classify_account_type("Roth IRA", "234"), ("Roth IRA", "tax_free"))
+    self.assertEqual(classify_account_type("Employer 401(k)", "884"), ("401(k)", "tax_deferred"))
+    self.assertEqual(classify_account_type("Health Savings Account", "241"), ("HSA", "hsa"))
+    self.assertEqual(classify_account_type("Cash Management", "Z99"), ("Cash Management", "cash"))
+    self.assertEqual(classify_account_type("Individual - TOD", "Z12"), ("Individual Brokerage", "taxable"))
+
+    self.assertEqual(classify_asset_class("SPAXX**", "FIDELITY GOVERNMENT MONEY MARKET"), "Cash & Core")
+    self.assertEqual(classify_asset_class("VOO", "VANGUARD S&P 500 ETF"), "US Index & ETFs")
+    self.assertEqual(classify_asset_class("FXNAX", "FIDELITY US BOND INDEX"), "Fixed Income")
+    self.assertEqual(classify_asset_class("VXUS", "VANGUARD TOTAL INTL"), "International Equity")
+    self.assertEqual(classify_asset_class("FBTC", "FIDELITY WISE ORIGIN BITCOIN"), "Crypto & Digital")
+    self.assertEqual(classify_asset_class("NVDA", "NVIDIA CORP"), "US Equities")
+
+  def test_positions_csv_parsing_and_core_cash(self) -> None:
+    self.assertEqual(detect_file_kind("Portfolio_Positions_Dec-21-2026.csv", SAMPLE_POSITIONS_CSV.encode("utf-8")), "positions_csv")
+    parsed = parse_positions_csv(SAMPLE_POSITIONS_CSV, "Portfolio_Positions_Dec-21-2026.csv")
+    self.assertEqual(parsed["asOf"], "2026-12-21")
+    self.assertEqual(len(parsed["accounts"]), 2)
+    self.assertEqual(len(parsed["positions"]), 4)
+    self.assertAlmostEqual(parsed["accounts"]["Z12345678"]["currentValue"], 75000.00)
+    self.assertAlmostEqual(parsed["accounts"]["Z12345678"]["cashValue"], 20000.00)  # SPAXX + Pending
+    self.assertAlmostEqual(parsed["accounts"]["Z12345678"]["investedValue"], 55000.00)
+    self.assertAlmostEqual(parsed["accounts"]["234567890"]["currentValue"], 30000.00)
+    spaxx = next(p for p in parsed["positions"] if p["symbol"] == "SPAXX")
+    self.assertTrue(spaxx["isCoreCash"])
+    self.assertEqual(spaxx["assetClass"], "Cash & Core")
+
+  def test_activity_csv_dedup_and_identical_same_day_fills(self) -> None:
+    parsed = parse_activity_csv(SAMPLE_ACTIVITY_CSV, "Accounts_History.csv")
+    self.assertEqual(len(parsed["transactions"]), 8)
+    # Two identical same-day NVDA fills must have distinct IDs!
+    nvda_buys = [t for t in parsed["transactions"] if t["symbol"] == "NVDA" and t["category"] == "trade_buy"]
+    self.assertEqual(len(nvda_buys), 2)
+    self.assertNotEqual(nvda_buys[0]["id"], nvda_buys[1]["id"])
+    # SPAXX auto-sweep tagged isSweep=True
+    sweeps = [t for t in parsed["transactions"] if t["isSweep"]]
+    self.assertEqual(len(sweeps), 1)
+    self.assertEqual(sweeps[0]["category"], "sweep_buy")
+
+    # Re-importing the exact same CSV into vault must deduplicate 100% cleanly!
+    vault = empty_vault()
+    r1 = merge_parsed_into_vault(vault, parsed)
+    self.assertEqual(r1["added"], 8)
+    self.assertEqual(r1["skippedDup"], 0)
+
+    r2 = merge_parsed_into_vault(vault, parsed)
+    self.assertEqual(r2["added"], 0)
+    self.assertEqual(r2["skippedDup"], 8)
+    self.assertEqual(len(vault["transactions"]), 8)
+
+  def test_balances_csv(self) -> None:
+    raw = "Date,Account Number,Account Name,Ending Balance\n2026-10-31,Z12345678,Individual - TOD,$70000.00\n2026-11-30,Z12345678,Individual - TOD,$75000.00\n"
+    self.assertEqual(detect_file_kind("Account_Balances.csv", raw.encode()), "balances_csv")
+    parsed = parse_balances_csv(raw, "Account_Balances.csv")
+    self.assertEqual(len(parsed["balanceHistory"]), 2)
+    self.assertEqual(parsed["balanceHistory"][1]["balance"], 75000.0)
+
+  def test_statement_text_parser(self) -> None:
+    parsed = parse_statement_text(SAMPLE_STATEMENT_TEXT, filename="Statement11302026.pdf", page_count=12)
+    st = parsed["statement"]
+    self.assertEqual(st["periodStart"], "2026-11-01")
+    self.assertEqual(st["periodEnd"], "2026-11-30")
+    self.assertEqual(len(st["accounts"]), 2)
+    self.assertAlmostEqual(st["beginningValue"], 98000.00)
+    self.assertAlmostEqual(st["endingValue"], 105000.00)
+    self.assertAlmostEqual(st["additions"], 2500.00)
+    self.assertAlmostEqual(st["withdrawals"], -500.00)
+    self.assertAlmostEqual(st["dividends"], 182.40)
+    self.assertAlmostEqual(st["interest"], 64.10)
+    self.assertEqual(len(parsed["balanceHistory"]), 2)
+
+    # Linking test: Fidelity Statement PDF account numbers (Z12-345678 / 234-567890)
+    # must merge directly onto existing SnapTrade Fidelity accounts by Last-4 without duplicates!
+    vault = empty_vault()
+    vault["accounts"] = {
+        "ST_FID_IND": {"id": "ST_FID_IND", "snapTradeId": "u1", "maskedNumber": "****5678", "name": "INDIVIDUAL TRADING", "type": "Individual Brokerage", "taxBucket": "taxable", "institution": "Fidelity", "currentValue": 80000.0, "asOf": "2026-12-21"},
+        "ST_FID_ROTH": {"id": "ST_FID_ROTH", "snapTradeId": "u2", "maskedNumber": "****7890", "name": "ROTH IRA", "type": "Roth IRA", "taxBucket": "tax_free", "institution": "Fidelity", "currentValue": 32000.0, "asOf": "2026-12-21"},
+    }
+    summary = merge_parsed_into_vault(vault, parsed)
+    self.assertEqual(summary["accountsLinked"], 2)
+    self.assertEqual(len(vault["accounts"]), 2)  # Zero duplicates created!
+    bh_aids = {pt["accountId"] for pt in vault["balanceHistory"]}
+    self.assertEqual(bh_aids, {"ST_FID_IND", "ST_FID_ROTH"})
+    stmt_aids = {sa["accountId"] for sa in vault["statements"][0]["accounts"]}
+    self.assertEqual(stmt_aids, {"ST_FID_IND", "ST_FID_ROTH"})
+
+  def test_demo_data_auto_replaced_on_first_real_import(self) -> None:
+    vault = empty_vault()
+    vault["isDemo"] = True
+    vault["accounts"]["DEMO"] = {"id": "DEMO", "name": "Demo Account"}
+    parsed = parse_fidelity_file("Portfolio_Positions_Dec-21-2026.csv", SAMPLE_POSITIONS_CSV.encode("utf-8"))
+    summary = merge_parsed_into_vault(vault, parsed)
+    self.assertTrue(summary["clearedDemo"])
+    self.assertFalse(vault["isDemo"])
+    self.assertNotIn("DEMO", vault["accounts"])
+    self.assertIn("Z12345678", vault["accounts"])
+
+  def test_empower_transactions_csv_and_dedup(self) -> None:
+    emp_csv = (
+        "Date,Account,Description,Category,Tags,Amount\n"
+        "2018-01-15,Chase Checking,Direct Deposit Employer,Paychecks/Salary,,4500.00\n"
+        "2018-02-01,Chase Sapphire Reserve,Whole Foods Market,Groceries,food,-142.35\n"
+        "2019-06-28,Fidelity Individual - TOD,Vanguard S&P 500 (VOO) Div,Dividends,,312.40\n"
+        "2020-03-15,Fidelity Roth IRA,Buy VOO (VOO),Securities Trades,,-2000.00\n"
+        "2023-07-01,Ally High Yield Savings,Monthly Interest,Interest,,85.10\n"
+        "2026-11-10,Chase Sapphire Reserve,Payment Thank You,Credit Card Payments,,1500.00\n"
+    )
+    self.assertEqual(detect_file_kind("Empower_Transactions_2018-2026.csv", emp_csv.encode("utf-8")), "empower_transactions_csv")
+    parsed = parse_fidelity_file("Empower_Transactions_2018-2026.csv", emp_csv.encode("utf-8"))
+    self.assertEqual(parsed["kind"], "empower_transactions_csv")
+    self.assertEqual(len(parsed["transactions"]), 6)
+    self.assertEqual(len(parsed["accounts"]), 5)
+    cats = {t["description"]: t["category"] for t in parsed["transactions"]}
+    self.assertEqual(cats["Direct Deposit Employer"], "contribution")
+    self.assertEqual(cats["Whole Foods Market"], "withdrawal")
+    self.assertEqual(cats["Vanguard S&P 500 (VOO) Div"], "dividend")
+    self.assertEqual(cats["Monthly Interest"], "interest")
+    self.assertEqual(cats["Payment Thank You"], "transfer_in")
+
+    # Credit card classified under liability bucket, savings under cash
+    buckets = {a["name"]: a["taxBucket"] for a in parsed["accounts"].values()}
+    self.assertEqual(buckets["Chase Sapphire Reserve"], "liability")
+    self.assertEqual(buckets["Ally High Yield Savings"], "cash")
+    self.assertEqual(buckets["Fidelity Roth IRA"], "tax_free")
+
+    # Deduplication on re-import
+    vault = empty_vault()
+    r1 = merge_parsed_into_vault(vault, parsed)
+    self.assertEqual(r1["added"], 6)
+    r2 = merge_parsed_into_vault(vault, parsed)
+    self.assertEqual(r2["added"], 0)
+    self.assertEqual(r2["skippedDup"], 6)
+
+  def test_empower_wide_networth_csv_2018_to_2026_with_liabilities(self) -> None:
+    wide_csv = (
+        "Date,Cash,Investments,Credit,Mortgage,Assets,Liabilities,Net Worth\n"
+        "2018-01-31,$15000,$120000,$2500,$300000,$135000,$302500,-$167500\n"
+        "2022-06-30,$32000,$410000,$3000,$265000,$442000,$268000,$174000\n"
+        "2026-12-21,$55000,$980000,$4000,$220000,$1035000,$224000,$811000\n"
+    )
+    self.assertEqual(detect_file_kind("Empower_NetWorth_2018_2026.csv", wide_csv.encode("utf-8")), "empower_balances_wide_csv")
+    parsed = parse_fidelity_file("Empower_NetWorth_2018_2026.csv", wide_csv.encode("utf-8"))
+    self.assertEqual(parsed["kind"], "empower_balances_wide_csv")
+    # Summary columns (Assets, Liabilities, Net Worth) must be skipped so nothing is double-counted!
+    self.assertEqual(len(parsed["accounts"]), 4)
+    # Positive Credit/Mortgage must be auto-negated so sum matches Net Worth ($811,000)!
+    total_latest = sum(a["currentValue"] for a in parsed["accounts"].values())
+    self.assertAlmostEqual(total_latest, 811000.00)
+    self.assertLess(parsed["accounts"]["MORTGAGE"]["currentValue"], 0)
+    self.assertLess(parsed["accounts"]["CREDIT"]["currentValue"], 0)
+    self.assertEqual(len(parsed["balanceHistory"]), 12)
+
+  def test_empower_collision_free_ids_classifiers_and_sweeps(self) -> None:
+    # Regression tests covering every real-world Empower Personal Dashboard edge case (anonymized):
+    # - 6 CDs + 2 HSAs with identical >28-char prefixes must NOT collide
+    # - Citi Savings must classify as cash (not Credit Card liability!)
+    # - Long hex SnapTrade ID containing "457" must NOT misclassify as 401(k)
+    # - Core cash sweeps in Securities Trades / Transfers / negative Deposits -> isSweep=True
+    # - 401(k) ExchangeIn/ExchangeOut -> transfer (not contribution/withdrawal)
+    # - Savings auto-transfer -> transfer_out; miscategorized You Sold under Transfers -> trade_sell
+    self.assertEqual(classify_account_type("Citi Accelerate Savings - Ending in 7164"), ("Cash & Banking", "cash"))
+    self.assertEqual(classify_account_type("Citi Double Cash Card - 5149"), ("Credit Card", "liability"))
+    self.assertEqual(classify_account_type("Alex Saving"), ("Cash & Banking", "cash"))
+    self.assertEqual(classify_account_type("Alex Stock"), ("Individual Brokerage", "taxable"))
+    self.assertEqual(classify_account_type("Trading (Sample Owner) ( - Ending in 6607"), ("Individual Brokerage", "taxable"))
+    self.assertEqual(classify_account_type("Vftc Tr Employer Llc Fbo Sample - Ending in 3037"), ("401(k)", "tax_deferred"))
+    # Opaque 64-char hex account number containing "457" must never trigger 457(b) rule
+    hex_with_457 = "52CE43B7BB2E07C8C07F2DA3870BF0982DF8D9A0D54C7B01A37D5C34576C49D1"
+    self.assertEqual(classify_account_type("XXXXXXX7164", hex_with_457), ("Account", "other"))
+
+    emp_csv = "\n".join([
+        "Date,Account,Description,Category,Tags,Amount",
+        "2026-01-02,Certificate Of Deposit - Ending in 1001,Interest Payment,Interest,,12.50",
+        "2026-01-02,Certificate Of Deposit - Ending in 1002,Interest Payment,Interest,,12.50",
+        "2026-01-02,Certificate Of Deposit - Ending in 1003,Interest Payment,Interest,,12.50",
+        "2026-01-02,Certificate Of Deposit - Ending in 1004,Interest Payment,Interest,,12.50",
+        "2026-01-02,Certificate Of Deposit - Ending in 1005,Interest Payment,Interest,,12.50",
+        "2026-01-02,Certificate Of Deposit - Ending in 1006,Interest Payment,Interest,,12.50",
+        "2026-01-03,Health Savings Account (hsa) - Ending in 1606,Fdic Insured Deposit At Citibank Hsa Not Covered By Sipc - Purchase Into Core Account,Deposits,,-150.00",
+        "2026-01-03,Health Savings Account (hsa) - Ending in  Plan,Interest Earned Fdic Insured Deposit,Investment Income,,3.25",
+        "2026-01-04,Citi Accelerate Savings - Ending in 7164,Monthly Interest,Interest,,44.00",
+        "2026-01-05,Alex IRA,Fidelity Government Money Market - Redemption From Core Account,Securities Trades,,250.00",
+        "2026-01-05,Alex IRA,Fidelity Government Money Market - Purchase Into Core Account,Transfers,,-250.00",
+        "2026-01-06,Alex IRA,Sample Etf - You Sold Ex-div Date 01/10/26,Transfers,,1200.00",
+        "2026-01-07,Vftc Tr Employer Llc Fbo Sample - Ending in 3037,Pimco Stable Inc - Exchangein,Other Income,,5000.00",
+        "2026-01-07,Vftc Tr Employer Llc Fbo Sample - Ending in 3037,Small Cap Index - Exchangeout,Other Expenses,,-5000.00",
+        "2026-01-08,Alex BOA Checking - 5753,Automatic Transfer To Sav 0251,Savings,,-400.00",
+    ]) + "\n"
+
+    parsed = parse_fidelity_file("2018-01-01 thru 2026-12-21 transactions.csv", emp_csv.encode("utf-8"))
+    # All 12 distinct accounts preserved with ZERO ID collisions and ZERO corrupted masks!
+    self.assertEqual(len(parsed["accounts"]), 12)
+    for a in parsed["accounts"].values():
+      self.assertNotIn("_IN_", a["maskedNumber"])
+      self.assertNotIn("NDIN", a["maskedNumber"])
+
+    by_desc = {t["description"]: t for t in parsed["transactions"]}
+    # Sweeps tagged isSweep=True across Deposits, Securities Trades, and Transfers
+    self.assertTrue(by_desc["Fdic Insured Deposit At Citibank Hsa Not Covered By Sipc - Purchase Into Core Account"]["isSweep"])
+    self.assertEqual(by_desc["Fdic Insured Deposit At Citibank Hsa Not Covered By Sipc - Purchase Into Core Account"]["category"], "sweep_buy")
+    self.assertTrue(by_desc["Fidelity Government Money Market - Redemption From Core Account"]["isSweep"])
+    self.assertTrue(by_desc["Fidelity Government Money Market - Purchase Into Core Account"]["isSweep"])
+    # FDIC interest stays interest (isSweep=False!)
+    self.assertFalse(by_desc["Interest Earned Fdic Insured Deposit"]["isSweep"])
+    self.assertEqual(by_desc["Interest Earned Fdic Insured Deposit"]["category"], "interest")
+    # Miscategorized You Sold under Transfers becomes trade_sell
+    self.assertEqual(by_desc["Sample Etf - You Sold Ex-div Date 01/10/26"]["category"], "trade_sell")
+    # 401k ExchangeIn / ExchangeOut become transfers (not cash flow contrib/withdrawal!)
+    self.assertEqual(by_desc["Pimco Stable Inc - Exchangein"]["category"], "transfer_in")
+    self.assertEqual(by_desc["Small Cap Index - Exchangeout"]["category"], "transfer_out")
+    # Savings automatic transfer becomes transfer_out
+    self.assertEqual(by_desc["Automatic Transfer To Sav 0251"]["category"], "transfer_out")
+
+  def test_empower_3tier_account_linking_and_cross_source_dedup(self) -> None:
+    # Pre-populate vault with 3 SnapTrade accounts:
+    # 1) Masked Citi savings (last-4 7164, wrongly typed 401(k) by legacy bug) -> Tier 1 Last-4 match
+    # 2) Fidelity "ALEX IRA" (exact name match) -> Tier 2 Name match
+    # 3) Fidelity "SPOUSE IRA" (aliased in Empower as "Sam IRA", 6 overlapping txs) -> Tier 3 Tx Fingerprint match
+    vault = empty_vault()
+    vault["accounts"] = {
+        "ST_CITI_HEX_7164": {
+            "id": "ST_CITI_HEX_7164", "snapTradeId": "uuid-citi", "number": "HEX7164",
+            "maskedNumber": "****7164", "name": "XXXXXXX7164", "type": "401(k)",
+            "taxBucket": "tax_deferred", "institution": "Citi", "currentValue": 12000.0, "asOf": "2026-12-21",
+        },
+        "FID_IRA_1": {
+            "id": "FID_IRA_1", "snapTradeId": "uuid-ira1", "number": "11400001",
+            "maskedNumber": "****0001", "name": "ALEX IRA", "type": "Traditional IRA",
+            "taxBucket": "tax_deferred", "institution": "Fidelity", "currentValue": 85000.0, "asOf": "2026-12-21",
+        },
+        "FID_IRA_2": {
+            "id": "FID_IRA_2", "snapTradeId": "uuid-ira2", "number": "15500002",
+            "maskedNumber": "****0002", "name": "SPOUSE IRA", "type": "Traditional IRA",
+            "taxBucket": "tax_deferred", "institution": "Fidelity", "currentValue": 64000.0, "asOf": "2026-12-21",
+        },
+    }
+    vault["transactions"] = [
+        {"id": "st_c1", "date": "2026-06-30", "accountId": "ST_CITI_HEX_7164", "accountName": "XXXXXXX7164", "action": "INTEREST", "category": "interest", "amount": 42.10},
+        {"id": "st_i1", "date": "2026-05-15", "accountId": "FID_IRA_1", "accountName": "ALEX IRA", "action": "DIVIDEND", "category": "dividend", "symbol": "VOO", "amount": 310.25},
+        {"id": "st_s1", "date": "2026-01-10", "accountId": "FID_IRA_2", "accountName": "SPOUSE IRA", "action": "BUY", "category": "trade_buy", "symbol": "VTI", "amount": -1111.11},
+        {"id": "st_s2", "date": "2026-02-10", "accountId": "FID_IRA_2", "accountName": "SPOUSE IRA", "action": "BUY", "category": "trade_buy", "symbol": "VTI", "amount": -1222.22},
+        {"id": "st_s3", "date": "2026-03-10", "accountId": "FID_IRA_2", "accountName": "SPOUSE IRA", "action": "BUY", "category": "trade_buy", "symbol": "VTI", "amount": -1333.33},
+        {"id": "st_s4", "date": "2026-04-10", "accountId": "FID_IRA_2", "accountName": "SPOUSE IRA", "action": "BUY", "category": "trade_buy", "symbol": "VTI", "amount": -1444.44},
+        {"id": "st_s5", "date": "2026-05-10", "accountId": "FID_IRA_2", "accountName": "SPOUSE IRA", "action": "SELL", "category": "trade_sell", "symbol": "VTI", "amount": 2555.55},
+        {"id": "st_s6", "date": "2026-06-10", "accountId": "FID_IRA_2", "accountName": "SPOUSE IRA", "action": "DIVIDEND", "category": "dividend", "symbol": "VTI", "amount": 98.76},
+    ]
+
+    emp_csv = "\n".join([
+        "Date,Account,Description,Category,Tags,Amount",
+        # Pre-SnapTrade historical rows (2020) -> MUST be added onto linked accounts!
+        "2020-03-01,Citi Accelerate Savings - Ending in 7164,Interest Payment,Interest,,18.50",
+        "2020-04-01,Alex IRA,Old Dividend,Investment Income,,150.00",
+        "2020-05-01,Sam IRA,Old Contribution,Retirement Contributions,,6000.00",
+        # Overlapping 2026 rows -> MUST deduplicate against SnapTrade (and enrich empowerCategory)!
+        "2026-06-30,Citi Accelerate Savings - Ending in 7164,Interest Payment,Interest,,42.10",
+        "2026-05-15,Alex IRA,VOO Dividend,Investment Income,,310.25",
+        "2026-01-10,Sam IRA,Buy VTI,Securities Trades,,-1111.11",
+        "2026-02-10,Sam IRA,Buy VTI,Securities Trades,,-1222.22",
+        "2026-03-10,Sam IRA,Buy VTI,Securities Trades,,-1333.33",
+        "2026-04-10,Sam IRA,Buy VTI,Securities Trades,,-1444.44",
+        "2026-05-10,Sam IRA,Sell VTI,Securities Trades,,2555.55",
+        "2026-06-10,Sam IRA,VTI Div,Investment Income,,98.76",
+        # Standalone external Empower-only account
+        "2022-07-04,Discover It Card - Ending in 9984,Coffee Shop,Restaurants,,-7.50",
+    ]) + "\n"
+
+    parsed = parse_fidelity_file("2018-01-01 thru 2026-12-21 transactions.csv", emp_csv.encode("utf-8"))
+    summary = merge_parsed_into_vault(vault, parsed)
+
+    # All 3 SnapTrade accounts linked + 1 external Discover account = 4 total (NOT 7!)
+    self.assertEqual(summary["accountsLinked"], 3)
+    self.assertEqual(summary["crossSourceDedup"], 8)
+    self.assertEqual(summary["added"], 4)  # 3 historical rows + 1 Discover row
+    self.assertEqual(len(vault["accounts"]), 4)
+    self.assertEqual(len(vault["transactions"]), 12)  # 8 SnapTrade + 4 non-overlapping Empower
+
+    # Masked Citi name enriched + misclassified 401(k) repaired to Cash & Banking / cash!
+    citi = vault["accounts"]["ST_CITI_HEX_7164"]
+    self.assertEqual(citi["name"], "Citi Accelerate Savings - Ending in 7164")
+    self.assertEqual(citi["taxBucket"], "cash")
+    self.assertEqual(citi["type"], "Cash & Banking")
+
+    # Matched SnapTrade tx enriched with empowerCategory!
+    st_i1 = next(t for t in vault["transactions"] if t["id"] == "st_i1")
+    self.assertEqual(st_i1.get("empowerCategory"), "Investment Income")
+
+    # Historical Sam IRA row attached directly to FID_IRA_2!
+    hist_spouse = [t for t in vault["transactions"] if t["date"] == "2020-05-01"]
+    self.assertEqual(len(hist_spouse), 1)
+    self.assertEqual(hist_spouse[0]["accountId"], "FID_IRA_2")
+    self.assertEqual(hist_spouse[0]["accountName"], "SPOUSE IRA")
+
+    # Re-importing the exact same CSV is 100% idempotent
+    s2 = merge_parsed_into_vault(vault, parsed)
+    self.assertEqual(s2["added"], 0)
+    self.assertEqual(s2["skippedDup"], 12)
+
+
+class WatcherBuilderServerTests(unittest.TestCase):
+  def test_downloads_filename_filter_and_watcher_auto_ingest(self) -> None:
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      imp_dir = tmp / "imports"
+      arch_dir = tmp / "archive"
+      imp_dir.mkdir()
+      arch_dir.mkdir()
+
+      # Strict ~/Downloads filter should accept Fidelity & native Empower files and ignore random CSV/PDFs
+      f_ok = tmp / "Portfolio_Positions_Dec-21-2026.csv"
+      f_ok.write_text(SAMPLE_POSITIONS_CSV, encoding="utf-8")
+      f_emp = tmp / "2018-01-01 thru 2026-12-21 transactions.csv"
+      f_emp.write_text("Date,Account,Description,Category,Tags,Amount\n2026-01-01,Cash,Pay,Deposits,,100\n", encoding="utf-8")
+      f_skip = tmp / "random_grocery_list.csv"
+      f_skip.write_text("a,b\n1,2\n", encoding="utf-8")
+      self.assertTrue(is_candidate_file(f_ok, strict_downloads_filter=True))
+      self.assertTrue(is_candidate_file(f_emp, strict_downloads_filter=True))
+      self.assertFalse(is_candidate_file(f_skip, strict_downloads_filter=True))
+
+      # Drop real files into imports/ and run scan_now
+      (imp_dir / "Portfolio_Positions_Dec-21-2026.csv").write_text(SAMPLE_POSITIONS_CSV, encoding="utf-8")
+      (imp_dir / "Accounts_History.csv").write_text(SAMPLE_ACTIVITY_CSV, encoding="utf-8")
+
+      vault = empty_vault()
+      watcher = FidelityFolderWatcher(
+          imports_dir=imp_dir,
+          archive_dir=arch_dir,
+          on_parsed=lambda parsed: merge_parsed_into_vault(vault, parsed),
+      )
+      res1 = watcher.scan_now()
+      self.assertEqual(len(res1["ingested"]), 2)
+      self.assertEqual(len(res1["errors"]), 0)
+      self.assertEqual(len(vault["positions"]), 4)
+      self.assertEqual(len(vault["transactions"]), 8)
+
+      # Second scan with unchanged files should ingest 0
+      res2 = watcher.scan_now()
+      self.assertEqual(len(res2["ingested"]), 0)
+
+  def test_builder_outputs_clean_standalone_html(self) -> None:
+    with tempfile.TemporaryDirectory() as td:
+      out = Path(td) / "networth_dashboard.html"
+      build_html(out)
+      html = out.read_text(encoding="utf-8")
+      self.assertIn("<title>MyNetWorth", html)
+      self.assertIn("nw-canvas-base", html)
+      self.assertIn("flow-canvas-base", html)
+      self.assertIn("<!--__SERVER_STATE__-->", html)
+      self.assertNotIn("__CSS_BUNDLE__", html)
+      self.assertNotIn("__JS_BUNDLE__", html)
+      self.assertNotIn("__SCHEMA_JSON__", html)
+
+  def test_http_server_endpoints_and_security(self) -> None:
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      html_path = tmp / "networth_dashboard.html"
+      build_html(html_path)
+      srv = create_server(
+          host="127.0.0.1",
+          port=0,
+          html_path=html_path,
+          vault_path=tmp / "vault.json",
+          imports_dir=tmp / "imports",
+          archive_dir=tmp / "archive",
+      )
+      port = srv.server_address[1]
+      t = threading.Thread(target=srv.serve_forever, daemon=True)
+      t.start()
+      base = f"http://127.0.0.1:{port}"
+      try:
+        # 1. GET / hydrates server boot payload & supports gzip compression
+        req_gz = urllib.request.Request(f"{base}/", headers={"Accept-Encoding": "gzip"})
+        with urllib.request.urlopen(req_gz) as resp:
+          self.assertEqual(resp.status, 200)
+          self.assertEqual(resp.headers.get("Content-Encoding"), "gzip")
+          page = gzip.decompress(resp.read()).decode("utf-8")
+          self.assertIn("nw-server-boot", page)
+
+        # 2. POST /api/import supports both JSON base64 and raw binary octet-stream + X-Filename
+        raw_req = urllib.request.Request(
+            f"{base}/api/import",
+            data=SAMPLE_POSITIONS_CSV.encode("utf-8"),
+            headers={"Content-Type": "application/octet-stream", "X-Filename": "Portfolio_Positions_Dec-21-2026.csv"},
+            method="POST",
+        )
+        with urllib.request.urlopen(raw_req) as resp:
+          res = json.loads(resp.read().decode("utf-8"))
+          self.assertTrue(res["ok"])
+          self.assertEqual(res["summary"]["kind"], "positions_csv")
+          self.assertEqual(res["summary"]["added"], 4)
+
+        # 2b. Non-blocking async background import (?async=1 -> HTTP 202 + live progress status!)
+        emp_rows = ["Date,Account,Description,Category,Tags,Amount"] + [
+            f"2026-01-{(i % 28) + 1:02d},Alex Checking,Coffee {i},Restaurants,,-{5 + (i % 9)}.50"
+            for i in range(1800)
+        ]
+        async_req = urllib.request.Request(
+            f"{base}/api/import?async=1",
+            data=("\n".join(emp_rows) + "\n").encode("utf-8"),
+            headers={"Content-Type": "application/octet-stream", "X-Filename": "Empower_Async_Test.csv"},
+            method="POST",
+        )
+        with urllib.request.urlopen(async_req, timeout=3) as resp:
+          self.assertEqual(resp.status, 202)
+          ares = json.loads(resp.read().decode("utf-8"))
+          self.assertTrue(ares["ok"])
+          self.assertTrue(ares["importing"])
+          self.assertIn("importStatus", ares)
+
+        # Poll /api/import/status until background import finishes
+        deadline = time.monotonic() + 8.0
+        final_ist = None
+        while time.monotonic() < deadline:
+          with urllib.request.urlopen(f"{base}/api/import/status", timeout=2) as r:
+            final_ist = json.loads(r.read().decode("utf-8"))
+            if not final_ist["importing"]:
+              break
+          time.sleep(0.05)
+        self.assertIsNotNone(final_ist)
+        self.assertFalse(final_ist["importing"])
+        self.assertEqual(final_ist["percent"], 100)
+        self.assertEqual(len(final_ist["lastSummaries"]), 1)
+        self.assertEqual(final_ist["lastSummaries"][0]["added"], 1800)
+
+        # 2b. Settings-only POST /api/vault returns compact ack without echoing full vault blob
+        set_req = urllib.request.Request(
+            f"{base}/api/vault",
+            data=json.dumps({"settingsOnly": True, "settings": {"defaultTimeframe": "1Y"}}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(set_req, timeout=3) as resp:
+          sres = json.loads(resp.read().decode("utf-8"))
+          self.assertTrue(sres["ok"])
+          self.assertNotIn("vault", sres)
+        with urllib.request.urlopen(f"{base}/api/vault", timeout=3) as resp:
+          vcheck = json.loads(resp.read().decode("utf-8"))
+          self.assertEqual(vcheck["vault"]["settings"]["defaultTimeframe"], "1Y")
+
+        # 3. Cross-origin POST is rejected (403)
+        bad_req = urllib.request.Request(
+            f"{base}/api/reset",
+            data=b"{}",
+            headers={"Content-Type": "application/json", "Origin": "https://evil.example.com"},
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+          urllib.request.urlopen(bad_req)
+        self.assertEqual(ctx.exception.code, 403)
+
+        # 4. Path traversal on /api/statements/ is rejected (400)
+        with self.assertRaises(urllib.error.HTTPError) as ctx2:
+          urllib.request.urlopen(f"{base}/api/statements/..%2Fvault.json")
+        self.assertEqual(ctx2.exception.code, 400)
+      finally:
+        srv.shutdown()
+        srv.server_close()
+
+  def test_snaptrade_hmac_oauth_sync_and_secret_redaction(self) -> None:
+    test_consumer_key = "test_secret_consumer_key_99"
+    verified_requests: list[str] = []
+
+    class MockSnapTradeHandler(BaseHTTPRequestHandler):
+      def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        pass
+
+      def _check_sig_and_read(self):
+        parsed = urlparse(self.path)
+        clen = int(self.headers.get("Content-Length") or "0")
+        raw_body = self.rfile.read(clen) if clen > 0 else b""
+        body = json.loads(raw_body.decode("utf-8")) if raw_body else None
+        expected = compute_snaptrade_signature(test_consumer_key, parsed.path, parsed.query, body)
+        got = self.headers.get("Signature") or ""
+        if got != expected:
+          self.send_response(401)
+          self.end_headers()
+          self.wfile.write(b'{"detail":"Invalid signature"}')
+          return None
+        verified_requests.append(f"{self.command} {parsed.path}")
+        return (parsed, parse_qs(parsed.query), body)
+
+      def _reply(self, obj: object, code: int = 200) -> None:
+        raw = json.dumps(obj).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+      def do_POST(self) -> None:  # noqa: N802
+        res = self._check_sig_and_read()
+        if not res:
+          return
+        parsed, qs, body = res
+        if parsed.path == "/snapTrade/registerUser":
+          # Simulate real SnapTrade Personal key rejection!
+          self._reply({
+              "detail": "Personal SnapTrade keys are provisioned with their user automatically at signup. Use the OAuth bearer flow to access the API; registerUser is not available for personal keys."
+          }, code=400)
+        elif parsed.path == "/snapTrade/login":
+          # Personal API Key omits userId/userSecret!
+          assert "userId" not in qs and "userSecret" not in qs
+          assert body.get("broker") == "FIDELITY"
+          self._reply({"redirectURI": "https://connection.snaptrade.com/?authToken=mock_ok"})
+        else:
+          self.send_response(404)
+          self.end_headers()
+
+      def do_GET(self) -> None:  # noqa: N802
+        res = self._check_sig_and_read()
+        if not res:
+          return
+        parsed, qs, _ = res
+        assert "userId" not in qs and "userSecret" not in qs
+        # Explicitly reject deprecated v1 endpoints just like live SnapTrade Personal accounts!
+        if parsed.path in ("/accounts",) or parsed.path.endswith(("/holdings", "/balances", "/activities", "/orders")):
+          self._reply({"detail": "This endpoint is no longer available for your account."}, code=403)
+          return
+
+        if parsed.path == "/authorizations":
+          self._reply([
+              {"id": "conn-1", "brokerage": {"name": "Fidelity", "display_name": "Fidelity"}},
+              {"id": "conn-2", "brokerage": {"name": "Schwab", "display_name": "Schwab"}},
+          ])
+        elif parsed.path == "/accounts/all":
+          self._reply({
+              "results": [
+                  {"kind": "investment", "id": "acct-uuid-1", "connection_id": "conn-1", "display_name": "Individual - TOD", "institution_account_id": "Z12345678", "masked_account_number": "•••5678", "raw_type": "INDIVIDUAL", "status": "open", "net_value": {"amount": "59500.00", "currency": "USD"}},
+                  {"kind": "investment", "id": "acct-uuid-2", "connection_id": "conn-2", "display_name": "Roth IRA", "institution_account_id": "234567890", "masked_account_number": "•••7890", "raw_type": "ROTH_IRA", "status": "open", "net_value": {"amount": "31000.00", "currency": "USD"}},
+              ]
+          })
+        elif parsed.path == "/accounts/acct-uuid-1/balances/v2":
+          self._reply({
+              "account_id": "acct-uuid-1",
+              "cash_or_margin": "cash",
+              "net_value": {"amount": "59500.00", "currency": "USD"},
+              "cash": [{"currency": "USD", "amount": "4500.00"}],
+          })
+        elif parsed.path == "/accounts/acct-uuid-2/balances/v2":
+          self._reply({
+              "account_id": "acct-uuid-2",
+              "cash_or_margin": "cash",
+              "net_value": {"amount": "31000.00", "currency": "USD"},
+              "cash": [{"currency": "USD", "amount": "1000.00"}],
+          })
+        elif parsed.path == "/accounts/acct-uuid-1/positions/all":
+          self._reply({
+              "results": [
+                  {"instrument": {"kind": "etf", "symbol": "VOO", "raw_symbol": "VOO", "description": "VANGUARD S&P 500 ETF"}, "units": "100", "price": "550.00", "cost_basis": "440.00", "currency": "USD", "cash_equivalent": False},
+                  {"instrument": {"kind": "mutualfund", "symbol": "SPAXX", "raw_symbol": "SPAXX", "description": "FIDELITY GOVERNMENT MONEY MARKET"}, "units": "4500.00", "price": "1.00", "cost_basis": "1.00", "currency": "USD", "cash_equivalent": True},
+              ]
+          })
+        elif parsed.path == "/accounts/acct-uuid-2/positions/all":
+          self._reply({
+              "results": [
+                  {"instrument": {"kind": "stock", "symbol": "NVDA", "raw_symbol": "NVDA", "description": "NVIDIA CORP"}, "units": "200", "price": "150.00", "cost_basis": "100.00", "currency": "USD", "cash_equivalent": False},
+              ]
+          })
+        elif parsed.path == "/accounts/acct-uuid-1/orders/all":
+          self._reply({
+              "results": [
+                  {
+                      "brokerage_order_id": "ord-99",
+                      "status": "EXECUTED",
+                      "order_type": {"kind": "limit", "limit_price": "550.00"},
+                      "total_quantity": "10",
+                      "filled_quantity": "10",
+                      "execution_price": "550.00",
+                      "time_placed": "2026-12-20T15:30:00Z",
+                      "legs": [{"action": "BUY", "instrument": {"kind": "etf", "symbol": "VOO", "description": "VANGUARD S&P 500 ETF"}}],
+                  }
+              ]
+          })
+        elif parsed.path == "/accounts/acct-uuid-2/orders/all":
+          self._reply({"results": []})
+        elif parsed.path == "/accounts/acct-uuid-1/balanceHistory":
+          self._reply({
+              "currency": "USD",
+              "history": [
+                  {"date": "2026-10-31", "total_value": "55000.00"},
+                  {"date": "2026-11-30", "total_value": "57800.00"},
+              ],
+          })
+        elif parsed.path == "/accounts/acct-uuid-2/balanceHistory":
+          self._reply({"currency": "USD", "history": []})
+        elif parsed.path == "/accounts/acct-uuid-1/transactions":
+          offset = int((qs.get("offset") or ["0"])[0])
+          if offset == 0:
+            self._reply({
+                "data": [
+                    {"transaction_id": "act-1", "type": "BUY", "date": "2026-02-10T14:00:00Z", "units": "20", "price": "120.00", "amount": "-2400.00", "fee": "0.00", "description": "Buy NVDA", "instrument": {"kind": "stock", "symbol": "NVDA", "description": "NVIDIA CORP"}},
+                    {"transaction_id": "act-2", "type": "SELL", "date": "2026-05-15T15:00:00Z", "units": "-20", "price": "150.00", "amount": "2999.80", "fee": "0.20", "description": "Sell NVDA", "instrument": {"kind": "stock", "symbol": "NVDA", "description": "NVIDIA CORP"}},
+                ],
+                "pagination": {"offset": 0, "limit": 1000, "total": 2},
+            })
+          else:
+            self._reply({"data": [], "pagination": {"offset": offset, "limit": 1000, "total": 2}})
+        elif parsed.path == "/accounts/acct-uuid-2/transactions":
+          self._reply({"data": [{"transaction_id": "act-3", "type": "DIVIDEND", "date": "2026-06-28T00:00:00Z", "amount": "145.50", "units": "0", "fee": "0", "description": "VOO Div", "instrument": {"kind": "etf", "symbol": "VOO"}}], "pagination": {"offset": 0, "limit": 1000, "total": 1}})
+        else:
+          self.send_response(404)
+          self.end_headers()
+
+    mock_srv = ThreadingHTTPServer(("127.0.0.1", 0), MockSnapTradeHandler)
+    mock_port = mock_srv.server_address[1]
+    mock_thread = threading.Thread(target=mock_srv.serve_forever, daemon=True)
+    mock_thread.start()
+
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      html_path = tmp / "networth_dashboard.html"
+      st_cfg_path = tmp / "snaptrade_config.json"
+      build_html(html_path)
+      srv = create_server(
+          host="127.0.0.1",
+          port=0,
+          html_path=html_path,
+          vault_path=tmp / "vault.json",
+          imports_dir=tmp / "imports",
+          archive_dir=tmp / "archive",
+          snaptrade_config_path=st_cfg_path,
+          snaptrade_base_url=f"http://127.0.0.1:{mock_port}",
+      )
+      port = srv.server_address[1]
+      t = threading.Thread(target=srv.serve_forever, daemon=True)
+      t.start()
+      base = f"http://127.0.0.1:{port}"
+      try:
+        # 1. Configure Personal API Key (default) -> verifies via GET /accounts without calling registerUser!
+        cfg_req = urllib.request.Request(
+            f"{base}/api/snaptrade/config",
+            data=json.dumps({"clientId": "DEMO_CLIENT", "consumerKey": test_consumer_key, "brokerSlug": "FIDELITY"}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(cfg_req) as r:
+          cfg_res = json.loads(r.read().decode())
+          self.assertTrue(cfg_res["ok"])
+          self.assertEqual(cfg_res["snaptrade"]["authMode"], "personal")
+          self.assertTrue(cfg_res["snaptrade"]["registered"])
+          self.assertEqual(cfg_res["snaptrade"]["connectedAccountsCount"], 2)
+          self.assertNotIn("POST /snapTrade/registerUser", verified_requests)
+          self.assertNotIn("consumerKey", cfg_res["snaptrade"])
+          self.assertNotIn("userSecret", cfg_res["snaptrade"])
+
+        # 1b. Even if user selected "commercial" with a Personal key, auto-fallback to Personal succeeds!
+        fb_req = urllib.request.Request(
+            f"{base}/api/snaptrade/config",
+            data=json.dumps({"authMode": "commercial", "clientId": "DEMO_CLIENT", "consumerKey": test_consumer_key}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(fb_req) as r:
+          fb_res = json.loads(r.read().decode())
+          self.assertTrue(fb_res["ok"])
+          self.assertEqual(fb_res["snaptrade"]["authMode"], "personal")
+
+        # 1c. Regression test for non-reentrant lock deadlock: updating autoSyncMinutes
+        # without changing keys must NOT deadlock self._lock!
+        t0 = time.monotonic()
+        upd_req = urllib.request.Request(
+            f"{base}/api/snaptrade/config",
+            data=json.dumps({"autoSyncMinutes": 60}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(upd_req, timeout=3) as r:
+          upd_res = json.loads(r.read().decode())
+          self.assertTrue(upd_res["ok"])
+          self.assertEqual(upd_res["snaptrade"]["autoSyncMinutes"], 60)
+        self.assertLess(time.monotonic() - t0, 1.0)
+
+        # Confirm 0600 file permissions on snaptrade_config.json
+        mode = stat.S_IMODE(os.stat(st_cfg_path).st_mode)
+        self.assertEqual(mode, 0o600)
+
+        # 2. Generate Fidelity OAuth Connection Portal URL (Personal mode)
+        conn_req = urllib.request.Request(f"{base}/api/snaptrade/connect", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(conn_req) as r:
+          conn_res = json.loads(r.read().decode())
+          self.assertTrue(conn_res["ok"])
+          self.assertIn("connection.snaptrade.com", conn_res["redirectURI"])
+
+        # 3. Non-blocking background sync (POST /api/snaptrade/sync returns HTTP 202 immediately!)
+        t_async = time.monotonic()
+        sync_req = urllib.request.Request(f"{base}/api/snaptrade/sync", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(sync_req, timeout=3) as r:
+          self.assertEqual(r.status, 202)
+          s_init = json.loads(r.read().decode())
+          self.assertTrue(s_init["ok"])
+          self.assertTrue(s_init["syncing"])
+        self.assertLess(time.monotonic() - t_async, 0.5)
+
+        # Poll /api/vault while background sync runs (must never block!) until syncing=False
+        deadline = time.monotonic() + 5.0
+        final_vault = None
+        final_st = None
+        while time.monotonic() < deadline:
+          with urllib.request.urlopen(f"{base}/api/vault", timeout=2) as r:
+            v_res = json.loads(r.read().decode())
+            final_vault = v_res["vault"]
+            final_st = v_res["snaptrade"]
+            if not final_st["syncing"] and final_st["lastSyncAt"]:
+              break
+          time.sleep(0.08)
+
+        self.assertIsNotNone(final_st)
+        self.assertFalse(final_st["syncing"])
+        self.assertIsNone(final_st["lastSyncError"])
+        s1_sum = final_st["lastSyncSummary"]
+        self.assertEqual(s1_sum["accountCount"], 2)
+        self.assertEqual(s1_sum["positionCount"], 4)
+        self.assertEqual(s1_sum["transactionCount"], 3)
+        self.assertEqual(s1_sum["balancePoints"], 4)
+        self.assertEqual(s1_sum["institutions"], ["Charles Schwab", "Fidelity"])
+        self.assertEqual(final_st["connectedInstitutions"], ["Charles Schwab", "Fidelity"])
+        self.assertAlmostEqual(final_vault["accounts"]["Z12345678"]["currentValue"], 59500.0)
+        self.assertEqual(final_vault["accounts"]["Z12345678"]["institution"], "Fidelity")
+        self.assertAlmostEqual(final_vault["accounts"]["234567890"]["currentValue"], 31000.0)
+        self.assertEqual(final_vault["accounts"]["234567890"]["institution"], "Charles Schwab")
+        self.assertEqual(len(final_vault["orders"]), 1)
+
+        # 4. Second sync (?wait=1) deduplicates transactions cleanly!
+        sync_req2 = urllib.request.Request(f"{base}/api/snaptrade/sync?wait=1", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(sync_req2) as r:
+          s2 = json.loads(r.read().decode())
+          self.assertEqual(len(s2["vault"]["transactions"]), 3)
+          self.assertGreaterEqual(s2["summary"]["skippedDup"], 3)
+
+        self.assertGreaterEqual(len(verified_requests), 10)
+      finally:
+        srv.shutdown()
+        srv.server_close()
+        mock_srv.shutdown()
+        mock_srv.server_close()
+
+  def test_snaptrade_par_quoted_cd_balance_repair_and_fdic_sweeps(self) -> None:
+    # Regression test for SnapTrade /balanceHistory 100x par-quoted brokered CD bug
+    # and Fidelity FDIC* core-account sweeps (anonymized).
+    vault = empty_vault()
+    vault["accounts"]["IRA1"] = {
+        "id": "IRA1", "snapTradeId": "u1", "name": "Sample IRA", "type": "Traditional IRA",
+        "taxBucket": "tax_deferred", "institution": "Fidelity", "currentValue": 510000.0, "asOf": "2026-12-21",
+    }
+    vault["positions"] = [
+        {"accountId": "IRA1", "accountName": "Sample IRA", "symbol": "46661TEST", "quantity": 400000.0, "lastPrice": 0.975, "currentValue": 390000.0, "asOf": "2026-12-21"},
+        {"accountId": "IRA1", "accountName": "Sample IRA", "symbol": "FDIC00001", "quantity": 0.01, "lastPrice": 1.0, "currentValue": 0.01, "isCoreCash": True, "asOf": "2026-12-21"},
+    ]
+    # 1) Closed CD (bought 2026-03-24 @ 100.00 par for $100k, sold 2026-03-26 @ 99.60)
+    # 2) Held CD (bought 2026-08-20 @ 100.00 par for $400k, held on 2026-08-24 at 0.975 -> 4-day ramp)
+    # 3) FDIC00001 core sweeps wrongly tagged trade_buy/trade_sell + interest
+    vault["transactions"] = [
+        {"id": "st_1", "date": "2026-03-24", "accountId": "IRA1", "action": "BUY: CD 1", "category": "trade_buy", "isSweep": False, "symbol": "85628TEST", "quantity": 100000.0, "price": 100.0, "amount": -100000.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "st_2", "date": "2026-03-26", "accountId": "IRA1", "action": "SELL: CD 1", "category": "trade_sell", "isSweep": False, "symbol": "85628TEST", "quantity": -100000.0, "price": 99.6, "amount": 99600.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "st_3", "date": "2026-08-20", "accountId": "IRA1", "action": "BUY: CD 2", "category": "trade_buy", "isSweep": False, "symbol": "46661TEST", "quantity": 400000.0, "price": 100.0, "amount": -400000.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "st_4", "date": "2026-03-24", "accountId": "IRA1", "action": "SELL: REDEMPTION FROM CORE ACCOUNT FDIC INSURED DEPOSIT", "category": "trade_sell", "isSweep": False, "symbol": "FDIC00001", "quantity": -100000.0, "price": 1.0, "amount": 100000.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "st_5", "date": "2026-03-31", "accountId": "IRA1", "action": "INTEREST: FDIC INSURED DEPOSIT", "category": "interest", "isSweep": False, "symbol": "FDIC00001", "quantity": 0.0, "price": 0.0, "amount": 12.5, "accountTypeFlag": "SnapTrade"},
+    ]
+    # Simulate SnapTrade /balanceHistory:
+    # - 2026-03-23: true $500k
+    # - 2026-03-24: true $500k + 100k * (100 - 1) = $10,400,000
+    # - 2026-03-25: midpoint (bad_px=99.8, true_px=0.998 -> excess = 100k * 98.802 = $9,880,200) -> $10,380,200
+    # - 2026-03-26: sold -> true $500k
+    # - 2026-08-20: held CD bought -> true $510k + 400k * (100 - 1) = $40,110,000
+    # - 2026-08-22: midpoint of 4-day ramp to 2026-08-24 (bad_px=50.4875, true_px=0.9875 -> excess = 400k * 49.5 = $19,800,000) -> $20,310,000
+    # - 2026-08-24: final anchor -> true $510k
+    vault["balanceHistory"] = [
+        {"date": "2026-03-23", "accountId": "IRA1", "balance": 500000.0, "source": "snaptrade_api"},
+        {"date": "2026-03-24", "accountId": "IRA1", "balance": 10400000.0, "source": "snaptrade_api"},
+        {"date": "2026-03-25", "accountId": "IRA1", "balance": 10380200.0, "source": "snaptrade_api"},
+        {"date": "2026-03-26", "accountId": "IRA1", "balance": 500000.0, "source": "snaptrade_api"},
+        {"date": "2026-08-20", "accountId": "IRA1", "balance": 40110000.0, "source": "snaptrade_api"},
+        {"date": "2026-08-22", "accountId": "IRA1", "balance": 20310000.0, "source": "snaptrade_api"},
+        {"date": "2026-08-24", "accountId": "IRA1", "balance": 510000.0, "source": "snaptrade_api"},
+    ]
+
+    rep1 = repair_snaptrade_vault_anomalies(vault)
+    self.assertEqual(rep1["balancePointsFixed"], 4)
+    self.assertEqual(rep1["parTxPricesFixed"], 3)
+    self.assertEqual(rep1["fdicSweepsFixed"], 1)
+
+    by_date = {pt["date"]: pt["balance"] for pt in vault["balanceHistory"]}
+    self.assertAlmostEqual(by_date["2026-03-24"], 500000.0, places=2)
+    self.assertAlmostEqual(by_date["2026-03-25"], 500000.0, places=2)
+    self.assertAlmostEqual(by_date["2026-08-20"], 510000.0, places=2)
+    self.assertAlmostEqual(by_date["2026-08-22"], 510000.0, places=2)
+
+    by_tid = {t["id"]: t for t in vault["transactions"]}
+    self.assertAlmostEqual(by_tid["st_1"]["price"], 1.0, places=4)
+    self.assertAlmostEqual(by_tid["st_2"]["price"], 0.996, places=4)
+    self.assertAlmostEqual(by_tid["st_3"]["price"], 1.0, places=4)
+    self.assertTrue(by_tid["st_4"]["isSweep"])
+    self.assertEqual(by_tid["st_4"]["category"], "sweep_sell")
+    self.assertFalse(by_tid["st_5"]["isSweep"])
+    self.assertEqual(by_tid["st_5"]["category"], "interest")
+
+    # Running repair a second time must be 100% idempotent (zero changes)!
+    rep2 = repair_snaptrade_vault_anomalies(vault)
+    self.assertEqual(rep2, {"balancePointsFixed": 0, "parTxPricesFixed": 0, "fdicSweepsFixed": 0, "institutionsFixed": 0})
+
+  def test_multi_institution_normalization_and_repair(self) -> None:
+    self.assertEqual(normalize_institution_name("Schwab"), "Charles Schwab")
+    self.assertEqual(normalize_institution_name("CHARLES SCHWAB"), "Charles Schwab")
+    self.assertEqual(normalize_institution_name("BofA"), "Bank of America")
+    self.assertEqual(normalize_institution_name("Bank of America"), "Bank of America")
+    self.assertEqual(normalize_institution_name("Citibank"), "Citi")
+    self.assertEqual(normalize_institution_name("Citi"), "Citi")
+    self.assertEqual(normalize_institution_name("Fidelity Investments"), "Fidelity")
+    self.assertEqual(normalize_institution_name("IBKR"), "Interactive Brokers")
+    self.assertEqual(normalize_institution_name("Amex"), "American Express")
+    self.assertEqual(normalize_institution_name("JPMorgan Chase"), "Chase")
+
+    vault = empty_vault()
+    vault["accounts"] = {
+        "A1": {"id": "A1", "name": "Schwab 401K", "institution": "Schwab", "currentValue": 10000.0},
+        "A2": {"id": "A2", "name": "Citi Savings", "institution": "Citibank", "currentValue": 5000.0},
+        "A3": {"id": "A3", "name": "BofA Checking", "institution": "BofA", "currentValue": 3000.0},
+        "A4": {"id": "A4", "name": "Fidelity IRA", "institution": "Fidelity", "currentValue": 20000.0},
+    }
+    rep1 = repair_snaptrade_vault_anomalies(vault)
+    self.assertEqual(rep1["institutionsFixed"], 3)
+    self.assertEqual(vault["accounts"]["A1"]["institution"], "Charles Schwab")
+    self.assertEqual(vault["accounts"]["A2"]["institution"], "Citi")
+    self.assertEqual(vault["accounts"]["A3"]["institution"], "Bank of America")
+    self.assertEqual(vault["accounts"]["A4"]["institution"], "Fidelity")
+    rep2 = repair_snaptrade_vault_anomalies(vault)
+    self.assertEqual(rep2["institutionsFixed"], 0)
+
+  def test_snaptrade_reverse_split_cusip_balance_repair(self) -> None:
+    # Regression test for SnapTrade /balanceHistory phantom-short bug caused by
+    # a 1-for-10 reverse split recorded on two identifiers (+10,000 SYM / -100,000 old CUSIP).
+    vault = empty_vault()
+    vault["accounts"]["A401K"] = {
+        "id": "A401K", "snapTradeId": "u401", "name": "401K", "type": "401(k)",
+        "taxBucket": "tax_deferred", "institution": "Charles Schwab",
+        "currentValue": 500000.0, "cashValue": 500000.0, "asOf": "2026-07-05",
+    }
+    vault["positions"] = [
+        {"accountId": "A401K", "accountName": "401K", "symbol": "CASH", "quantity": 500000.0, "lastPrice": 1.0, "currentValue": 500000.0, "isCoreCash": True, "asOf": "2026-07-05"},
+    ]
+    # True history:
+    # - 2026-01-01: $200k cash + 0 shares (later deposits +$300k on 2026-06-01 -> $500k)
+    # - 2026-06-23: BUY 100,000 XYZ @ $2.50 = -$250,000 (cash $250k + $250k XYZ = $500k)
+    # - 2026-06-29: 1-for-10 reverse split (+10,000 XYZ / -100,000 53656TEST)
+    # - 2026-07-01: SELL 10,000 XYZ @ $25.00 = +$250,000 (back to $500k cash)
+    vault["transactions"] = [
+        {"id": "t0", "date": "2026-06-01", "accountId": "A401K", "action": "TRANSFER", "category": "transfer_in", "isSweep": False, "symbol": "SCHFDX0", "quantity": 0.0, "price": 0.0, "amount": 300000.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "t1", "date": "2026-06-23", "accountId": "A401K", "action": "BUY: TEST 2X ETF", "category": "trade_buy", "isSweep": False, "symbol": "XYZ", "quantity": 100000.0, "price": 2.50, "amount": -250000.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "t2", "date": "2026-06-29", "accountId": "A401K", "action": "SPLIT: TEST 2X ETF", "category": "corporate_action", "isSweep": False, "symbol": "XYZ", "quantity": 10000.0, "price": 0.0, "amount": 0.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "t3", "date": "2026-06-29", "accountId": "A401K", "action": "SPLIT: TEST 2X ETF REVERSE SPLIT", "category": "corporate_action", "isSweep": False, "symbol": "53656TEST", "quantity": -100000.0, "price": 0.0, "amount": 0.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "t4", "date": "2026-07-01", "accountId": "A401K", "action": "SELL: TEST 2X ETF", "category": "trade_sell", "isSweep": False, "symbol": "XYZ", "quantity": -10000.0, "price": 25.00, "amount": 250000.0, "accountTypeFlag": "SnapTrade"},
+    ]
+    # Corrupted SnapTrade /balanceHistory (phantom -100,000 XYZ before 2026-06-23 -> -$800k on Jan 1!)
+    vault["balanceHistory"] = [
+        {"date": "2026-01-01", "accountId": "A401K", "balance": -800000.0, "source": "snaptrade_api"},
+        {"date": "2026-06-22", "accountId": "A401K", "balance": 250000.0, "source": "snaptrade_api"},
+        {"date": "2026-06-24", "accountId": "A401K", "balance": 250000.0, "source": "snaptrade_api"},
+        {"date": "2026-06-29", "accountId": "A401K", "balance": 500000.0, "source": "snaptrade_api"},
+        {"date": "2026-07-01", "accountId": "A401K", "balance": 500000.0, "source": "snaptrade_api"},
+    ]
+
+    rep1 = repair_snaptrade_vault_anomalies(vault)
+    self.assertEqual(rep1["balancePointsFixed"], 3)
+    by_d = {pt["date"]: pt["balance"] for pt in vault["balanceHistory"]}
+    self.assertAlmostEqual(by_d["2026-01-01"], 200000.0, places=2)
+    self.assertAlmostEqual(by_d["2026-06-22"], 500000.0, places=2)
+    self.assertAlmostEqual(by_d["2026-06-24"], 500000.0, places=2)
+    self.assertAlmostEqual(by_d["2026-06-29"], 500000.0, places=2)
+
+    # Second pass must be 100% idempotent
+    rep2 = repair_snaptrade_vault_anomalies(vault)
+    self.assertEqual(rep2["balancePointsFixed"], 0)
+
+
+if __name__ == "__main__":
+  unittest.main(verbosity=2)

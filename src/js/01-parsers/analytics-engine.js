@@ -1,0 +1,1424 @@
+  // --- Core Financial Analytics Engine (Pre-Indexed + LRU Cached + Multi-Threaded Blob Web Worker) ---
+  function filterAccountIds(vault, scope) {
+    const allAccts = Object.values((vault && vault.accounts) || {});
+    if (!scope || scope.kind === "all") return new Set(allAccts.map((a) => a.id));
+    if (scope.kind === "institution") {
+      const target = normalizeInstitutionName(scope.value, "Other");
+      return new Set(allAccts.filter((a) => normalizeInstitutionName(a.institution, "Other") === target).map((a) => a.id));
+    }
+    if (scope.kind === "bucket") {
+      return new Set(allAccts.filter((a) => a.taxBucket === scope.value).map((a) => a.id));
+    }
+    if (scope.kind === "account") {
+      return new Set(allAccts.filter((a) => a.id === scope.value).map((a) => a.id));
+    }
+    return new Set(allAccts.map((a) => a.id));
+  }
+
+  // Pure, DOM-free analytics kernel shared verbatim between the main thread and the inline Blob Web Worker.
+  function createAnalyticsKernel(deps) {
+    const {
+      TAX_BUCKET_META,
+      MONEY_MARKET_SET,
+      normalizeInstitutionName,
+      institutionColor,
+      institutionShort,
+      assetClassColor,
+      accountColor,
+      isoToMs,
+      pad2,
+      todayIso,
+    } = deps;
+
+    function cutoffDateForTimeframe(lastDateIso, tf) {
+      if (!lastDateIso || tf === "ALL") return "";
+      const [y, m, d] = lastDateIso.slice(0, 10).split("-").map(Number);
+      if (tf === "YTD") return `${y}-01-01`;
+      const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+      if (tf === "1M") dt.setUTCMonth(dt.getUTCMonth() - 1);
+      else if (tf === "3M") dt.setUTCMonth(dt.getUTCMonth() - 3);
+      else if (tf === "6M") dt.setUTCMonth(dt.getUTCMonth() - 6);
+      else if (tf === "1Y") dt.setUTCFullYear(dt.getUTCFullYear() - 1);
+      else if (tf === "3Y") dt.setUTCFullYear(dt.getUTCFullYear() - 3);
+      else if (tf === "5Y") dt.setUTCFullYear(dt.getUTCFullYear() - 5);
+      else return "";
+      return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+    }
+
+    function downsampleArray(arr, maxPts) {
+      if (!arr || arr.length <= maxPts) return arr || [];
+      const out = new Array(maxPts);
+      const step = (arr.length - 1) / (maxPts - 1);
+      for (let i = 0; i < maxPts; i++) out[i] = arr[Math.round(i * step)];
+      return out;
+    }
+
+    // Build reusable vault-wide index ONCE per vault revision (avoids rescanning all 15k-30k rows per scope/tf).
+    function buildVaultIndex(vault) {
+      const rawAccts = Object.values((vault && vault.accounts) || {});
+      const balHist = (vault && vault.balanceHistory) || [];
+      const statements = (vault && vault.statements) || [];
+      const positions = (vault && vault.positions) || [];
+      const txs = (vault && vault.transactions) || [];
+
+      // 1. Single scan over balanceHistory for latest balances + date-grouped balance events
+      const latestBalByAcct = {};
+      const dateMap = new Map(); // date -> Map<aid, bal>
+      const sparkDateMap = new Map(); // date -> Map<aid, bal>
+      const setMap2 = (outer, d, aid, val) => {
+        let m = outer.get(d);
+        if (!m) { m = new Map(); outer.set(d, m); }
+        m.set(aid, val);
+      };
+
+      for (let i = 0; i < balHist.length; i++) {
+        const pt = balHist[i];
+        const aid = pt.accountId;
+        const d = pt.date;
+        const bal = pt.balance;
+        if (!d || !aid || !Number.isFinite(bal)) continue;
+        const prev = latestBalByAcct[aid];
+        if (!prev || d >= prev.date) latestBalByAcct[aid] = pt;
+        setMap2(dateMap, d, aid, bal);
+        setMap2(sparkDateMap, d, aid, bal);
+      }
+
+      // Statement fallback balances (only fill gaps not already covered by balanceHistory)
+      for (let i = 0; i < statements.length; i++) {
+        const st = statements[i];
+        const d = st.periodEnd;
+        if (!d) continue;
+        const saList = st.accounts || [];
+        for (let j = 0; j < saList.length; j++) {
+          const sa = saList[j];
+          const bal = sa.endingValue;
+          if (!sa.accountId || !Number.isFinite(bal)) continue;
+          const dm = dateMap.get(d);
+          if (!dm || !dm.has(sa.accountId)) setMap2(dateMap, d, sa.accountId, bal);
+        }
+      }
+
+      // 2. Single scan over positions -> group by accountId
+      const posCountByAcct = {};
+      const positionsByAcct = new Map();
+      for (let i = 0; i < positions.length; i++) {
+        const p = positions[i];
+        const aid = p.accountId;
+        posCountByAcct[aid] = (posCountByAcct[aid] || 0) + 1;
+        let arr = positionsByAcct.get(aid);
+        if (!arr) { arr = []; positionsByAcct.set(aid, arr); }
+        arr.push(p);
+      }
+
+      // 3. Single scan over transactions -> counts, trade index, per-account monthly cash flow, contrib events
+      const txCountByAcct = {};
+      const tradeIdxList = [];
+      const monthlyCfByAcct = new Map(); // aid -> Map<ym, cfObj>
+      const contribByAcct = new Map(); // aid -> Array<{date, delta}>
+
+      for (let i = 0; i < txs.length; i++) {
+        const tx = txs[i];
+        const aid = tx.accountId;
+        txCountByAcct[aid] = (txCountByAcct[aid] || 0) + 1;
+
+        const cat = tx.category;
+        // Pre-filter trade rows & stock-split corporate actions for FIFO so computeFifoTrading touches only real fills/splits
+        if (
+          !tx.isSweep
+          && (
+            cat === "trade_buy" || cat === "trade_sell" || cat === "trade_short" || cat === "trade_cover"
+            || cat === "corporate_action"
+          )
+          && tx.symbol
+          && Math.abs(tx.quantity) > 1e-8
+        ) {
+          const symUp = String(tx.symbol).toUpperCase();
+          if (!MONEY_MARKET_SET.has(symUp) && !symUp.startsWith("FDIC")) {
+            tradeIdxList.push(i);
+          }
+        }
+
+        // Pre-aggregate per-account monthly cash flow
+        if (
+          cat === "contribution" || cat === "withdrawal" || cat === "dividend"
+          || cat === "interest" || cat === "cap_gain" || cat === "fee" || cat === "tax"
+        ) {
+          const ym = (tx.date || "").slice(0, 7);
+          if (ym) {
+            let am = monthlyCfByAcct.get(aid);
+            if (!am) { am = new Map(); monthlyCfByAcct.set(aid, am); }
+            let m = am.get(ym);
+            if (!m) {
+              m = { month: ym, contributions: 0, withdrawals: 0, dividends: 0, interest: 0, capGains: 0, feesTax: 0 };
+              am.set(ym, m);
+            }
+            if (cat === "contribution") {
+              const aAmt = Math.abs(tx.amount);
+              m.contributions += aAmt;
+              let ca = contribByAcct.get(aid);
+              if (!ca) { ca = []; contribByAcct.set(aid, ca); }
+              ca.push({ date: tx.date, delta: aAmt });
+            } else if (cat === "withdrawal") {
+              const aAmt = Math.abs(tx.amount);
+              m.withdrawals += aAmt;
+              let ca = contribByAcct.get(aid);
+              if (!ca) { ca = []; contribByAcct.set(aid, ca); }
+              ca.push({ date: tx.date, delta: -aAmt });
+            } else if (cat === "dividend") m.dividends += Math.max(0, tx.amount);
+            else if (cat === "interest") m.interest += Math.max(0, tx.amount);
+            else if (cat === "cap_gain") m.capGains += Math.max(0, tx.amount);
+            else if (cat === "fee" || cat === "tax") m.feesTax += Math.abs(tx.amount);
+          }
+        }
+      }
+
+      // 4. Normalize, enrich, sort & color all accounts
+      const allAccounts = rawAccts.map((a) => {
+        const copy = Object.assign({}, a, {
+          institution: normalizeInstitutionName(a.institution, "Other"),
+        });
+        if ((copy.currentValue === undefined || copy.currentValue === null) && latestBalByAcct[copy.id]) {
+          copy.currentValue = latestBalByAcct[copy.id].balance;
+        }
+        if (!copy.asOf && latestBalByAcct[copy.id]) {
+          copy.asOf = latestBalByAcct[copy.id].date;
+        }
+        copy.txCount = txCountByAcct[copy.id] || 0;
+        const hasBal = Boolean(
+          copy.asOf
+          || copy.snapTradeId
+          || latestBalByAcct[copy.id]
+          || posCountByAcct[copy.id]
+          || (Number.isFinite(copy.currentValue) && Math.abs(copy.currentValue) > 0.005)
+        );
+        copy.activityOnly = !hasBal;
+        return copy;
+      }).sort((a, b) => (b.currentValue || 0) - (a.currentValue || 0));
+
+      const accountById = {};
+      const instSummaryMap = new Map();
+      for (let i = 0; i < allAccounts.length; i++) {
+        const a = allAccounts[i];
+        a.color = accountColor(i);
+        accountById[a.id] = a;
+
+        if (a.asOf && Number.isFinite(a.currentValue)) {
+          setMap2(dateMap, a.asOf, a.id, a.currentValue);
+          setMap2(sparkDateMap, a.asOf, a.id, a.currentValue);
+        }
+
+        const inst = a.institution || "Other";
+        let cur = instSummaryMap.get(inst);
+        if (!cur) {
+          cur = { name: inst, short: institutionShort(inst), color: institutionColor(inst), count: 0, valuedCount: 0, totalValue: 0 };
+          instSummaryMap.set(inst, cur);
+        }
+        cur.count += 1;
+        if (!a.activityOnly) cur.valuedCount += 1;
+        cur.totalValue = +(cur.totalValue + (a.currentValue || 0)).toFixed(2);
+      }
+      const institutions = Array.from(instSummaryMap.values())
+        .sort((a, b) => Math.abs(b.totalValue) - Math.abs(a.totalValue) || b.count - a.count);
+
+      // 5. Finalize sorted balance events & downsampled per-account sparklines
+      const sortedDates = Array.from(dateMap.keys()).sort();
+      const allBalEvents = new Array(sortedDates.length);
+      for (let i = 0; i < sortedDates.length; i++) {
+        const d = sortedDates[i];
+        const m = dateMap.get(d);
+        const flat = new Array(m.size * 2);
+        let k = 0;
+        for (const [aid, val] of m.entries()) {
+          flat[k++] = aid;
+          flat[k++] = val;
+        }
+        allBalEvents[i] = { date: d, flat };
+      }
+
+      const rawSpark = {};
+      for (let i = 0; i < allAccounts.length; i++) rawSpark[allAccounts[i].id] = [];
+      const sparkDates = Array.from(sparkDateMap.keys()).sort();
+      for (let i = 0; i < sparkDates.length; i++) {
+        const m = sparkDateMap.get(sparkDates[i]);
+        for (const [aid, val] of m.entries()) {
+          if (rawSpark[aid]) rawSpark[aid].push(val);
+        }
+      }
+      const perAcctSpark = {};
+      for (let i = 0; i < allAccounts.length; i++) {
+        const aid = allAccounts[i].id;
+        perAcctSpark[aid] = downsampleArray(rawSpark[aid], 96);
+      }
+
+      return {
+        allAccounts,
+        accountById,
+        institutions,
+        perAcctSpark,
+        positionsByAcct,
+        allBalEvents,
+        tradeIndices: Int32Array.from(tradeIdxList),
+        monthlyCfByAcct,
+        contribByAcct,
+      };
+    }
+
+    function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff) {
+      const queues = new Map();
+      const roundTrips = [];
+      let totalFees = 0;
+
+      // Pre-pair same-day reverse/forward split corporate actions (e.g. +10,000 XYZ / -100,000 old CUSIP)
+      const splitRatioByIdx = new Map();
+      const caByAcctDate = new Map();
+      for (let p = 0; p < tradeIndices.length; p++) {
+        const ti = tradeIndices[p];
+        const tx = txs[ti];
+        if (tx.category !== "corporate_action" || !scopedIds.has(tx.accountId)) continue;
+        if (cutoff && tx.date < cutoff) continue;
+        const k = `${tx.accountId}|${tx.date}`;
+        let list = caByAcctDate.get(k);
+        if (!list) { list = []; caByAcctDate.set(k, list); }
+        list.push(ti);
+      }
+      for (const list of caByAcctDate.values()) {
+        const pos = list.filter((ti) => (txs[ti].quantity || 0) > 1e-6);
+        const neg = list.filter((ti) => (txs[ti].quantity || 0) < -1e-6);
+        if (pos.length && neg.length) {
+          for (const pi of pos) {
+            const pSym = String(txs[pi].symbol || "").toUpperCase();
+            const matchNeg = neg.find((ni) => String(txs[ni].symbol || "").toUpperCase() !== pSym);
+            if (matchNeg !== undefined) {
+              const ratio = Math.abs(txs[pi].quantity) / Math.abs(txs[matchNeg].quantity);
+              if (ratio > 0 && Number.isFinite(ratio)) splitRatioByIdx.set(pi, ratio);
+            }
+          }
+        }
+      }
+
+      for (let idxPos = 0; idxPos < tradeIndices.length; idxPos++) {
+        const ti = tradeIndices[idxPos];
+        const tx = txs[ti];
+        if (!scopedIds.has(tx.accountId)) continue;
+        if (cutoff && tx.date < cutoff) continue;
+
+        if (tx.category === "corporate_action") {
+          const ratio = splitRatioByIdx.get(ti);
+          if (ratio && ratio > 0) {
+            const q = queues.get(`${tx.accountId}|${tx.symbol}`);
+            if (q) {
+              for (const lot of q.longLots) {
+                lot.qty *= ratio;
+                lot.px /= ratio;
+                lot.feePerUnit /= ratio;
+              }
+              for (const lot of q.shortLots) {
+                lot.qty *= ratio;
+                lot.px /= ratio;
+                lot.feePerUnit /= ratio;
+              }
+            }
+          }
+          continue;
+        }
+
+        const qty = Math.abs(tx.quantity);
+        let px = tx.price > 0 ? tx.price : (Math.abs(tx.amount) / qty);
+        // Guard against par-quoted fixed-income/CD trades (price quoted as % of par, e.g. 100.00 -> 1.00)
+        if (px > 0 && Math.abs(tx.amount) > 1e-6) {
+          const ratio = (qty * px) / Math.abs(tx.amount);
+          if (ratio >= 50 && ratio <= 150) {
+            px = Math.abs(tx.amount) / qty;
+          }
+        }
+        if (!(px > 0)) continue;
+        const fees = Math.abs(tx.commission || 0) + Math.abs(tx.fees || 0);
+        totalFees += fees;
+        const feePerUnit = fees / qty;
+
+        const isBuy = tx.category === "trade_buy" || tx.category === "trade_cover";
+        const key = `${tx.accountId}|${tx.symbol}`;
+        let q = queues.get(key);
+        if (!q) {
+          q = { longLots: [], shortLots: [] };
+          queues.set(key, q);
+        }
+
+        let rem = qty;
+        if (isBuy) {
+          while (rem > 1e-7 && q.shortLots.length) {
+            const lot = q.shortLots[0];
+            const take = Math.min(rem, lot.qty);
+            const pnl = (lot.px - px) * take - (lot.feePerUnit + feePerUnit) * take;
+            const cost = lot.px * take;
+            roundTrips.push({
+              id: `${tx.id}_${roundTrips.length}`,
+              accountId: tx.accountId,
+              accountName: tx.accountName,
+              symbol: tx.symbol,
+              description: tx.description || tx.symbol,
+              side: "SHORT",
+              openDate: lot.date,
+              closeDate: tx.date,
+              quantity: +take.toFixed(6),
+              entryPrice: +lot.px.toFixed(4),
+              exitPrice: +px.toFixed(4),
+              pnl: +pnl.toFixed(2),
+              pnlPct: cost > 0 ? +((pnl / cost) * 100).toFixed(2) : 0,
+              fees: +((lot.feePerUnit + feePerUnit) * take).toFixed(2),
+              holdDays: Math.max(0, Math.round((isoToMs(tx.date) - isoToMs(lot.date)) / 86400000)),
+            });
+            lot.qty -= take;
+            rem -= take;
+            if (lot.qty <= 1e-7) q.shortLots.shift();
+          }
+          if (rem > 1e-7) {
+            q.longLots.push({ date: tx.date, qty: rem, px, feePerUnit });
+          }
+        } else {
+          while (rem > 1e-7 && q.longLots.length) {
+            const lot = q.longLots[0];
+            const take = Math.min(rem, lot.qty);
+            const pnl = (px - lot.px) * take - (lot.feePerUnit + feePerUnit) * take;
+            const cost = lot.px * take;
+            roundTrips.push({
+              id: `${tx.id}_${roundTrips.length}`,
+              accountId: tx.accountId,
+              accountName: tx.accountName,
+              symbol: tx.symbol,
+              description: tx.description || tx.symbol,
+              side: "LONG",
+              openDate: lot.date,
+              closeDate: tx.date,
+              quantity: +take.toFixed(6),
+              entryPrice: +lot.px.toFixed(4),
+              exitPrice: +px.toFixed(4),
+              pnl: +pnl.toFixed(2),
+              pnlPct: cost > 0 ? +((pnl / cost) * 100).toFixed(2) : 0,
+              fees: +((lot.feePerUnit + feePerUnit) * take).toFixed(2),
+              holdDays: Math.max(0, Math.round((isoToMs(tx.date) - isoToMs(lot.date)) / 86400000)),
+            });
+            lot.qty -= take;
+            rem -= take;
+            if (lot.qty <= 1e-7) q.longLots.shift();
+          }
+          if (rem > 1e-7 && tx.category === "trade_short") {
+            q.shortLots.push({ date: tx.date, qty: rem, px, feePerUnit });
+          }
+        }
+      }
+
+      roundTrips.sort((a, b) => (a.closeDate < b.closeDate ? -1 : a.closeDate > b.closeDate ? 1 : a.id.localeCompare(b.id)));
+
+      let cum = 0;
+      let wins = 0;
+      let losses = 0;
+      let grossWin = 0;
+      let grossLoss = 0;
+      const equityCurve = new Array(roundTrips.length);
+      const monthlyMap = new Map();
+      const symbolMap = new Map();
+
+      for (let i = 0; i < roundTrips.length; i++) {
+        const rt = roundTrips[i];
+        cum = +(cum + rt.pnl).toFixed(2);
+        equityCurve[i] = { date: rt.closeDate, cumPnl: cum, tradePnl: rt.pnl, symbol: rt.symbol };
+        if (rt.pnl >= 0) { wins++; grossWin += rt.pnl; }
+        else { losses++; grossLoss += Math.abs(rt.pnl); }
+        const ym = rt.closeDate.slice(0, 7);
+        monthlyMap.set(ym, +((monthlyMap.get(ym) || 0) + rt.pnl).toFixed(2));
+        let sp = symbolMap.get(rt.symbol);
+        if (!sp) {
+          sp = { symbol: rt.symbol, pnl: 0, trades: 0, wins: 0 };
+          symbolMap.set(rt.symbol, sp);
+        }
+        sp.pnl = +(sp.pnl + rt.pnl).toFixed(2);
+        sp.trades += 1;
+        if (rt.pnl >= 0) sp.wins += 1;
+      }
+
+      const monthlyPnl = Array.from(monthlyMap.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([month, pnl]) => ({ month, pnl }));
+      const bySymbol = Array.from(symbolMap.values()).sort((a, b) => b.pnl - a.pnl);
+
+      const totalTrades = roundTrips.length;
+      const winRate = totalTrades ? (wins / totalTrades) * 100 : 0;
+      const profitFactor = grossLoss > 0 ? grossWin / grossLoss : (grossWin > 0 ? Infinity : 0);
+      const avgWin = wins ? grossWin / wins : 0;
+      const avgLoss = losses ? -grossLoss / losses : 0;
+
+      return {
+        roundTrips: roundTrips.slice().reverse(),
+        equityCurve,
+        monthlyPnl,
+        bySymbol,
+        totalRealizedPnl: +cum.toFixed(2),
+        totalTrades,
+        wins,
+        losses,
+        winRate,
+        profitFactor,
+        avgWin,
+        avgLoss,
+        totalFees: +totalFees.toFixed(2),
+      };
+    }
+
+    function buildFlowTopology(accounts, positions, aggPositions, series, totalContrib, totalWithdraw, totalIncome) {
+      const bucketTotals = new Map();
+      for (const a of accounts) {
+        if (!(a.currentValue > 0)) continue;
+        bucketTotals.set(a.taxBucket, (bucketTotals.get(a.taxBucket) || 0) + a.currentValue);
+      }
+
+      const col0 = Array.from(bucketTotals.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([bk, val]) => ({
+          id: `bk:${bk}`,
+          label: (TAX_BUCKET_META[bk] || TAX_BUCKET_META.other).short,
+          value: +val.toFixed(2),
+          color: (TAX_BUCKET_META[bk] || TAX_BUCKET_META.other).color,
+          kind: "bucket",
+          key: bk,
+        }));
+
+      const col1 = accounts
+        .filter((a) => (a.currentValue || 0) > 0)
+        .map((a) => ({
+          id: `acct:${a.id}`,
+          label: a.name,
+          sub: a.maskedNumber,
+          value: +(a.currentValue || 0).toFixed(2),
+          color: a.color,
+          kind: "account",
+          key: a.id,
+        }));
+
+      const clsTotals = new Map();
+      for (const p of positions) {
+        if (!(p.currentValue > 0)) continue;
+        clsTotals.set(p.assetClass, (clsTotals.get(p.assetClass) || 0) + p.currentValue);
+      }
+      const col2 = Array.from(clsTotals.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([cls, val]) => ({
+          id: `cls:${cls}`,
+          label: cls,
+          value: +val.toFixed(2),
+          color: assetClassColor(cls),
+          kind: "class",
+          key: cls,
+        }));
+
+      const topH = aggPositions.filter((h) => h.currentValue > 0).slice(0, 8);
+      const topSet = new Set(topH.map((h) => h.symbol));
+      const otherVal = aggPositions.filter((h) => h.currentValue > 0 && !topSet.has(h.symbol)).reduce((s, h) => s + h.currentValue, 0);
+      const col3 = topH.map((h) => ({
+        id: `sym:${h.symbol}`,
+        label: h.symbol,
+        sub: h.accounts.length > 1 ? `${h.accounts.length} accts` : h.assetClass,
+        value: +h.currentValue.toFixed(2),
+        color: assetClassColor(h.assetClass),
+        kind: "holding",
+        key: h.symbol,
+      }));
+      if (otherVal > 1) {
+        col3.push({
+          id: "sym:OTHER",
+          label: "Other Holdings",
+          sub: `${aggPositions.length - topH.length} positions`,
+          value: +otherVal.toFixed(2),
+          color: "#94a3b8",
+          kind: "holding",
+          key: "OTHER",
+        });
+      }
+
+      const sankeyLinks = [];
+      for (const a of accounts) {
+        if (!(a.currentValue > 0)) continue;
+        sankeyLinks.push({ from: `bk:${a.taxBucket}`, to: `acct:${a.id}`, value: +a.currentValue.toFixed(2), color: a.color });
+      }
+      const acctCls = new Map();
+      for (const p of positions) {
+        if (!(p.currentValue > 0)) continue;
+        const k = `${p.accountId}|${p.assetClass}`;
+        acctCls.set(k, (acctCls.get(k) || 0) + p.currentValue);
+      }
+      for (const [k, v] of acctCls.entries()) {
+        const [aid, cls] = k.split("|");
+        sankeyLinks.push({ from: `acct:${aid}`, to: `cls:${cls}`, value: +v.toFixed(2), color: assetClassColor(cls) });
+      }
+      const clsHold = new Map();
+      for (const p of positions) {
+        if (!(p.currentValue > 0)) continue;
+        const targetSym = topSet.has(p.symbol) ? p.symbol : "OTHER";
+        const k = `${p.assetClass}|${targetSym}`;
+        clsHold.set(k, (clsHold.get(k) || 0) + p.currentValue);
+      }
+      for (const [k, v] of clsHold.entries()) {
+        const [cls, sym] = k.split("|");
+        sankeyLinks.push({ from: `cls:${cls}`, to: `sym:${sym}`, value: +v.toFixed(2), color: assetClassColor(cls) });
+      }
+
+      // Mode 2: Capital Growth Flow
+      const startNW = series.length ? series[0].total : 0;
+      const endNW = series.length ? series[series.length - 1].total : accounts.reduce((s, a) => s + (a.currentValue || 0), 0);
+      const netAdd = Math.max(0, totalContrib - totalWithdraw);
+      const mktGain = Math.max(0, endNW - startNW - netAdd - totalIncome);
+      const capCol0 = [
+        { id: "src:start", label: "Starting Balance", value: +Math.max(0, startNW).toFixed(2), color: "#475569", kind: "source" },
+        { id: "src:contrib", label: "Net Contributions", value: +netAdd.toFixed(2), color: "#0284c7", kind: "source" },
+        { id: "src:income", label: "Dividends & Interest", value: +Math.max(0, totalIncome).toFixed(2), color: "#d97706", kind: "source" },
+        { id: "src:gain", label: "Market Appreciation", value: +mktGain.toFixed(2), color: "#089981", kind: "source" },
+      ].filter((n) => n.value > 0.5);
+
+      const capCol1 = col1.map((n) => Object.assign({}, n));
+      const capCol2 = [
+        { id: "dst:invested", label: "Invested Portfolio", value: +accounts.reduce((s, a) => s + Math.max(0, a.investedValue || 0), 0).toFixed(2), color: "#0284c7", kind: "dest" },
+        { id: "dst:cash", label: "Cash & Core Reserve", value: +accounts.reduce((s, a) => s + Math.max(0, a.cashValue || 0), 0).toFixed(2), color: "#64748b", kind: "dest" },
+      ].filter((n) => n.value > 0.5);
+
+      const capLinks = [];
+      const totalSrc = capCol0.reduce((s, n) => s + n.value, 0) || 1;
+      const totalAccts = capCol1.reduce((s, n) => s + n.value, 0) || 1;
+      for (const sNode of capCol0) {
+        for (const aNode of capCol1) {
+          const share = (sNode.value * (aNode.value / totalAccts));
+          if (share > 1) capLinks.push({ from: sNode.id, to: aNode.id, value: +share.toFixed(2), color: sNode.color });
+        }
+      }
+      for (const a of accounts) {
+        if ((a.investedValue || 0) > 1) capLinks.push({ from: `acct:${a.id}`, to: "dst:invested", value: +a.investedValue.toFixed(2), color: a.color });
+        if ((a.cashValue || 0) > 1) capLinks.push({ from: `acct:${a.id}`, to: "dst:cash", value: +a.cashValue.toFixed(2), color: "#64748b" });
+      }
+
+      // Mode 3: Account-Asset Network Graph
+      const netNodes = [];
+      const netEdges = [];
+      for (const a of accounts) {
+        if (!(a.currentValue > 0)) continue;
+        netNodes.push({
+          id: `acct:${a.id}`,
+          group: "account",
+          label: a.name,
+          sub: a.maskedNumber,
+          value: a.currentValue,
+          color: a.color,
+          key: a.id,
+        });
+      }
+      const netHoldings = aggPositions.filter((h) => h.currentValue > 0).slice(0, 14);
+      const netHoldSet = new Set(netHoldings.map((h) => h.symbol));
+      for (const h of netHoldings) {
+        netNodes.push({
+          id: `sym:${h.symbol}`,
+          group: "holding",
+          label: h.symbol,
+          sub: h.accounts.length > 1 ? `Shared (${h.accounts.length})` : h.assetClass,
+          value: h.currentValue,
+          color: assetClassColor(h.assetClass),
+          sharedCount: h.accounts.length,
+          key: h.symbol,
+        });
+      }
+      const netClasses = new Set();
+      for (const p of positions) {
+        if (!(p.currentValue > 0) || !netHoldSet.has(p.symbol)) continue;
+        netEdges.push({ from: `acct:${p.accountId}`, to: `sym:${p.symbol}`, value: p.currentValue, color: assetClassColor(p.assetClass) });
+        netClasses.add(p.assetClass);
+      }
+      for (const cls of netClasses) {
+        const clsVal = netHoldings.filter((h) => h.assetClass === cls).reduce((s, h) => s + h.currentValue, 0);
+        netNodes.push({
+          id: `cls:${cls}`,
+          group: "class",
+          label: cls,
+          sub: "Asset Class",
+          value: +clsVal.toFixed(2),
+          color: assetClassColor(cls),
+          key: cls,
+        });
+        for (const h of netHoldings) {
+          if (h.assetClass === cls) {
+            netEdges.push({ from: `sym:${h.symbol}`, to: `cls:${cls}`, value: h.currentValue, color: assetClassColor(cls) });
+          }
+        }
+      }
+
+      // Mode 4: Institution Flow — Institutions -> Tax Buckets -> Accounts -> Asset Classes
+      const instTotals = new Map();
+      for (const a of accounts) {
+        if (!(a.currentValue > 0)) continue;
+        const inst = a.institution || "Other";
+        instTotals.set(inst, (instTotals.get(inst) || 0) + a.currentValue);
+      }
+      const instCol0 = Array.from(instTotals.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([inst, val]) => ({
+          id: `inst:${inst}`,
+          label: inst,
+          value: +val.toFixed(2),
+          color: institutionColor(inst),
+          kind: "institution",
+          key: inst,
+        }));
+      const instLinks = [];
+      const instBk = new Map();
+      for (const a of accounts) {
+        if (!(a.currentValue > 0)) continue;
+        const inst = a.institution || "Other";
+        const k = `${inst}|${a.taxBucket}`;
+        instBk.set(k, (instBk.get(k) || 0) + a.currentValue);
+      }
+      for (const [k, v] of instBk.entries()) {
+        const [inst, bk] = k.split("|");
+        instLinks.push({ from: `inst:${inst}`, to: `bk:${bk}`, value: +v.toFixed(2), color: institutionColor(inst) });
+      }
+      for (const l of sankeyLinks) {
+        if (l.from.startsWith("bk:") || l.from.startsWith("acct:")) {
+          instLinks.push(l);
+        }
+      }
+
+      return {
+        sankey: { columns: [col0, col1, col2, col3], colLabels: ["Tax Buckets", "Accounts", "Asset Classes", "Top Holdings"], links: sankeyLinks },
+        institutionFlow: { columns: [instCol0, col0, col1, col2], colLabels: ["Institutions", "Tax Buckets", "Accounts", "Asset Classes"], links: instLinks },
+        capitalFlow: { columns: [capCol0, capCol1, capCol2], colLabels: ["Wealth Drivers", "Accounts", "Ending Structure"], links: capLinks, totalSrc },
+        network: { nodes: netNodes, edges: netEdges },
+      };
+    }
+
+    function computeAnalyticsWithIndex(vault, idx, scope, timeframe) {
+      const { allAccounts, accountById, institutions, perAcctSpark } = idx;
+      const sc = scope || { kind: "all", value: "all" };
+
+      // Resolve scoped accounts quickly from pre-indexed allAccounts
+      let scopedAccounts;
+      if (sc.kind === "all") {
+        scopedAccounts = allAccounts;
+      } else if (sc.kind === "institution") {
+        const target = normalizeInstitutionName(sc.value, "Other");
+        scopedAccounts = allAccounts.filter((a) => a.institution === target);
+      } else if (sc.kind === "bucket") {
+        scopedAccounts = allAccounts.filter((a) => a.taxBucket === sc.value);
+      } else if (sc.kind === "account") {
+        const one = accountById[sc.value];
+        scopedAccounts = one ? [one] : [];
+      } else {
+        scopedAccounts = allAccounts;
+      }
+
+      const scopedIds = new Set();
+      let valuedCount = 0;
+      let totalNetWorth = 0;
+      let totalDayGain = 0;
+      let totalUnrealized = 0;
+      let totalCostBasis = 0;
+      let totalCash = 0;
+      let asOf = "";
+
+      for (let i = 0; i < scopedAccounts.length; i++) {
+        const a = scopedAccounts[i];
+        scopedIds.add(a.id);
+        if (!a.activityOnly) valuedCount++;
+        totalNetWorth += (a.currentValue || 0);
+        totalDayGain += (a.dayGain || 0);
+        totalUnrealized += (a.totalGain || 0);
+        totalCostBasis += (a.costBasis || 0);
+        totalCash += (a.cashValue || 0);
+        if ((a.asOf || "") > asOf) asOf = a.asOf;
+      }
+      totalNetWorth = +totalNetWorth.toFixed(2);
+      totalDayGain = +totalDayGain.toFixed(2);
+      totalUnrealized = +totalUnrealized.toFixed(2);
+      totalCostBasis = +totalCostBasis.toFixed(2);
+      totalCash = +totalCash.toFixed(2);
+      if (!asOf) asOf = "--";
+
+      // 1. Scoped positions (only touch scoped accounts)
+      const positions = [];
+      for (let i = 0; i < scopedAccounts.length; i++) {
+        const list = idx.positionsByAcct.get(scopedAccounts[i].id);
+        if (!list) continue;
+        for (let j = 0; j < list.length; j++) {
+          const p = Object.assign({}, list[j]);
+          p.weight = totalNetWorth > 0 ? +((p.currentValue / totalNetWorth) * 100).toFixed(2) : 0;
+          positions.push(p);
+        }
+      }
+
+      // Cross-account aggregated positions by ticker
+      const aggMap = new Map();
+      for (let i = 0; i < positions.length; i++) {
+        const p = positions[i];
+        let cur = aggMap.get(p.symbol);
+        if (!cur) {
+          cur = {
+            symbol: p.symbol,
+            description: p.description,
+            assetClass: p.assetClass,
+            isCoreCash: p.isCoreCash,
+            accounts: [],
+            quantity: 0,
+            lastPrice: p.lastPrice,
+            currentValue: 0,
+            costBasis: 0,
+            dayGain: 0,
+            totalGain: 0,
+          };
+          aggMap.set(p.symbol, cur);
+        }
+        cur.quantity = +(cur.quantity + (p.quantity || 0)).toFixed(6);
+        cur.currentValue = +(cur.currentValue + (p.currentValue || 0)).toFixed(2);
+        cur.costBasis = +(cur.costBasis + (p.costBasis || 0)).toFixed(2);
+        cur.dayGain = +(cur.dayGain + (p.dayGain || 0)).toFixed(2);
+        cur.totalGain = +(cur.totalGain + (p.totalGain || 0)).toFixed(2);
+        cur.lastPrice = p.lastPrice || cur.lastPrice;
+        if (!cur.accounts.includes(p.accountName)) cur.accounts.push(p.accountName);
+      }
+      const aggregatedPositions = Array.from(aggMap.values())
+        .map((g) => Object.assign(g, {
+          accountName: g.accounts.length > 1 ? `${g.accounts.length} Accounts` : (g.accounts[0] || ""),
+          avgCost: g.quantity ? +(g.costBasis / g.quantity).toFixed(4) : 0,
+          dayGainPct: (g.currentValue - g.dayGain) > 0 ? +((g.dayGain / (g.currentValue - g.dayGain)) * 100).toFixed(2) : 0,
+          totalGainPct: g.costBasis > 0 ? +((g.totalGain / g.costBasis) * 100).toFixed(2) : 0,
+          weight: totalNetWorth > 0 ? +((g.currentValue / totalNetWorth) * 100).toFixed(2) : 0,
+        }))
+        .sort((a, b) => b.currentValue - a.currentValue);
+      const top5Pct = aggregatedPositions.slice(0, 5).reduce((s, g) => s + g.weight, 0);
+
+      // 2. Scoped Monthly Cash Flow (merge pre-aggregated per-account monthly maps — O(accounts * months)!)
+      const cfByMonth = new Map();
+      for (let i = 0; i < scopedAccounts.length; i++) {
+        const am = idx.monthlyCfByAcct.get(scopedAccounts[i].id);
+        if (!am) continue;
+        for (const [ym, m] of am.entries()) {
+          let dst = cfByMonth.get(ym);
+          if (!dst) {
+            dst = { month: ym, contributions: 0, withdrawals: 0, dividends: 0, interest: 0, capGains: 0, feesTax: 0 };
+            cfByMonth.set(ym, dst);
+          }
+          dst.contributions += m.contributions;
+          dst.withdrawals += m.withdrawals;
+          dst.dividends += m.dividends;
+          dst.interest += m.interest;
+          dst.capGains += m.capGains;
+          dst.feesTax += m.feesTax;
+        }
+      }
+      const monthlyCashFlowAll = Array.from(cfByMonth.values())
+        .sort((a, b) => a.month.localeCompare(b.month))
+        .map((m) => ({
+          month: m.month,
+          contributions: +m.contributions.toFixed(2),
+          withdrawals: +m.withdrawals.toFixed(2),
+          netContributions: +(m.contributions - m.withdrawals).toFixed(2),
+          dividends: +m.dividends.toFixed(2),
+          interest: +m.interest.toFixed(2),
+          capGains: +m.capGains.toFixed(2),
+          feesTax: +m.feesTax.toFixed(2),
+          netCashFlow: +(m.contributions - m.withdrawals + m.dividends + m.interest + m.capGains - m.feesTax).toFixed(2),
+        }));
+
+      // 3. Build Unified Net Worth Time Series from pre-sorted idx.allBalEvents (zero sorting!)
+      const balAcctIds = new Set();
+      const filteredEvents = [];
+      for (let i = 0; i < idx.allBalEvents.length; i++) {
+        const ev = idx.allBalEvents[i];
+        const flat = ev.flat;
+        let matched = null;
+        for (let k = 0; k < flat.length; k += 2) {
+          const aid = flat[k];
+          if (scopedIds.has(aid)) {
+            if (!matched) matched = [];
+            matched.push(aid, flat[k + 1]);
+            balAcctIds.add(aid);
+          }
+        }
+        if (matched) filteredEvents.push({ date: ev.date, flat: matched });
+      }
+
+      // Merge contribution events only from accounts that have balance points
+      const netContribByDate = new Map();
+      for (let i = 0; i < scopedAccounts.length; i++) {
+        const aid = scopedAccounts[i].id;
+        if (balAcctIds.size && !balAcctIds.has(aid)) continue;
+        const ca = idx.contribByAcct.get(aid);
+        if (!ca) continue;
+        for (let j = 0; j < ca.length; j++) {
+          const c = ca[j];
+          netContribByDate.set(c.date, (netContribByDate.get(c.date) || 0) + c.delta);
+        }
+      }
+      const sortedContribs = Array.from(netContribByDate.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+
+      const curBal = {};
+      const fullSeries = new Array(filteredEvents.length);
+      let runningPeak = 0;
+      let cumInvested = null;
+      let contribPtr = 0;
+
+      for (let i = 0; i < filteredEvents.length; i++) {
+        const ev = filteredEvents[i];
+        const d = ev.date;
+        const flat = ev.flat;
+        for (let k = 0; k < flat.length; k += 2) curBal[flat[k]] = flat[k + 1];
+
+        const byAccount = {};
+        const byTax = { taxable: 0, tax_deferred: 0, tax_free: 0, hsa: 0, cash: 0, real_estate: 0, liability: 0, other: 0 };
+        const byInstitution = {};
+        let total = 0;
+        for (let j = 0; j < scopedAccounts.length; j++) {
+          const a = scopedAccounts[j];
+          const v = curBal[a.id] || 0;
+          if (v !== 0) {
+            byAccount[a.id] = +v.toFixed(2);
+            byTax[a.taxBucket] = +((byTax[a.taxBucket] || 0) + v).toFixed(2);
+            const inst = a.institution || "Other";
+            byInstitution[inst] = +((byInstitution[inst] || 0) + v).toFixed(2);
+            total += v;
+          } else {
+            byAccount[a.id] = 0;
+          }
+        }
+        total = +total.toFixed(2);
+        if (total > runningPeak) runningPeak = total;
+        const drawdownPct = runningPeak > 0 ? +(((total - runningPeak) / runningPeak) * 100).toFixed(2) : 0;
+
+        if (cumInvested === null) {
+          cumInvested = total;
+          while (contribPtr < sortedContribs.length && sortedContribs[contribPtr][0] <= d) contribPtr++;
+        } else {
+          let deltaContrib = 0;
+          while (contribPtr < sortedContribs.length && sortedContribs[contribPtr][0] <= d) {
+            deltaContrib += sortedContribs[contribPtr][1];
+            contribPtr++;
+          }
+          cumInvested = +(cumInvested + deltaContrib).toFixed(2);
+        }
+
+        const ym = d.slice(0, 7);
+        const cf = cfByMonth.get(ym);
+        const netFlow = cf ? +(cf.contributions - cf.withdrawals).toFixed(2) : 0;
+
+        fullSeries[i] = {
+          date: d,
+          total,
+          investedCapital: cumInvested,
+          marketGain: +(total - cumInvested).toFixed(2),
+          drawdownPct,
+          netFlow,
+          byAccount,
+          byTax,
+          byInstitution,
+        };
+      }
+
+      // Apply timeframe filter
+      const lastDate = fullSeries.length ? fullSeries[fullSeries.length - 1].date : todayIso();
+      const cutoff = cutoffDateForTimeframe(lastDate, timeframe);
+      let series = cutoff ? fullSeries.filter((p) => p.date >= cutoff) : fullSeries;
+      if (series.length < 2 && fullSeries.length >= 2) {
+        series = fullSeries.slice(-2);
+      }
+
+      let winPeak = 0;
+      series = series.map((pt) => {
+        if (pt.total > winPeak) winPeak = pt.total;
+        return Object.assign({}, pt, {
+          winDrawdownPct: winPeak > 0 ? +(((pt.total - winPeak) / winPeak) * 100).toFixed(2) : 0,
+        });
+      });
+
+      const periodStartVal = series.length ? series[0].total : totalNetWorth;
+      const periodEndVal = series.length ? series[series.length - 1].total : totalNetWorth;
+      const periodDelta = +(periodEndVal - periodStartVal).toFixed(2);
+      const periodPct = periodStartVal > 0 ? +((periodDelta / periodStartVal) * 100).toFixed(2) : 0;
+      const periodDays = series.length >= 2 ? Math.max(1, (isoToMs(series[series.length - 1].date) - isoToMs(series[0].date)) / 86400000) : 0;
+      const periodCagr = (periodStartVal > 0 && periodEndVal > 0 && periodDays >= 180)
+        ? +((Math.pow(periodEndVal / periodStartVal, 365.25 / periodDays) - 1) * 100).toFixed(2)
+        : null;
+
+      // Single reverse scan for scoped timeframe txIndices + empowerCategory counts (zero object copies!)
+      const txs = (vault && vault.transactions) || [];
+      const isAllScope = sc.kind === "all";
+      const txIdxList = [];
+      const empowerCatCounts = new Map();
+      for (let i = txs.length - 1; i >= 0; i--) {
+        const tx = txs[i];
+        if (!isAllScope && !scopedIds.has(tx.accountId)) continue;
+        if (cutoff && tx.date < cutoff) continue;
+        txIdxList.push(i);
+        if (tx.empowerCategory) {
+          empowerCatCounts.set(tx.empowerCategory, (empowerCatCounts.get(tx.empowerCategory) || 0) + 1);
+        }
+      }
+      const txIndices = Int32Array.from(txIdxList);
+      const empowerCategories = Array.from(empowerCatCounts.entries())
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .map(([name, count]) => ({ name, count }));
+
+      const tfMonthlyCf = cutoff ? monthlyCashFlowAll.filter((m) => `${m.month}-31` >= cutoff) : monthlyCashFlowAll;
+      const trading = computeFifoTradingFromIndices(txs, idx.tradeIndices, scopedIds, cutoff);
+
+      const totalDividends = +tfMonthlyCf.reduce((s, m) => s + m.dividends + m.capGains, 0).toFixed(2);
+      const totalInterest = +tfMonthlyCf.reduce((s, m) => s + m.interest, 0).toFixed(2);
+      const totalIncome = +(totalDividends + totalInterest).toFixed(2);
+      const totalContrib = +tfMonthlyCf.reduce((s, m) => s + m.contributions, 0).toFixed(2);
+      const totalWithdraw = +tfMonthlyCf.reduce((s, m) => s + m.withdrawals, 0).toFixed(2);
+      const totalFeesTax = +tfMonthlyCf.reduce((s, m) => s + m.feesTax, 0).toFixed(2);
+
+      // 4. Allocations
+      const buildAlloc = (entries) => {
+        const tot = entries.reduce((s, e) => s + Math.max(0, e.value), 0);
+        return entries
+          .filter((e) => e.value > 0.01)
+          .sort((a, b) => b.value - a.value)
+          .map((e) => Object.assign(e, { pct: tot > 0 ? +((e.value / tot) * 100).toFixed(2) : 0 }));
+      };
+
+      const byClassMap = new Map();
+      for (const p of positions) {
+        byClassMap.set(p.assetClass, (byClassMap.get(p.assetClass) || 0) + Math.max(0, p.currentValue));
+      }
+      const allocByClass = buildAlloc(Array.from(byClassMap.entries()).map(([k, v]) => ({
+        key: k, label: k, value: +v.toFixed(2), color: assetClassColor(k),
+      })));
+
+      const byBucketMap = new Map();
+      for (const a of scopedAccounts) {
+        byBucketMap.set(a.taxBucket, (byBucketMap.get(a.taxBucket) || 0) + Math.max(0, a.currentValue || 0));
+      }
+      const allocByBucket = buildAlloc(Array.from(byBucketMap.entries()).map(([k, v]) => ({
+        key: k,
+        label: (TAX_BUCKET_META[k] || TAX_BUCKET_META.other).short,
+        value: +v.toFixed(2),
+        color: (TAX_BUCKET_META[k] || TAX_BUCKET_META.other).color,
+      })));
+
+      const byInstMap = new Map();
+      for (const a of scopedAccounts) {
+        const inst = a.institution || "Other";
+        byInstMap.set(inst, (byInstMap.get(inst) || 0) + Math.max(0, a.currentValue || 0));
+      }
+      const allocByInstitution = buildAlloc(Array.from(byInstMap.entries()).map(([k, v]) => ({
+        key: k,
+        label: k,
+        value: +v.toFixed(2),
+        color: institutionColor(k),
+      })));
+
+      const allocByAccount = buildAlloc(scopedAccounts.map((a) => ({
+        key: a.id, label: a.name, value: +(a.currentValue || 0).toFixed(2), color: a.color,
+      })));
+
+      // 5. Flow & Network Topology
+      const flowTopology = buildFlowTopology(scopedAccounts, positions, aggregatedPositions, series, totalContrib, totalWithdraw, totalIncome);
+
+      // 6. Scoped Statements
+      const statements = ((vault && vault.statements) || []).map((st) => {
+        if (isAllScope) return st;
+        const filtAccts = (st.accounts || []).filter((a) => scopedIds.has(a.accountId));
+        if (!filtAccts.length) return null;
+        return Object.assign({}, st, {
+          accounts: filtAccts,
+          beginningValue: +filtAccts.reduce((s, a) => s + (a.beginningValue || 0), 0).toFixed(2),
+          additions: +filtAccts.reduce((s, a) => s + (a.additions || 0), 0).toFixed(2),
+          withdrawals: +filtAccts.reduce((s, a) => s + (a.withdrawals || 0), 0).toFixed(2),
+          changeInValue: +filtAccts.reduce((s, a) => s + (a.changeInValue || 0), 0).toFixed(2),
+          endingValue: +filtAccts.reduce((s, a) => s + (a.endingValue || 0), 0).toFixed(2),
+        });
+      }).filter(Boolean);
+
+      const prevTotal = totalNetWorth - totalDayGain;
+      const dayPct = prevTotal > 0 ? +((totalDayGain / prevTotal) * 100).toFixed(2) : 0;
+      const unrealizedPct = totalCostBasis > 0 ? +((totalUnrealized / totalCostBasis) * 100).toFixed(2) : 0;
+      const cashPct = totalNetWorth > 0 ? +((totalCash / totalNetWorth) * 100).toFixed(1) : 0;
+
+      return {
+        allAccounts,
+        scopedAccounts,
+        accountById,
+        institutions,
+        perAcctSpark,
+        positions,
+        aggregatedPositions,
+        top5Pct: +top5Pct.toFixed(1),
+        series,
+        fullSeries,
+        kpis: {
+          totalNetWorth,
+          asOf,
+          accountCount: scopedAccounts.length,
+          valuedAccountCount: valuedCount,
+          activityOnlyCount: scopedAccounts.length - valuedCount,
+          dayGain: totalDayGain,
+          dayPct,
+          periodDelta,
+          periodPct,
+          periodCagr,
+          unrealized: totalUnrealized,
+          unrealizedPct,
+          costBasis: totalCostBasis,
+          realizedPlusIncome: +(trading.totalRealizedPnl + totalIncome).toFixed(2),
+          realizedPnl: trading.totalRealizedPnl,
+          totalIncome,
+          totalDividends,
+          totalInterest,
+          totalCash,
+          cashPct,
+          totalContrib,
+          totalWithdraw,
+          netContrib: +(totalContrib - totalWithdraw).toFixed(2),
+          totalFeesTax,
+        },
+        allocation: {
+          assetClass: allocByClass,
+          taxBucket: allocByBucket,
+          institution: allocByInstitution,
+          account: allocByAccount,
+        },
+        trading,
+        txIndices,
+        txCount: txIndices.length,
+        empowerCategories,
+        monthlyCashFlow: tfMonthlyCf,
+        statements,
+        flowTopology,
+      };
+    }
+
+    return { buildVaultIndex, computeAnalyticsWithIndex };
+  }
+
+  // Instantiate main-thread kernel
+  const MAIN_KERNEL = createAnalyticsKernel({
+    TAX_BUCKET_META,
+    MONEY_MARKET_SET,
+    normalizeInstitutionName,
+    institutionColor,
+    institutionShort,
+    assetClassColor,
+    accountColor,
+    isoToMs,
+    pad2,
+    todayIso,
+  });
+
+  // Attach lazy cached `derived.transactions` getter backed by compact zero-copy `txIndices`
+  function attachLazyTransactions(derived, vault) {
+    if (!derived || Object.prototype.hasOwnProperty.call(derived, "transactions")) return derived;
+    let materialized = null;
+    Object.defineProperty(derived, "transactions", {
+      enumerable: true,
+      configurable: true,
+      get() {
+        if (materialized) return materialized;
+        const txs = (vault && vault.transactions) || [];
+        const indices = derived.txIndices || [];
+        const n = indices.length;
+        const out = new Array(n);
+        for (let i = 0; i < n; i++) out[i] = txs[indices[i]];
+        materialized = out;
+        return out;
+      },
+    });
+    return derived;
+  }
+
+  // --- Multi-Threaded Inline Blob Web Worker + LRU Analytics Cache ---
+  const AnalyticsEngine = (() => {
+    const MAX_CACHE = 24;
+    const cache = new Map(); // cacheKey -> derived
+    let mainIndexSeq = -1;
+    let mainIndex = null;
+
+    let worker = null;
+    let workerFailed = false;
+    let workerVaultSeq = -1;
+    let nextReqId = 1;
+    let latestActiveReqId = 0;
+    const pendingCallbacks = new Map(); // reqId -> { onDone, vault, vaultSeq, cacheKey, warm }
+    let warmTimer = null;
+
+    const stats = {
+      workerReady: false,
+      cacheHits: 0,
+      cacheMisses: 0,
+      workerComputes: 0,
+      syncComputes: 0,
+      lastComputeMs: 0,
+    };
+
+    function makeKey(vaultSeq, scope, timeframe) {
+      const sc = scope || { kind: "all", value: "all" };
+      return `${vaultSeq}|${sc.kind}:${sc.value}|${timeframe || "ALL"}`;
+    }
+
+    function cacheGet(key) {
+      if (!cache.has(key)) return null;
+      const val = cache.get(key);
+      // LRU refresh
+      cache.delete(key);
+      cache.set(key, val);
+      return val;
+    }
+
+    function cacheSet(key, val) {
+      if (cache.has(key)) cache.delete(key);
+      cache.set(key, val);
+      while (cache.size > MAX_CACHE) {
+        const oldest = cache.keys().next().value;
+        cache.delete(oldest);
+      }
+    }
+
+    function clearCacheForNewVault() {
+      cache.clear();
+      mainIndex = null;
+      mainIndexSeq = -1;
+      if (warmTimer) {
+        clearTimeout(warmTimer);
+        warmTimer = null;
+      }
+    }
+
+    function ensureWorker() {
+      if (worker || workerFailed) return worker;
+      if (typeof Worker === "undefined" || typeof Blob === "undefined" || typeof URL === "undefined") {
+        workerFailed = true;
+        return null;
+      }
+      try {
+        const workerSrc = `
+          "use strict";
+          const TAX_BUCKET_META = ${JSON.stringify(TAX_BUCKET_META)};
+          const INSTITUTION_META = ${JSON.stringify(INSTITUTION_META)};
+          const ASSET_CLASS_COLORS = ${JSON.stringify(ASSET_CLASS_COLORS)};
+          const SERIES_PALETTE = ${JSON.stringify(SERIES_PALETTE)};
+          const MONEY_MARKET_SET = new Set(${JSON.stringify(Array.from(MONEY_MARKET_SET))});
+          ${normalizeInstitutionName.toString()}
+          ${institutionColor.toString()}
+          ${institutionShort.toString()}
+          ${assetClassColor.toString()}
+          ${accountColor.toString()}
+          ${pad2.toString()}
+          ${todayIso.toString()}
+          ${isoToMs.toString()}
+          ${createAnalyticsKernel.toString()}
+          const KERNEL = createAnalyticsKernel({
+            TAX_BUCKET_META, MONEY_MARKET_SET, normalizeInstitutionName,
+            institutionColor, institutionShort, assetClassColor, accountColor,
+            isoToMs, pad2, todayIso,
+          });
+          let curVaultSeq = -1;
+          let curVault = null;
+          let curIndex = null;
+          self.onmessage = function(ev) {
+            const msg = ev.data;
+            if (!msg) return;
+            try {
+              if (msg.type === "setVault") {
+                curVaultSeq = msg.vaultSeq;
+                curVault = msg.vault;
+                curIndex = KERNEL.buildVaultIndex(curVault);
+                return;
+              }
+              if (msg.type === "compute") {
+                if (msg.vaultSeq !== curVaultSeq || !curVault || !curIndex) {
+                  self.postMessage({ type: "stale", reqId: msg.reqId });
+                  return;
+                }
+                const t0 = performance.now();
+                const derived = KERNEL.computeAnalyticsWithIndex(curVault, curIndex, msg.scope, msg.timeframe);
+                const computeMs = +(performance.now() - t0).toFixed(2);
+                const txIndices = derived.txIndices;
+                const transfer = (txIndices && txIndices.buffer) ? [txIndices.buffer] : [];
+                self.postMessage({
+                  type: "result",
+                  reqId: msg.reqId,
+                  vaultSeq: msg.vaultSeq,
+                  cacheKey: msg.cacheKey,
+                  derived,
+                  warm: Boolean(msg.warm),
+                  computeMs,
+                }, transfer);
+              }
+            } catch (err) {
+              self.postMessage({ type: "error", reqId: msg.reqId, message: String(err && err.message || err) });
+            }
+          };
+        `;
+        const blob = new Blob([workerSrc], { type: "application/javascript" });
+        const blobUrl = URL.createObjectURL(blob);
+        const w = new Worker(blobUrl);
+        URL.revokeObjectURL(blobUrl);
+
+        w.onmessage = (ev) => {
+          const msg = ev.data;
+          if (!msg) return;
+          const entry = pendingCallbacks.get(msg.reqId);
+          pendingCallbacks.delete(msg.reqId);
+          if (!entry) return;
+
+          if (msg.type === "result" && msg.derived) {
+            stats.workerComputes++;
+            stats.lastComputeMs = msg.computeMs || 0;
+            const hydrated = attachLazyTransactions(msg.derived, entry.vault);
+            if (entry.vaultSeq === APP.vaultSeq) {
+              cacheSet(entry.cacheKey, hydrated);
+            }
+            if (!entry.warm && msg.reqId === latestActiveReqId && typeof entry.onDone === "function") {
+              entry.onDone(hydrated, { fromCache: false, fromWorker: true, computeMs: msg.computeMs });
+            }
+          } else if (msg.type === "error" || msg.type === "stale") {
+            if (!entry.warm && msg.reqId === latestActiveReqId && typeof entry.onDone === "function") {
+              const fallback = computeSync(entry.vault, entry.vaultSeq, entry.scope, entry.timeframe);
+              entry.onDone(fallback, { fromCache: false, fromWorker: false });
+            }
+          }
+        };
+
+        w.onerror = () => {
+          workerFailed = true;
+          stats.workerReady = false;
+          try { w.terminate(); } catch (_) {}
+          worker = null;
+          // Flush any active pending request on main thread seamlessly
+          for (const [rid, entry] of pendingCallbacks.entries()) {
+            pendingCallbacks.delete(rid);
+            if (!entry.warm && rid === latestActiveReqId && typeof entry.onDone === "function") {
+              const fallback = computeSync(entry.vault, entry.vaultSeq, entry.scope, entry.timeframe);
+              entry.onDone(fallback, { fromCache: false, fromWorker: false });
+            }
+          }
+        };
+
+        worker = w;
+        stats.workerReady = true;
+        return worker;
+      } catch (_) {
+        workerFailed = true;
+        stats.workerReady = false;
+        return null;
+      }
+    }
+
+    function syncVaultToWorker(vault, vaultSeq) {
+      const w = ensureWorker();
+      if (!w || workerVaultSeq === vaultSeq) return Boolean(w);
+      try {
+        workerVaultSeq = vaultSeq;
+        w.postMessage({ type: "setVault", vaultSeq, vault });
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function getMainIndex(vault, vaultSeq) {
+      if (mainIndex && mainIndexSeq === vaultSeq) return mainIndex;
+      mainIndex = MAIN_KERNEL.buildVaultIndex(vault);
+      mainIndexSeq = vaultSeq;
+      return mainIndex;
+    }
+
+    function computeSync(vault, vaultSeq, scope, timeframe) {
+      const key = makeKey(vaultSeq, scope, timeframe);
+      const hit = cacheGet(key);
+      if (hit) {
+        stats.cacheHits++;
+        return hit;
+      }
+      stats.cacheMisses++;
+      const t0 = performance.now();
+      const idx = getMainIndex(vault, vaultSeq);
+      const derived = attachLazyTransactions(
+        MAIN_KERNEL.computeAnalyticsWithIndex(vault, idx, scope, timeframe),
+        vault
+      );
+      stats.syncComputes++;
+      stats.lastComputeMs = +(performance.now() - t0).toFixed(2);
+      cacheSet(key, derived);
+      return derived;
+    }
+
+    function isLargeVault(vault) {
+      return ((vault && vault.transactions && vault.transactions.length) || 0) >= 1200
+        || ((vault && vault.balanceHistory && vault.balanceHistory.length) || 0) >= 1200;
+    }
+
+    function computeAsync(vault, vaultSeq, scope, timeframe, onDone) {
+      const key = makeKey(vaultSeq, scope, timeframe);
+      const hit = cacheGet(key);
+      if (hit) {
+        stats.cacheHits++;
+        latestActiveReqId = nextReqId++;
+        onDone(hit, { fromCache: true, fromWorker: false });
+        return { immediate: true, fromCache: true };
+      }
+
+      if (isLargeVault(vault) && syncVaultToWorker(vault, vaultSeq)) {
+        stats.cacheMisses++;
+        const reqId = nextReqId++;
+        latestActiveReqId = reqId;
+        pendingCallbacks.set(reqId, { onDone, vault, vaultSeq, scope, timeframe, cacheKey: key, warm: false });
+        worker.postMessage({ type: "compute", reqId, vaultSeq, scope, timeframe, cacheKey: key, warm: false });
+        return { immediate: false, fromCache: false };
+      }
+
+      const derived = computeSync(vault, vaultSeq, scope, timeframe);
+      latestActiveReqId = nextReqId++;
+      onDone(derived, { fromCache: false, fromWorker: false });
+      return { immediate: true, fromCache: false };
+    }
+
+    // Quietly pre-warm popular timeframes & top institutions in the background Worker thread during idle time
+    function scheduleBackgroundWarm(vault, vaultSeq, currentDerived) {
+      if (warmTimer) { clearTimeout(warmTimer); warmTimer = null; }
+      if (!isLargeVault(vault)) return;
+      warmTimer = setTimeout(() => {
+        warmTimer = null;
+        if (vaultSeq !== APP.vaultSeq) return;
+        if (!syncVaultToWorker(vault, vaultSeq)) return;
+
+        const targets = [
+          { scope: { kind: "all", value: "all" }, timeframe: "ALL" },
+          { scope: { kind: "all", value: "all" }, timeframe: "1Y" },
+          { scope: { kind: "all", value: "all" }, timeframe: "YTD" },
+          { scope: { kind: "all", value: "all" }, timeframe: "3M" },
+        ];
+        const insts = (currentDerived && currentDerived.institutions) || [];
+        for (let i = 0; i < Math.min(4, insts.length); i++) {
+          targets.push({ scope: { kind: "institution", value: insts[i].name }, timeframe: APP.timeframe || "ALL" });
+        }
+
+        for (const t of targets) {
+          const k = makeKey(vaultSeq, t.scope, t.timeframe);
+          if (cache.has(k)) continue;
+          const reqId = nextReqId++;
+          pendingCallbacks.set(reqId, { onDone: null, vault, vaultSeq, scope: t.scope, timeframe: t.timeframe, cacheKey: k, warm: true });
+          worker.postMessage({ type: "compute", reqId, vaultSeq, scope: t.scope, timeframe: t.timeframe, cacheKey: k, warm: true });
+        }
+      }, 220);
+    }
+
+    return {
+      makeKey,
+      getCached: (vaultSeq, scope, timeframe) => cacheGet(makeKey(vaultSeq, scope, timeframe)),
+      clearCacheForNewVault,
+      syncVaultToWorker,
+      computeSync,
+      computeAsync,
+      scheduleBackgroundWarm,
+      getStats: () => Object.assign({}, stats, { cacheSize: cache.size }),
+    };
+  })();
+
+  // Backwards-compatible standalone entry point
+  function computeAnalytics(vault, scope, timeframe) {
+    const idx = MAIN_KERNEL.buildVaultIndex(vault);
+    return attachLazyTransactions(MAIN_KERNEL.computeAnalyticsWithIndex(vault, idx, scope, timeframe), vault);
+  }

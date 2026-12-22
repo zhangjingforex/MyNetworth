@@ -1,0 +1,370 @@
+  <!-- GUIDED MULTI-INSTITUTION SYNC & IMPORT MODAL -->
+  <div class="modal-backdrop" id="sync-modal" hidden role="dialog" aria-modal="true" aria-labelledby="sync-modal-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="sync-modal-title">Sync &amp; Import Accounts</h2>
+          <p class="modal-subtitle">100% local &amp; private — Fidelity, Charles Schwab, Citi, Bank of America, and other logins happen only on official OAuth portals. Credentials never enter this app.</p>
+        </div>
+        <button type="button" class="modal-close" data-close="sync-modal" aria-label="Close">✕</button>
+      </div>
+
+      <div class="sync-mode-tabs" id="sync-mode-tabs" role="tablist">
+        <button type="button" class="sync-mode-tab active" data-sync-tab="snaptrade" role="tab" aria-selected="true">
+          <span>Direct API Sync (SnapTrade OAuth)</span>
+          <span class="watcher-pill" id="st-tab-pill">Setup</span>
+        </button>
+        <button type="button" class="sync-mode-tab" data-sync-tab="files" role="tab" aria-selected="false">
+          <span>CSV / PDF Import &amp; Folder Watcher</span>
+          <span class="watcher-pill" id="files-tab-pill" hidden>Ready</span>
+        </button>
+      </div>
+
+      <!-- TAB 1: DIRECT SNAPTRADE FIDELITY OAUTH SYNC -->
+      <div class="modal-body" id="sync-tab-snaptrade">
+        <div id="st-standalone-note" class="standalone-callout" hidden>
+          <strong>Local server required for Direct API Sync:</strong> Browsers block direct signed SnapTrade API requests from <code>file://</code> pages. Start the local loopback server to connect Fidelity, Charles Schwab, Citi, Bank of America, and more via SnapTrade OAuth:
+          <pre class="cmd-snippet">python3 serve_networth.py --open</pre>
+        </div>
+
+        <div class="sync-grid" id="st-server-grid">
+          <!-- Left: Step 1 (API Keys) & Step 2 (OAuth Connect) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">1</span>
+                <h3>SnapTrade API Credentials (Free Personal Tier)</h3>
+                <a class="link-btn" style="margin-left:auto" href="https://dashboard.snaptrade.com" target="_blank" rel="noopener noreferrer">Get Free Keys ↗</a>
+              </div>
+              <p class="sync-help">Create a free SnapTrade Personal/Build account and paste your Client ID &amp; Consumer Key. Stored strictly locally in <code>snaptrade_config.json</code> (<code>0600</code>, gitignored, excluded from vault exports).</p>
+              <form class="form-stack" id="st-config-form">
+                <div class="form-row-2">
+                  <label class="field">
+                    <span>Client ID</span>
+                    <input type="text" id="st-client-id" placeholder="YOUR-CLIENT-ID" autocomplete="off" required>
+                  </label>
+                  <label class="field">
+                    <span>Consumer Key</span>
+                    <input type="password" id="st-consumer-key" placeholder="Leave blank if already saved" autocomplete="off">
+                  </label>
+                </div>
+                <details class="st-advanced">
+                  <summary>Advanced: Key type (Personal vs Commercial), Broker filter</summary>
+                  <div class="form-row-2" style="margin-top:8px">
+                    <label class="field">
+                      <span>API Key Type</span>
+                      <select id="st-auth-mode">
+                        <option value="personal" selected>Personal API Key (Free — Auto User)</option>
+                        <option value="commercial">Commercial API Key (Multi-User)</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span>Default Institution Slug (Optional)</span>
+                      <input type="text" id="st-broker-slug" value="" placeholder="Blank = All Institutions (Fidelity, Schwab, Citi, BofA)">
+                    </label>
+                  </div>
+                  <div class="form-row-2" style="margin-top:8px">
+                    <label class="field">
+                      <span>Commercial User ID (Commercial only)</span>
+                      <input type="text" id="st-user-id" placeholder="Leave blank for Personal keys" autocomplete="off">
+                    </label>
+                    <label class="field">
+                      <span>Commercial User Secret (Commercial only)</span>
+                      <input type="password" id="st-user-secret" placeholder="Leave blank for Personal keys" autocomplete="off">
+                    </label>
+                  </div>
+                  <label class="toggle-row" style="margin-top:8px">
+                    <input type="checkbox" id="st-only-fidelity">
+                    <span>Sync Fidelity accounts only (unchecked = sync all connected institutions)</span>
+                  </label>
+                </details>
+                <div class="st-btn-row">
+                  <button type="submit" class="btn-primary btn-sm" id="st-save-btn">Save &amp; Verify Keys</button>
+                  <button type="button" class="btn-danger btn-sm" id="st-disconnect-btn" hidden>Clear Keys</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">2</span>
+                <h3>Link Brokerages &amp; Banks (Official OAuth)</h3>
+              </div>
+              <p class="sync-help">Opens SnapTrade's Connection Portal directly to official institution OAuth login pages. Connect Fidelity, Charles Schwab, Citi, Bank of America, and any other supported institution read-only.</p>
+              <div class="st-btn-row">
+                <button type="button" class="btn-primary" id="st-connect-any-btn" disabled>Connect Institution (All Banks &amp; Brokers) ↗</button>
+                <button type="button" class="btn-secondary btn-sm" id="st-connect-btn" disabled title="Jump directly to Fidelity OAuth portal">Fidelity ↗</button>
+                <button type="button" class="btn-secondary btn-sm st-quick-broker" data-broker="SCHWAB" disabled title="Jump directly to Charles Schwab OAuth portal">Schwab ↗</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Step 3 (Sync Now + Schedule + Live Summary) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">3</span>
+                <h3>Pull Live Account Data</h3>
+                <span class="watcher-pill" id="st-conn-badge">Not Configured</span>
+              </div>
+              <p class="sync-help">Fetches balances, holdings/positions, paginated transactions, orders, and historical account values across all linked institutions (Fidelity, Charles Schwab, Citi, Bank of America, etc.) into your local vault.</p>
+
+              <div class="st-sync-box">
+                <button type="button" class="btn-primary" id="st-sync-now-btn" disabled>Sync Accounts Now</button>
+                <label class="field st-auto-field">
+                  <span>Auto-Sync Interval</span>
+                  <select id="st-auto-interval" disabled>
+                    <option value="0">Manual only</option>
+                    <option value="15">Every 15 minutes</option>
+                    <option value="60">Every 1 hour</option>
+                    <option value="360">Every 6 hours</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="import-feedback" id="st-feedback" hidden></div>
+
+              <div class="st-meta-grid" id="st-meta-grid">
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">SnapTrade User</span>
+                  <span class="st-meta-v mono" id="st-meta-user">--</span>
+                </div>
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">Synced Accounts</span>
+                  <span class="st-meta-v mono" id="st-meta-accts">0</span>
+                </div>
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">Connected Institutions</span>
+                  <span class="st-meta-v" id="st-meta-insts">--</span>
+                </div>
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">Last Sync</span>
+                  <span class="st-meta-v mono" id="st-meta-last">Never</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <h3>How Direct Sync &amp; Historical Statements Combine</h3>
+              </div>
+              <p class="sync-help">SnapTrade keeps all connected brokerages &amp; banks (Fidelity, Charles Schwab, Citi, Bank of America, etc.) synced automatically. To backfill multi-year historical data prior to SnapTrade's window, drop Empower CSVs or Fidelity Monthly Statement PDFs into <strong>Tab 2</strong> — they automatically link onto your synced accounts by last-4 digits and transaction fingerprints with zero duplicates.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: MANUAL CSV / PDF & AUTO-WATCHER -->
+      <div class="modal-body sync-grid" id="sync-tab-files" hidden>
+        <!-- Left column: Guided Export + Auto-Watcher -->
+        <div class="sync-col">
+          <div class="sync-section">
+            <div class="sync-step-head">
+              <span class="step-num">1</span>
+              <h3>Quick Export Portals (Fidelity &amp; Multi-Account)</h3>
+            </div>
+            <p class="sync-help">For manual CSV or PDF historical backfills, export from your brokerage/bank or Empower Personal Dashboard, then drop the files in Step 3:</p>
+            <div class="fid-links-grid">
+              <a class="fid-link-card" id="fid-link-positions" href="https://digital.fidelity.com/ftgw/digital/portfolio/positions" target="_blank" rel="noopener noreferrer">
+                <div class="fid-link-top">
+                  <strong>Positions &amp; Balances CSV</strong>
+                  <span class="fid-ext">↗</span>
+                </div>
+                <span class="fid-link-hint">Click the Download icon (↓) → exports <code>Portfolio_Positions_*.csv</code> for all accounts.</span>
+              </a>
+
+              <a class="fid-link-card" id="fid-link-activity" href="https://digital.fidelity.com/ftgw/digital/portfolio/activity" target="_blank" rel="noopener noreferrer">
+                <div class="fid-link-top">
+                  <strong>Activity &amp; Orders CSV</strong>
+                  <span class="fid-ext">↗</span>
+                </div>
+                <span class="fid-link-hint">Select All Accounts + timeframe → click Download (↓) → exports <code>Accounts_History.csv</code>. Overlapping exports auto-deduplicate.</span>
+              </a>
+
+              <a class="fid-link-card" id="fid-link-statements" href="https://digital.fidelity.com/ftgw/digital/portfolio/documents" target="_blank" rel="noopener noreferrer">
+                <div class="fid-link-top">
+                  <strong>Monthly Statements PDF</strong>
+                  <span class="fid-ext">↗</span>
+                </div>
+                <span class="fid-link-hint">Download Monthly Statements (PDF) to reconcile historical balances &amp; archive PDFs locally.</span>
+              </a>
+
+              <a class="fid-link-card" id="fid-link-summary" href="https://digital.fidelity.com/ftgw/digital/portfolio/summary" target="_blank" rel="noopener noreferrer">
+                <div class="fid-link-top">
+                  <strong>Portfolio Summary</strong>
+                  <span class="fid-ext">↗</span>
+                </div>
+                <span class="fid-link-hint">Quick check of all accounts &amp; balances on Fidelity's main summary screen.</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="sync-section" id="watcher-section">
+            <div class="sync-step-head">
+              <span class="step-num">2</span>
+              <h3>Auto-Ingest Folder Watcher</h3>
+              <span class="watcher-pill" id="watcher-status-pill">Local Server Only</span>
+            </div>
+            <div id="watcher-server-panel" hidden>
+              <p class="sync-help">Files placed in <code id="watcher-imports-path">./imports</code> are automatically parsed, deduplicated, and archived within seconds.</p>
+              <div class="watcher-controls">
+                <label class="toggle-row">
+                  <input type="checkbox" id="chk-watch-downloads">
+                  <span>Also auto-watch <strong>~/Downloads</strong> for brokerage/Empower CSV &amp; Statement PDFs</span>
+                </label>
+                <button type="button" class="btn-secondary btn-sm" id="btn-scan-now">Scan Now</button>
+              </div>
+              <div class="watcher-feed" id="watcher-feed"></div>
+            </div>
+            <div id="watcher-standalone-note" class="standalone-callout">
+              Running directly via <code>file://</code>. Drag &amp; drop CSV files on the right works 100% offline. For automatic folder watching + PDF statement parsing via <code>pdftotext</code>, launch the local server:
+              <pre class="cmd-snippet">python3 serve_networth.py --open</pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right column: Drag & Drop + Sample + Vault Backup -->
+        <div class="sync-col">
+          <div class="sync-section">
+            <div class="sync-step-head">
+              <span class="step-num">3</span>
+              <h3>Drop or Select Account CSV / PDF Files</h3>
+              <span class="watcher-pill" id="imp-status-badge">Ready</span>
+            </div>
+            <div class="dropzone" id="file-dropzone" tabindex="0" role="button" aria-label="Drop Brokerage, Bank, or Empower CSV or PDF files here">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+              <div class="dropzone-title">Drop Brokerage, Empower CSVs &amp; Statement PDFs here</div>
+              <div class="dropzone-sub">Supports Fidelity Positions/Activity/Balances CSVs, Consolidated Statement PDFs, and Empower Personal Dashboard CSVs (Transactions &amp; 2018–present Net Worth / Balances history)</div>
+              <button type="button" class="btn-primary btn-sm" id="btn-choose-files">Choose Files</button>
+              <input type="file" id="file-input" multiple accept=".csv,.pdf,text/csv,application/pdf" hidden>
+            </div>
+            <div class="import-progress-box" id="imp-progress-wrap" hidden>
+              <div class="import-progress-head">
+                <span class="import-progress-msg" id="imp-progress-msg">Importing...</span>
+                <span class="import-progress-pct mono" id="imp-progress-pct">0%</span>
+              </div>
+              <div class="import-progress-track">
+                <div class="import-progress-fill" id="imp-progress-fill" style="width: 0%"></div>
+              </div>
+            </div>
+            <div class="import-feedback" id="import-feedback" hidden></div>
+          </div>
+
+          <div class="sync-section">
+            <div class="sync-step-head">
+              <h3>Import Log &amp; Vault Tools</h3>
+            </div>
+            <div class="import-history-box" id="modal-import-history"></div>
+            <div class="vault-actions-row">
+              <button type="button" class="btn-secondary btn-sm" id="btn-load-demo">Load Sample Portfolio</button>
+              <button type="button" class="btn-secondary btn-sm" id="btn-export-vault">Export Vault JSON</button>
+              <button type="button" class="btn-secondary btn-sm" id="btn-import-vault">Import Vault JSON</button>
+              <input type="file" id="vault-file-input" accept=".json,application/json" hidden>
+              <button type="button" class="btn-danger btn-sm" id="btn-clear-vault">Clear All Data</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MANUAL STATEMENT / BALANCE SNAPSHOT MODAL -->
+  <div class="modal-backdrop" id="snapshot-modal" hidden role="dialog" aria-modal="true" aria-labelledby="snapshot-modal-title">
+    <div class="modal-card modal-narrow">
+      <div class="modal-head">
+        <h2 class="modal-title" id="snapshot-modal-title">Add Statement / Balance Snapshot</h2>
+        <button type="button" class="modal-close" data-close="snapshot-modal" aria-label="Close">✕</button>
+      </div>
+      <form class="modal-body form-stack" id="snapshot-form">
+        <div class="form-row-2">
+          <label class="field">
+            <span>Statement / As-Of Date</span>
+            <input type="date" id="snap-date" required>
+          </label>
+          <label class="field">
+            <span>Account</span>
+            <select id="snap-account" required></select>
+          </label>
+        </div>
+        <div class="form-row-2">
+          <label class="field">
+            <span>Beginning Value ($)</span>
+            <input type="number" step="0.01" id="snap-beg" placeholder="0.00">
+          </label>
+          <label class="field">
+            <span>Ending Value ($) *</span>
+            <input type="number" step="0.01" id="snap-end" required placeholder="125000.00">
+          </label>
+        </div>
+        <div class="form-row-2">
+          <label class="field">
+            <span>Additions / Deposits ($)</span>
+            <input type="number" step="0.01" id="snap-add" value="0">
+          </label>
+          <label class="field">
+            <span>Withdrawals ($)</span>
+            <input type="number" step="0.01" id="snap-wdr" value="0">
+          </label>
+        </div>
+        <div class="form-row-2">
+          <label class="field">
+            <span>Dividends &amp; Interest ($)</span>
+            <input type="number" step="0.01" id="snap-div" value="0">
+          </label>
+          <label class="field">
+            <span>New Account Name (if adding new)</span>
+            <input type="text" id="snap-new-acct" placeholder="Optional, e.g. Schwab 401(k) or Citi Savings">
+          </label>
+        </div>
+        <div class="form-row-2">
+          <label class="field">
+            <span>Institution (if adding new)</span>
+            <input type="text" id="snap-new-inst" placeholder="e.g. Fidelity, Charles Schwab, Citi, Bank of America">
+          </label>
+          <div></div>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn-secondary" data-close="snapshot-modal">Cancel</button>
+          <button type="submit" class="btn-primary">Save Snapshot</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- STATEMENT DETAIL MODAL -->
+  <div class="modal-backdrop" id="stmt-detail-modal" hidden role="dialog" aria-modal="true" aria-labelledby="stmt-detail-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="stmt-detail-title">Statement Details</h2>
+          <p class="modal-subtitle" id="stmt-detail-sub"></p>
+        </div>
+        <div class="modal-head-actions">
+          <a class="btn-primary btn-sm" id="stmt-open-pdf-link" target="_blank" rel="noopener noreferrer" hidden>Open Original PDF ↗</a>
+          <button type="button" class="modal-close" data-close="stmt-detail-modal" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="modal-body" id="stmt-detail-body"></div>
+    </div>
+  </div>
+
+  <!-- CONFIRM DIALOG -->
+  <div class="modal-backdrop" id="confirm-modal" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-card modal-xs">
+      <div class="modal-head">
+        <h2 class="modal-title" id="confirm-title">Confirm Action</h2>
+        <button type="button" class="modal-close" data-close="confirm-modal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-msg" class="confirm-msg"></p>
+        <div class="form-actions">
+          <button type="button" class="btn-secondary" id="confirm-cancel">Cancel</button>
+          <button type="button" class="btn-danger" id="confirm-ok">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </div>

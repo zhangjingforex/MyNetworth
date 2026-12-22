@@ -1,0 +1,438 @@
+  // --- Trading & Orders View + Cash Flow View Controllers ---
+  let trSearchTimer = null;
+  let trScrollBound = false;
+  let trCurrentTotal = 0;
+
+  function initTradingAndCashflowViews() {
+    document.querySelectorAll("#tr-chart-mode .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.trChartMode = btn.dataset.mode;
+        document.querySelectorAll("#tr-chart-mode .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        tradingChart.draw();
+      });
+    });
+
+    document.querySelectorAll("#tr-ledger-tabs .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.trTab = btn.dataset.tab;
+        document.querySelectorAll("#tr-ledger-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        renderTradingView();
+      });
+    });
+
+    const trSearch = document.getElementById("trading-search");
+    if (trSearch) {
+      trSearch.addEventListener("input", () => {
+        if (trSearchTimer) clearTimeout(trSearchTimer);
+        trSearchTimer = setTimeout(() => {
+          trSearchTimer = null;
+          APP.trSearch = trSearch.value.trim().toLowerCase();
+          APP.trRtLimit = 150;
+          APP.trOrdLimit = 150;
+          APP.trLimit = 150;
+          renderTradingView();
+        }, 120);
+      });
+    }
+
+    const trCat = document.getElementById("trading-cat-sel");
+    if (trCat) {
+      trCat.addEventListener("change", () => {
+        APP.trCategory = trCat.value;
+        APP.trLimit = 150;
+        renderTradingView();
+      });
+    }
+
+    const chkSweeps = document.getElementById("chk-show-sweeps");
+    if (chkSweeps) {
+      chkSweeps.addEventListener("change", () => {
+        APP.trShowSweeps = chkSweeps.checked;
+        APP.trLimit = 150;
+        renderTradingView();
+      });
+    }
+
+    // Progressive infinite-scroll loader for Trading ledger tables
+    const tbl = document.getElementById("trading-table");
+    const scroller = tbl && tbl.closest(".table-scroll");
+    if (scroller && !trScrollBound) {
+      trScrollBound = true;
+      scroller.addEventListener("scroll", () => {
+        if (APP.activeView !== "trading") return;
+        const nearBot = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 180;
+        if (!nearBot) return;
+        if (APP.trTab === "roundtrips" && (APP.trRtLimit || 150) < trCurrentTotal) {
+          APP.trRtLimit = (APP.trRtLimit || 150) + 200;
+          renderTradingView();
+        } else if (APP.trTab === "broker_orders" && (APP.trOrdLimit || 150) < trCurrentTotal) {
+          APP.trOrdLimit = (APP.trOrdLimit || 150) + 200;
+          renderTradingView();
+        } else if (APP.trTab === "orders" && (APP.trLimit || 150) < trCurrentTotal) {
+          APP.trLimit = (APP.trLimit || 150) + 250;
+          renderTradingView();
+        }
+      }, { passive: true });
+    }
+
+    document.querySelectorAll("#cf-mode-group .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.cfMode = btn.dataset.mode;
+        document.querySelectorAll("#cf-mode-group .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        cashflowChart.draw();
+      });
+    });
+  }
+
+  function renderTradingView() {
+    const d = APP.derived;
+    if (!d) return;
+    const tr = d.trading;
+
+    // Stats strip
+    const strip = document.getElementById("trading-stats-strip");
+    if (strip) {
+      clearEl(strip);
+      const addStat = (k, v, cls = "") => {
+        strip.appendChild(el("span", { class: "mini-stat" }, [
+          el("span", { class: "mini-stat-k", text: k }),
+          el("span", { class: `mini-stat-v ${cls}`, text: v }),
+        ]));
+      };
+      addStat("Realized", fmtMoney(tr.totalRealizedPnl, { signed: true }), tr.totalRealizedPnl >= 0 ? "pos" : "neg");
+      addStat("Win Rate", `${tr.winRate.toFixed(1)}% (${tr.wins}W/${tr.losses}L)`);
+      addStat("Profit Factor", Number.isFinite(tr.profitFactor) ? tr.profitFactor.toFixed(2) : "∞");
+      addStat("Avg Win", fmtMoney(tr.avgWin, { compact: true, signed: true }), "pos");
+      addStat("Avg Loss", fmtMoney(tr.avgLoss, { compact: true, signed: true }), "neg");
+      addStat("Fees", fmtMoney(tr.totalFees));
+    }
+
+    const thead = document.getElementById("trading-thead");
+    const tbody = document.getElementById("trading-tbody");
+    const pill = document.getElementById("trading-count-pill");
+    const catSel = document.getElementById("trading-cat-sel");
+    if (!thead || !tbody) return;
+
+    clearEl(thead);
+    clearEl(tbody);
+
+    if (APP.trTab === "roundtrips") {
+      if (catSel) catSel.hidden = true;
+      thead.appendChild(el("tr", {}, [
+        el("th", { text: "Close Date" }),
+        el("th", { text: "Open Date" }),
+        el("th", { text: "Symbol" }),
+        el("th", { text: "Account" }),
+        el("th", { text: "Side" }),
+        el("th", { class: "num", text: "Qty" }),
+        el("th", { class: "num", text: "Entry" }),
+        el("th", { class: "num", text: "Exit" }),
+        el("th", { class: "num", text: "Hold" }),
+        el("th", { class: "num", text: "Realized P&L" }),
+        el("th", { class: "num", text: "Return %" }),
+      ]));
+
+      const acctMap = d.accountById || {};
+      const rows = APP.trSearch
+        ? tr.roundTrips.filter((rt) => {
+            const inst = (acctMap[rt.accountId] && acctMap[rt.accountId].institution) || "";
+            return `${rt.symbol} ${rt.description} ${rt.accountName} ${inst} ${rt.side}`.toLowerCase().includes(APP.trSearch);
+          })
+        : tr.roundTrips;
+      trCurrentTotal = rows.length;
+      if (pill) pill.textContent = rows.length.toLocaleString("en-US");
+
+      if (!rows.length) {
+        tbody.appendChild(el("tr", {}, [
+          el("td", { colspan: 11, class: "table-empty-cell", text: "No closed FIFO round-trips in this filter. Switch to 'All Orders & Activity' to inspect every raw transaction." }),
+        ]));
+        return;
+      }
+
+      const limit = APP.trRtLimit || 150;
+      const frag = document.createDocumentFragment();
+      const end = Math.min(rows.length, limit);
+      for (let i = 0; i < end; i++) {
+        const rt = rows[i];
+        frag.appendChild(el("tr", {}, [
+          el("td", { class: "mono", text: rt.closeDate }),
+          el("td", { class: "mono muted", text: rt.openDate }),
+          el("td", {}, [
+            el("div", { class: "sym-cell" }, [
+              el("span", { class: "sym-ticker", text: rt.symbol }),
+              el("span", { class: "sym-desc", text: rt.description }),
+            ]),
+          ]),
+          el("td", { text: rt.accountName }),
+          el("td", {}, [el("span", { class: `cat-badge ${rt.side === "LONG" ? "buy" : "sell"}`, text: rt.side })]),
+          el("td", { class: "num", text: fmtQty(rt.quantity) }),
+          el("td", { class: "num", text: fmtPrice(rt.entryPrice) }),
+          el("td", { class: "num", text: fmtPrice(rt.exitPrice) }),
+          el("td", { class: "num muted", text: `${rt.holdDays}d` }),
+          el("td", { class: `num ${rt.pnl >= 0 ? "pos" : "neg"}`, style: { fontWeight: "700" }, text: fmtMoney(rt.pnl, { signed: true }) }),
+          el("td", { class: `num ${rt.pnlPct >= 0 ? "pos" : "neg"}`, text: fmtPct(rt.pnlPct) }),
+        ]));
+      }
+      if (rows.length > limit) {
+        const rem = rows.length - limit;
+        frag.appendChild(el("tr", {}, [
+          el("td", { colspan: 11, style: { textAlign: "center", padding: "10px" } }, [
+            el("span", { class: "muted", style: { marginRight: "10px" }, text: `Showing ${limit.toLocaleString("en-US")} of ${rows.length.toLocaleString("en-US")} round-trips (scroll down to load more)` }),
+            el("button", {
+              type: "button",
+              class: "btn-secondary btn-sm",
+              text: `Load ${Math.min(250, rem).toLocaleString("en-US")} More`,
+              onClick: () => {
+                APP.trRtLimit = limit + 250;
+                renderTradingView();
+              },
+            }),
+          ]),
+        ]));
+      }
+      tbody.appendChild(frag);
+    } else if (APP.trTab === "broker_orders") {
+      if (catSel) catSel.hidden = true;
+      thead.appendChild(el("tr", {}, [
+        el("th", { text: "Placed" }),
+        el("th", { text: "Account" }),
+        el("th", { text: "Symbol" }),
+        el("th", { text: "Action" }),
+        el("th", { text: "Type" }),
+        el("th", { text: "Status" }),
+        el("th", { class: "num", text: "Filled / Qty" }),
+        el("th", { class: "num", text: "Exec / Limit Px" }),
+      ]));
+      const scopedIds = filterAccountIds(APP.vault, APP.scope);
+      const acctMap = d.accountById || {};
+      const orders = (APP.vault.orders || []).filter((o) => {
+        if (!scopedIds.has(o.accountId)) return false;
+        const inst = (acctMap[o.accountId] && acctMap[o.accountId].institution) || "";
+        if (APP.trSearch && !`${o.symbol} ${o.description} ${o.accountName} ${inst} ${o.action} ${o.status}`.toLowerCase().includes(APP.trSearch)) return false;
+        return true;
+      });
+      trCurrentTotal = orders.length;
+      if (pill) pill.textContent = orders.length.toLocaleString("en-US");
+      if (!orders.length) {
+        tbody.appendChild(el("tr", {}, [
+          el("td", { colspan: 8, class: "table-empty-cell", text: "No live broker orders synced yet. Connect your brokerage accounts via SnapTrade Direct API Sync to pull intraday & recent orders." }),
+        ]));
+        return;
+      }
+      const limit = APP.trOrdLimit || 150;
+      const frag = document.createDocumentFragment();
+      const end = Math.min(orders.length, limit);
+      for (let i = 0; i < end; i++) {
+        const o = orders[i];
+        const px = o.executionPrice || o.limitPrice;
+        frag.appendChild(el("tr", {}, [
+          el("td", { class: "mono", text: (o.timePlaced || "--").slice(0, 16).replace("T", " ") }),
+          el("td", { text: o.accountName }),
+          el("td", { class: "mono", style: { fontWeight: "700" }, text: o.symbol || "--" }),
+          el("td", {}, [el("span", { class: `cat-badge ${o.action === "BUY" ? "buy" : "sell"}`, text: o.action || "--" })]),
+          el("td", { text: o.orderType || "--" }),
+          el("td", {}, [el("span", { class: `cat-badge ${o.status === "EXECUTED" ? "income" : ""}`, text: o.status || "--" })]),
+          el("td", { class: "num", text: `${fmtQty(o.filledQuantity)} / ${fmtQty(o.totalQuantity)}` }),
+          el("td", { class: "num", text: px ? fmtPrice(px) : "--" }),
+        ]));
+      }
+      if (orders.length > limit) {
+        const rem = orders.length - limit;
+        frag.appendChild(el("tr", {}, [
+          el("td", { colspan: 8, style: { textAlign: "center", padding: "10px" } }, [
+            el("span", { class: "muted", style: { marginRight: "10px" }, text: `Showing ${limit.toLocaleString("en-US")} of ${orders.length.toLocaleString("en-US")} orders` }),
+            el("button", {
+              type: "button",
+              class: "btn-secondary btn-sm",
+              text: `Load ${Math.min(250, rem).toLocaleString("en-US")} More`,
+              onClick: () => {
+                APP.trOrdLimit = limit + 250;
+                renderTradingView();
+              },
+            }),
+          ]),
+        ]));
+      }
+      tbody.appendChild(frag);
+    } else {
+      if (catSel) {
+        catSel.hidden = false;
+        // Dynamically populate Empower Categories optgroup when Empower data is present
+        const empCats = d.empowerCategories || [];
+        const empSig = empCats.map((c) => `${c.name}:${c.count}`).join("|");
+        if (catSel.dataset.empSig !== empSig) {
+          catSel.dataset.empSig = empSig;
+          const oldGrp = catSel.querySelector("optgroup[data-empower-cats]");
+          if (oldGrp) oldGrp.remove();
+          if (empCats.length) {
+            const grp = el("optgroup", { label: "Empower Categories", dataset: { empowerCats: "1" } });
+            for (const c of empCats) {
+              grp.appendChild(el("option", { value: `emp:${c.name}`, text: `${c.name} (${c.count.toLocaleString("en-US")})` }));
+            }
+            catSel.appendChild(grp);
+          }
+          if (APP.trCategory && !Array.from(catSel.options).some((o) => o.value === APP.trCategory)) {
+            APP.trCategory = "";
+          }
+          catSel.value = APP.trCategory;
+        }
+      }
+      thead.appendChild(el("tr", {}, [
+        el("th", { text: "Run Date" }),
+        el("th", { text: "Account" }),
+        el("th", { text: "Category" }),
+        el("th", { text: "Symbol" }),
+        el("th", { text: "Action" }),
+        el("th", { class: "num", text: "Qty" }),
+        el("th", { class: "num", text: "Price" }),
+        el("th", { class: "num", text: "Fees" }),
+        el("th", { class: "num", text: "Amount" }),
+      ]));
+
+      const catMatch = (tx) => {
+        if (!APP.trCategory) return true;
+        if (APP.trCategory.startsWith("emp:")) {
+          return tx.empowerCategory === APP.trCategory.slice(4);
+        }
+        const cat = tx.category;
+        if (APP.trCategory === "trades") return ["trade_buy", "trade_sell", "trade_short", "trade_cover", "reinvestment"].includes(cat);
+        if (APP.trCategory === "income") return ["dividend", "interest", "cap_gain"].includes(cat);
+        if (APP.trCategory === "cashflow") return ["contribution", "withdrawal"].includes(cat);
+        if (APP.trCategory === "transfers") return ["transfer_in", "transfer_out"].includes(cat);
+        if (APP.trCategory === "fees_tax") return ["fee", "tax"].includes(cat);
+        return true;
+      };
+
+      const acctMap = d.accountById || {};
+      const allTxs = APP.vault.transactions || [];
+      const txIdx = d.txIndices;
+      const limit = APP.trLimit || 150;
+      const q = APP.trSearch;
+      const pageRows = [];
+      let totalMatches = 0;
+
+      // Fast direct scan over txIndices (avoids copying 15k-30k objects & caches lowercase search key lazily!)
+      const n = txIdx ? txIdx.length : (d.transactions || []).length;
+      const fallbackTxs = txIdx ? null : (d.transactions || []);
+      for (let i = 0; i < n; i++) {
+        const tx = txIdx ? allTxs[txIdx[i]] : fallbackTxs[i];
+        if (!tx) continue;
+        if (!APP.trShowSweeps && tx.isSweep) continue;
+        if (!catMatch(tx)) continue;
+        if (q) {
+          if (tx._sk === undefined) {
+            const inst = (acctMap[tx.accountId] && acctMap[tx.accountId].institution) || "";
+            tx._sk = `${tx.symbol || ""} ${tx.action || ""} ${tx.description || ""} ${tx.accountName || ""} ${inst} ${tx.category || ""} ${tx.empowerCategory || ""} ${tx.tags || ""}`.toLowerCase();
+          }
+          if (!tx._sk.includes(q)) continue;
+        }
+        totalMatches++;
+        if (pageRows.length < limit) pageRows.push(tx);
+      }
+      trCurrentTotal = totalMatches;
+      if (pill) pill.textContent = totalMatches.toLocaleString("en-US");
+
+      if (!totalMatches) {
+        tbody.appendChild(el("tr", {}, [
+          el("td", { colspan: 9, class: "table-empty-cell", text: "No activity rows match your filter." }),
+        ]));
+        return;
+      }
+
+      const badgeStyle = (cat) => {
+        if (["trade_buy", "trade_cover", "contribution", "transfer_in"].includes(cat)) return "buy";
+        if (["trade_sell", "trade_short"].includes(cat)) return "sell";
+        if (["dividend", "interest", "cap_gain", "reinvestment"].includes(cat)) return "income";
+        if (["withdrawal", "fee", "tax", "transfer_out"].includes(cat)) return "outflow";
+        return "";
+      };
+
+      const frag = document.createDocumentFragment();
+      for (const tx of pageRows) {
+        const feeSum = (tx.commission || 0) + (tx.fees || 0);
+        const catLabel = tx.empowerCategory
+          ? (tx.empowerCategory.length > 22 ? tx.empowerCategory.slice(0, 21) + "…" : tx.empowerCategory)
+          : tx.category.replace("_", " ");
+        frag.appendChild(el("tr", {}, [
+          el("td", { class: "mono", text: tx.date }),
+          el("td", { text: tx.accountName }),
+          el("td", {}, [el("span", { class: `cat-badge ${badgeStyle(tx.category)}`, text: catLabel, title: tx.empowerCategory ? `${tx.empowerCategory} (${tx.category})` : tx.category })]),
+          el("td", { class: "mono", style: { fontWeight: "700" }, text: tx.symbol || "--" }),
+          el("td", { text: tx.action.length > 52 ? tx.action.slice(0, 51) + "…" : tx.action, title: tx.description || tx.action }),
+          el("td", { class: "num", text: tx.quantity ? fmtQty(tx.quantity) : "--" }),
+          el("td", { class: "num", text: tx.price ? fmtPrice(tx.price) : "--" }),
+          el("td", { class: "num muted", text: feeSum ? fmtMoney(feeSum) : "--" }),
+          el("td", { class: `num ${tx.amount >= 0 ? "pos" : "neg"}`, style: { fontWeight: "600" }, text: fmtMoney(tx.amount, { signed: true }) }),
+        ]));
+      }
+      if (totalMatches > limit) {
+        const rem = totalMatches - limit;
+        frag.appendChild(el("tr", {}, [
+          el("td", { colspan: 9, style: { textAlign: "center", padding: "10px" } }, [
+            el("span", { class: "muted", style: { marginRight: "10px" }, text: `Showing ${limit.toLocaleString("en-US")} of ${totalMatches.toLocaleString("en-US")} rows (scroll down to load more)` }),
+            el("button", {
+              type: "button",
+              class: "btn-secondary btn-sm",
+              text: `Load ${Math.min(500, rem).toLocaleString("en-US")} More`,
+              onClick: () => {
+                APP.trLimit = limit + 500;
+                renderTradingView();
+              },
+            }),
+          ]),
+        ]));
+      }
+      tbody.appendChild(frag);
+    }
+  }
+
+  function renderCashflowView() {
+    const d = APP.derived;
+    if (!d) return;
+    const k = d.kpis;
+
+    const strip = document.getElementById("cf-summary-strip");
+    if (strip) {
+      clearEl(strip);
+      const addStat = (label, val, cls = "") => {
+        strip.appendChild(el("span", { class: "mini-stat" }, [
+          el("span", { class: "mini-stat-k", text: label }),
+          el("span", { class: `mini-stat-v ${cls}`, text: val }),
+        ]));
+      };
+      addStat("Contributions", fmtMoney(k.totalContrib, { compact: true }), "pos");
+      addStat("Withdrawals", fmtMoney(-k.totalWithdraw, { compact: true, signed: true }), k.totalWithdraw > 0 ? "neg" : "");
+      addStat("Dividends", fmtMoney(k.totalDividends, { compact: true }), "pos");
+      addStat("Interest", fmtMoney(k.totalInterest, { compact: true }), "pos");
+      addStat("Total Passive Income", fmtMoney(k.totalIncome, { compact: true }), "pos");
+    }
+
+    const meta = document.getElementById("cf-months-meta");
+    const tbody = document.getElementById("cf-tbody");
+    const months = (d.monthlyCashFlow || []).slice().reverse();
+    if (meta) meta.textContent = `${months.length} months`;
+    if (!tbody) return;
+    clearEl(tbody);
+
+    if (!months.length) {
+      tbody.appendChild(el("tr", {}, [
+        el("td", { colspan: 8, class: "table-empty-cell", text: "Sync connected accounts or import Activity / Empower CSV to view monthly cash flow & passive income." }),
+      ]));
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const m of months) {
+      frag.appendChild(el("tr", {}, [
+        el("td", { class: "mono", style: { fontWeight: "700" }, text: m.month }),
+        el("td", { class: "num pos", text: fmtMoney(m.contributions) }),
+        el("td", { class: `num ${m.withdrawals > 0 ? "neg" : "muted"}`, text: m.withdrawals > 0 ? fmtMoney(-m.withdrawals, { signed: true }) : "$0.00" }),
+        el("td", { class: `num ${m.netContributions >= 0 ? "pos" : "neg"}`, text: fmtMoney(m.netContributions, { signed: true }) }),
+        el("td", { class: "num pos", text: fmtMoney(m.dividends + m.capGains) }),
+        el("td", { class: "num pos", text: fmtMoney(m.interest) }),
+        el("td", { class: `num ${m.feesTax > 0 ? "neg" : "muted"}`, text: m.feesTax > 0 ? fmtMoney(-m.feesTax, { signed: true }) : "$0.00" }),
+        el("td", { class: `num ${m.netCashFlow >= 0 ? "pos" : "neg"}`, style: { fontWeight: "700" }, text: fmtMoney(m.netCashFlow, { signed: true }) }),
+      ]));
+    }
+    tbody.appendChild(frag);
+  }

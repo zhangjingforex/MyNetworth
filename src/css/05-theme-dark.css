@@ -1,0 +1,69 @@
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14171c;
+      --surface: #1b1f26;
+      --surface-2: #222730;
+      --border: #2e343e;
+      --border-strong: #3f4754;
+      --grid: #232830;
+      --text: #e6eaf0;
+      --text-2: #cbd5e1;
+      --muted: #9aa3b0;
+      --accent: #0284c7;
+      --accent-hover: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.15);
+      --accent-border: rgba(56, 189, 248, 0.45);
+      --up: #18b89a;
+      --up-soft: rgba(24, 184, 154, 0.16);
+      --down: #f87171;
+      --down-soft: rgba(248, 113, 113, 0.16);
+      --warn: #fbbf24;
+      --warn-soft: rgba(251, 191, 36, 0.15);
+      --btn-hover: #252b34;
+      --btn-active: #2e3642;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 12px 30px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.32);
+      --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.58);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #14171c;
+    --surface: #1b1f26;
+    --surface-2: #222730;
+    --border: #2e343e;
+    --border-strong: #3f4754;
+    --grid: #232830;
+    --text: #e6eaf0;
+    --text-2: #cbd5e1;
+    --muted: #9aa3b0;
+    --accent: #0284c7;
+    --accent-hover: #38bdf8;
+    --accent-soft: rgba(56, 189, 248, 0.15);
+    --accent-border: rgba(56, 189, 248, 0.45);
+    --up: #18b89a;
+    --up-soft: rgba(24, 184, 154, 0.16);
+    --down: #f87171;
+    --down-soft: rgba(248, 113, 113, 0.16);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251, 191, 36, 0.15);
+    --btn-hover: #252b34;
+    --btn-active: #2e3642;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+    --shadow-md: 0 12px 30px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.32);
+    --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.58);
+  }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+
+  /* Keep HTML5 Canvas stages strictly crisp white like MyTradingGears */
+  .stage,
+  .chart-legend-bar,
+  .alloc-body {
+    background: #ffffff;
+    color: #0f172a;
+    color-scheme: light;
+  }

@@ -1,0 +1,618 @@
+  // --- Modals, Guided Fidelity Sync, Drag-and-Drop Importer & Watcher Controls ---
+  let confirmResolver = null;
+
+  function switchSyncModalTab(tabName) {
+    APP.syncModalTab = tabName === "files" ? "files" : "snaptrade";
+    document.querySelectorAll(".sync-mode-tab").forEach((btn) => {
+      const act = btn.dataset.syncTab === APP.syncModalTab;
+      btn.classList.toggle("active", act);
+      btn.setAttribute("aria-selected", String(act));
+    });
+    const stTab = document.getElementById("sync-tab-snaptrade");
+    const fiTab = document.getElementById("sync-tab-files");
+    if (stTab) stTab.hidden = APP.syncModalTab !== "snaptrade";
+    if (fiTab) fiTab.hidden = APP.syncModalTab !== "files";
+  }
+
+  function openModal(id) {
+    const m = document.getElementById(id);
+    if (!m) return;
+    m.hidden = false;
+    if (id === "sync-modal") {
+      switchSyncModalTab(APP.serverMode ? APP.syncModalTab : "files");
+      renderSyncModalState();
+    }
+  }
+
+  function closeModal(id) {
+    const m = document.getElementById(id);
+    if (m) m.hidden = true;
+  }
+
+  function closeAllModals() {
+    document.querySelectorAll(".modal-backdrop").forEach((m) => { m.hidden = true; });
+  }
+
+  function askConfirm(title, message) {
+    return new Promise((resolve) => {
+      confirmResolver = resolve;
+      const t = document.getElementById("confirm-title");
+      const m = document.getElementById("confirm-msg");
+      if (t) t.textContent = title;
+      if (m) m.textContent = message;
+      openModal("confirm-modal");
+    });
+  }
+
+  function initSyncModal() {
+    // Modal close buttons & backdrop click
+    document.querySelectorAll("[data-close]").forEach((btn) => {
+      btn.addEventListener("click", () => closeModal(btn.dataset.close));
+    });
+    document.querySelectorAll(".modal-backdrop").forEach((bd) => {
+      bd.addEventListener("click", (e) => {
+        if (e.target === bd) bd.hidden = true;
+      });
+    });
+
+    const okBtn = document.getElementById("confirm-ok");
+    const cancelBtn = document.getElementById("confirm-cancel");
+    if (okBtn) {
+      okBtn.addEventListener("click", () => {
+        closeModal("confirm-modal");
+        if (confirmResolver) { confirmResolver(true); confirmResolver = null; }
+      });
+    }
+    if (cancelBtn) {
+      cancelBtn.addEventListener("click", () => {
+        closeModal("confirm-modal");
+        if (confirmResolver) { confirmResolver(false); confirmResolver = null; }
+      });
+    }
+
+    // Open sync modal buttons
+    const openBtn = document.getElementById("open-sync-btn");
+    const emptySyncBtn = document.getElementById("empty-sync-btn");
+    const quickSyncBtn = document.getElementById("quick-snap-sync-btn");
+    if (openBtn) openBtn.addEventListener("click", () => openModal("sync-modal"));
+    if (emptySyncBtn) emptySyncBtn.addEventListener("click", () => openModal("sync-modal"));
+    if (quickSyncBtn) quickSyncBtn.addEventListener("click", () => runSnapTradeSyncUI());
+
+    // Sync modal tab switchers
+    document.querySelectorAll(".sync-mode-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        switchSyncModalTab(btn.dataset.syncTab);
+        renderSyncModalState();
+      });
+    });
+
+    // SnapTrade Direct OAuth Sync Form & Actions
+    const stForm = document.getElementById("st-config-form");
+    if (stForm) {
+      stForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const saveBtn = document.getElementById("st-save-btn");
+        const authMode = (document.getElementById("st-auth-mode").value || "personal").trim();
+        const cid = (document.getElementById("st-client-id").value || "").trim();
+        const ckey = (document.getElementById("st-consumer-key").value || "").trim();
+        const uid = (document.getElementById("st-user-id").value || "").trim();
+        const usec = (document.getElementById("st-user-secret").value || "").trim();
+        const brokerSlug = (document.getElementById("st-broker-slug").value || "").trim();
+        const onlyFidelity = Boolean(document.getElementById("st-only-fidelity").checked);
+        const autoSyncMinutes = Number(document.getElementById("st-auto-interval").value || 0);
+
+        if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Verifying..."; }
+        try {
+          const st = await saveSnapTradeConfig({
+            authMode,
+            clientId: cid,
+            consumerKey: ckey || undefined,
+            userId: uid || undefined,
+            userSecret: usec || undefined,
+            brokerSlug,
+            onlyFidelity,
+            autoSyncMinutes,
+          });
+          document.getElementById("st-consumer-key").value = "";
+          document.getElementById("st-user-secret").value = "";
+          const acctHint = st.connectedAccountsCount > 0
+            ? ` Found ${st.connectedAccountsCount} linked account(s) — click "Sync Accounts Now" in Step 3!`
+            : ` Now click Step 2 ("Connect Institution") to link Fidelity, Charles Schwab, Citi, Bank of America, or other accounts.`;
+          setSnapTradeFeedback(`SnapTrade ${st.authMode === "personal" ? "Personal" : "Commercial"} keys verified & saved locally (0600).${acctHint}`, "ok");
+          showToast(st.connectedAccountsCount > 0 ? `SnapTrade verified (${st.connectedAccountsCount} accounts found)!` : "SnapTrade verified! Link your accounts in Step 2.", "ok");
+        } catch (err) {
+          setSnapTradeFeedback(err.message, "err");
+          showToast(err.message, "err", 5000);
+        } finally {
+          if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Save & Verify Keys"; }
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const openConnectPortal = async (brokerOverride) => {
+      try {
+        const uri = await requestSnapTradeConnectUrl(brokerOverride);
+        setSnapTradeFeedback("Opened SnapTrade OAuth Connection Portal in a new tab. Once linked, return here and click 'Sync Accounts Now'.", "ok");
+        window.open(uri, "_blank", "noopener,noreferrer");
+      } catch (err) {
+        setSnapTradeFeedback(err.message, "err");
+        showToast(err.message, "err", 5000);
+      }
+    };
+
+    const stConnBtn = document.getElementById("st-connect-btn");
+    const stConnAnyBtn = document.getElementById("st-connect-any-btn");
+    if (stConnBtn) stConnBtn.addEventListener("click", () => openConnectPortal("FIDELITY"));
+    if (stConnAnyBtn) stConnAnyBtn.addEventListener("click", () => openConnectPortal(""));
+    document.querySelectorAll(".st-quick-broker").forEach((btn) => {
+      btn.addEventListener("click", () => openConnectPortal(btn.dataset.broker || ""));
+    });
+
+    const stSyncBtn = document.getElementById("st-sync-now-btn");
+    if (stSyncBtn) stSyncBtn.addEventListener("click", () => runSnapTradeSyncUI());
+
+    const stAutoSel = document.getElementById("st-auto-interval");
+    if (stAutoSel) {
+      stAutoSel.addEventListener("change", async () => {
+        try {
+          await saveSnapTradeConfig({ autoSyncMinutes: Number(stAutoSel.value || 0) });
+          showToast(Number(stAutoSel.value) > 0 ? `Auto-sync set to every ${stAutoSel.value} min` : "Auto-sync set to manual", "info");
+        } catch (err) {
+          showToast(err.message, "err");
+        }
+      });
+    }
+
+    const stDiscBtn = document.getElementById("st-disconnect-btn");
+    if (stDiscBtn) {
+      stDiscBtn.addEventListener("click", async () => {
+        const yes = await askConfirm(
+          "Clear SnapTrade API Credentials?",
+          "Removes local snaptrade_config.json keys. Your already-synced portfolio data in vault.json stays intact."
+        );
+        if (!yes) return;
+        await disconnectSnapTrade();
+        document.getElementById("st-client-id").value = "";
+        document.getElementById("st-consumer-key").value = "";
+        setSnapTradeFeedback("SnapTrade credentials cleared from local disk.", "ok");
+        renderSyncModalState();
+      });
+    }
+
+    // Empty-state sample data CTA
+    const emptyDemoBtn = document.getElementById("empty-demo-btn");
+    if (emptyDemoBtn) emptyDemoBtn.addEventListener("click", () => loadSamplePortfolio());
+
+    // Drag & drop + file picker
+    const dz = document.getElementById("file-dropzone");
+    const fileIn = document.getElementById("file-input");
+    const chooseBtn = document.getElementById("btn-choose-files");
+
+    if (chooseBtn && fileIn) {
+      chooseBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        fileIn.click();
+      });
+    }
+    if (dz && fileIn) {
+      dz.addEventListener("click", () => fileIn.click());
+      dz.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileIn.click(); }
+      });
+      dz.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dz.classList.add("drag-over");
+      });
+      dz.addEventListener("dragleave", () => dz.classList.remove("drag-over"));
+      dz.addEventListener("drop", async (e) => {
+        e.preventDefault();
+        dz.classList.remove("drag-over");
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+          await handleFilesBatch(e.dataTransfer.files);
+        }
+      });
+      fileIn.addEventListener("change", async () => {
+        if (fileIn.files && fileIn.files.length) {
+          await handleFilesBatch(fileIn.files);
+          fileIn.value = "";
+        }
+      });
+    }
+
+    // Also allow dropping CSV/PDF anywhere on the dashboard window!
+    window.addEventListener("dragover", (e) => e.preventDefault());
+    window.addEventListener("drop", async (e) => {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+        const hasSupported = Array.from(e.dataTransfer.files).some((f) => /\.(csv|pdf)$/i.test(f.name));
+        if (hasSupported) await handleFilesBatch(e.dataTransfer.files);
+      }
+    });
+
+    // Watcher controls
+    const chkDl = document.getElementById("chk-watch-downloads");
+    if (chkDl) {
+      chkDl.addEventListener("change", async () => {
+        try {
+          await updateWatcherConfig(chkDl.checked);
+          renderSyncModalState();
+          showToast(chkDl.checked ? "Now watching ~/Downloads for brokerage & Empower exports" : "Stopped watching ~/Downloads", "ok");
+        } catch (err) {
+          chkDl.checked = !chkDl.checked;
+          showToast(err.message, "err");
+        }
+      });
+    }
+
+    const doScan = async () => {
+      if (!APP.serverMode) {
+        openModal("sync-modal");
+        return;
+      }
+      try {
+        const scan = await triggerWatcherScan(false);
+        renderSyncModalState();
+        const cnt = (scan && scan.ingested && scan.ingested.length) || 0;
+        const errs = (scan && scan.errors && scan.errors.length) || 0;
+        if (cnt > 0) showToast(`Auto-ingested ${cnt} file${cnt === 1 ? "" : "s"}`, "ok");
+        else if (errs > 0) showToast(`Scan completed with ${errs} parse warning(s)`, "err");
+        else showToast(`Scanned ${scan ? scan.scanned : 0} file(s) — already up to date`, "info");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    };
+
+    const scanNowBtn = document.getElementById("btn-scan-now");
+    const railScanBtn = document.getElementById("rail-scan-btn");
+    if (scanNowBtn) scanNowBtn.addEventListener("click", doScan);
+    if (railScanBtn) railScanBtn.addEventListener("click", doScan);
+
+    // Vault tools
+    const demoBtn = document.getElementById("btn-load-demo");
+    if (demoBtn) demoBtn.addEventListener("click", () => loadSamplePortfolio());
+
+    const expBtn = document.getElementById("btn-export-vault");
+    if (expBtn) {
+      expBtn.addEventListener("click", () => {
+        const blob = new Blob([JSON.stringify(APP.vault, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = el("a", { href: url, download: `mynetworth_vault_${todayIso()}.json` });
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast("Exported vault JSON backup", "ok");
+      });
+    }
+
+    const impVaultBtn = document.getElementById("btn-import-vault");
+    const impVaultIn = document.getElementById("vault-file-input");
+    if (impVaultBtn && impVaultIn) {
+      impVaultBtn.addEventListener("click", () => impVaultIn.click());
+      impVaultIn.addEventListener("change", async () => {
+        const f = impVaultIn.files && impVaultIn.files[0];
+        if (!f) return;
+        try {
+          const parsed = JSON.parse(await f.text());
+          if (!parsed || typeof parsed !== "object" || !parsed.accounts) {
+            throw new Error("Invalid vault JSON file.");
+          }
+          const base = createEmptyVault();
+          Object.assign(base, parsed);
+          APP.vault = base;
+          await persistVault({ replaceFull: true });
+          APP.scope = { kind: "all", value: "all", label: "All Accounts" };
+          notify("vault-import");
+          renderSyncModalState();
+          showToast(`Restored vault from ${f.name}`, "ok");
+        } catch (err) {
+          showToast(err.message, "err");
+        } finally {
+          impVaultIn.value = "";
+        }
+      });
+    }
+
+    const clrBtn = document.getElementById("btn-clear-vault");
+    if (clrBtn) {
+      clrBtn.addEventListener("click", async () => {
+        const yes = await askConfirm(
+          "Clear All Portfolio Data?",
+          "This removes all imported positions, activity history, balance snapshots, and statement metadata from the local vault."
+        );
+        if (!yes) return;
+        await resetVaultAll();
+        renderSyncModalState();
+        showToast("Cleared all local portfolio data", "info");
+      });
+    }
+  }
+
+  async function loadSamplePortfolio() {
+    const savedSettings = Object.assign({}, APP.vault.settings);
+    APP.vault = generateDemoFidelityVault();
+    APP.vault.settings = Object.assign(APP.vault.settings, savedSettings);
+    APP.scope = { kind: "all", value: "all", label: "All Accounts" };
+    await persistVault({ replaceFull: true });
+    notify("demo");
+    renderSyncModalState();
+    showToast("Loaded 6-account sample portfolio", "ok");
+  }
+
+  function setImportFeedback(msg, kind = "ok") {
+    const fb = document.getElementById("import-feedback");
+    if (!fb) return;
+    if (!msg) { fb.hidden = true; return; }
+    fb.hidden = false;
+    fb.className = `import-feedback ${kind}`;
+    fb.textContent = msg;
+  }
+
+  async function handleFilesBatch(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+
+    const okMsgs = [];
+    const errMsgs = [];
+    let startedAsync = false;
+
+    if (!APP.serverMode) {
+      APP.importStatus = { importing: true, fileIndex: 0, totalFiles: files.length, filename: files[0].name, message: "Starting import...", percent: 2, lastSummaries: [], lastErrors: [] };
+    }
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      try {
+        const summary = await importFileUniversal(file, { fileIndex: i + 1, totalFiles: files.length });
+        if (summary && summary.async) {
+          startedAsync = true;
+        } else if (summary) {
+          okMsgs.push(formatImportSummaryLine(summary));
+        }
+      } catch (err) {
+        errMsgs.push(`${file.name}: ${err.message}`);
+      }
+    }
+
+    renderSyncModalState();
+    if (startedAsync) {
+      const label = files.length === 1 ? files[0].name : `${files.length} files`;
+      showToast(`Background import started (${label}) — UI stays interactive`, "info", 3200);
+      if (errMsgs.length) showToast(errMsgs[0], "err", 5200);
+      return;
+    }
+
+    if (okMsgs.length || errMsgs.length) {
+      setImportFeedback([...okMsgs, ...errMsgs].join(" | "), errMsgs.length && !okMsgs.length ? "err" : "ok");
+    }
+    if (okMsgs.length) showToast(okMsgs[0], "ok", 4800);
+    if (errMsgs.length) showToast(errMsgs[0], "err", 5200);
+  }
+
+  function setSnapTradeFeedback(msg, kind = "ok") {
+    const fb = document.getElementById("st-feedback");
+    if (!fb) return;
+    if (!msg) { fb.hidden = true; return; }
+    fb.hidden = false;
+    fb.className = `import-feedback ${kind}`;
+    fb.textContent = msg;
+  }
+
+  async function runSnapTradeSyncUI() {
+    try {
+      const res = await syncSnapTradeNow();
+      if (res && res.syncing) {
+        const msg = (res.snaptrade && res.snaptrade.syncProgress && res.snaptrade.syncProgress.message)
+          || "Syncing connected accounts in the background — you can close this modal and keep using the dashboard.";
+        setSnapTradeFeedback(msg, "ok");
+        showToast("Background account sync started — UI stays interactive", "info", 3200);
+      } else if (res && res.summary) {
+        const summary = res.summary;
+        const msg = `Synced ${summary.accountCount} account(s), ${summary.positionCount} position(s), ${summary.transactionCount} transaction(s).`;
+        setSnapTradeFeedback(msg, "ok");
+        showToast(msg, "ok", 4500);
+      }
+    } catch (err) {
+      setSnapTradeFeedback(err.message, "err");
+      showToast(err.message, "err", 5200);
+    } finally {
+      renderSyncModalState();
+    }
+  }
+
+  function renderSyncModalState() {
+    const srvPanel = document.getElementById("watcher-server-panel");
+    const standNote = document.getElementById("watcher-standalone-note");
+    const pill = document.getElementById("watcher-status-pill");
+    const pathEl = document.getElementById("watcher-imports-path");
+    const chkDl = document.getElementById("chk-watch-downloads");
+    const feedEl = document.getElementById("watcher-feed");
+    const histEl = document.getElementById("modal-import-history");
+
+    // Live CSV/PDF Import progress status (mirrors SnapTrade Sync progress UX!)
+    const impSt = APP.importStatus || {};
+    const isImp = Boolean(impSt.importing);
+    const impPct = Math.max(0, Math.min(100, Number(impSt.percent || 0)));
+    const filesTabPill = document.getElementById("files-tab-pill");
+    const impBadge = document.getElementById("imp-status-badge");
+    const impProgWrap = document.getElementById("imp-progress-wrap");
+    const impProgMsg = document.getElementById("imp-progress-msg");
+    const impProgPct = document.getElementById("imp-progress-pct");
+    const impProgFill = document.getElementById("imp-progress-fill");
+    const chooseFilesBtn = document.getElementById("btn-choose-files");
+
+    if (filesTabPill) {
+      if (isImp) {
+        filesTabPill.hidden = false;
+        filesTabPill.textContent = impPct > 0 ? `Importing ${impPct}%…` : "Importing…";
+        filesTabPill.classList.remove("active");
+        filesTabPill.classList.add("busy");
+      } else {
+        filesTabPill.hidden = true;
+        filesTabPill.classList.remove("busy");
+      }
+    }
+    if (impBadge) {
+      impBadge.classList.toggle("busy", isImp);
+      if (isImp) {
+        const batchLbl = (impSt.totalFiles || 1) > 1 ? ` (${impSt.fileIndex || 1}/${impSt.totalFiles})` : "";
+        impBadge.textContent = `Importing${batchLbl} • ${impPct}%`;
+        impBadge.classList.remove("active");
+      } else if (impSt.lastErrors && impSt.lastErrors.length && !(impSt.lastSummaries && impSt.lastSummaries.length)) {
+        impBadge.textContent = "Import Warning";
+        impBadge.classList.remove("active");
+      } else if (impSt.lastSummaries && impSt.lastSummaries.length) {
+        impBadge.textContent = "Import Complete";
+        impBadge.classList.add("active");
+      } else {
+        impBadge.textContent = "Ready";
+        impBadge.classList.remove("active");
+      }
+    }
+    if (impProgWrap) {
+      impProgWrap.hidden = !isImp;
+      if (isImp) {
+        if (impProgMsg) impProgMsg.textContent = impSt.message || `Importing ${impSt.filename || "file"}...`;
+        if (impProgPct) impProgPct.textContent = `${impPct}%`;
+        if (impProgFill) impProgFill.style.width = `${Math.max(4, impPct)}%`;
+      }
+    }
+    if (chooseFilesBtn) {
+      chooseFilesBtn.disabled = isImp;
+      chooseFilesBtn.textContent = isImp ? "Importing in Background…" : "Choose Files";
+    }
+    if (isImp) {
+      setImportFeedback("", "ok");
+    }
+
+    // SnapTrade Direct Sync panel state
+    const stStandNote = document.getElementById("st-standalone-note");
+    const stGrid = document.getElementById("st-server-grid");
+    const stTabPill = document.getElementById("st-tab-pill");
+    const stBadge = document.getElementById("st-conn-badge");
+    const stModeSel = document.getElementById("st-auth-mode");
+    const stCidIn = document.getElementById("st-client-id");
+    const stUidIn = document.getElementById("st-user-id");
+    const stBrkIn = document.getElementById("st-broker-slug");
+    const stOnlyFid = document.getElementById("st-only-fidelity");
+    const stAutoSel = document.getElementById("st-auto-interval");
+    const stConnBtn = document.getElementById("st-connect-btn");
+    const stConnAnyBtn = document.getElementById("st-connect-any-btn");
+    const stSyncBtn = document.getElementById("st-sync-now-btn");
+    const stDiscBtn = document.getElementById("st-disconnect-btn");
+    const stMetaUser = document.getElementById("st-meta-user");
+    const stMetaAccts = document.getElementById("st-meta-accts");
+    const stMetaInsts = document.getElementById("st-meta-insts");
+    const stMetaLast = document.getElementById("st-meta-last");
+
+    if (APP.serverMode) {
+      if (stStandNote) stStandNote.hidden = true;
+      if (stGrid) stGrid.hidden = false;
+      const st = APP.snaptrade || {};
+      const reg = Boolean(st.registered);
+      if (stModeSel && st.authMode) stModeSel.value = st.authMode;
+      if (stCidIn && !stCidIn.value && st.clientId) stCidIn.value = st.clientId;
+      if (stUidIn && !stUidIn.value && st.userId && st.authMode === "commercial") stUidIn.value = st.userId;
+      if (stBrkIn && st.brokerSlug !== undefined) stBrkIn.value = st.brokerSlug;
+      if (stOnlyFid) stOnlyFid.checked = Boolean(st.onlyFidelity);
+      if (stAutoSel) {
+        stAutoSel.value = String(st.autoSyncMinutes || 0);
+        stAutoSel.disabled = !reg;
+      }
+      if (stConnBtn) stConnBtn.disabled = !reg;
+      if (stConnAnyBtn) stConnAnyBtn.disabled = !reg;
+      document.querySelectorAll(".st-quick-broker").forEach((b) => { b.disabled = !reg; });
+      const isSyncing = Boolean(st.syncing);
+      if (stSyncBtn) {
+        stSyncBtn.disabled = !reg || isSyncing;
+        stSyncBtn.textContent = isSyncing ? "Syncing in Background…" : "Sync Accounts Now";
+      }
+      if (stDiscBtn) stDiscBtn.hidden = !st.configured || isSyncing;
+
+      if (stTabPill) {
+        stTabPill.textContent = isSyncing ? "Syncing…" : (reg ? (st.connectedAccountsCount > 0 ? "Connected" : "Ready") : "Setup");
+        stTabPill.classList.toggle("active", reg);
+      }
+      if (stBadge) {
+        stBadge.textContent = isSyncing
+          ? "Background Sync Running"
+          : (reg ? (st.connectedAccountsCount > 0 ? `${st.connectedAccountsCount} Account(s) Synced` : "Verified • Ready to Link") : "Not Configured");
+        stBadge.classList.toggle("active", reg);
+      }
+      if (stMetaUser) stMetaUser.textContent = st.userId || "--";
+      if (stMetaAccts) stMetaAccts.textContent = String(st.connectedAccountsCount || 0);
+      if (stMetaInsts) {
+        let instList = Array.isArray(st.connectedInstitutions) && st.connectedInstitutions.length
+          ? st.connectedInstitutions
+          : Array.from(new Set(Object.values(APP.vault.accounts || {}).filter((a) => a.snapTradeId).map((a) => normalizeInstitutionName(a.institution, "")).filter(Boolean))).sort();
+        const instStr = instList.length ? instList.join(", ") : "--";
+        stMetaInsts.textContent = instStr;
+        stMetaInsts.title = instStr;
+      }
+      if (stMetaLast) stMetaLast.textContent = st.lastSyncAt ? st.lastSyncAt.replace("T", " ").replace("Z", " UTC") : "Never";
+      if (isSyncing && st.syncProgress && st.syncProgress.message) {
+        setSnapTradeFeedback(`${st.syncProgress.message} (Running in background — you can close this dialog anytime.)`, "ok");
+      } else if (st.lastSyncError) {
+        setSnapTradeFeedback(st.lastSyncError, "err");
+      }
+    } else {
+      if (stStandNote) stStandNote.hidden = false;
+      if (stGrid) stGrid.hidden = true;
+      if (stTabPill) { stTabPill.textContent = "Server Only"; stTabPill.classList.remove("active"); }
+    }
+
+    if (APP.serverMode && APP.watcher) {
+      if (srvPanel) srvPanel.hidden = false;
+      if (standNote) standNote.hidden = true;
+      if (pill) {
+        pill.textContent = APP.watcher.running ? "Watcher Running" : "Server Ready";
+        pill.classList.toggle("active", Boolean(APP.watcher.running));
+      }
+      if (pathEl) pathEl.textContent = APP.watcher.importsDir || "./imports";
+      if (chkDl) chkDl.checked = Boolean(APP.watcher.watchDownloads);
+
+      if (feedEl) {
+        clearEl(feedEl);
+        const evs = APP.watcher.events || [];
+        if (!evs.length) {
+          feedEl.appendChild(el("div", { class: "muted", text: "Waiting for CSV or PDF files in watched folders..." }));
+        } else {
+          for (const ev of evs.slice(0, 8)) {
+            feedEl.appendChild(el("div", { class: "imp-log-row" }, [
+              el("span", { text: ev.filename }),
+              el("span", {
+                class: `mono ${ev.status === "ok" ? "pos" : "neg"}`,
+                text: ev.status === "ok" ? `+${ev.added} (${ev.kind})` : "Parse error",
+                title: ev.error || "",
+              }),
+            ]));
+          }
+        }
+      }
+    } else {
+      if (srvPanel) srvPanel.hidden = true;
+      if (standNote) standNote.hidden = false;
+      if (pill) {
+        pill.textContent = "Standalone file://";
+        pill.classList.remove("active");
+      }
+    }
+
+    if (histEl) {
+      clearEl(histEl);
+      const imps = APP.vault.imports || [];
+      if (!imps.length) {
+        histEl.appendChild(el("div", { class: "muted", text: "No files imported yet." }));
+      } else {
+        for (const imp of imps.slice(0, 12)) {
+          const dupNote = imp.rowsSkippedDup ? ` • ${imp.rowsSkippedDup} dup` : "";
+          histEl.appendChild(el("div", { class: "imp-log-row" }, [
+            el("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, text: imp.filename, title: imp.filename }),
+            el("span", { class: "mono pos", text: `+${imp.rowsAdded}${dupNote}` }),
+          ]));
+        }
+      }
+    }
+  }

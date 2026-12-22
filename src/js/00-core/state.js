@@ -1,0 +1,213 @@
+  // --- Centralized Reactive Application State ---
+  function createEmptyVault() {
+    return {
+      version: 1,
+      isDemo: false,
+      updatedAt: null,
+      accounts: {},
+      positions: [],
+      positionSnapshots: [],
+      transactions: [],
+      orders: [],
+      balanceHistory: [],
+      statements: [],
+      imports: [],
+      settings: {
+        privacyMode: false,
+        theme: "system",
+        defaultTimeframe: "ALL",
+        chartMode: "total",
+        chartScale: "linear",
+        flowMode: "sankey",
+        railGroupBy: "tax",
+        watchDownloads: false,
+        watchDirs: [],
+      },
+    };
+  }
+
+  const APP = {
+    vault: createEmptyVault(),
+    vaultSeq: 0,
+    derived: null,
+    derivedVersion: 0,
+    viewRenderKeys: {},
+    analyticsPending: false,
+    serverMode: false,
+    serverRev: 0,
+    watcher: null,
+    snaptrade: null,
+    importStatus: null,
+    syncModalTab: "snaptrade",
+
+    // Interactive view state
+    activeView: "overview",
+    scope: { kind: "all", value: "all", label: "All Accounts" }, // kind: "all" | "institution" | "bucket" | "account"
+    timeframe: "ALL",
+    nwMode: "total",       // total | institution | accounts | tax | capital
+    nwScale: "linear",     // linear | log | pct
+    showDrawdown: true,
+    showCashflow: true,
+    allocDim: "assetClass", // assetClass | institution | taxBucket | account
+    flowMode: "sankey",    // sankey | institution_flow | network | capital_flow
+    tmMetric: "totalGainPct", // totalGainPct | dayGainPct | assetClass
+    tmAggregate: true,
+    holdingsSearch: "",
+    holdingsClass: "",
+    holdingsAggregate: false,
+    holdingsSort: { key: "currentValue", dir: "desc" },
+    holdingsLimit: 150,
+    trChartMode: "equity", // equity | monthly | by_symbol
+    trTab: "roundtrips",   // roundtrips | broker_orders | orders
+    trSearch: "",
+    trCategory: "",
+    trShowSweeps: false,
+    trRtLimit: 150,
+    trOrdLimit: 150,
+    trLimit: 150,
+    cfMode: "monthly",     // monthly | income | cumulative
+    privacyMode: false,
+    theme: "system",       // system | light | dark
+    railVisible: true,
+    railGroupBy: "tax",    // tax | institution
+    hideActivityOnlyRail: false,
+    hoveredAllocKey: null,
+  };
+
+  const listeners = new Set();
+
+  function subscribe(fn) {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  }
+
+  function applyTheme(theme) {
+    APP.theme = theme || "system";
+    const root = document.documentElement;
+    if (APP.theme === "light" || APP.theme === "dark") {
+      root.setAttribute("data-theme", APP.theme);
+    } else {
+      root.removeAttribute("data-theme");
+    }
+  }
+
+  function applyPrivacy(on) {
+    APP.privacyMode = Boolean(on);
+    window.__NW_PRIVACY_ON__ = APP.privacyMode;
+    const btn = document.getElementById("privacy-btn");
+    if (btn) {
+      btn.setAttribute("aria-pressed", String(APP.privacyMode));
+      btn.classList.toggle("privacy-on", APP.privacyMode);
+    }
+  }
+
+  const STATUS_ONLY_REASONS = new Set([
+    "snaptrade-config",
+    "snaptrade-sync-start",
+    "snaptrade-disconnect",
+  ]);
+
+  const DATA_MUTATION_REASONS = new Set([
+    "boot",
+    "import",
+    "server-sync",
+    "manual-snapshot",
+    "reset",
+    "watcher-scan",
+    "watcher-config",
+    "demo",
+    "test-import",
+    "update",
+  ]);
+
+  function emitListeners(reason) {
+    for (const fn of listeners) {
+      try {
+        fn(reason);
+      } catch (err) {
+        console.error("[MyNetWorth] listener error:", err);
+      }
+    }
+  }
+
+  function resetTableLimits() {
+    APP.holdingsLimit = 150;
+    APP.trRtLimit = 150;
+    APP.trOrdLimit = 150;
+    APP.trLimit = 150;
+  }
+
+  function commitDerived(derived, reason) {
+    APP.derived = derived;
+    APP.derivedVersion++;
+    APP.viewRenderKeys = {};
+    APP.analyticsPending = false;
+    resetTableLimits();
+    emitListeners(reason);
+  }
+
+  function notify(reason = "update") {
+    // 1. Status-only updates (SnapTrade progress/config): zero analytics or table work
+    if (STATUS_ONLY_REASONS.has(reason)) {
+      emitListeners(reason);
+      return;
+    }
+
+    // 2. Privacy toggle: reuse derived data cleanly; just re-format active view & shell
+    if (reason === "privacy") {
+      APP.viewRenderKeys = {};
+      emitListeners("privacy");
+      return;
+    }
+
+    // 3. Scope or timeframe change: O(1) LRU cache hit, else multi-threaded Web Worker compute
+    if (reason === "scope" || reason === "timeframe") {
+      const dispatch = AnalyticsEngine.computeAsync(
+        APP.vault,
+        APP.vaultSeq,
+        APP.scope,
+        APP.timeframe,
+        (derived) => commitDerived(derived, reason)
+      );
+      if (!dispatch.immediate) {
+        APP.analyticsPending = true;
+        emitListeners("analytics-pending");
+      }
+      return;
+    }
+
+    // 4. Vault data mutated (boot, import, server-sync, reset, etc.): bump seq, rebuild index & warm cache
+    if (DATA_MUTATION_REASONS.has(reason) || !APP.derived) {
+      APP.vaultSeq++;
+      AnalyticsEngine.clearCacheForNewVault();
+      const derived = AnalyticsEngine.computeSync(APP.vault, APP.vaultSeq, APP.scope, APP.timeframe);
+      commitDerived(derived, reason);
+      AnalyticsEngine.scheduleBackgroundWarm(APP.vault, APP.vaultSeq, derived);
+      return;
+    }
+
+    emitListeners(reason);
+  }
+
+  function setScope(kind, value, label) {
+    if (APP.scope.kind === kind && APP.scope.value === value && APP.scope.label === label) return;
+    APP.scope = { kind, value, label };
+    notify("scope");
+  }
+
+  function setView(viewName) {
+    const valid = ["overview", "flow", "holdings", "trading", "cashflow", "statements"];
+    if (!valid.includes(viewName)) return;
+    if (APP.activeView === viewName && APP.viewRenderKeys[viewName]) return;
+    APP.activeView = viewName;
+    document.querySelectorAll(".view-tab").forEach((btn) => {
+      const isAct = btn.dataset.view === viewName;
+      btn.classList.toggle("active", isAct);
+      btn.setAttribute("aria-selected", String(isAct));
+    });
+    document.querySelectorAll(".view-pane").forEach((pane) => {
+      pane.classList.toggle("active", pane.dataset.view === viewName);
+    });
+    // Zero analytics recompute! Lazily hydrate ONLY this view if dirty, then draw its canvas.
+    emitListeners("view");
+  }

@@ -1,0 +1,339 @@
+  // --- KPI Ribbon, Overview Widgets & Right Accounts Rail ---
+  function renderKpis() {
+    const d = APP.derived;
+    if (!d) return;
+    const k = d.kpis;
+
+    const setTxt = (id, text, cls = null) => {
+      const n = document.getElementById(id);
+      if (!n) return;
+      n.textContent = text;
+      if (cls !== null) {
+        n.classList.remove("pos", "neg");
+        if (cls) n.classList.add(cls);
+      }
+    };
+
+    setTxt("kpi-networth", fmtMoney(k.totalNetWorth));
+    setTxt("kpi-asof", k.asOf !== "--" ? fmtShortDate(k.asOf) : "--");
+    const acctSub = k.activityOnlyCount > 0
+      ? `${k.valuedAccountCount} valued • ${k.activityOnlyCount} activity-only`
+      : `${k.accountCount} acct${k.accountCount === 1 ? "" : "s"} • ${d.positions.length} holdings`;
+    setTxt("kpi-nw-sub", acctSub);
+
+    setTxt("kpi-day", fmtMoney(k.dayGain, { signed: true }), k.dayGain >= 0 ? "pos" : "neg");
+    setTxt("kpi-day-pct", fmtPct(k.dayPct), k.dayPct >= 0 ? "pos" : "neg");
+
+    setTxt("kpi-tf-tag", APP.timeframe);
+    setTxt("kpi-period", fmtMoney(k.periodDelta, { signed: true }), k.periodDelta >= 0 ? "pos" : "neg");
+    const cagrTxt = k.periodCagr !== null ? ` • ${fmtPct(k.periodCagr, { decimals: 1 })} CAGR` : "";
+    setTxt("kpi-period-pct", `${fmtPct(k.periodPct)}${cagrTxt}`, k.periodDelta >= 0 ? "pos" : "neg");
+
+    setTxt("kpi-unrealized", fmtMoney(k.unrealized, { signed: true }), k.unrealized >= 0 ? "pos" : "neg");
+    setTxt("kpi-unrealized-pct", `${fmtPct(k.unrealizedPct)} on ${fmtMoney(k.costBasis, { compact: true })} cost`);
+
+    setTxt("kpi-realized", fmtMoney(k.realizedPlusIncome, { signed: true }), k.realizedPlusIncome >= 0 ? "pos" : "neg");
+    setTxt("kpi-income-sub", `Trades ${fmtMoney(k.realizedPnl, { compact: true, signed: true })} • Inc ${fmtMoney(k.totalIncome, { compact: true })}`);
+
+    setTxt("kpi-cash", fmtMoney(k.totalCash));
+    setTxt("kpi-cash-pct", `${k.cashPct.toFixed(1)}% cash & core reserve`);
+  }
+
+  function renderAllocationLegend() {
+    const host = document.getElementById("alloc-legend");
+    if (!host || !APP.derived) return;
+    clearEl(host);
+    const items = (APP.derived.allocation && APP.derived.allocation[APP.allocDim]) || [];
+    if (!items.length) {
+      host.appendChild(el("div", { class: "muted", text: "Sync connected accounts or import Positions CSV to inspect allocation." }));
+      return;
+    }
+    for (const it of items) {
+      const row = el("div", {
+        class: "alloc-row",
+        dataset: { key: it.key },
+        onMouseenter: () => {
+          APP.hoveredAllocKey = it.key;
+          row.classList.add("hovered");
+          donutChart.setExternalHover(it.key);
+        },
+        onMouseleave: () => {
+          APP.hoveredAllocKey = null;
+          row.classList.remove("hovered");
+          donutChart.setExternalHover(null);
+        },
+        onClick: () => {
+          if (APP.allocDim === "account") {
+            const acct = APP.derived.accountById[it.key];
+            if (acct) setScope("account", acct.id, acct.name);
+          } else if (APP.allocDim === "institution") {
+            setScope("institution", it.key, it.label);
+          } else if (APP.allocDim === "taxBucket") {
+            setScope("bucket", it.key, it.label);
+          } else {
+            APP.holdingsClass = it.key;
+            delete APP.viewRenderKeys.holdings;
+            const sel = document.getElementById("holdings-class-sel");
+            if (sel) sel.value = it.key;
+            setView("holdings");
+          }
+        },
+      }, [
+        el("span", { class: "alloc-dot", style: { background: it.color } }),
+        el("span", { class: "alloc-name", text: it.label }),
+        el("span", { class: "alloc-val", text: fmtMoney(it.value, { compact: true }) }),
+        el("span", { class: "alloc-pct", text: `${it.pct.toFixed(1)}%` }),
+      ]);
+      host.appendChild(row);
+    }
+  }
+
+  function renderTopHoldings() {
+    const host = document.getElementById("top-holdings-list");
+    const badge = document.getElementById("conc-badge");
+    if (!host || !APP.derived) return;
+    clearEl(host);
+    if (badge) badge.textContent = `Top 5: ${APP.derived.top5Pct.toFixed(1)}%`;
+
+    const top = (APP.derived.aggregatedPositions || []).slice(0, 8);
+    if (!top.length) {
+      host.appendChild(el("div", { class: "muted", text: "No holdings loaded yet." }));
+      return;
+    }
+    const maxWt = Math.max(1, top[0].weight || 1);
+    for (const h of top) {
+      const row = el("div", { class: "mover-row" }, [
+        el("div", { class: "mover-sym", text: h.symbol }),
+        el("div", { class: "mover-bar-wrap" }, [
+          el("div", { class: "mover-desc", text: `${h.description} • ${h.weight.toFixed(1)}%` }),
+          el("div", { class: "mover-bar-track" }, [
+            el("div", { class: "mover-bar-fill", style: { width: `${Math.min(100, (h.weight / maxWt) * 100)}%`, background: assetClassColor(h.assetClass) } }),
+          ]),
+        ]),
+        el("div", { class: "mover-val", text: fmtMoney(h.currentValue, { compact: true }) }),
+        el("div", { class: `mover-pct ${h.totalGainPct >= 0 ? "pos" : "neg"}`, text: fmtPct(h.totalGainPct, { decimals: 1 }) }),
+      ]);
+      host.appendChild(row);
+    }
+  }
+
+  let lastRailRenderSig = "";
+  let railSparkJobSeq = 0;
+
+  function renderAccountsRail() {
+    const listEl = document.getElementById("rail-accounts-list");
+    const countEl = document.getElementById("rail-acct-count");
+    const subEl = document.getElementById("rail-total-sub");
+    const impEl = document.getElementById("rail-imports-list");
+    if (!listEl || !APP.derived) return;
+
+    const accts = APP.derived.allAccounts || [];
+    const totalAll = accts.reduce((s, a) => s + (a.currentValue || 0), 0);
+    const totalAbs = accts.reduce((s, a) => s + Math.abs(a.currentValue || 0), 0);
+    if (countEl) countEl.textContent = String(accts.length);
+    if (subEl) subEl.textContent = APP.scope.kind === "all"
+      ? `Total ${fmtMoney(totalAll, { compact: true })} • click to isolate`
+      : `Filtered: ${APP.scope.label} (click again to clear)`;
+
+    // Build signature of rail content (excluding active selection) so clicking an account
+    // toggles `.active` in-place without destroying DOM nodes or resetting scroll position!
+    const grpMode = APP.railGroupBy || "tax";
+    const railSig = `${APP.privacyMode ? 1 : 0}|${APP.hideActivityOnlyRail ? 1 : 0}|${grpMode}|` + accts.map((a) => `${a.id}:${a.name}:${a.institution}:${a.taxBucket}:${a.activityOnly ? 1 : 0}:${a.txCount || 0}:${a.currentValue}:${a.dayGain}:${(APP.derived.perAcctSpark[a.id] || []).length}`).join(";");
+    const existingCards = listEl.querySelectorAll(".rail-acct-card");
+    const visibleCount = APP.hideActivityOnlyRail ? accts.filter((a) => !a.activityOnly).length : accts.length;
+
+    if (railSig === lastRailRenderSig && existingCards.length === visibleCount && accts.length > 0) {
+      existingCards.forEach((btn) => {
+        const aid = btn.dataset.acctId;
+        btn.classList.toggle("active", APP.scope.kind === "account" && APP.scope.value === aid);
+      });
+      listEl.querySelectorAll(".rail-group-hdr[data-scope-kind]").forEach((hdr) => {
+        hdr.classList.toggle("active", APP.scope.kind === hdr.dataset.scopeKind && APP.scope.value === hdr.dataset.scopeVal);
+      });
+    } else {
+      const prevScrollTop = listEl.scrollTop;
+      lastRailRenderSig = railSig;
+      const frag = document.createDocumentFragment();
+      const sparkQueue = [];
+
+      const buildCard = (a) => {
+        const isAct = APP.scope.kind === "account" && APP.scope.value === a.id;
+        const share = totalAbs > 0 ? (Math.abs(a.currentValue || 0) / totalAbs) * 100 : 0;
+        const spark = el("canvas", { class: "rail-spark", width: 64, height: 18 });
+        const instShort = institutionShort(a.institution);
+        const balText = a.activityOnly
+          ? `${(a.txCount || 0).toLocaleString("en-US")} txs`
+          : fmtMoney(a.currentValue || 0, { compact: true });
+        const midLeft = a.activityOnly
+          ? `${a.type} • ${a.maskedNumber}`
+          : (grpMode === "institution"
+              ? `${a.type} • ${a.maskedNumber}`
+              : `${instShort} • ${a.maskedNumber}`);
+        const midRight = a.activityOnly
+          ? instShort
+          : (a.dayGain ? fmtMoney(a.dayGain, { compact: true, signed: true }) : `${share.toFixed(1)}%`);
+        const midRightCls = a.activityOnly
+          ? "muted"
+          : (a.dayGain ? `mono ${a.dayGain >= 0 ? "pos" : "neg"}` : "mono muted");
+
+        const card = el("button", {
+          type: "button",
+          class: `rail-acct-card${a.activityOnly ? " activity-only" : ""}${isAct ? " active" : ""}`,
+          dataset: { acctId: a.id },
+          onClick: () => {
+            if (APP.scope.kind === "account" && APP.scope.value === a.id) {
+              setScope("all", "all", "All Accounts");
+            } else {
+              setScope("account", a.id, a.name);
+            }
+          },
+        }, [
+          el("div", { class: "rail-acct-top" }, [
+            el("span", { class: "rail-acct-name", text: a.name, title: `${a.name} (${a.institution || "Account"})` }),
+            el("span", { class: `rail-acct-bal${a.activityOnly ? " rail-tx-pill" : ""}`, text: balText }),
+          ]),
+          el("div", { class: "rail-acct-mid" }, [
+            el("span", { text: midLeft }),
+            el("span", { class: midRightCls, text: midRight }),
+          ]),
+          !a.activityOnly ? el("div", { class: "rail-spark-row" }, [
+            el("div", { class: "rail-share-bar" }, [
+              el("div", { class: "rail-share-fill", style: { width: `${Math.max(0, Math.min(100, share))}%`, background: grpMode === "institution" ? institutionColor(a.institution) : a.color } }),
+            ]),
+            spark,
+          ]) : null,
+        ]);
+        if (!a.activityOnly) {
+          const pts = (APP.derived.perAcctSpark && APP.derived.perAcctSpark[a.id]) || [];
+          sparkQueue.push([spark, pts, grpMode === "institution" ? institutionColor(a.institution) : a.color]);
+        }
+        return card;
+      };
+
+      if (!accts.length) {
+        frag.appendChild(el("div", { class: "muted", style: { padding: "12px 6px" }, text: "No accounts yet. Click Sync Accounts to connect via SnapTrade or import CSV/PDF statements." }));
+      } else {
+        const valuedAccts = accts.filter((a) => !a.activityOnly);
+        const activityOnlyAccts = accts.filter((a) => a.activityOnly).sort((a, b) => (b.txCount || 0) - (a.txCount || 0));
+
+        if (grpMode === "institution") {
+          // Group valued accounts by Institution (Fidelity, Charles Schwab, Citi, Bank of America, etc.)
+          const groups = new Map();
+          for (const a of valuedAccts) {
+            const inst = a.institution || "Other";
+            if (!groups.has(inst)) groups.set(inst, []);
+            groups.get(inst).push(a);
+          }
+          const orderedInsts = Array.from(groups.entries())
+            .sort((a, b) => {
+              const sa = a[1].reduce((s, x) => s + Math.abs(x.currentValue || 0), 0);
+              const sb = b[1].reduce((s, x) => s + Math.abs(x.currentValue || 0), 0);
+              return sb - sa;
+            });
+          for (const [inst, items] of orderedInsts) {
+            const grpSum = items.reduce((s, a) => s + (a.currentValue || 0), 0);
+            const isAct = APP.scope.kind === "institution" && APP.scope.value === inst;
+            frag.appendChild(el("div", {
+              class: `rail-group-hdr clickable${isAct ? " active" : ""}`,
+              dataset: { scopeKind: "institution", scopeVal: inst },
+              title: `Click to filter dashboard to ${inst}`,
+              onClick: () => {
+                if (APP.scope.kind === "institution" && APP.scope.value === inst) setScope("all", "all", "All Accounts");
+                else setScope("institution", inst, inst);
+              },
+            }, [
+              el("span", { style: { display: "inline-flex", alignItems: "center" } }, [
+                el("span", { class: "rail-inst-dot", style: { background: institutionColor(inst) } }),
+                el("span", { text: `${inst} (${items.length})` }),
+              ]),
+              el("span", { class: "mono", text: fmtMoney(grpSum, { compact: true }) }),
+            ]));
+            for (const a of items) frag.appendChild(buildCard(a));
+          }
+        } else {
+          // Group valued accounts by Tax Bucket
+          const groups = new Map();
+          for (const a of valuedAccts) {
+            const bk = a.taxBucket || "other";
+            if (!groups.has(bk)) groups.set(bk, []);
+            groups.get(bk).push(a);
+          }
+          const order = ["taxable", "tax_deferred", "tax_free", "hsa", "cash", "real_estate", "liability", "other"];
+          for (const bk of order) {
+            const items = groups.get(bk);
+            if (!items || !items.length) continue;
+            const grpSum = items.reduce((s, a) => s + (a.currentValue || 0), 0);
+            const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
+            const isAct = APP.scope.kind === "bucket" && APP.scope.value === bk;
+            frag.appendChild(el("div", {
+              class: `rail-group-hdr clickable${isAct ? " active" : ""}`,
+              dataset: { scopeKind: "bucket", scopeVal: bk },
+              title: `Click to filter dashboard to ${meta.label}`,
+              onClick: () => {
+                if (APP.scope.kind === "bucket" && APP.scope.value === bk) setScope("all", "all", "All Accounts");
+                else setScope("bucket", bk, meta.short);
+              },
+            }, [
+              el("span", { text: meta.short }),
+              el("span", { class: "mono", text: fmtMoney(grpSum, { compact: true }) }),
+            ]));
+            for (const a of items) frag.appendChild(buildCard(a));
+          }
+        }
+
+        // Activity-only / historical accounts cleanly grouped at bottom
+        if (activityOnlyAccts.length) {
+          frag.appendChild(el("div", { class: "rail-group-hdr" }, [
+            el("span", { text: `Activity Only (${activityOnlyAccts.length})` }),
+            el("button", {
+              type: "button",
+              class: "link-btn",
+              style: { fontSize: "10px" },
+              text: APP.hideActivityOnlyRail ? "Show" : "Hide",
+              onClick: () => {
+                APP.hideActivityOnlyRail = !APP.hideActivityOnlyRail;
+                renderAccountsRail();
+              },
+            }),
+          ]));
+          if (!APP.hideActivityOnlyRail) {
+            for (const a of activityOnlyAccts) frag.appendChild(buildCard(a));
+          }
+        }
+      }
+
+      clearEl(listEl);
+      listEl.appendChild(frag);
+      listEl.scrollTop = prevScrollTop;
+
+      // Defer mini-sparkline canvas paints to next frame so DOM layout completes immediately
+      const mySeq = ++railSparkJobSeq;
+      if (sparkQueue.length) {
+        requestAnimationFrame(() => {
+          if (mySeq !== railSparkJobSeq) return;
+          for (let i = 0; i < sparkQueue.length; i++) {
+            const [cv, pts, col] = sparkQueue[i];
+            drawMiniSparkline(cv, pts, col);
+          }
+        });
+      }
+    }
+
+    // Recent Imports footer
+    if (impEl) {
+      const prevImpScroll = impEl.scrollTop;
+      clearEl(impEl);
+      const imps = (APP.vault.imports || []).slice(0, 5);
+      if (!imps.length) {
+        impEl.appendChild(el("div", { class: "muted", text: "No imports recorded yet." }));
+      } else {
+        for (const imp of imps) {
+          impEl.appendChild(el("div", { class: "rail-imp-item", title: `${imp.filename} (${imp.kind})` }, [
+            el("span", { class: "rail-imp-name", text: imp.filename }),
+            el("span", { class: "rail-imp-tag", text: `+${imp.rowsAdded}` }),
+          ]));
+        }
+      }
+      impEl.scrollTop = prevImpScroll;
+    }
+  }

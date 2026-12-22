@@ -1,0 +1,22 @@
+[
+  "00-core/config.js",
+  "00-core/utils.js",
+  "00-core/state.js",
+  "00-core/storage.js",
+  "01-parsers/fidelity-csv.js",
+  "01-parsers/demo-data.js",
+  "01-parsers/analytics-engine.js",
+  "02-canvas/canvas-kit.js",
+  "02-canvas/networth-chart.js",
+  "02-canvas/flow-network.js",
+  "02-canvas/holdings-canvas.js",
+  "02-canvas/trading-canvas.js",
+  "02-canvas/cashflow-canvas.js",
+  "03-ui/header-nav.js",
+  "03-ui/kpi-sidebar.js",
+  "03-ui/holdings-view.js",
+  "03-ui/trading-view.js",
+  "03-ui/statements-view.js",
+  "03-ui/sync-modal.js",
+  "99-boot.js"
+]

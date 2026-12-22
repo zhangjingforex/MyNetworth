@@ -1,0 +1,2004 @@
+"""Fidelity CSV & PDF Statement parsers + deterministic vault merger (stdlib-only).
+
+Supports:
+  1. Fidelity Portfolio Positions CSV (`Portfolio_Positions_*.csv`)
+  2. Fidelity Activity & Orders History CSV (`Accounts_History*.csv`, `History_for_Account_*.csv`)
+  3. Fidelity / Custom Balances History CSV (`Balances*.csv`, `Account_Balances*.csv`)
+  4. Fidelity Monthly Consolidated & Single-Account Statement PDFs via `pdftotext -layout`
+"""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+import csv
+import datetime as dt
+import hashlib
+import io
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+from typing import Any, Callable
+
+EMPOWER_PARSER_VERSION = 2
+
+from py.io_utils import write_bytes_atomic
+from py.state_schema import (
+    MONEY_MARKET_SYMBOLS,
+    OPTION_SYMBOL_RE,
+    classify_account_type,
+    classify_asset_class,
+    empty_vault,
+)
+
+MONTH_MAP = {
+    "jan": 1, "january": 1,
+    "feb": 2, "february": 2,
+    "mar": 3, "march": 3,
+    "apr": 4, "april": 4,
+    "may": 5,
+    "jun": 6, "june": 6,
+    "jul": 7, "july": 7,
+    "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10,
+    "nov": 11, "november": 11,
+    "dec": 12, "december": 12,
+}
+
+_DATE_MDY_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{2,4})\b")
+_DATE_ISO_RE = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
+_DATE_MON_D_Y_RE = re.compile(
+    r"\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
+    r"Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|"
+    r"Dec(?:ember)?)[-.\s]+(\d{1,2})(?:,)?[-.\s]+(\d{4})\b",
+    re.IGNORECASE,
+)
+_DATE_MON_Y_RE = re.compile(
+    r"^\s*(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
+    r"Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|"
+    r"Dec(?:ember)?)[-.\s,]+(\d{4})\s*$",
+    re.IGNORECASE,
+)
+_DATE_YM_RE = re.compile(r"^\s*(\d{4})-(\d{1,2})\s*$")
+_MONEY_TOKEN_RE = re.compile(r"(?:\(?[+-]?\$?\d[\d,]*(?:\.\d{2})?\)?)")
+_ACCT_NUM_FROM_FILE_RE = re.compile(r"(?:Account[_-]?|Acct[_-]?)([A-Z0-9]{4,14})", re.IGNORECASE)
+
+
+def _now_iso() -> str:
+  return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _today_iso() -> str:
+  return dt.date.today().isoformat()
+
+
+def _sha256_bytes(data: bytes) -> str:
+  return hashlib.sha256(data).hexdigest()
+
+
+def parse_number(raw: Any) -> float | None:
+  """Parse currency, signed, parenthesized-negative, or percent numbers."""
+  if raw is None:
+    return None
+  s = str(raw).strip()
+  if not s or s in ("--", "-", "N/A", "n/a", "null", "None"):
+    return None
+  neg = False
+  if s.startswith("(") and s.endswith(")"):
+    neg = True
+    s = s[1:-1].strip()
+  s = s.replace("$", "").replace(",", "").replace("%", "").replace(" ", "")
+  if not s:
+    return None
+  try:
+    val = float(s)
+  except ValueError:
+    return None
+  if neg:
+    val = -abs(val)
+  return val
+
+
+def parse_date_iso(raw: Any) -> str:
+  """Parse MM/DD/YYYY, YYYY-MM-DD, or Mon-DD-YYYY into YYYY-MM-DD."""
+  s = str(raw or "").strip()
+  if not s or len(s) > 48:
+    return ""
+  m = _DATE_ISO_RE.search(s)
+  if m:
+    yr, mo, dy = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    if 1970 <= yr <= 2100 and 1 <= mo <= 12 and 1 <= dy <= 31:
+      return f"{yr:04d}-{mo:02d}-{dy:02d}"
+  m = _DATE_MDY_RE.search(s)
+  if m:
+    mo, dy, yr = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    if yr < 100:
+      yr += 1900 if yr >= 70 else 2000
+    if 1970 <= yr <= 2100 and 1 <= mo <= 12 and 1 <= dy <= 31:
+      return f"{yr:04d}-{mo:02d}-{dy:02d}"
+  m = _DATE_MON_D_Y_RE.search(s)
+  if m:
+    mo = MONTH_MAP.get(m.group(1).lower(), 0)
+    dy, yr = int(m.group(2)), int(m.group(3))
+    if mo and 1970 <= yr <= 2100 and 1 <= dy <= 31:
+      return f"{yr:04d}-{mo:02d}-{dy:02d}"
+  m = _DATE_MON_Y_RE.match(s)
+  if m:
+    mo = MONTH_MAP.get(m.group(1).lower(), 0)
+    yr = int(m.group(2))
+    if mo and 1970 <= yr <= 2100:
+      return f"{yr:04d}-{mo:02d}-01"
+  m = _DATE_YM_RE.match(s)
+  if m:
+    yr, mo = int(m.group(1)), int(m.group(2))
+    if 1970 <= yr <= 2100 and 1 <= mo <= 12:
+      return f"{yr:04d}-{mo:02d}-01"
+  return ""
+
+
+_MASKED_NAME_RE = re.compile(r"^[X*\u2022]{3,}[A-Za-z0-9._-]{0,6}$", re.IGNORECASE)
+_EMP_LAST4_RE = re.compile(r"(?:ending\s+in|[-–—#])\s*(\d{4})\b", re.IGNORECASE)
+_FULL_ACCT_NUM_RE = re.compile(r"\b([A-Z]\d{6,10}|\d{7,10})\b")
+
+
+def _extract_account_hint(account_name: str, explicit_num: str = "") -> tuple[str, str]:
+  """Return (full_account_number, last4_digits) from explicit number or Empower/Fidelity account name."""
+  num = (explicit_num or "").strip()
+  if num:
+    m4 = re.search(r"(\d{4})$", num)
+    return (num, m4.group(1) if m4 else "")
+  name = (account_name or "").strip()
+  m_full = _FULL_ACCT_NUM_RE.search(name)
+  if m_full:
+    found = m_full.group(1)
+    return (found, found[-4:] if found[-4:].isdigit() else "")
+  m4 = _EMP_LAST4_RE.search(name)
+  if m4:
+    return ("", m4.group(1))
+  return ("", "")
+
+
+def _extract_last4_from_acct(acct: dict[str, Any]) -> str:
+  """Extract unambiguous 4 trailing digits from an account dict if available."""
+  l4 = str(acct.get("last4") or "").strip()
+  if re.fullmatch(r"\d{4}", l4):
+    return l4
+  for field in ("maskedNumber", "number", "name"):
+    s = str(acct.get(field) or "").strip()
+    if not s:
+      continue
+    # Avoid matching 3-digit masks like "****.596"
+    m = re.search(r"(?<![.\d])(\d{4})(?!\d)", s[-12:])
+    if m:
+      return m.group(1)
+  return ""
+
+
+def _clean_empower_account_name(raw_name: str) -> str:
+  """Clean Empower export punctuation artifacts like '( )' or stray '('."""
+  s = re.sub(r"\(\s*\)", "", (raw_name or "").strip())
+  s = re.sub(r"\s+\(\s*(?=[-–—])", " ", s)
+  s = re.sub(r"\s{2,}", " ", s)
+  s = re.sub(r"\s*-\s*$", "", s).strip()
+  return s or (raw_name or "Empower Account").strip()
+
+
+def _is_masked_acct_name(name: str) -> bool:
+  s = (name or "").strip()
+  return bool(s and _MASKED_NAME_RE.match(s))
+
+
+def normalize_account_id(account_number: str, account_name: str = "", *, last4: str = "") -> str:
+  """Create a stable, collision-safe account identifier."""
+  num = re.sub(r"[^A-Za-z0-9_-]", "", (account_number or "").strip().upper())
+  if num:
+    return num
+  raw_name = (account_name or "FIDELITY").strip()
+  name_slug = re.sub(r"[^A-Za-z0-9]+", "_", raw_name.upper()).strip("_")
+  if not name_slug:
+    return "FIDELITY_MAIN"
+  if len(name_slug) <= 28:
+    return name_slug
+  h = hashlib.sha1(raw_name.lower().encode("utf-8")).hexdigest()[:6].upper()
+  if last4 and re.fullmatch(r"\d{4}", last4):
+    return f"{name_slug[:17].rstrip('_')}_{last4}_{h[:4]}"
+  return f"{name_slug[:21].rstrip('_')}_{h}"
+
+
+def mask_account_number(account_number: str) -> str:
+  s = (account_number or "").strip()
+  if len(s) <= 4:
+    return s
+  return f"•••{s[-4:]}"
+
+
+def _read_csv_table(text: str) -> list[list[str]]:
+  clean = text.lstrip("\ufeff")
+  reader = csv.reader(io.StringIO(clean))
+  return [row for row in reader]
+
+
+def _find_header_row(table: list[list[str]], required_groups: list[tuple[str, ...]]) -> int:
+  for idx in range(min(len(table), 40)):
+    cols = [c.strip().lower() for c in table[idx]]
+    if not any(cols):
+      continue
+    ok = True
+    for group in required_groups:
+      if not any(any(col == name or col.startswith(name + " ") for name in group) for col in cols):
+        ok = False
+        break
+    if ok:
+      return idx
+  return -1
+
+
+def _col_index(headers: list[str], *candidates: str) -> int:
+  for name in candidates:
+    for idx, col in enumerate(headers):
+      if col == name:
+        return idx
+  for name in candidates:
+    for idx, col in enumerate(headers):
+      if col.startswith(name + " ") or col.startswith(name + "("):
+        return idx
+  for name in candidates:
+    for idx, col in enumerate(headers):
+      if name in col:
+        return idx
+  return -1
+
+
+def _is_wide_balances_table(table: list[list[str]]) -> int:
+  """Return header row index if CSV is a wide pivot table (Date, Acct1, Acct2, ..., Net Worth)."""
+  for idx in range(min(len(table), 25)):
+    cols = [c.strip().lower() for c in table[idx]]
+    if len(cols) < 3:
+      continue
+    if cols[0] not in ("date", "as of date", "month", "period", "day"):
+      continue
+    non_empty = [c for c in cols[1:] if c]
+    if len(non_empty) < 2:
+      continue
+    # Exclude transaction / position tables
+    if any(k in cols for k in ("action", "amount", "amount ($)", "category", "symbol", "ticker", "description")):
+      continue
+    # Verify at least one of the next 10 rows starts with a date and has numeric columns
+    for row in table[idx + 1:idx + 12]:
+      if not row or len(row) < 3:
+        continue
+      if parse_date_iso(row[0]):
+        num_cnt = sum(1 for cell in row[1:] if parse_number(cell) is not None)
+        if num_cnt >= 2:
+          return idx
+  return -1
+
+
+def detect_file_kind(filename: str, raw_bytes: bytes) -> str:
+  """Identify Fidelity or Empower CSV/PDF export kind."""
+  fname_low = (filename or "").lower()
+  if raw_bytes.lstrip().startswith(b"%PDF") or fname_low.endswith(".pdf"):
+    return "statement_pdf"
+  try:
+    text = raw_bytes.decode("utf-8-sig", errors="replace")
+  except Exception:
+    return "unknown"
+  table = _read_csv_table(text[:65536])
+  if _find_header_row(table, [("symbol", "ticker"), ("current value", "market value", "value")]) >= 0:
+    return "positions_csv"
+  if _find_header_row(table, [("run date", "trade date", "date"), ("action", "transaction", "activity")]) >= 0:
+    return "activity_csv"
+  # Empower Personal Dashboard Transactions CSV: Date, Account, Description, Category, Tags, Amount
+  if _find_header_row(table, [("date",), ("account", "account name"), ("amount",), ("category", "description", "tags")]) >= 0:
+    return "empower_transactions_csv"
+  # Wide multi-column Net Worth / Account Balances history CSV (e.g., Empower Net Worth export)
+  if _is_wide_balances_table(table) >= 0:
+    return "empower_balances_wide_csv"
+  if _find_header_row(table, [("date", "as of date", "month"), ("balance", "ending value", "ending balance", "account value", "net worth", "total value", "value")]) >= 0:
+    return "balances_csv"
+  if "position" in fname_low:
+    return "positions_csv"
+  if "history" in fname_low or "activity" in fname_low:
+    return "activity_csv"
+  if "balance" in fname_low or "net worth" in fname_low or "net_worth" in fname_low or "networth" in fname_low:
+    return "balances_csv"
+  return "unknown"
+
+
+def _extract_positions_snapshot_date(table: list[list[str]], filename: str) -> str:
+  # Check Fidelity footer ("Date downloaded Dec-21-2026 4:15 p.m ET")
+  for row in reversed(table[-25:]):
+    joined = " ".join(c for c in row if c)
+    if "date downloaded" in joined.lower() or "as of" in joined.lower():
+      iso = parse_date_iso(joined)
+      if iso:
+        return iso
+  # Check filename ("Portfolio_Positions_Dec-21-2026.csv")
+  iso = parse_date_iso(filename)
+  if iso:
+    return iso
+  return _today_iso()
+
+
+def parse_positions_csv(text: str, filename: str = "") -> dict[str, Any]:
+  """Parse a Fidelity Portfolio Positions CSV export."""
+  table = _read_csv_table(text)
+  hdr_idx = _find_header_row(
+      table,
+      [("symbol", "ticker"), ("current value", "market value", "value")],
+  )
+  if hdr_idx < 0:
+    raise ValueError("Not a valid Fidelity Positions CSV (missing Symbol and Current Value headers).")
+
+  hdr = [c.strip().lower() for c in table[hdr_idx]]
+  i_acct_num = _col_index(hdr, "account number", "account #")
+  i_acct_name = _col_index(hdr, "account name", "account")
+  i_sym = _col_index(hdr, "symbol", "ticker")
+  i_desc = _col_index(hdr, "description", "security description", "name")
+  i_qty = _col_index(hdr, "quantity", "shares", "qty")
+  i_last = _col_index(hdr, "last price", "price")
+  i_last_chg = _col_index(hdr, "last price change")
+  i_val = _col_index(hdr, "current value", "market value", "value")
+  i_day_gl = _col_index(hdr, "today's gain/loss dollar", "day gain/loss dollar", "today's gain/loss $")
+  i_day_pct = _col_index(hdr, "today's gain/loss percent", "day gain/loss percent", "today's gain/loss %")
+  i_tot_gl = _col_index(hdr, "total gain/loss dollar", "unrealized gain/loss", "total gain/loss $")
+  i_tot_pct = _col_index(hdr, "total gain/loss percent", "total gain/loss %")
+  i_pct_acct = _col_index(hdr, "percent of account", "% of account")
+  i_cost = _col_index(hdr, "cost basis total", "cost basis")
+  i_avg_cost = _col_index(hdr, "average cost basis", "avg cost")
+  i_type = _col_index(hdr, "type")
+
+  snap_date = _extract_positions_snapshot_date(table, filename)
+  file_acct_hint = ""
+  m_file = _ACCT_NUM_FROM_FILE_RE.search(filename or "")
+  if m_file:
+    file_acct_hint = m_file.group(1)
+
+  accounts: dict[str, dict[str, Any]] = {}
+  positions: list[dict[str, Any]] = []
+
+  def _cell(row: list[str], idx: int) -> str:
+    return row[idx].strip() if 0 <= idx < len(row) else ""
+
+  for row in table[hdr_idx + 1:]:
+    if not row or len(row) < 3:
+      continue
+    first = (row[0] or "").strip()
+    if first.startswith('"') or first.lower().startswith("the data and information") or first.lower().startswith("date downloaded"):
+      break
+
+    acct_num = _cell(row, i_acct_num) or file_acct_hint
+    acct_name = _cell(row, i_acct_name) or (f"Fidelity {acct_num}" if acct_num else "Fidelity Account")
+    raw_sym = _cell(row, i_sym)
+    desc = _cell(row, i_desc)
+    cur_val = parse_number(_cell(row, i_val))
+    qty = parse_number(_cell(row, i_qty))
+
+    if not raw_sym and not desc:
+      continue
+    if raw_sym.lower().startswith("account total") or desc.lower().startswith("account total"):
+      continue
+    if cur_val is None and qty is None:
+      continue
+
+    is_pending = "pending activity" in raw_sym.lower() or "pending activity" in desc.lower()
+    is_core_cash = raw_sym.endswith("**") or is_pending
+    clean_sym = "PENDING" if is_pending else re.sub(r"\*+$", "", raw_sym).strip().upper()
+    if not clean_sym:
+      clean_sym = "CASH"
+      is_core_cash = True
+    if clean_sym in MONEY_MARKET_SYMBOLS:
+      is_core_cash = True
+
+    last_px = parse_number(_cell(row, i_last))
+    last_chg = parse_number(_cell(row, i_last_chg))
+    day_gl = parse_number(_cell(row, i_day_gl)) or 0.0
+    day_pct = parse_number(_cell(row, i_day_pct))
+    tot_gl = parse_number(_cell(row, i_tot_gl))
+    tot_pct = parse_number(_cell(row, i_tot_pct))
+    pct_acct = parse_number(_cell(row, i_pct_acct))
+    cost_basis = parse_number(_cell(row, i_cost))
+    avg_cost = parse_number(_cell(row, i_avg_cost))
+    pos_type = _cell(row, i_type) or "Cash"
+
+    if cur_val is None:
+      cur_val = (qty or 0.0) * (last_px or 1.0)
+    if is_core_cash:
+      if qty is None:
+        qty = cur_val
+      if last_px is None:
+        last_px = 1.0
+      if cost_basis is None:
+        cost_basis = cur_val
+      if tot_gl is None:
+        tot_gl = 0.0
+    else:
+      if cost_basis is None and tot_gl is not None:
+        cost_basis = cur_val - tot_gl
+      if tot_gl is None and cost_basis is not None:
+        tot_gl = cur_val - cost_basis
+      if avg_cost is None and cost_basis is not None and qty and abs(qty) > 1e-8:
+        avg_cost = cost_basis / qty
+      if tot_pct is None and cost_basis and abs(cost_basis) > 1e-6 and tot_gl is not None:
+        tot_pct = (tot_gl / abs(cost_basis)) * 100.0
+
+    acct_id = normalize_account_id(acct_num, acct_name)
+    acct_type, tax_bucket = classify_account_type(acct_name, acct_num)
+    asset_class = "Cash & Core" if is_core_cash else classify_asset_class(clean_sym, desc, pos_type)
+
+    if acct_id not in accounts:
+      accounts[acct_id] = {
+          "id": acct_id,
+          "number": acct_num or acct_id,
+          "maskedNumber": mask_account_number(acct_num or acct_id),
+          "name": acct_name,
+          "type": acct_type,
+          "taxBucket": tax_bucket,
+          "institution": "Fidelity",
+          "currentValue": 0.0,
+          "cashValue": 0.0,
+          "investedValue": 0.0,
+          "costBasis": 0.0,
+          "dayGain": 0.0,
+          "totalGain": 0.0,
+          "asOf": snap_date,
+      }
+
+    acct = accounts[acct_id]
+    acct["currentValue"] = round(acct["currentValue"] + cur_val, 2)
+    if is_core_cash or asset_class == "Cash & Core":
+      acct["cashValue"] = round(acct["cashValue"] + cur_val, 2)
+    else:
+      acct["investedValue"] = round(acct["investedValue"] + cur_val, 2)
+    acct["costBasis"] = round(acct["costBasis"] + (cost_basis if cost_basis is not None else cur_val), 2)
+    acct["dayGain"] = round(acct["dayGain"] + day_gl, 2)
+    acct["totalGain"] = round(acct["totalGain"] + (tot_gl or 0.0), 2)
+
+    positions.append({
+        "accountId": acct_id,
+        "accountName": acct_name,
+        "symbol": clean_sym,
+        "description": desc or clean_sym,
+        "quantity": round(qty, 6) if qty is not None else 0.0,
+        "lastPrice": round(last_px, 4) if last_px is not None else 0.0,
+        "lastPriceChange": round(last_chg, 4) if last_chg is not None else 0.0,
+        "currentValue": round(cur_val, 2),
+        "dayGain": round(day_gl, 2),
+        "dayGainPct": round(day_pct, 2) if day_pct is not None else 0.0,
+        "totalGain": round(tot_gl, 2) if tot_gl is not None else 0.0,
+        "totalGainPct": round(tot_pct, 2) if tot_pct is not None else 0.0,
+        "percentOfAccount": round(pct_acct, 2) if pct_acct is not None else None,
+        "costBasis": round(cost_basis, 2) if cost_basis is not None else round(cur_val, 2),
+        "avgCost": round(avg_cost, 4) if avg_cost is not None else 0.0,
+        "holdingType": pos_type,
+        "assetClass": asset_class,
+        "isCoreCash": bool(is_core_cash),
+        "asOf": snap_date,
+    })
+
+  if not positions:
+    raise ValueError("No position rows found in CSV.")
+
+  # Backfill percentOfAccount if missing
+  for pos in positions:
+    if pos["percentOfAccount"] is None:
+      tot = accounts[pos["accountId"]]["currentValue"]
+      pos["percentOfAccount"] = round((pos["currentValue"] / tot) * 100.0, 2) if tot else 0.0
+
+  balance_points = [
+      {
+          "date": snap_date,
+          "accountId": aid,
+          "balance": acct["currentValue"],
+          "cash": acct["cashValue"],
+          "invested": acct["investedValue"],
+          "source": "positions_csv",
+      }
+      for aid, acct in accounts.items()
+  ]
+
+  return {
+      "kind": "positions_csv",
+      "asOf": snap_date,
+      "accounts": accounts,
+      "positions": positions,
+      "balanceHistory": balance_points,
+      "rowCount": len(positions),
+  }
+
+
+def _classify_fidelity_action(action_raw: str, symbol: str, amount: float) -> tuple[str, bool]:
+  """Return (category, is_sweep) for a Fidelity Activity & Orders row."""
+  act = (action_raw or "").upper().strip()
+  sym = re.sub(r"\*+$", "", (symbol or "").strip().upper())
+  is_mm = (
+      sym in MONEY_MARKET_SYMBOLS
+      or sym.startswith("FDIC")
+      or any(f"({m})" in act for m in ("SPAXX", "FDRXX", "FCASH", "FZFXX", "FDLXX", "SPRXX"))
+      or "FIDELITY GOVERNMENT MONEY MARKET" in act
+      or "FDIC INSURED DEPOSIT" in act
+      or "CORE ACCOUNT" in act
+  )
+
+  if "DIVIDEND RECEIVED" in act or act.startswith("DIVIDEND") or "CASH DIVIDEND" in act:
+    return ("dividend", False)
+  if "SHORT-TERM CAP GAIN" in act or "LONG-TERM CAP GAIN" in act or "CAP GAIN" in act:
+    return ("cap_gain", False)
+  if "INTEREST EARNED" in act or act.startswith("INTEREST") or "CREDIT INTEREST" in act:
+    return ("interest", False)
+  if "REINVESTMENT" in act:
+    return ("sweep_buy" if is_mm else "reinvestment", is_mm)
+  if "YOU BOUGHT" in act or act.startswith("BUY ") or act == "BUY" or "BOUGHT TO COVER" in act:
+    if is_mm:
+      return ("sweep_buy", True)
+    if "TO COVER" in act or "COVER SHORT" in act:
+      return ("trade_cover", False)
+    return ("trade_buy", False)
+  if "YOU SOLD" in act or act.startswith("SELL ") or act == "SELL" or "SOLD SHORT" in act:
+    if is_mm:
+      return ("sweep_sell", True)
+    if "SHORT" in act:
+      return ("trade_short", False)
+    return ("trade_sell", False)
+  if any(k in act for k in ("FOREIGN TAX", "TAX WITHHELD", "WITHHOLDING", "IRS")):
+    return ("tax", False)
+  if any(k in act for k in ("FEE CHARGED", "ADVISORY FEE", "MARGIN INTEREST", "COMMISSION", "SERVICE FEE", "WIRE FEE")):
+    return ("fee", False)
+  if any(k in act for k in ("TRANSFERRED FROM", "JOURNALED FROM", "TOA RECEIVED", "ROLLOVER RECEIVED", "INTERNAL TRANSFER IN")):
+    return ("transfer_in", False)
+  if any(k in act for k in ("TRANSFERRED TO", "JOURNALED TO", "TOA DELIVERED", "INTERNAL TRANSFER OUT")):
+    return ("transfer_out", False)
+  if any(k in act for k in (
+      "ELECTRONIC FUNDS TRANSFER RECEIVED", "EFT RECEIVED", "DIRECT DEPOSIT",
+      "CONTRIBUTION", "EMPLOYER", "MONEY LINE RECEIVED", "WIRE RECEIVED",
+      "CHECK RECEIVED", "DEPOSIT", "MOBILE CHECK",
+  )):
+    return ("contribution", False)
+  if any(k in act for k in (
+      "ELECTRONIC FUNDS TRANSFER PAID", "EFT PAID", "WITHDRAWAL", "CHECK PAID",
+      "BILL PAY", "DEBIT CARD", "ATM", "WIRE SENT", "DISTRIBUTION", "DIRECT DEBIT",
+  )):
+    return ("withdrawal", False)
+  if any(k in act for k in ("SPLIT", "MERGER", "EXCHANGE", "SPINOFF", "NAME CHANGE", "CUSIP")):
+    return ("corporate_action", False)
+  if amount > 0 and "RECEIVED" in act:
+    return ("contribution", False)
+  if amount < 0 and ("PAID" in act or "WITHDRAW" in act):
+    return ("withdrawal", False)
+  return ("other", is_mm)
+
+
+def parse_activity_csv(text: str, filename: str = "") -> dict[str, Any]:
+  """Parse a Fidelity Activity & Orders History CSV export."""
+  table = _read_csv_table(text)
+  hdr_idx = _find_header_row(
+      table,
+      [("run date", "trade date", "date"), ("action", "transaction", "activity")],
+  )
+  if hdr_idx < 0:
+    raise ValueError("Not a valid Fidelity Activity/History CSV (missing Run Date and Action headers).")
+
+  hdr = [c.strip().lower() for c in table[hdr_idx]]
+  i_date = _col_index(hdr, "run date", "trade date", "date")
+  i_acct_name = _col_index(hdr, "account", "account name")
+  i_acct_num = _col_index(hdr, "account number", "account #")
+  i_act = _col_index(hdr, "action", "transaction", "activity")
+  i_sym = _col_index(hdr, "symbol", "ticker")
+  i_desc = _col_index(hdr, "description", "security description")
+  i_type = _col_index(hdr, "type")
+  i_qty = _col_index(hdr, "quantity", "shares", "qty")
+  i_px = _col_index(hdr, "price ($)", "price")
+  i_comm = _col_index(hdr, "commission ($)", "commission")
+  i_fee = _col_index(hdr, "fees ($)", "fees", "fee")
+  i_accr = _col_index(hdr, "accrued interest ($)", "accrued interest")
+  i_amt = _col_index(hdr, "amount ($)", "amount", "net amount")
+  i_cash_bal = _col_index(hdr, "cash balance ($)", "cash balance")
+  i_settle = _col_index(hdr, "settlement date")
+
+  file_acct_hint = ""
+  m_file = _ACCT_NUM_FROM_FILE_RE.search(filename or "")
+  if m_file:
+    file_acct_hint = m_file.group(1)
+
+  accounts: dict[str, dict[str, Any]] = {}
+  transactions: list[dict[str, Any]] = []
+  sig_occurrence: dict[str, int] = {}
+
+  def _cell(row: list[str], idx: int) -> str:
+    return row[idx].strip() if 0 <= idx < len(row) else ""
+
+  for row in table[hdr_idx + 1:]:
+    if not row or len(row) < 3:
+      continue
+    iso_date = parse_date_iso(_cell(row, i_date))
+    if not iso_date:
+      continue
+
+    acct_raw = _cell(row, i_acct_name)
+    acct_num = _cell(row, i_acct_num)
+    # Fidelity often packs "Individual - TOD" in Account and "Z12345678" in Account Number,
+    # or "Individual Z12345678" in Account alone.
+    if not acct_num and acct_raw:
+      m_in = re.search(r"\b([A-Z]\d{6,10}|\d{7,10})\b", acct_raw)
+      if m_in:
+        acct_num = m_in.group(1)
+    if not acct_num:
+      acct_num = file_acct_hint
+    acct_name = acct_raw or (f"Fidelity {acct_num}" if acct_num else "Fidelity Account")
+    acct_id = normalize_account_id(acct_num, acct_name)
+    acct_type, tax_bucket = classify_account_type(acct_name, acct_num)
+
+    if acct_id not in accounts:
+      accounts[acct_id] = {
+          "id": acct_id,
+          "number": acct_num or acct_id,
+          "maskedNumber": mask_account_number(acct_num or acct_id),
+          "name": acct_name,
+          "type": acct_type,
+          "taxBucket": tax_bucket,
+          "institution": "Fidelity",
+      }
+
+    act_raw = _cell(row, i_act)
+    sym_raw = re.sub(r"\*+$", "", _cell(row, i_sym).upper().lstrip("$"))
+    desc_raw = _cell(row, i_desc)
+    qty = parse_number(_cell(row, i_qty)) or 0.0
+    price = parse_number(_cell(row, i_px)) or 0.0
+    comm = parse_number(_cell(row, i_comm)) or 0.0
+    fee = parse_number(_cell(row, i_fee)) or 0.0
+    accr = parse_number(_cell(row, i_accr)) or 0.0
+    amount = parse_number(_cell(row, i_amt))
+    if amount is None:
+      amount = 0.0
+    cash_bal = parse_number(_cell(row, i_cash_bal))
+    settle_iso = parse_date_iso(_cell(row, i_settle))
+    tx_type = _cell(row, i_type) or "Cash"
+
+    category, is_sweep = _classify_fidelity_action(act_raw, sym_raw, amount)
+    is_option = bool(sym_raw and OPTION_SYMBOL_RE.match(sym_raw))
+
+    base_sig = "|".join([
+        iso_date,
+        acct_id,
+        act_raw.upper()[:80],
+        sym_raw,
+        f"{qty:.6f}",
+        f"{price:.4f}",
+        f"{amount:.2f}",
+    ])
+    occ = sig_occurrence.get(base_sig, 0)
+    sig_occurrence[base_sig] = occ + 1
+    tx_id = hashlib.sha1(f"{base_sig}|{occ}".encode("utf-8")).hexdigest()[:16]
+
+    transactions.append({
+        "id": tx_id,
+        "date": iso_date,
+        "settlementDate": settle_iso or iso_date,
+        "accountId": acct_id,
+        "accountName": acct_name,
+        "action": act_raw,
+        "category": category,
+        "isSweep": is_sweep,
+        "isOption": is_option,
+        "symbol": sym_raw,
+        "description": desc_raw,
+        "quantity": round(qty, 6),
+        "price": round(price, 4),
+        "commission": round(abs(comm), 2),
+        "fees": round(abs(fee), 2),
+        "accruedInterest": round(accr, 2),
+        "amount": round(amount, 2),
+        "cashBalance": round(cash_bal, 2) if cash_bal is not None else None,
+        "accountTypeFlag": tx_type,
+    })
+
+  if not transactions:
+    raise ValueError("No dated activity rows found in CSV.")
+
+  transactions.sort(key=lambda t: (t["date"], t["id"]))
+  return {
+      "kind": "activity_csv",
+      "accounts": accounts,
+      "transactions": transactions,
+      "rowCount": len(transactions),
+  }
+
+
+def parse_balances_csv(text: str, filename: str = "") -> dict[str, Any]:
+  """Parse a Fidelity, Empower, or custom long-format historical Balance CSV."""
+  table = _read_csv_table(text)
+  hdr_idx = _find_header_row(
+      table,
+      [("date", "as of date", "month"), ("balance", "ending value", "ending balance", "account value", "net worth", "total value", "value")],
+  )
+  if hdr_idx < 0:
+    raise ValueError("Not a valid Balances CSV (missing Date and Balance headers).")
+
+  hdr = [c.strip().lower() for c in table[hdr_idx]]
+  i_date = _col_index(hdr, "date", "as of date", "month")
+  i_acct_num = _col_index(hdr, "account number", "account #")
+  i_acct_name = _col_index(hdr, "account name", "account")
+  i_inst = _col_index(hdr, "institution", "firm", "broker", "bank")
+  i_type = _col_index(hdr, "account type", "type", "category")
+  i_bal = _col_index(hdr, "ending value", "ending balance", "account value", "balance", "total value", "net worth", "value")
+  i_cash = _col_index(hdr, "cash", "core", "cash balance")
+
+  accounts: dict[str, dict[str, Any]] = {}
+  points: list[dict[str, Any]] = []
+
+  def _cell(row: list[str], idx: int) -> str:
+    return row[idx].strip() if 0 <= idx < len(row) else ""
+
+  for row in table[hdr_idx + 1:]:
+    if not row or len(row) < 2:
+      continue
+    iso_date = parse_date_iso(_cell(row, i_date))
+    bal = parse_number(_cell(row, i_bal))
+    if not iso_date or bal is None:
+      continue
+    acct_num = _cell(row, i_acct_num)
+    acct_name = _cell(row, i_acct_name) or (f"Account {acct_num}" if acct_num else "Portfolio Net Worth")
+    inst_name = _cell(row, i_inst) or ("Fidelity" if "fidelity" in acct_name.lower() else "Empower")
+    raw_type = _cell(row, i_type)
+    acct_id = normalize_account_id(acct_num, acct_name)
+    acct_type, tax_bucket = classify_account_type(f"{acct_name} {raw_type}", acct_num)
+    if acct_id not in accounts:
+      accounts[acct_id] = {
+          "id": acct_id,
+          "number": acct_num or acct_id,
+          "maskedNumber": mask_account_number(acct_num or acct_id),
+          "name": acct_name,
+          "type": acct_type,
+          "taxBucket": tax_bucket,
+          "institution": inst_name,
+      }
+    cash_v = parse_number(_cell(row, i_cash))
+    points.append({
+        "date": iso_date,
+        "accountId": acct_id,
+        "balance": round(bal, 2),
+        "cash": round(cash_v, 2) if cash_v is not None else None,
+        "source": "balances_csv",
+    })
+
+  if not points:
+    raise ValueError("No balance rows found in CSV.")
+  return {
+      "kind": "balances_csv",
+      "accounts": accounts,
+      "balanceHistory": points,
+      "rowCount": len(points),
+  }
+
+
+def _infer_institution(account_name: str, default_inst: str = "Empower") -> str:
+  low = (account_name or "").lower()
+  if re.search(r"\bboa\b", low) or "bank of america" in low or "customized cash rewards" in low or "adv plus banking" in low or "advantage savings" in low:
+    return "Bank of America"
+  if "vftc" in low or "vanguard" in low:
+    return "Vanguard"
+  if "citibank" in low or re.search(r"\bciti\b", low):
+    return "Citi"
+  if "healthequity" in low:
+    return "HealthEquity"
+  if re.search(r"\bpnc\b", low):
+    return "PNC"
+  for name in (
+      "Fidelity", "Charles Schwab", "Schwab", "Chase",
+      "Wells Fargo", "Amex", "American Express", "Capital One", "Discover",
+      "Robinhood", "Coinbase", "E*TRADE", "Morgan Stanley", "Interactive Brokers",
+      "Marcus", "Ally", "SoFi", "Wealthfront", "Betterment", "Empower", "PayPal",
+  ):
+    if name.lower() in low:
+      return "Charles Schwab" if name == "Schwab" else ("American Express" if name == "Amex" else name)
+  return default_inst
+
+
+_EMP_CORE_SWEEP_RE = re.compile(
+    r"REDEMPTION\s+FROM\s+CORE|PURCHASE\s+INTO\s+CORE|BANK\s+DEPOSIT\s+SWEEP|"
+    r"FIDELITY\s+GOVERNMENT\s+MONEY\s+MARKET|FIDELITY\s+GOVERNMENT\s+CASH\s+RESERVES|"
+    r"FDIC\s+INSURED\s+DEPOSIT|CORE\s+ACCOUNT",
+    re.IGNORECASE,
+)
+_EMP_EXCHANGE_RE = re.compile(r"\bEXCHANGE\s*(?:IN|OUT)\b|EXCHANGEIN|EXCHANGEOUT|REALIZEDGAINLOSS", re.IGNORECASE)
+_EMP_INT_XFER_RE = re.compile(
+    r"^(?:AUTOMATIC\s+TRANSFER|ONLINE\s+BANKING\s+TRANSFER|ONLINE\s+SCHEDULED\s+PAYMENT|"
+    r"TRANSFER\s+(?:TO|FROM)\b|JOURNALED\b)",
+    re.IGNORECASE,
+)
+
+
+def _classify_empower_tx(category_raw: str, desc_raw: str, amount: float) -> tuple[str, str, bool]:
+  """Map Empower Personal Dashboard category + description -> (category, ticker_hint, is_sweep)."""
+  cat = (category_raw or "").upper().strip()
+  desc = (desc_raw or "").upper().strip()
+
+  # Extract optional ticker symbol from parenthesized hints like "(VOO)" or "(NVDA)"
+  sym_hint = ""
+  m_sym = re.search(r"\(([A-Z]{1,5}(?:\.[A-Z])?)\)", desc)
+  if m_sym and m_sym.group(1) not in ("CASH", "MARG", "ACH", "EFT", "IRA", "HSA", "USD", "CD", "INC", "ETF"):
+    sym_hint = m_sym.group(1)
+
+  # 1. Income: Dividends, Interest & Capital Gains (checked BEFORE core-sweep rule so
+  #    "Interest Earned Fdic Insured Deposit" & "Fidelity Gov Money Market Dividend" stay income!)
+  is_income_desc = any(k in desc for k in ("DIVIDEND", "INTEREST EARNED", "INTEREST PAID", "INTEREST PAYMENT", "TAXABLE INTEREST", "INTEREST CREDIT"))
+  if "CAP GAIN" in cat or "CAPITAL GAIN" in cat:
+    return ("cap_gain", sym_hint, False)
+  if "DIVIDEND" in cat or ("INVESTMENT INCOME" in cat and "DIV" in desc):
+    return ("dividend" if amount >= 0 else "fee", sym_hint, False)
+  if "INTEREST" in cat or ("INVESTMENT INCOME" in cat and ("INTEREST" in desc or "FDIC" in desc)):
+    return ("interest" if amount >= 0 else "fee", sym_hint, False)
+  if "INVESTMENT INCOME" in cat:
+    return ("dividend" if amount >= 0 else "fee", sym_hint, False)
+
+  # 2. Core money-market / FDIC cash sweeps (Empower spreads these across Securities Trades,
+  #    Transfers, and negative Deposits — tagging isSweep=True keeps Cash Flow & Trading clean!)
+  if _EMP_CORE_SWEEP_RE.search(desc) and not is_income_desc:
+    return ("sweep_sell" if amount > 0 else "sweep_buy", sym_hint, True)
+
+  # 3. 401(k) internal fund rebalancing (ExchangeIn / ExchangeOut / RealizedGainLoss)
+  if _EMP_EXCHANGE_RE.search(desc):
+    return ("transfer_in" if amount >= 0 else "transfer_out", sym_hint, False)
+
+  # 4. Explicit stock/ETF executions (including rows Empower miscategorized as Transfers)
+  if "YOU BOUGHT" in desc or "SECURITIES TRADES" in cat or cat in ("BUY", "SELL"):
+    if amount < 0 or "YOU BOUGHT" in desc or "BOUGHT " in desc or desc.startswith("BUY "):
+      return ("trade_buy", sym_hint, False)
+    if amount > 0 or "YOU SOLD" in desc or "SOLD " in desc or desc.startswith("SELL "):
+      return ("trade_sell", sym_hint, False)
+    return ("other", sym_hint, False)
+  if "YOU SOLD" in desc:
+    return ("trade_sell", sym_hint, False)
+
+  # 5. Transfers, Credit Card Payments & Savings auto-transfers
+  if (
+      any(k in cat for k in ("TRANSFER", "CREDIT CARD PAYMENT", "INTERNAL"))
+      or cat == "SAVINGS"
+      or _EMP_INT_XFER_RE.search(desc)
+  ):
+    return ("transfer_in" if amount >= 0 else "transfer_out", "", False)
+
+  # 6. Taxes & Fees
+  if any(k in cat for k in ("TAX", "IRS")):
+    return ("tax", "", False)
+  if any(k in cat for k in ("FEE", "SERVICE CHARGE", "ADVISORY", "BANK FEE")):
+    return ("fee" if amount <= 0 else "contribution", "", False)
+
+  # 7. Income / Contributions / Deposits / Rewards / Refunds
+  if any(k in cat for k in (
+      "PAYCHECK", "SALARY", "INCOME", "DEPOSIT", "RETIREMENT CONTRIB",
+      "CONTRIBUTION", "BONUS", "CONSULTING", "REFUND", "REIMBURSE", "REWARD",
+  )):
+    return ("contribution" if amount >= 0 else "withdrawal", "", False)
+
+  # 8. General sign-based fallback
+  if amount > 0:
+    if any(k in desc for k in ("DIVIDEND", "DIV ")):
+      return ("dividend", sym_hint, False)
+    if "INTEREST" in desc:
+      return ("interest", sym_hint, False)
+    if "TRANSFER" in desc:
+      return ("transfer_in", "", False)
+    return ("contribution", sym_hint, False)
+  if amount < 0:
+    if "TRANSFER" in desc:
+      return ("transfer_out", "", False)
+    return ("withdrawal", sym_hint, False)
+  return ("other", sym_hint, False)
+
+
+def _format_empower_action(cat_raw: str, desc_raw: str, tags_raw: str) -> str:
+  """Create a clean, readable action string without noisy brokerage boilerplate."""
+  d = re.sub(r"\s+Ex-div\s+Date\b.*$", "", desc_raw or "", flags=re.IGNORECASE).strip()
+  d = re.sub(r"\s+Not\s+Cover(?:e)?d\s+By\s+Sipc\b", "", d, flags=re.IGNORECASE).strip()
+  d = re.sub(r"\s{2,}", " ", d)
+  label = d or cat_raw or "Empower Transaction"
+  if tags_raw:
+    label = f"{label} [{tags_raw}]"
+  return label
+
+
+def parse_empower_transactions_csv(
+    text: str,
+    filename: str = "",
+    *,
+    on_progress: Callable[[str, int, int, int], None] | None = None,
+) -> dict[str, Any]:
+  """Parse an Empower Personal Dashboard (Personal Capital) Transactions CSV export.
+
+  Expected columns: Date, Account, Description, Category, Tags, Amount
+  (also handles Original Description, Notes, Account Number).
+  """
+  if on_progress:
+    on_progress(f"Reading CSV rows from {filename or 'Empower CSV'}...", 0, 0, 12)
+  table = _read_csv_table(text)
+  hdr_idx = _find_header_row(
+      table,
+      [("date",), ("account", "account name"), ("amount",)],
+  )
+  if hdr_idx < 0:
+    raise ValueError("Not a valid Empower Transactions CSV (missing Date, Account, and Amount headers).")
+
+  hdr = [c.strip().lower() for c in table[hdr_idx]]
+  i_date = _col_index(hdr, "date")
+  i_acct = _col_index(hdr, "account", "account name")
+  i_acct_num = _col_index(hdr, "account number", "account #")
+  i_desc = _col_index(hdr, "description", "original description", "merchant")
+  i_orig_desc = _col_index(hdr, "original description")
+  i_cat = _col_index(hdr, "category")
+  i_tags = _col_index(hdr, "tags", "tag")
+  i_notes = _col_index(hdr, "notes", "note", "memo")
+  i_amt = _col_index(hdr, "amount", "amount ($)")
+
+  def _cell(row: list[str], idx: int) -> str:
+    return row[idx].strip() if 0 <= idx < len(row) else ""
+
+  accounts: dict[str, dict[str, Any]] = {}
+  transactions: list[dict[str, Any]] = []
+  sig_occurrence: dict[str, int] = {}
+  data_rows = table[hdr_idx + 1:]
+  total_rows = len(data_rows)
+  if on_progress:
+    on_progress(f"Parsing {total_rows:,} Empower rows...", 0, total_rows, 18)
+
+  for row_idx, row in enumerate(data_rows, start=1):
+    if on_progress and (row_idx % 1500 == 0 or row_idx == total_rows):
+      pct = 18 + int((row_idx / max(1, total_rows)) * 47)  # 18% -> 65%
+      on_progress(f"Parsing Empower CSV ({row_idx:,}/{total_rows:,} rows)...", row_idx, total_rows, pct)
+    if not row or len(row) < 3:
+      continue
+    iso_date = parse_date_iso(_cell(row, i_date))
+    amt = parse_number(_cell(row, i_amt))
+    if not iso_date or amt is None:
+      continue
+
+    raw_acct_name = _cell(row, i_acct) or "Empower Account"
+    acct_name = _clean_empower_account_name(raw_acct_name)
+    acct_num, last4 = _extract_account_hint(raw_acct_name, _cell(row, i_acct_num))
+    acct_id = normalize_account_id(acct_num, raw_acct_name, last4=last4)
+    acct_type, tax_bucket = classify_account_type(acct_name, acct_num)
+    inst_name = _infer_institution(acct_name, "Empower")
+    masked = mask_account_number(acct_num) if acct_num else (f"•••{last4}" if last4 else inst_name)
+
+    if acct_id not in accounts:
+      accounts[acct_id] = {
+          "id": acct_id,
+          "number": acct_num or last4 or acct_id,
+          "last4": last4,
+          "maskedNumber": masked,
+          "name": acct_name,
+          "type": acct_type,
+          "taxBucket": tax_bucket,
+          "institution": inst_name,
+      }
+
+    desc_raw = _cell(row, i_desc) or _cell(row, i_orig_desc)
+    cat_raw = _cell(row, i_cat)
+    tags_raw = _cell(row, i_tags)
+    notes_raw = _cell(row, i_notes)
+    category, sym_hint, is_sweep = _classify_empower_tx(cat_raw, desc_raw, amt)
+    action_label = _format_empower_action(cat_raw, desc_raw, tags_raw)
+
+    base_sig = "|".join([
+        "EMP2",
+        iso_date,
+        acct_id,
+        cat_raw.upper()[:40],
+        desc_raw.upper()[:80],
+        f"{amt:.2f}",
+    ])
+    occ = sig_occurrence.get(base_sig, 0)
+    sig_occurrence[base_sig] = occ + 1
+    tx_id = "emp_" + hashlib.sha1(f"{base_sig}|{occ}".encode("utf-8")).hexdigest()[:14]
+
+    transactions.append({
+        "id": tx_id,
+        "date": iso_date,
+        "settlementDate": iso_date,
+        "accountId": acct_id,
+        "accountName": acct_name,
+        "action": action_label,
+        "category": category,
+        "empowerCategory": cat_raw,
+        "tags": tags_raw,
+        "notes": notes_raw,
+        "isSweep": is_sweep,
+        "isOption": False,
+        "symbol": sym_hint,
+        "description": desc_raw,
+        "quantity": 0.0,
+        "price": 0.0,
+        "commission": 0.0,
+        "fees": round(abs(amt), 2) if category == "fee" else 0.0,
+        "accruedInterest": 0.0,
+        "amount": round(amt, 2),
+        "cashBalance": None,
+        "accountTypeFlag": "Empower",
+    })
+
+  if not transactions:
+    raise ValueError("No dated transactions found in Empower CSV.")
+
+  transactions.sort(key=lambda t: (t["date"], t["id"]))
+  return {
+      "kind": "empower_transactions_csv",
+      "parserVersion": EMPOWER_PARSER_VERSION,
+      "accounts": accounts,
+      "transactions": transactions,
+      "rowCount": len(transactions),
+  }
+
+
+_SUMMARY_COL_NAMES = frozenset({
+    "net worth", "networth", "total", "total net worth", "assets",
+    "total assets", "liabilities", "total liabilities", "change", "delta",
+})
+
+
+def parse_empower_wide_balances_csv(text: str, filename: str = "") -> dict[str, Any]:
+  """Parse a multi-column wide Net Worth / Account Balances CSV (e.g., Empower 2018-present history).
+
+  Supports:
+    - Date, Cash, Investments, Credit, Loans, Mortgage, Net Worth
+    - Date, Fidelity Individual, Fidelity 401(k), Chase Checking, Mortgage, Total
+  Automatically skips aggregate summary columns when component columns exist and
+  auto-negates positive liability columns when Net Worth confirms they subtract.
+  """
+  table = _read_csv_table(text)
+  hdr_idx = _is_wide_balances_table(table)
+  if hdr_idx < 0:
+    raise ValueError("Not a valid multi-column Net Worth / Balances CSV.")
+
+  raw_hdrs = [c.strip() for c in table[hdr_idx]]
+  low_hdrs = [c.lower() for c in raw_hdrs]
+
+  # Separate component columns from aggregate summary columns
+  nw_col_idx = next((i for i, h in enumerate(low_hdrs[1:], start=1) if h in ("net worth", "networth", "total net worth")), -1)
+  component_cols = [i for i, h in enumerate(low_hdrs[1:], start=1) if h and h not in _SUMMARY_COL_NAMES]
+  if not component_cols:
+    # Fallback: only summary columns exist (e.g. Date, Assets, Liabilities, Net Worth -> use Net Worth or Assets+Liabilities)
+    if nw_col_idx >= 1:
+      component_cols = [nw_col_idx]
+    else:
+      component_cols = [i for i, h in enumerate(low_hdrs[1:], start=1) if h]
+
+  # Parse all dated rows first so we can auto-detect liability column sign polarity against Net Worth
+  dated_rows: list[tuple[str, dict[int, float], float | None]] = []
+  for row in table[hdr_idx + 1:]:
+    if not row or len(row) < 2:
+      continue
+    iso_date = parse_date_iso(row[0])
+    if not iso_date:
+      continue
+    vals: dict[int, float] = {}
+    for ci in component_cols:
+      if ci < len(row):
+        v = parse_number(row[ci])
+        if v is not None:
+          vals[ci] = v
+    if not vals:
+      continue
+    nw_val = parse_number(row[nw_col_idx]) if (nw_col_idx >= 1 and nw_col_idx < len(row)) else None
+    dated_rows.append((iso_date, vals, nw_val))
+
+  if not dated_rows:
+    raise ValueError("No dated balance rows found in wide Net Worth CSV.")
+
+  # Detect whether liability columns (Credit/Loans/Mortgage/Debt) are stored as positive magnitudes
+  col_meta: dict[int, tuple[str, str, str, str]] = {}  # ci -> (acct_id, name, type, tax_bucket)
+  liab_cols: set[int] = set()
+  for ci in component_cols:
+    col_name = raw_hdrs[ci]
+    acct_type, tax_bucket = classify_account_type(col_name)
+    acct_id = normalize_account_id("", col_name)
+    col_meta[ci] = (acct_id, col_name, acct_type, tax_bucket)
+    if tax_bucket == "liability":
+      liab_cols.add(ci)
+
+  negate_liabilities = False
+  if liab_cols:
+    # Check if liability values are predominantly positive
+    pos_liab_samples = [vals[ci] for _, vals, _ in dated_rows for ci in liab_cols if ci in vals and abs(vals[ci]) > 0.01]
+    if pos_liab_samples and sum(1 for v in pos_liab_samples if v > 0) > len(pos_liab_samples) * 0.7:
+      if nw_col_idx >= 1:
+        # Verify whether subtracting liabilities matches Net Worth better than adding them!
+        err_add = 0.0
+        err_sub = 0.0
+        n_chk = 0
+        for _, vals, nw_v in dated_rows:
+          if nw_v is None:
+            continue
+          sum_add = sum(vals.values())
+          sum_sub = sum(-abs(v) if ci in liab_cols else v for ci, v in vals.items())
+          err_add += abs(sum_add - nw_v)
+          err_sub += abs(sum_sub - nw_v)
+          n_chk += 1
+        negate_liabilities = (n_chk == 0) or (err_sub < err_add)
+      else:
+        negate_liabilities = True
+
+  accounts: dict[str, dict[str, Any]] = {}
+  latest_by_acct: dict[str, tuple[str, float]] = {}
+  points: list[dict[str, Any]] = []
+
+  for iso_date, vals, _ in dated_rows:
+    for ci, v in vals.items():
+      acct_id, col_name, acct_type, tax_bucket = col_meta[ci]
+      signed_v = round(-abs(v) if (negate_liabilities and ci in liab_cols) else v, 2)
+      if acct_id not in accounts:
+        accounts[acct_id] = {
+            "id": acct_id,
+            "number": acct_id,
+            "maskedNumber": "Empower",
+            "name": col_name,
+            "type": acct_type,
+            "taxBucket": tax_bucket,
+            "institution": _infer_institution(col_name, "Empower"),
+        }
+      prev = latest_by_acct.get(acct_id)
+      if prev is None or iso_date >= prev[0]:
+        latest_by_acct[acct_id] = (iso_date, signed_v)
+      points.append({
+          "date": iso_date,
+          "accountId": acct_id,
+          "balance": signed_v,
+          "source": "empower_csv",
+      })
+
+  for acct_id, (last_dt, last_bal) in latest_by_acct.items():
+    accounts[acct_id]["currentValue"] = last_bal
+    accounts[acct_id]["asOf"] = last_dt
+    if accounts[acct_id]["taxBucket"] == "cash":
+      accounts[acct_id]["cashValue"] = last_bal
+      accounts[acct_id]["investedValue"] = 0.0
+    elif accounts[acct_id]["taxBucket"] != "liability":
+      accounts[acct_id]["investedValue"] = last_bal
+      accounts[acct_id]["cashValue"] = 0.0
+
+  return {
+      "kind": "empower_balances_wide_csv",
+      "accounts": accounts,
+      "balanceHistory": points,
+      "rowCount": len(points),
+  }
+
+
+def _extract_pdf_text_and_pages(pdf_bytes: bytes) -> tuple[str, int]:
+  """Extract layout-preserving text and page count using pdftotext/pdfinfo."""
+  pdftotext = shutil.which("pdftotext")
+  pdfinfo = shutil.which("pdfinfo")
+  if not pdftotext:
+    raise RuntimeError("pdftotext is not installed on this system.")
+
+  with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tf:
+    tf.write(pdf_bytes)
+    tmp_path = Path(tf.name)
+  try:
+    pages = 0
+    if pdfinfo:
+      res_info = subprocess.run(
+          [pdfinfo, str(tmp_path)],
+          capture_output=True,
+          text=True,
+          timeout=15,
+          check=False,
+      )
+      m_pages = re.search(r"Pages:\s*(\d+)", res_info.stdout)
+      if m_pages:
+        pages = int(m_pages.group(1))
+
+    res_txt = subprocess.run(
+        [pdftotext, "-layout", str(tmp_path), "-"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if res_txt.returncode != 0 and not res_txt.stdout.strip():
+      raise ValueError(f"Failed to read PDF text: {res_txt.stderr.strip() or 'encrypted or malformed PDF'}")
+    return (res_txt.stdout, pages)
+  finally:
+    try:
+      tmp_path.unlink(missing_ok=True)
+    except OSError:
+      pass
+
+
+def parse_statement_text(text: str, filename: str = "", page_count: int = 0) -> dict[str, Any]:
+  """Parse Fidelity Monthly Statement extracted text into structured statement + balances.
+
+  Separated from PDF binary extraction so unit tests can directly exercise real
+  Fidelity layout text without needing external PDF generators.
+  """
+  lines = [ln.rstrip() for ln in text.splitlines()]
+  joined_head = "\n".join(lines[:80])
+
+  # 1. Extract statement period (start & end dates)
+  period_start = ""
+  period_end = ""
+  m_range = re.search(
+      r"([A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{1,2}/\d{1,2}/\d{2,4})\s*(?:-|to|through)\s*"
+      r"([A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{1,2}/\d{1,2}/\d{2,4})",
+      joined_head,
+      re.IGNORECASE,
+  )
+  if m_range:
+    period_start = parse_date_iso(m_range.group(1))
+    period_end = parse_date_iso(m_range.group(2))
+  if not period_end:
+    # Try filename patterns like Statement12312026.pdf or Statement_2026-11.pdf
+    m_fn_ymd = re.search(r"(20\d{2})[-_]?(\d{2})(?:[-_]?(\d{2}))?", filename or "")
+    m_fn_mdy = re.search(r"(\d{2})(\d{2})(20\d{2})", filename or "")
+    if m_fn_mdy:
+      mo, dy, yr = int(m_fn_mdy.group(1)), int(m_fn_mdy.group(2)), int(m_fn_mdy.group(3))
+      if 1 <= mo <= 12 and 1 <= dy <= 31:
+        period_end = f"{yr:04d}-{mo:02d}-{dy:02d}"
+    elif m_fn_ymd:
+      yr, mo = int(m_fn_ymd.group(1)), int(m_fn_ymd.group(2))
+      dy = int(m_fn_ymd.group(3)) if m_fn_ymd.group(3) else 28
+      if 1 <= mo <= 12:
+        period_end = f"{yr:04d}-{mo:02d}-{min(dy, 31):02d}"
+  if not period_end:
+    period_end = _today_iso()
+  if not period_start:
+    period_start = period_end[:8] + "01"
+
+  # 2. Extract Account Summary table rows (consolidated Fidelity statements)
+  accounts: dict[str, dict[str, Any]] = {}
+  account_summaries: list[dict[str, Any]] = []
+  balance_points: list[dict[str, Any]] = []
+
+  in_summary = False
+  for ln in lines:
+    low = ln.lower()
+    if any(k in low for k in ("account summary", "portfolio summary", "your accounts")):
+      in_summary = True
+      continue
+    if in_summary and any(k in low for k in ("income summary", "holdings", "activity", "core account")):
+      if account_summaries:
+        in_summary = False
+    if not in_summary:
+      continue
+    if "total" in low and "beginning" not in low:
+      # End of account summary table
+      if account_summaries:
+        in_summary = False
+      continue
+
+    # Match lines containing an account number like Z12-345678, X12345678, 234-567890, or masked XXX-XX1659
+    m_acct = re.search(r"\b([A-Z]\d{2}-\d{6}|[A-Z]\d{7,9}|\d{3}-\d{6}|\d{8,10}|[A-Z*X]{2,3}-[A-Z*X]{1,3}\d{4})\b", ln)
+    if not m_acct:
+      continue
+    acct_num = m_acct.group(1).replace("-", "")
+    left_label = ln[:m_acct.start()].strip(" -|:\t")
+    right_part = ln[m_acct.end():]
+    raw_nums = [parse_number(tok) for tok in _MONEY_TOKEN_RE.findall(right_part)]
+    nums = [n for n in raw_nums if n is not None]
+    if not nums:
+      continue
+
+    acct_name = left_label or f"Fidelity {acct_num}"
+    acct_id = normalize_account_id(acct_num, acct_name)
+    acct_type, tax_bucket = classify_account_type(acct_name, acct_num)
+
+    beg_val = nums[0] if len(nums) >= 2 else 0.0
+    end_val = nums[-1]
+    additions = 0.0
+    withdrawals = 0.0
+    change_val = round(end_val - beg_val, 2)
+    if len(nums) >= 5:
+      # Beginning, Additions, Subtractions, Change in Investment Value, Ending
+      beg_val, additions, withdrawals, change_val, end_val = nums[0], nums[1], nums[2], nums[3], nums[4]
+    elif len(nums) == 4:
+      # Beginning, Net Additions, Change in Value, Ending
+      beg_val, additions, change_val, end_val = nums[0], nums[1], nums[2], nums[3]
+    elif len(nums) == 3:
+      # Beginning, Change, Ending
+      beg_val, change_val, end_val = nums[0], nums[1], nums[2]
+
+    accounts[acct_id] = {
+        "id": acct_id,
+        "number": acct_num,
+        "maskedNumber": mask_account_number(acct_num),
+        "name": acct_name,
+        "type": acct_type,
+        "taxBucket": tax_bucket,
+        "institution": "Fidelity",
+    }
+    account_summaries.append({
+        "accountId": acct_id,
+        "accountName": acct_name,
+        "accountNumber": mask_account_number(acct_num),
+        "beginningValue": round(beg_val, 2),
+        "additions": round(additions, 2),
+        "withdrawals": round(withdrawals, 2),
+        "changeInValue": round(change_val, 2),
+        "endingValue": round(end_val, 2),
+    })
+    balance_points.append({
+        "date": period_end,
+        "accountId": acct_id,
+        "balance": round(end_val, 2),
+        "source": "statement_pdf",
+    })
+
+  # 3. Single-account statement fallback (Beginning Account Value / Ending Account Value)
+  def _find_labeled_amount(patterns: list[str]) -> float | None:
+    for ln in lines:
+      low = ln.lower()
+      for pat in patterns:
+        if pat in low:
+          toks = [parse_number(t) for t in _MONEY_TOKEN_RE.findall(ln)]
+          toks = [t for t in toks if t is not None]
+          if toks:
+            return toks[-1]
+    return None
+
+  if not account_summaries:
+    beg_v = _find_labeled_amount(["beginning account value", "beginning portfolio value", "beginning value", "beginning balance"])
+    end_v = _find_labeled_amount(["ending account value", "ending portfolio value", "ending value", "ending balance"])
+    adds_v = _find_labeled_amount(["additions", "deposits", "contributions"]) or 0.0
+    sub_v = _find_labeled_amount(["subtractions", "withdrawals"]) or 0.0
+    chg_v = _find_labeled_amount(["change in investment value", "market change"])
+    if end_v is not None:
+      m_acct = re.search(r"Account\s*(?:#|Number)?[:\s]+([A-Z]?\d{2,3}-?\d{6,8})", joined_head, re.IGNORECASE)
+      acct_num = m_acct.group(1).replace("-", "") if m_acct else ""
+      m_name = re.search(r"(Individual[^\n]*|Roth IRA[^\n]*|Traditional IRA[^\n]*|Rollover IRA[^\n]*|401\(k\)[^\n]*|Health Savings[^\n]*|Cash Management[^\n]*)", joined_head, re.IGNORECASE)
+      acct_name = m_name.group(1).strip() if m_name else (f"Fidelity {acct_num}" if acct_num else "Fidelity Statement Account")
+      acct_id = normalize_account_id(acct_num, acct_name)
+      acct_type, tax_bucket = classify_account_type(acct_name, acct_num)
+      if beg_v is None:
+        beg_v = end_v - (chg_v or 0.0) - adds_v + abs(sub_v)
+      if chg_v is None:
+        chg_v = round(end_v - beg_v - adds_v + abs(sub_v), 2)
+      accounts[acct_id] = {
+          "id": acct_id,
+          "number": acct_num or acct_id,
+          "maskedNumber": mask_account_number(acct_num or acct_id),
+          "name": acct_name,
+          "type": acct_type,
+          "taxBucket": tax_bucket,
+          "institution": "Fidelity",
+      }
+      account_summaries.append({
+          "accountId": acct_id,
+          "accountName": acct_name,
+          "accountNumber": mask_account_number(acct_num or acct_id),
+          "beginningValue": round(beg_v, 2),
+          "additions": round(adds_v, 2),
+          "withdrawals": round(-abs(sub_v), 2) if sub_v else 0.0,
+          "changeInValue": round(chg_v, 2),
+          "endingValue": round(end_v, 2),
+      })
+      balance_points.append({
+          "date": period_end,
+          "accountId": acct_id,
+          "balance": round(end_v, 2),
+          "source": "statement_pdf",
+      })
+
+  # 4. Extract Income Summary totals if present
+  dividends = _find_labeled_amount(["taxable dividends", "total dividends", "dividends"]) or 0.0
+  interest = _find_labeled_amount(["taxable interest", "total interest", "interest earned"]) or 0.0
+  realized_gl = _find_labeled_amount(["net realized gain", "realized gain/loss", "total realized"]) or 0.0
+
+  tot_beg = round(sum(a["beginningValue"] for a in account_summaries), 2)
+  tot_add = round(sum(a["additions"] for a in account_summaries), 2)
+  tot_wdr = round(sum(a["withdrawals"] for a in account_summaries), 2)
+  tot_chg = round(sum(a["changeInValue"] for a in account_summaries), 2)
+  tot_end = round(sum(a["endingValue"] for a in account_summaries), 2)
+
+  stmt_id = hashlib.sha1(f"{period_start}|{period_end}|{filename}|{tot_end:.2f}".encode("utf-8")).hexdigest()[:14]
+  preview = "\n".join(ln for ln in lines[:40] if ln.strip())[:2400]
+
+  statement = {
+      "id": stmt_id,
+      "filename": filename or f"Statement_{period_end}.pdf",
+      "periodStart": period_start,
+      "periodEnd": period_end,
+      "month": period_end[:7],
+      "pageCount": page_count,
+      "beginningValue": tot_beg,
+      "additions": tot_add,
+      "withdrawals": tot_wdr,
+      "changeInValue": tot_chg,
+      "endingValue": tot_end,
+      "dividends": round(dividends, 2),
+      "interest": round(interest, 2),
+      "realizedGainLoss": round(realized_gl, 2),
+      "accounts": account_summaries,
+      "hasPdf": False,
+      "parsedOk": bool(account_summaries),
+      "textPreview": preview,
+      "importedAt": _now_iso(),
+  }
+
+  return {
+      "kind": "statement_pdf",
+      "accounts": accounts,
+      "statement": statement,
+      "balanceHistory": balance_points,
+      "rowCount": len(account_summaries),
+  }
+
+
+def parse_fidelity_file(
+    filename: str,
+    raw_bytes: bytes,
+    *,
+    archive_dir: Path | None = None,
+    on_progress: Callable[[str, int, int, int], None] | None = None,
+) -> dict[str, Any]:
+  """Detect and parse any supported Fidelity or Empower CSV or PDF statement."""
+  if on_progress:
+    on_progress(f"Detecting file format for {filename}...", 0, 0, 6)
+  kind = detect_file_kind(filename, raw_bytes)
+  sha = _sha256_bytes(raw_bytes)
+  if kind == "statement_pdf":
+    if on_progress:
+      on_progress(f"Extracting PDF text from {filename}...", 0, 0, 25)
+    text, pages = _extract_pdf_text_and_pages(raw_bytes)
+    if on_progress:
+      on_progress(f"Parsing {pages or 'statement'} PDF pages...", 0, pages, 55)
+    parsed = parse_statement_text(text, filename=filename, page_count=pages)
+    if archive_dir is not None:
+      stmt_id = parsed["statement"]["id"]
+      pdf_path = archive_dir / f"{stmt_id}.pdf"
+      write_bytes_atomic(pdf_path, raw_bytes, mode=0o600)
+      parsed["statement"]["hasPdf"] = True
+  elif kind == "positions_csv":
+    if on_progress:
+      on_progress(f"Parsing Fidelity Positions CSV ({filename})...", 0, 0, 35)
+    parsed = parse_positions_csv(raw_bytes.decode("utf-8-sig", errors="replace"), filename=filename)
+  elif kind == "activity_csv":
+    if on_progress:
+      on_progress(f"Parsing Fidelity Activity CSV ({filename})...", 0, 0, 35)
+    parsed = parse_activity_csv(raw_bytes.decode("utf-8-sig", errors="replace"), filename=filename)
+  elif kind == "empower_transactions_csv":
+    parsed = parse_empower_transactions_csv(
+        raw_bytes.decode("utf-8-sig", errors="replace"),
+        filename=filename,
+        on_progress=on_progress,
+    )
+  elif kind == "empower_balances_wide_csv":
+    if on_progress:
+      on_progress(f"Parsing Empower Net Worth / Balances CSV ({filename})...", 0, 0, 35)
+    parsed = parse_empower_wide_balances_csv(raw_bytes.decode("utf-8-sig", errors="replace"), filename=filename)
+  elif kind == "balances_csv":
+    if on_progress:
+      on_progress(f"Parsing Balances CSV ({filename})...", 0, 0, 35)
+    parsed = parse_balances_csv(raw_bytes.decode("utf-8-sig", errors="replace"), filename=filename)
+  else:
+    raise ValueError(
+        f"Unrecognized CSV/PDF format for '{filename}'. "
+        "Supported: Fidelity Positions/Activity/Balances CSVs, Fidelity Statement PDFs, and Empower Personal Dashboard CSVs."
+    )
+
+  parsed["filename"] = filename
+  parsed["sha256"] = sha
+  parsed["sizeBytes"] = len(raw_bytes)
+  if on_progress:
+    rc = int(parsed.get("rowCount") or 0)
+    on_progress(f"Parsed {rc:,} row(s) — linking accounts & deduplicating...", rc, rc, 68)
+  return parsed
+
+
+def _norm_acct_name(name: str) -> str:
+  return re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).strip()
+
+
+def _is_empower_tx(tx: dict[str, Any]) -> bool:
+  return tx.get("accountTypeFlag") == "Empower" or str(tx.get("id") or "").startswith("emp_")
+
+
+def _cleanup_legacy_v1_empower(vault: dict[str, Any]) -> int:
+  """Upgrade vaults containing pre-v2 Empower imports (which had ID collisions & unlinked dup accounts)."""
+  imports = list(vault.get("imports") or [])
+  has_legacy_emp = any(
+      imp.get("kind") == "empower_transactions_csv" and int(imp.get("parserVersion") or 1) < EMPOWER_PARSER_VERSION
+      for imp in imports
+  )
+  if not has_legacy_emp:
+    return 0
+
+  # Remove legacy Empower transactions so they re-ingest cleanly with v2 linking & dedup
+  old_txs = list(vault.get("transactions") or [])
+  kept_txs = [t for t in old_txs if not _is_empower_tx(t)]
+  removed_txs = len(old_txs) - len(kept_txs)
+  vault["transactions"] = kept_txs
+
+  # Prune orphan $0 accounts that have no SnapTrade ID, positions, balances, orders, statements, or remaining txs
+  used_aids: set[str] = set()
+  for p in vault.get("positions") or []:
+    if p.get("accountId"):
+      used_aids.add(p["accountId"])
+  for pt in vault.get("balanceHistory") or []:
+    if pt.get("accountId"):
+      used_aids.add(pt["accountId"])
+  for o in vault.get("orders") or []:
+    if o.get("accountId"):
+      used_aids.add(o["accountId"])
+  for t in kept_txs:
+    if t.get("accountId"):
+      used_aids.add(t["accountId"])
+  for st in vault.get("statements") or []:
+    for sa in st.get("accounts") or []:
+      if sa.get("accountId"):
+        used_aids.add(sa["accountId"])
+
+  accts = vault.get("accounts") or {}
+  for aid in list(accts.keys()):
+    a = accts[aid]
+    if not a.get("snapTradeId") and aid not in used_aids and not a.get("currentValue"):
+      del accts[aid]
+    elif a.get("snapTradeId"):
+      # Repair legacy SnapTrade accounts misclassified by old hex-hash "457" bug or pre-v2 Visa rule
+      nm = str(a.get("name") or "")
+      if _is_masked_acct_name(nm) and a.get("type") == "401(k)":
+        a["type"], a["taxBucket"] = ("Account", "other")
+      elif not _is_masked_acct_name(nm):
+        new_t, new_b = classify_account_type(nm)
+        if new_b == "liability" and a.get("taxBucket") != "liability":
+          a["type"], a["taxBucket"] = (new_t, new_b)
+
+  vault["imports"] = [
+      imp for imp in imports
+      if not (imp.get("kind") == "empower_transactions_csv" and int(imp.get("parserVersion") or 1) < EMPOWER_PARSER_VERSION)
+  ]
+  return removed_txs
+
+
+def _match_empower_accounts(
+    vault: dict[str, Any],
+    emp_accounts: dict[str, dict[str, Any]],
+    emp_txs: list[dict[str, Any]],
+) -> dict[str, str]:
+  """3-tier deterministic linking from Empower account IDs -> existing live vault account IDs.
+
+  Tier 1: Unambiguous last-4 account digits match (100% exact across banks/CDs/cards/brokerages).
+  Tier 2: Exact normalized account name match (with non-conflicting last-4).
+  Tier 3: High-confidence transaction fingerprint match (>=5 exact (date, amount) overlaps AND
+          >=75% overlap containment against existing non-Empower transactions).
+  """
+  existing_accts: dict[str, dict[str, Any]] = vault.get("accounts") or {}
+  # Candidate pool: existing accounts that are live (SnapTrade, valued, or have non-Empower data)
+  candidates: dict[str, dict[str, Any]] = {}
+  non_emp_txs_by_aid: dict[str, list[dict[str, Any]]] = defaultdict(list)
+  for tx in vault.get("transactions") or []:
+    if not _is_empower_tx(tx) and tx.get("accountId"):
+      non_emp_txs_by_aid[tx["accountId"]].append(tx)
+
+  for aid, a in existing_accts.items():
+    if a.get("snapTradeId") or a.get("currentValue") or aid in non_emp_txs_by_aid:
+      candidates[aid] = a
+  if not candidates:
+    return {}
+
+  cand_last4: dict[str, str] = {aid: _extract_last4_from_acct(a) for aid, a in candidates.items()}
+  by_last4: dict[str, list[str]] = defaultdict(list)
+  by_norm_name: dict[str, list[str]] = defaultdict(list)
+  for aid, a in candidates.items():
+    l4 = cand_last4[aid]
+    if l4:
+      by_last4[l4].append(aid)
+    nn = _norm_acct_name(a.get("name", ""))
+    if nn:
+      by_norm_name[nn].append(aid)
+
+  mapping: dict[str, str] = {}
+  claimed: set[str] = set()
+
+  # Tier 1: Last-4 match
+  for e_aid, ea in emp_accounts.items():
+    l4 = _extract_last4_from_acct(ea)
+    if not l4:
+      continue
+    hits = [cid for cid in by_last4.get(l4, []) if cid not in claimed]
+    if len(hits) == 1:
+      mapping[e_aid] = hits[0]
+      claimed.add(hits[0])
+    elif len(hits) > 1:
+      # Disambiguate by institution or taxBucket
+      e_inst = (ea.get("institution") or "").lower()
+      same_inst = [cid for cid in hits if (candidates[cid].get("institution") or "").lower() == e_inst]
+      if len(same_inst) == 1:
+        mapping[e_aid] = same_inst[0]
+        claimed.add(same_inst[0])
+      else:
+        same_bk = [cid for cid in hits if candidates[cid].get("taxBucket") == ea.get("taxBucket")]
+        if len(same_bk) == 1:
+          mapping[e_aid] = same_bk[0]
+          claimed.add(same_bk[0])
+
+  # Tier 2: Exact normalized name match
+  for e_aid, ea in emp_accounts.items():
+    if e_aid in mapping:
+      continue
+    nn = _norm_acct_name(ea.get("name", ""))
+    if not nn:
+      continue
+    e_l4 = _extract_last4_from_acct(ea)
+    hits = [
+        cid for cid in by_norm_name.get(nn, [])
+        if cid not in claimed and (not e_l4 or not cand_last4[cid] or cand_last4[cid] == e_l4)
+    ]
+    if len(hits) == 1:
+      mapping[e_aid] = hits[0]
+      claimed.add(hits[0])
+
+  # Tier 3: High-confidence (date, amount) transaction fingerprint match
+  unmatched = [e_aid for e_aid in emp_accounts if e_aid not in mapping]
+  if unmatched:
+    st_fp: dict[str, Counter[tuple[str, float]]] = {}
+    st_min_date: dict[str, str] = {}
+    for cid, txs in non_emp_txs_by_aid.items():
+      if cid in claimed or len(txs) < 5:
+        continue
+      st_fp[cid] = Counter((t["date"], round(float(t.get("amount") or 0.0), 2)) for t in txs)
+      st_min_date[cid] = min(t["date"] for t in txs)
+
+    if st_fp:
+      emp_txs_by_aid: dict[str, list[tuple[str, float]]] = defaultdict(list)
+      for t in emp_txs:
+        if t["accountId"] in unmatched:
+          emp_txs_by_aid[t["accountId"]].append((t["date"], round(float(t.get("amount") or 0.0), 2)))
+
+      scored_pairs: list[tuple[tuple[float, int, int], str, str]] = []
+      for e_aid in unmatched:
+        etxs = emp_txs_by_aid.get(e_aid)
+        if not etxs or len(etxs) < 5:
+          continue
+        ea = emp_accounts[e_aid]
+        e_l4 = _extract_last4_from_acct(ea)
+        for cid, s_cnt in st_fp.items():
+          if e_l4 and cand_last4[cid] and e_l4 != cand_last4[cid]:
+            continue
+          smin = st_min_date[cid]
+          e_in = [pair for pair in etxs if pair[0] >= smin]
+          if len(e_in) < 5:
+            continue
+          e_cnt = Counter(e_in)
+          inter = sum((e_cnt & s_cnt).values())
+          denom = min(len(e_in), len(non_emp_txs_by_aid[cid]))
+          ratio = inter / denom if denom else 0.0
+          if inter >= 5 and ratio >= 0.75:
+            bk_bonus = 1 if candidates[cid].get("taxBucket") == ea.get("taxBucket") else 0
+            scored_pairs.append(((ratio, bk_bonus, inter), e_aid, cid))
+
+      # Greedily assign highest-confidence 1-to-1 matches first
+      scored_pairs.sort(key=lambda item: item[0], reverse=True)
+      for _, e_aid, cid in scored_pairs:
+        if e_aid not in mapping and cid not in claimed:
+          mapping[e_aid] = cid
+          claimed.add(cid)
+
+  return mapping
+
+
+def _propagate_account_name(vault: dict[str, Any], account_id: str, new_name: str) -> None:
+  """Keep denormalized accountName fields in sync after enriching a masked account name."""
+  for col in ("positions", "transactions", "orders"):
+    for item in vault.get(col) or []:
+      if item.get("accountId") == account_id:
+        item["accountName"] = new_name
+
+
+def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> dict[str, Any]:
+  """Deterministically merge parsed Fidelity/Empower/SnapTrade data into vault with deduplication.
+
+  Returns a summary dict: {kind, filename, added, skippedDup, accountsTouched, clearedDemo, accountsLinked, crossSourceDedup}.
+  """
+  if not isinstance(vault, dict) or "accounts" not in vault:
+    vault.clear()
+    vault.update(empty_vault())
+
+  cleared_demo = False
+  if vault.get("isDemo"):
+    saved_settings = dict(vault.get("settings") or {})
+    vault.clear()
+    vault.update(empty_vault())
+    vault["settings"].update(saved_settings)
+    cleared_demo = True
+
+  kind = parsed["kind"]
+  added = 0
+  skipped_dup = 0
+  cross_source_dedup = 0
+  accounts_linked = 0
+  accounts_touched: list[str] = []
+
+  if kind == "empower_transactions_csv":
+    _cleanup_legacy_v1_empower(vault)
+
+  # 1. Smart account linking -> existing live vault accounts (prevents duplicate accounts when
+  #    merging Empower CSVs or Fidelity Statement PDFs/CSVs onto existing SnapTrade accounts!)
+  acct_map: dict[str, str] = {}
+  if kind == "empower_transactions_csv":
+    acct_map = _match_empower_accounts(
+        vault,
+        parsed.get("accounts") or {},
+        parsed.get("transactions") or [],
+    )
+    accounts_linked = len(acct_map)
+  elif kind in ("statement_pdf", "positions_csv", "activity_csv", "balances_csv"):
+    existing_ids = set((vault.get("accounts") or {}).keys())
+    unseen_accts = {aid: a for aid, a in (parsed.get("accounts") or {}).items() if aid not in existing_ids}
+    if unseen_accts:
+      acct_map = _match_empower_accounts(vault, unseen_accts, [])
+      accounts_linked = len(acct_map)
+  emp_acct_map = acct_map
+
+  # 2. Merge account metadata
+  existing_accts: dict[str, Any] = vault.setdefault("accounts", {})
+  for orig_aid, acct in (parsed.get("accounts") or {}).items():
+    aid = acct_map.get(orig_aid, orig_aid)
+    accounts_touched.append(aid)
+    cur = existing_accts.get(aid)
+    if not cur:
+      existing_accts[aid] = dict(acct)
+    else:
+      new_name = str(acct.get("name") or "").strip()
+      cur_name = str(cur.get("name") or "").strip()
+      # Enrich ugly masked names (e.g., XXXXXXX8522 -> Certificate Of Deposit - Ending in 8522)
+      # while never overwriting a clean human-readable name with a masked placeholder!
+      if new_name and not _is_masked_acct_name(new_name):
+        if not cur_name or _is_masked_acct_name(cur_name) or cur_name.startswith("Fidelity "):
+          cur["name"] = new_name
+          _propagate_account_name(vault, aid, new_name)
+      for k in ("number", "last4", "maskedNumber", "type", "taxBucket", "institution"):
+        if acct.get(k) and not cur.get(k):
+          cur[k] = acct[k]
+      # When Empower links onto a SnapTrade account whose masked/generic type was vague or misclassified,
+      # upgrade type & taxBucket cleanly (e.g., Citi Savings or BofA/Citi Credit Card).
+      if kind == "empower_transactions_csv" and aid in acct_map.values():
+        e_type = acct.get("type")
+        e_bk = acct.get("taxBucket")
+        if e_bk and e_bk != "other":
+          if cur.get("taxBucket") == "other" or (
+              e_bk == "liability" and cur.get("taxBucket") != "liability"
+          ) or (
+              e_bk == "cash" and cur.get("taxBucket") in ("tax_deferred", "other") and _is_masked_acct_name(cur_name)
+          ) or (
+              e_bk == "taxable" and cur.get("taxBucket") == "tax_deferred" and _is_masked_acct_name(cur_name)
+          ):
+            cur["type"] = e_type
+            cur["taxBucket"] = e_bk
+      if kind in ("positions_csv", "snaptrade_api"):
+        cur_asof = cur.get("asOf") or ""
+        new_asof = acct.get("asOf") or ""
+        if new_asof >= cur_asof:
+          for k in ("currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "totalGain", "asOf", "snapTradeId"):
+            if k in acct:
+              cur[k] = acct[k]
+
+  # 3. Positions merge (replace positions for accounts present in this newer/equal snapshot)
+  if kind in ("positions_csv", "snaptrade_api"):
+    snap_date = parsed.get("asOf") or _today_iso()
+    new_positions = parsed.get("positions") or []
+    touched_set = {acct_map.get(aid, aid) for aid in parsed.get("accounts", {}).keys()}
+    existing_pos = [
+        p for p in (vault.get("positions") or [])
+        if p.get("accountId") not in touched_set or (p.get("asOf") or "") > snap_date
+    ]
+    # Check if we are inserting newer/equal positions for each touched account
+    latest_existing_by_acct: dict[str, str] = {}
+    for p in vault.get("positions") or []:
+      aid = p.get("accountId")
+      if aid:
+        latest_existing_by_acct[aid] = max(latest_existing_by_acct.get(aid, ""), p.get("asOf") or "")
+
+    for p in new_positions:
+      aid = acct_map.get(p["accountId"], p["accountId"])
+      if snap_date >= latest_existing_by_acct.get(aid, ""):
+        p_copy = dict(p)
+        p_copy["accountId"] = aid
+        if aid in existing_accts and existing_accts[aid].get("name"):
+          p_copy["accountName"] = existing_accts[aid]["name"]
+        existing_pos.append(p_copy)
+        added += 1
+      else:
+        skipped_dup += 1
+    vault["positions"] = existing_pos
+
+    # Record snapshot summary for historical tracking
+    snaps = list(vault.get("positionSnapshots") or [])
+    snap_key = f"{snap_date}|" + ",".join(sorted(touched_set))
+    if not any(s.get("key") == snap_key for s in snaps):
+      snaps.append({
+          "key": snap_key,
+          "date": snap_date,
+          "accounts": {
+              acct_map.get(orig_aid, orig_aid): acct["currentValue"]
+              for orig_aid, acct in (parsed.get("accounts") or {}).items()
+          },
+          "totalValue": round(sum(acct["currentValue"] for acct in (parsed.get("accounts") or {}).values()), 2),
+      })
+      snaps.sort(key=lambda s: s["date"])
+    vault["positionSnapshots"] = snaps
+
+  # 4. Transactions merge with deterministic ID + cross-source deduplication
+  if kind in ("activity_csv", "snaptrade_api", "empower_transactions_csv"):
+    txs = list(vault.get("transactions") or [])
+    seen_ids = {t.get("id") for t in txs if t.get("id")}
+
+    if kind == "empower_transactions_csv":
+      # Build multiset queue of existing non-Empower transactions keyed by (accountId, date, amount)
+      # so overlapping Empower rows deduplicate cleanly & enrich SnapTrade txs with empowerCategory!
+      non_emp_queues: dict[tuple[str, str, float], list[dict[str, Any]]] = defaultdict(list)
+      for et in txs:
+        if not _is_empower_tx(et):
+          k = (et.get("accountId", ""), et.get("date", ""), round(float(et.get("amount") or 0.0), 2))
+          non_emp_queues[k].append(et)
+
+      for raw_t in parsed.get("transactions") or []:
+        target_aid = emp_acct_map.get(raw_t["accountId"], raw_t["accountId"])
+        tid = raw_t["id"]
+        if tid in seen_ids:
+          skipped_dup += 1
+          continue
+        k = (target_aid, raw_t["date"], round(float(raw_t.get("amount") or 0.0), 2))
+        q = non_emp_queues.get(k)
+        if q:
+          matched_tx = q.pop()
+          if raw_t.get("empowerCategory") and not matched_tx.get("empowerCategory"):
+            matched_tx["empowerCategory"] = raw_t["empowerCategory"]
+          if raw_t.get("tags") and not matched_tx.get("tags"):
+            matched_tx["tags"] = raw_t["tags"]
+          skipped_dup += 1
+          cross_source_dedup += 1
+          continue
+        t_copy = dict(raw_t)
+        t_copy["accountId"] = target_aid
+        if target_aid in existing_accts and existing_accts[target_aid].get("name"):
+          t_copy["accountName"] = existing_accts[target_aid]["name"]
+        seen_ids.add(tid)
+        txs.append(t_copy)
+        added += 1
+    else:
+      # SnapTrade / Fidelity Activity CSV: also supersede any overlapping Empower row on same account
+      emp_idx_queues: dict[tuple[str, str, float], list[int]] = defaultdict(list)
+      for idx, et in enumerate(txs):
+        if _is_empower_tx(et):
+          k = (et.get("accountId", ""), et.get("date", ""), round(float(et.get("amount") or 0.0), 2))
+          emp_idx_queues[k].append(idx)
+      remove_emp_indices: set[int] = set()
+
+      for raw_t in parsed.get("transactions") or []:
+        tid = raw_t["id"]
+        if tid in seen_ids:
+          skipped_dup += 1
+          continue
+        t_copy = dict(raw_t)
+        aid = acct_map.get(t_copy["accountId"], t_copy["accountId"])
+        t_copy["accountId"] = aid
+        if aid in existing_accts and existing_accts[aid].get("name"):
+          t_copy["accountName"] = existing_accts[aid]["name"]
+        k = (aid, t_copy["date"], round(float(t_copy.get("amount") or 0.0), 2))
+        eq = emp_idx_queues.get(k)
+        if eq:
+          old_i = eq.pop()
+          old_emp = txs[old_i]
+          if old_emp.get("empowerCategory") and not t_copy.get("empowerCategory"):
+            t_copy["empowerCategory"] = old_emp["empowerCategory"]
+          if old_emp.get("tags") and not t_copy.get("tags"):
+            t_copy["tags"] = old_emp["tags"]
+          remove_emp_indices.add(old_i)
+          cross_source_dedup += 1
+        seen_ids.add(tid)
+        txs.append(t_copy)
+        added += 1
+
+      if remove_emp_indices:
+        txs = [t for idx, t in enumerate(txs) if idx not in remove_emp_indices]
+
+    txs.sort(key=lambda t: (t["date"], t["id"]))
+    vault["transactions"] = txs
+
+  # 4b. Recent Orders merge (SnapTrade intraday/recent order status ledger)
+  if kind == "snaptrade_api" and isinstance(parsed.get("orders"), list):
+    by_oid: dict[str, dict[str, Any]] = {}
+    for o in vault.get("orders") or []:
+      oid = o.get("id")
+      if oid:
+        by_oid[oid] = o
+    for o in parsed.get("orders") or []:
+      oid = o.get("id")
+      if oid:
+        o_copy = dict(o)
+        aid = o_copy.get("accountId")
+        if aid in existing_accts and existing_accts[aid].get("name"):
+          o_copy["accountName"] = existing_accts[aid]["name"]
+        by_oid[oid] = o_copy
+    vault["orders"] = sorted(
+        by_oid.values(),
+        key=lambda o: o.get("timePlaced") or o.get("timeUpdated") or "",
+        reverse=True,
+    )[:500]
+
+  # 5. Balance history merge (deduplicated by date + accountId; positions/statement override weaker points)
+  new_bal = parsed.get("balanceHistory") or []
+  if new_bal:
+    by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    for pt in vault.get("balanceHistory") or []:
+      by_key[(pt["date"], pt["accountId"])] = pt
+    priority = {"manual": 4, "statement_pdf": 3, "positions_csv": 2, "snaptrade_api": 2, "balances_csv": 2, "empower_csv": 2}
+    is_bal_import = kind in ("balances_csv", "empower_balances_wide_csv")
+    for pt in new_bal:
+      pt_copy = dict(pt)
+      pt_copy["accountId"] = acct_map.get(pt["accountId"], pt["accountId"])
+      key = (pt_copy["date"], pt_copy["accountId"])
+      prev = by_key.get(key)
+      if prev is None:
+        by_key[key] = pt_copy
+        if is_bal_import:
+          added += 1
+      else:
+        p_new = priority.get(pt_copy.get("source", ""), 1)
+        p_old = priority.get(prev.get("source", ""), 1)
+        if p_new >= p_old:
+          by_key[key] = pt_copy
+        elif is_bal_import:
+          skipped_dup += 1
+    vault["balanceHistory"] = sorted(by_key.values(), key=lambda p: (p["date"], p["accountId"]))
+
+  # 6. Statements merge (deduplicated by statement id)
+  if kind == "statement_pdf" and parsed.get("statement"):
+    stmt = dict(parsed["statement"])
+    if isinstance(stmt.get("accounts"), list):
+      remapped_sa = []
+      for sa in stmt["accounts"]:
+        sa_copy = dict(sa)
+        mapped_aid = acct_map.get(sa_copy.get("accountId", ""), sa_copy.get("accountId", ""))
+        sa_copy["accountId"] = mapped_aid
+        if mapped_aid in existing_accts and existing_accts[mapped_aid].get("name"):
+          sa_copy["accountName"] = existing_accts[mapped_aid]["name"]
+        remapped_sa.append(sa_copy)
+      stmt["accounts"] = remapped_sa
+    stmts = list(vault.get("statements") or [])
+    existing_idx = next((i for i, s in enumerate(stmts) if s.get("id") == stmt["id"]), -1)
+    if existing_idx >= 0:
+      if stmts[existing_idx].get("hasPdf"):
+        stmt["hasPdf"] = True
+      stmts[existing_idx] = stmt
+      skipped_dup += 1
+    else:
+      stmts.append(stmt)
+      added += 1
+    stmts.sort(key=lambda s: s.get("periodEnd") or "", reverse=True)
+    vault["statements"] = stmts
+
+  # 7. Audit import record (deduplicate by sha256)
+  imports = list(vault.get("imports") or [])
+  sha = parsed.get("sha256", "")
+  rec = {
+      "id": sha[:12] if sha else hashlib.sha1(f"{parsed.get('filename')}|{_now_iso()}".encode()).hexdigest()[:12],
+      "sha256": sha,
+      "filename": parsed.get("filename", "upload"),
+      "kind": kind,
+      "parserVersion": parsed.get("parserVersion", 1),
+      "sizeBytes": parsed.get("sizeBytes", 0),
+      "rowsAdded": added,
+      "rowsSkippedDup": skipped_dup,
+      "accountsLinked": accounts_linked,
+      "crossSourceDedup": cross_source_dedup,
+      "accounts": sorted(set(accounts_touched)),
+      "importedAt": _now_iso(),
+  }
+  imports = [r for r in imports if r.get("sha256") != sha or not sha]
+  imports.insert(0, rec)
+  vault["imports"] = imports[:100]
+  vault["isDemo"] = False
+  vault["updatedAt"] = _now_iso()
+
+  return {
+      "kind": kind,
+      "filename": parsed.get("filename", ""),
+      "added": added,
+      "skippedDup": skipped_dup,
+      "accountsLinked": accounts_linked,
+      "crossSourceDedup": cross_source_dedup,
+      "accountsTouched": sorted(set(accounts_touched)),
+      "clearedDemo": cleared_demo,
+  }

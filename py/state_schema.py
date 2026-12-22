@@ -1,0 +1,340 @@
+"""Canonical vault schema, account taxonomy, and asset classification.
+
+Shared across py/fidelity_parser.py, py/server.py, py/builder.py, and injected
+into the frontend bundle so Python and JavaScript schemas never drift.
+"""
+
+from __future__ import annotations
+
+import re
+
+VAULT_SCHEMA_VERSION = 1
+
+ACCOUNT_TAX_BUCKETS = (
+    "taxable",
+    "tax_deferred",
+    "tax_free",
+    "hsa",
+    "cash",
+    "real_estate",
+    "liability",
+    "other",
+)
+
+MONEY_MARKET_SYMBOLS = frozenset({
+    "SPAXX",
+    "FDRXX",
+    "FCASH",
+    "FZFXX",
+    "FTEXX",
+    "FDLXX",
+    "SPRXX",
+    "FMPXX",
+    "FZDXX",
+    "FRGXX",
+    "FSIXX",
+    "CORE",
+    "USD",
+    "CASH",
+})
+
+BOND_SYMBOLS = frozenset({
+    "BND",
+    "AGG",
+    "FXNAX",
+    "FTBFX",
+    "VBTLX",
+    "TLT",
+    "IEF",
+    "SHY",
+    "SGOV",
+    "BIL",
+    "USFR",
+    "TFLO",
+    "LQD",
+    "HYG",
+    "MUB",
+    "VTEB",
+    "TIP",
+    "SCHP",
+    "BNDX",
+    "VCIT",
+    "VCSH",
+})
+
+INTL_SYMBOLS = frozenset({
+    "VXUS",
+    "FSPSX",
+    "FTIHX",
+    "FZILX",
+    "VEA",
+    "VWO",
+    "IEFA",
+    "IEMG",
+    "EFA",
+    "EEM",
+    "IXUS",
+    "SCHF",
+    "FXI",
+    "KWEB",
+    "EWJ",
+    "INDA",
+})
+
+CRYPTO_SYMBOLS = frozenset({
+    "FBTC",
+    "IBIT",
+    "BITB",
+    "ARKB",
+    "GBTC",
+    "BITU",
+    "BITX",
+    "SBIT",
+    "BITI",
+    "FETH",
+    "ETHA",
+    "ETHE",
+    "ETHT",
+    "ETHU",
+    "ETHD",
+    "BTC",
+    "ETH",
+    "SOL",
+    "MSTR",
+    "COIN",
+})
+
+BROAD_ETF_SYMBOLS = frozenset({
+    "VOO",
+    "SPY",
+    "IVV",
+    "FXAIX",
+    "VTI",
+    "FSKAX",
+    "FZROX",
+    "ITOT",
+    "SCHB",
+    "QQQ",
+    "QQQM",
+    "SCHD",
+    "VIG",
+    "VUG",
+    "VTV",
+    "IWM",
+    "VB",
+    "VO",
+    "DIA",
+    "RSP",
+    "ONEQ",
+    "FNILX",
+    "FTEC",
+    "SMH",
+    "SOXX",
+    "XLK",
+    "XLF",
+    "XLE",
+    "XLV",
+    "TQQQ",
+    "SQQQ",
+    "SOXL",
+    "SOXS",
+    "UPRO",
+    "SPXL",
+    "QLD",
+})
+
+COMMODITY_REIT_SYMBOLS = frozenset({
+    "GLD",
+    "IAU",
+    "GLDM",
+    "SLV",
+    "USO",
+    "UNG",
+    "DBC",
+    "PDBC",
+    "VNQ",
+    "SCHH",
+    "O",
+    "AMT",
+    "PLD",
+})
+
+OPTION_SYMBOL_RE = re.compile(
+    r"^(?:-[A-Z]{1,6}\d{6}[CP]\d+(?:\.\d+)?|[A-Z]{1,6}\d{6}[CP]\d{5,8})$"
+)
+
+FIDELITY_EXPORT_URLS = {
+    "positions": "https://digital.fidelity.com/ftgw/digital/portfolio/positions",
+    "activity": "https://digital.fidelity.com/ftgw/digital/portfolio/activity",
+    "statements": "https://digital.fidelity.com/ftgw/digital/portfolio/documents",
+    "summary": "https://digital.fidelity.com/ftgw/digital/portfolio/summary",
+}
+
+
+def classify_account_type(account_name: str, account_number: str = "") -> tuple[str, str]:
+  """Return (display_type, tax_bucket) for Fidelity, Empower, and multi-institution accounts."""
+  # Never scan long opaque hex/UUID account IDs (e.g., 128-char SnapTrade hashes that
+  # can randomly contain substrings like "457", "529", or "IRA").
+  num_hint = account_number.strip() if (account_number and len(account_number.strip()) <= 16 and not re.fullmatch(r"[0-9A-Fa-f]{12,}", account_number.strip())) else ""
+  text = f"{account_name or ''} {num_hint}".upper()
+  trimmed = text.strip()
+
+  # 1. Explicit liabilities: mortgages, loans, and explicit credit card products
+  #    (Checked BEFORE cash/brokerage only for unambiguous debt terms — NOT bare bank names like "Citi"!)
+  if (
+      any(k in text for k in (
+          "MORTGAGE", "HELOC", "AUTO LOAN", "CAR LOAN", "STUDENT LOAN",
+          "CREDIT CARD", "SAPPHIRE", "FREEDOM", "VENTURE", "DOUBLE CASH",
+          "STRATA", "THANKYOU", "DISCOVER IT", "CASH REWARDS", "VISA",
+          "MASTERCARD", "LIABILITY", "LIABILITIES", "DEBT",
+      ))
+      or re.search(r"\bLOANS?\b", text)
+      or trimmed in ("CREDIT", "LOANS")
+      or (re.search(r"\bCARD\b", text) and "DEBIT CARD" not in text)
+  ):
+    if "MORTGAGE" in text or "HELOC" in text:
+      return ("Mortgage", "liability")
+    if re.search(r"\bLOANS?\b", text):
+      return ("Loan", "liability")
+    return ("Credit Card", "liability")
+
+  # 2. Real estate & property
+  if any(k in text for k in ("REAL ESTATE", "PRIMARY HOME", "HOME VALUE", "PROPERTY", "ZILLOW", "HOUSE")):
+    return ("Real Estate", "real_estate")
+
+  # 3. Tax-advantaged retirement, health & education accounts
+  if "ROTH" in text and ("401" in text or "403" in text):
+    return ("Roth 401(k)", "tax_free")
+  if "ROTH" in text:
+    return ("Roth IRA", "tax_free")
+  if re.search(r"\bHSA\b", text) or "HEALTH SAVINGS" in text:
+    return ("HSA", "hsa")
+  if (
+      re.search(r"\b401\s*\(?K\)?\b|\b403\s*\(?B\)?\b|\b457\b|\bTSP\b", text)
+      or any(k in text for k in ("VFTC TR", "SAVINGS PLAN", "RETIREMENT PLAN", "PENSION", "PROFIT SHARING"))
+  ):
+    return ("401(k)", "tax_deferred")
+  if "ROLLOVER" in text:
+    return ("Rollover IRA", "tax_deferred")
+  if re.search(r"\bSEP\b", text) and re.search(r"\bIRA\b", text):
+    return ("SEP IRA", "tax_deferred")
+  if "SIMPLE" in text and re.search(r"\bIRA\b", text):
+    return ("SIMPLE IRA", "tax_deferred")
+  if "TRADITIONAL" in text or re.search(r"\bIRA\b", text):
+    return ("Traditional IRA", "tax_deferred")
+  if re.search(r"\b529\b", text) or "COLLEGE" in text:
+    return ("529 Plan", "tax_free")
+
+  # 4. Cash, banking, checking, savings & CDs (checked BEFORE issuer credit-card fallback!)
+  if "CASH MANAGEMENT" in text or re.search(r"\bCMA\b", text):
+    return ("Cash Management", "cash")
+  if "CERTIFICATE OF DEPOSIT" in text or re.search(r"\bCD\b", text):
+    return ("Certificate of Deposit", "cash")
+  if (
+      any(k in text for k in ("CHECKING", "SAVINGS", "HYSA", "MONEY MARKET", "DEPOSIT", "BANKING"))
+      or re.search(r"\bSAVING\b", text)
+      or trimmed == "CASH"
+  ):
+    return ("Cash & Banking", "cash")
+
+  # 5. Taxable brokerage, trading, crypto & trusts
+  if "CRYPTO" in text or "COINBASE" in text:
+    return ("Crypto", "taxable")
+  if "JOINT" in text or "JTWROS" in text:
+    return ("Joint Brokerage", "taxable")
+  if "TRUST" in text:
+    return ("Trust Brokerage", "taxable")
+  if (
+      any(k in text for k in ("INDIVIDUAL", "BROKERAGE", "MARGIN", "INVESTMENT", "STOCK PLAN", "TRADING", "EQUITY"))
+      or re.search(r"\b(?:TOD|STOCK|RSU|ESPP)\b", text)
+  ):
+    return ("Individual Brokerage", "taxable")
+
+  # 6. Issuer credit-card fallback only when no banking/investment keyword matched
+  if any(k in text for k in ("AMEX", "AMERICAN EXPRESS", "DISCOVER", "CAPITAL ONE")) or re.search(r"\bCITI\b", text):
+    return ("Credit Card", "liability")
+
+  return ("Account", "other")
+
+
+def classify_asset_class(symbol: str, description: str = "", pos_type: str = "") -> str:
+  """Classify a Fidelity position into a clean asset class."""
+  sym = re.sub(r"\*+$", "", (symbol or "").strip().upper())
+  desc = (description or "").upper()
+  ptype = (pos_type or "").upper()
+
+  if not sym or sym in MONEY_MARKET_SYMBOLS or "PENDING ACTIVITY" in desc:
+    return "Cash & Core"
+  if "MONEY MARKET" in desc or "CORE POSITION" in desc or "FDIC" in desc or "TREASURY ONLY" in desc:
+    return "Cash & Core"
+  if OPTION_SYMBOL_RE.match(sym) or " CALL " in desc or " PUT " in desc:
+    return "Options"
+  if sym in CRYPTO_SYMBOLS or "BITCOIN" in desc or "ETHEREUM" in desc or "CRYPTO" in desc:
+    return "Crypto & Digital"
+  if sym in BOND_SYMBOLS or any(k in desc for k in (
+      "BOND", "TREASURY", "T-BILL", "FIXED INCOME", "MUNICIPAL", "MUNI",
+      "CORPORATE DEBT", "TIPS", "CD ", "CERTIFICATE OF DEPOSIT", "NOTE ",
+  )):
+    return "Fixed Income"
+  if sym in COMMODITY_REIT_SYMBOLS or any(k in desc for k in (
+      "GOLD ", "SILVER ", "COMMODITY", "REIT", "REAL ESTATE",
+  )):
+    return "Real Assets"
+  if sym in INTL_SYMBOLS or any(k in desc for k in (
+      "INTERNATIONAL", "EMERGING", "FOREIGN", "EX-US", "GLOBAL EX", "EUROPE", "PACIFIC", "CHINA",
+  )):
+    return "International Equity"
+  if sym in BROAD_ETF_SYMBOLS or any(k in desc for k in (
+      "S&P 500", "500 INDEX", "TOTAL MARKET", "TOTAL STOCK", "NASDAQ", "RUSSELL",
+      "INDEX FUND", "TARGET ", "FREEDOM ", "ETF", "SELECT ", "SECTOR",
+  )):
+    return "US Index & ETFs"
+  if "MUTUAL" in ptype or (len(sym) == 5 and sym.endswith("X") and sym.isalpha()):
+    if "BOND" in desc or "INCOME" in desc or "TREAS" in desc:
+      return "Fixed Income"
+    if "INTL" in desc or "OVERSEAS" in desc or "GLOBAL" in desc:
+      return "International Equity"
+    return "US Index & ETFs"
+  return "US Equities"
+
+
+def empty_vault() -> dict[str, object]:
+  """Return a clean initial vault structure."""
+  return {
+      "version": VAULT_SCHEMA_VERSION,
+      "isDemo": False,
+      "updatedAt": None,
+      "accounts": {},
+      "positions": [],
+      "positionSnapshots": [],
+      "transactions": [],
+      "orders": [],
+      "balanceHistory": [],
+      "statements": [],
+      "imports": [],
+      "settings": {
+          "privacyMode": False,
+          "theme": "system",
+          "defaultTimeframe": "ALL",
+          "chartMode": "total",
+          "chartScale": "linear",
+          "flowMode": "sankey",
+          "watchDownloads": False,
+          "watchDirs": [],
+      },
+  }
+
+
+def client_schema_payload() -> dict[str, object]:
+  """Subset of schema constants embedded in the standalone HTML bundle."""
+  return {
+      "version": VAULT_SCHEMA_VERSION,
+      "taxBuckets": list(ACCOUNT_TAX_BUCKETS),
+      "moneyMarketSymbols": sorted(MONEY_MARKET_SYMBOLS),
+      "bondSymbols": sorted(BOND_SYMBOLS),
+      "intlSymbols": sorted(INTL_SYMBOLS),
+      "cryptoSymbols": sorted(CRYPTO_SYMBOLS),
+      "broadEtfSymbols": sorted(BROAD_ETF_SYMBOLS),
+      "commodityReitSymbols": sorted(COMMODITY_REIT_SYMBOLS),
+      "fidelityUrls": dict(FIDELITY_EXPORT_URLS),
+  }

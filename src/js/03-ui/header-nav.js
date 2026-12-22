@@ -1,0 +1,336 @@
+  // --- Header Navigation, Account Scope Picker, Chart Controls & Statusbar ---
+  function initHeaderNav() {
+    const pickerBtn = document.getElementById("acct-picker-btn");
+    const pickerPop = document.getElementById("acct-pop");
+    const acctSearch = document.getElementById("acct-search");
+
+    const closePicker = () => {
+      if (pickerPop) pickerPop.hidden = true;
+      if (pickerBtn) pickerBtn.setAttribute("aria-expanded", "false");
+    };
+
+    if (pickerBtn && pickerPop) {
+      pickerBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const opening = pickerPop.hidden;
+        pickerPop.hidden = !opening;
+        pickerBtn.setAttribute("aria-expanded", String(opening));
+        if (opening) {
+          renderAccountPickerList();
+          if (acctSearch) { acctSearch.value = ""; acctSearch.focus(); }
+        }
+      });
+      pickerPop.addEventListener("click", (e) => e.stopPropagation());
+      document.addEventListener("click", closePicker);
+    }
+
+    if (acctSearch) {
+      acctSearch.addEventListener("input", () => renderAccountPickerList(acctSearch.value));
+    }
+
+    // View tabs
+    document.querySelectorAll(".view-tab").forEach((btn) => {
+      btn.addEventListener("click", () => setView(btn.dataset.view));
+    });
+
+    // Timeframe buttons
+    document.querySelectorAll(".tf-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.timeframe = btn.dataset.tf;
+        document.querySelectorAll(".tf-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        scheduleSettingsSave();
+        notify("timeframe");
+      });
+    });
+
+    // Privacy toggle
+    const privBtn = document.getElementById("privacy-btn");
+    if (privBtn) {
+      privBtn.addEventListener("click", () => {
+        applyPrivacy(!APP.privacyMode);
+        scheduleSettingsSave();
+        notify("privacy");
+      });
+    }
+
+    // Theme toggle (system -> light -> dark)
+    const themeBtn = document.getElementById("theme-btn");
+    if (themeBtn) {
+      themeBtn.addEventListener("click", () => {
+        const order = ["system", "light", "dark"];
+        const next = order[(order.indexOf(APP.theme) + 1) % order.length];
+        applyTheme(next);
+        scheduleSettingsSave();
+        showToast(`Theme: ${next.charAt(0).toUpperCase() + next.slice(1)}`, "info", 1800);
+      });
+    }
+
+    // Side rail toggle
+    const railBtn = document.getElementById("rail-toggle-btn");
+    const railEl = document.getElementById("side-rail");
+    if (railBtn && railEl) {
+      railBtn.addEventListener("click", () => {
+        APP.railVisible = !APP.railVisible;
+        railEl.classList.toggle("collapsed", !APP.railVisible);
+        railBtn.setAttribute("aria-pressed", String(APP.railVisible));
+        // Let canvases resize on next frame
+        requestAnimationFrame(() => redrawActiveCanvases());
+      });
+    }
+
+    // Overview chart mode buttons
+    document.querySelectorAll("#nw-mode-group .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.nwMode = btn.dataset.mode;
+        document.querySelectorAll("#nw-mode-group .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        scheduleSettingsSave();
+        nwChart.draw();
+      });
+    });
+
+    // Overview scale buttons
+    document.querySelectorAll("#nw-scale-group .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.nwScale = btn.dataset.scale;
+        document.querySelectorAll("#nw-scale-group .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        scheduleSettingsSave();
+        nwChart.draw();
+      });
+    });
+
+    const chkDd = document.getElementById("chk-drawdown");
+    if (chkDd) {
+      chkDd.addEventListener("change", () => {
+        APP.showDrawdown = chkDd.checked;
+        nwChart.draw();
+      });
+    }
+    const chkCf = document.getElementById("chk-cfbars");
+    if (chkCf) {
+      chkCf.addEventListener("change", () => {
+        APP.showCashflow = chkCf.checked;
+        nwChart.draw();
+      });
+    }
+
+    // Allocation dimension buttons
+    document.querySelectorAll("#alloc-dim-group .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.allocDim = btn.dataset.dim;
+        document.querySelectorAll("#alloc-dim-group .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        renderAllocationLegend();
+        donutChart.draw();
+      });
+    });
+
+    // Right rail grouping toggle (By Type | By Inst)
+    document.querySelectorAll("#rail-group-seg .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.railGroupBy = btn.dataset.railGrp === "institution" ? "institution" : "tax";
+        document.querySelectorAll("#rail-group-seg .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        scheduleSettingsSave();
+        renderAccountsRail();
+      });
+    });
+
+    // Flow mode buttons
+    document.querySelectorAll("#flow-mode-group .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.flowMode = btn.dataset.flow;
+        document.querySelectorAll("#flow-mode-group .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        const hint = document.getElementById("flow-hint");
+        if (hint) {
+          hint.textContent = APP.flowMode === "network"
+            ? "Drag nodes to rearrange • Dashed blue ring = shared ticker across multiple accounts • Click account to isolate"
+            : "Hover any node or ribbon to trace wealth flows • Click an institution, account, or tax bucket node to filter";
+        }
+        scheduleSettingsSave();
+        flowCanvas.draw();
+      });
+    });
+  }
+
+  function renderAccountPickerList(query = "") {
+    const host = document.getElementById("acct-pop-list");
+    if (!host || !APP.derived) return;
+    clearEl(host);
+    const q = String(query || "").trim().toLowerCase();
+    const accts = APP.derived.allAccounts || [];
+    const totalAll = accts.reduce((s, a) => s + (a.currentValue || 0), 0);
+
+    const pickItem = (kind, value, label, sub, val, color, active) => {
+      const btn = el("button", {
+        type: "button",
+        class: `acct-pop-item${active ? " active" : ""}`,
+        onClick: () => {
+          setScope(kind, value, label);
+          const pop = document.getElementById("acct-pop");
+          const pBtn = document.getElementById("acct-picker-btn");
+          if (pop) pop.hidden = true;
+          if (pBtn) pBtn.setAttribute("aria-expanded", "false");
+        },
+      }, [
+        el("div", { class: "acct-pop-item-left" }, [
+          el("span", { class: "acct-btn-dot", style: { background: color } }),
+          el("div", {}, [
+            el("div", { class: "acct-pop-name", text: label }),
+            sub ? el("div", { class: "acct-pop-meta", text: sub }) : null,
+          ]),
+        ]),
+        el("span", { class: "acct-pop-val", text: fmtMoney(val, { compact: true }) }),
+      ]);
+      host.appendChild(btn);
+    };
+
+    if (!q || "all accounts".includes(q)) {
+      const instCnt = (APP.derived.institutions || []).length;
+      const instTxt = instCnt > 1 ? ` across ${instCnt} institutions` : "";
+      pickItem("all", "all", "All Accounts", `${accts.length} accounts${instTxt}`, totalAll, "#0284c7", APP.scope.kind === "all");
+    }
+
+    // Institutions (Fidelity, Charles Schwab, Citi, Bank of America, etc.)
+    const instEntries = (APP.derived.institutions || [])
+      .filter((inst) => !q || `${inst.name} ${inst.short}`.toLowerCase().includes(q));
+    if (instEntries.length) {
+      host.appendChild(el("div", { class: "acct-pop-sec", text: "Institutions" }));
+      for (const inst of instEntries) {
+        pickItem(
+          "institution",
+          inst.name,
+          inst.name,
+          `${inst.count} account${inst.count === 1 ? "" : "s"}`,
+          inst.totalValue,
+          inst.color,
+          APP.scope.kind === "institution" && APP.scope.value === inst.name
+        );
+      }
+    }
+
+    // Tax buckets
+    const bucketSums = new Map();
+    for (const a of accts) {
+      bucketSums.set(a.taxBucket, (bucketSums.get(a.taxBucket) || 0) + (a.currentValue || 0));
+    }
+    const bucketEntries = Array.from(bucketSums.entries())
+      .filter(([bk]) => !q || (TAX_BUCKET_META[bk]?.label || bk).toLowerCase().includes(q))
+      .sort((a, b) => b[1] - a[1]);
+
+    if (bucketEntries.length) {
+      host.appendChild(el("div", { class: "acct-pop-sec", text: "Tax Buckets" }));
+      for (const [bk, val] of bucketEntries) {
+        const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
+        const cnt = accts.filter((a) => a.taxBucket === bk).length;
+        pickItem("bucket", bk, meta.short, `${cnt} account${cnt === 1 ? "" : "s"}`, val, meta.color, APP.scope.kind === "bucket" && APP.scope.value === bk);
+      }
+    }
+
+    // Individual accounts
+    const filteredAccts = accts.filter((a) => !q || `${a.name} ${a.maskedNumber} ${a.type} ${a.institution || ""}`.toLowerCase().includes(q));
+    if (filteredAccts.length) {
+      host.appendChild(el("div", { class: "acct-pop-sec", text: "Accounts" }));
+      for (const a of filteredAccts) {
+        pickItem("account", a.id, a.name, `${institutionShort(a.institution)} • ${a.type} • ${a.maskedNumber}`, a.currentValue || 0, a.color, APP.scope.kind === "account" && APP.scope.value === a.id);
+      }
+    }
+  }
+
+  function renderHeaderAndStatus() {
+    const d = APP.derived;
+    if (!d) return;
+
+    const demoPill = document.getElementById("demo-pill");
+    if (demoPill) demoPill.hidden = !APP.vault.isDemo;
+
+    const lbl = document.getElementById("acct-btn-label");
+    const cnt = document.getElementById("acct-btn-count");
+    const dot = document.getElementById("acct-btn-dot");
+    if (lbl) lbl.textContent = APP.scope.label;
+    if (cnt) cnt.textContent = `(${d.scopedAccounts.length})`;
+    if (dot) {
+      let c = "#0284c7";
+      if (APP.scope.kind === "institution") c = institutionColor(APP.scope.value);
+      else if (APP.scope.kind === "bucket") c = (TAX_BUCKET_META[APP.scope.value] || TAX_BUCKET_META.other).color;
+      else if (APP.scope.kind === "account" && d.accountById[APP.scope.value]) c = d.accountById[APP.scope.value].color;
+      dot.style.background = c;
+    }
+
+    const syncDot = document.getElementById("header-sync-dot");
+    const syncBtn = document.getElementById("open-sync-btn");
+    const quickSyncBtn = document.getElementById("quick-snap-sync-btn");
+    const modeDot = document.getElementById("status-mode-dot");
+    const modeTxt = document.getElementById("status-mode-text");
+    const watcherRunning = Boolean(APP.serverMode && APP.watcher && APP.watcher.running);
+    const stRegistered = Boolean(APP.serverMode && APP.snaptrade && APP.snaptrade.registered);
+    const stSyncing = Boolean(APP.serverMode && APP.snaptrade && APP.snaptrade.syncing);
+    const prog = (APP.snaptrade && APP.snaptrade.syncProgress) || null;
+    const impSt = APP.importStatus || null;
+    const isImporting = Boolean(impSt && impSt.importing);
+    const isBusy = stSyncing || isImporting;
+
+    if (syncDot) {
+      syncDot.classList.toggle("syncing", isBusy);
+      syncDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered));
+    }
+    if (syncBtn) {
+      const span = syncBtn.querySelector("span:last-child");
+      if (span) {
+        if (isImporting) {
+          const pct = Number(impSt.percent || 0);
+          span.textContent = pct > 0 ? `Importing ${pct}%…` : "Importing…";
+        } else if (stSyncing && prog && prog.totalAccounts > 0) {
+          span.textContent = `Syncing ${prog.completedAccounts}/${prog.totalAccounts}…`;
+        } else if (stSyncing) {
+          span.textContent = "Syncing…";
+        } else {
+          span.textContent = "Sync Accounts";
+        }
+      }
+      if (isImporting && impSt.message) syncBtn.title = impSt.message;
+      else if (stSyncing && prog && prog.message) syncBtn.title = prog.message;
+      else syncBtn.title = "Sync Connected Accounts (Fidelity, Schwab, Citi, BofA) or Import CSV & PDFs (Shortcut: I)";
+    }
+    if (quickSyncBtn) {
+      quickSyncBtn.hidden = !stRegistered;
+      quickSyncBtn.classList.toggle("spinning", stSyncing);
+      quickSyncBtn.disabled = stSyncing;
+    }
+    if (modeDot) {
+      modeDot.classList.toggle("syncing", isBusy);
+      modeDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered));
+    }
+    if (modeTxt) {
+      if (APP.analyticsPending) {
+        modeTxt.textContent = "Computing analytics in background worker…";
+      } else if (isImporting) {
+        const pctTxt = impSt.percent ? ` (${impSt.percent}%)` : "";
+        modeTxt.textContent = `Background Import${pctTxt}: ${impSt.message || impSt.filename || "Processing file..."}`;
+      } else if (APP.serverMode) {
+        if (stSyncing && prog && prog.message) {
+          modeTxt.textContent = `Background Sync: ${prog.message}`;
+        } else {
+          const parts = ["Local Server"];
+          if (stRegistered) parts.push("SnapTrade Connected");
+          if (watcherRunning) parts.push(APP.watcher.watchDownloads ? "Watcher + ~/Downloads" : "Watcher ON");
+          modeTxt.textContent = parts.join(" • ");
+        }
+      } else {
+        modeTxt.textContent = "Standalone file:// Mode";
+      }
+    }
+
+    const countsEl = document.getElementById("status-counts");
+    if (countsEl) {
+      countsEl.textContent = `${d.allAccounts.length} accounts • ${(APP.vault.positions || []).length} positions • ${(APP.vault.transactions || []).length} activity rows • ${(APP.vault.statements || []).length} statements`;
+    }
+
+    const lastSyncEl = document.getElementById("status-last-sync");
+    if (lastSyncEl) {
+      if (APP.vault.isDemo) {
+        lastSyncEl.textContent = "Sample portfolio dataset loaded";
+      } else if (APP.vault.updatedAt) {
+        lastSyncEl.textContent = `Updated ${APP.vault.updatedAt.replace("T", " ").replace("Z", " UTC")}`;
+      } else {
+        lastSyncEl.textContent = "No accounts synced or imported yet";
+      }
+    }
+  }

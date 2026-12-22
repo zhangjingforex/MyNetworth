@@ -1,0 +1,1737 @@
+"""Zero-dependency stdlib Python client for SnapTrade API (2026 v2 Endpoints).
+
+Matches SnapTrade Python SDK v13.5.5 active endpoints & wire protocol:
+  - Base host: https://api.snaptrade.com
+  - Active endpoints (v1 endpoints like /accounts, /holdings, /activities are
+    deprecated and disabled on new Personal accounts):
+      * GET  /accounts/all
+      * GET  /authorizations
+      * GET  /accounts/{accountId}/balances/v2
+      * GET  /accounts/{accountId}/positions/all
+      * GET  /accounts/{accountId}/transactions
+      * GET  /accounts/{accountId}/orders/all
+      * GET  /accounts/{accountId}/balanceHistory
+      * POST /snapTrade/login
+  - Personal API Key mode (default — free Personal tier):
+      Your SnapTrade user is provisioned automatically at signup. Do NOT call
+      registerUser and do NOT send userId/userSecret query params. Authenticate
+      requests using clientId + timestamp + HMAC-SHA256 Signature header.
+  - Commercial API Key mode (optional multi-user):
+      Registers/uses per-user userId & userSecret query params alongside HMAC Signature.
+
+Secrets are stored strictly in a local 0600 JSON file outside git.
+"""
+
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import threading
+import time
+from typing import Any, Callable
+import urllib.error
+from urllib.parse import urlencode, urlsplit
+import urllib.request
+
+from py.io_utils import write_json_atomic
+from py.state_schema import (
+    MONEY_MARKET_SYMBOLS,
+    OPTION_SYMBOL_RE,
+    classify_account_type,
+    classify_asset_class,
+)
+
+DEFAULT_SNAPTRADE_BASE_URL = "https://api.snaptrade.com"
+DEFAULT_TIMEOUT_SEC = 25
+
+
+def _now_iso() -> str:
+  return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _today_iso() -> str:
+  return dt.date.today().isoformat()
+
+
+def _safe_float(val: Any, default: float | None = 0.0) -> float | None:
+  if val is None or val == "":
+    return default
+  try:
+    f = float(val)
+    return f if f == f else default  # NaN guard
+  except (TypeError, ValueError):
+    return default
+
+
+def _extract_iso_date(raw: Any) -> str:
+  s = str(raw or "").strip()
+  m = re.search(r"(\d{4}-\d{2}-\d{2})", s)
+  return m.group(1) if m else ""
+
+
+def _mask_acct_num(num: str) -> str:
+  s = str(num or "").strip()
+  if len(s) <= 4 or s.startswith("*") or s.startswith("•"):
+    return s
+  return f"•••{s[-4:]}"
+
+
+def compute_snaptrade_signature(
+    consumer_key: str,
+    path: str,
+    query_string: str,
+    body: Any = None,
+) -> str:
+  """Compute Base64 HMAC-SHA256 Signature header per SnapTrade SDK specification."""
+  content = None if (body is None or body == {}) else body
+  sig_obj = {
+      "content": content,
+      "path": path,
+      "query": query_string,
+  }
+  canonical = json.dumps(sig_obj, separators=(",", ":"), sort_keys=True)
+  digest = hmac.new(
+      consumer_key.encode("utf-8"),
+      canonical.encode("utf-8"),
+      hashlib.sha256,
+  ).digest()
+  return base64.b64encode(digest).decode("ascii")
+
+
+class SnapTradeApiError(RuntimeError):
+  def __init__(self, status: int, message: str, detail: Any = None) -> None:
+    super().__init__(message)
+    self.status = status
+    self.detail = detail
+
+
+class SnapTradeClient:
+  """Stdlib-only HTTP client for SnapTrade API (Personal & Commercial API Keys)."""
+
+  def __init__(
+      self,
+      client_id: str,
+      consumer_key: str,
+      *,
+      auth_mode: str = "personal",
+      base_url: str = DEFAULT_SNAPTRADE_BASE_URL,
+      timeout: float = DEFAULT_TIMEOUT_SEC,
+  ) -> None:
+    self.client_id = client_id.strip()
+    self.consumer_key = consumer_key.strip()
+    self.auth_mode = "commercial" if auth_mode == "commercial" else "personal"
+    self.base_url = base_url.rstrip("/")
+    self.timeout = float(timeout)
+
+  def _auth_query(self, user_id: str = "", user_secret: str = "") -> dict[str, Any]:
+    if self.auth_mode == "commercial" and user_id and user_secret:
+      return {"userId": user_id, "userSecret": user_secret}
+    return {}
+
+  def _request(
+      self,
+      method: str,
+      endpoint: str,
+      *,
+      query_params: dict[str, Any] | None = None,
+      body: dict[str, Any] | None = None,
+      retry_on_429: bool = True,
+  ) -> Any:
+    if not self.client_id or not self.consumer_key:
+      raise SnapTradeApiError(400, "SnapTrade clientId and consumerKey are required.")
+
+    base_path = urlsplit(self.base_url).path.rstrip("/")
+    rel = endpoint if endpoint.startswith("/") else f"/{endpoint}"
+    sign_path = f"{base_path}{rel}"
+
+    params: dict[str, str] = {
+        "clientId": self.client_id,
+        "timestamp": str(int(time.time())),
+    }
+    if query_params:
+      for k, v in query_params.items():
+        if v is not None and v != "":
+          params[k] = str(v)
+
+    query_string = urlencode(params)
+    sig = compute_snaptrade_signature(self.consumer_key, sign_path, query_string, body)
+    url = f"{self.base_url}{rel}?{query_string}"
+
+    headers = {
+        "Signature": sig,
+        "Accept": "application/json",
+        "User-Agent": "MyNetWorth/1.0 (local-dashboard)",
+    }
+    data_bytes: bytes | None = None
+    if body is not None:
+      headers["Content-Type"] = "application/json"
+      data_bytes = json.dumps(body, separators=(",", ":"), sort_keys=True).encode("utf-8")
+
+    req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method.upper())
+    try:
+      with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+        raw = resp.read().decode("utf-8", errors="replace")
+        return json.loads(raw) if raw.strip() else {}
+    except urllib.error.HTTPError as exc:
+      if exc.code == 429 and retry_on_429:
+        retry_after = _safe_float(exc.headers.get("Retry-After"), 2.0) or 2.0
+        if retry_after <= 6.0:
+          time.sleep(min(retry_after, 5.0))
+          return self._request(method, endpoint, query_params=query_params, body=body, retry_on_429=False)
+      raw_err = exc.read().decode("utf-8", errors="replace")
+      detail: Any = raw_err
+      msg = f"SnapTrade HTTP {exc.code}"
+      try:
+        parsed_err = json.loads(raw_err)
+        detail = parsed_err
+        if isinstance(parsed_err, dict):
+          msg = str(parsed_err.get("detail") or parsed_err.get("message") or parsed_err.get("error") or msg)
+      except Exception:
+        if raw_err.strip():
+          msg = f"{msg}: {raw_err.strip()[:220]}"
+      raise SnapTradeApiError(exc.code, msg, detail=detail) from exc
+    except urllib.error.URLError as exc:
+      raise SnapTradeApiError(503, f"Could not reach SnapTrade API: {exc.reason}") from exc
+
+  def api_status(self) -> dict[str, Any]:
+    return self._request("GET", "/")
+
+  def register_user(self, user_id: str) -> dict[str, Any]:
+    return self._request("POST", "/snapTrade/registerUser", body={"userId": user_id})
+
+  def create_login_link(
+      self,
+      user_id: str = "",
+      user_secret: str = "",
+      *,
+      broker: str | None = None,
+      connection_type: str = "read",
+      custom_redirect: str | None = None,
+      immediate_redirect: bool = True,
+  ) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "connectionType": connection_type,
+        "immediateRedirect": bool(immediate_redirect),
+    }
+    if broker:
+      body["broker"] = broker.strip().upper()
+    if custom_redirect:
+      body["customRedirect"] = custom_redirect
+    return self._request(
+        "POST",
+        "/snapTrade/login",
+        query_params=self._auth_query(user_id, user_secret),
+        body=body,
+    )
+
+  def list_authorizations(self, user_id: str = "", user_secret: str = "") -> list[dict[str, Any]]:
+    try:
+      res = self._request("GET", "/authorizations", query_params=self._auth_query(user_id, user_secret))
+      return res if isinstance(res, list) else []
+    except SnapTradeApiError:
+      return []
+
+  def list_accounts(self, user_id: str = "", user_secret: str = "") -> list[dict[str, Any]]:
+    """Active endpoint: GET /accounts/all (returns {results: [...]}); falls back to /accounts if 404."""
+    qp = self._auth_query(user_id, user_secret)
+    try:
+      res = self._request("GET", "/accounts/all", query_params=qp)
+    except SnapTradeApiError as exc:
+      if exc.status == 404:
+        res = self._request("GET", "/accounts", query_params=qp)
+      else:
+        raise
+    if isinstance(res, dict) and isinstance(res.get("results"), list):
+      return res["results"]
+    return res if isinstance(res, list) else []
+
+  def get_account_balances(self, account_id: str, user_id: str = "", user_secret: str = "") -> dict[str, Any]:
+    """Active endpoint: GET /accounts/{accountId}/balances/v2."""
+    qp = self._auth_query(user_id, user_secret)
+    res = self._request("GET", f"/accounts/{account_id}/balances/v2", query_params=qp)
+    return res if isinstance(res, dict) else {"cash": res if isinstance(res, list) else []}
+
+  def get_account_positions(self, account_id: str, user_id: str = "", user_secret: str = "") -> list[dict[str, Any]]:
+    """Active endpoint: GET /accounts/{accountId}/positions/all (returns {results: [...]})."""
+    qp = self._auth_query(user_id, user_secret)
+    res = self._request("GET", f"/accounts/{account_id}/positions/all", query_params=qp)
+    if isinstance(res, dict) and isinstance(res.get("results"), list):
+      return res["results"]
+    if isinstance(res, dict) and isinstance(res.get("positions"), list):
+      return res["positions"]
+    return res if isinstance(res, list) else []
+
+  def get_account_balance_history(self, account_id: str, user_id: str = "", user_secret: str = "") -> list[dict[str, Any]]:
+    """Active experimental endpoint: GET /accounts/{accountId}/balanceHistory."""
+    try:
+      res = self._request(
+          "GET",
+          f"/accounts/{account_id}/balanceHistory",
+          query_params=self._auth_query(user_id, user_secret),
+      )
+    except SnapTradeApiError:
+      return []
+    if isinstance(res, dict) and isinstance(res.get("history"), list):
+      return res["history"]
+    return res if isinstance(res, list) else []
+
+  def get_account_transactions(
+      self,
+      account_id: str,
+      user_id: str = "",
+      user_secret: str = "",
+      *,
+      start_date: str | None = None,
+      end_date: str | None = None,
+      max_pages: int = 10,
+  ) -> list[dict[str, Any]]:
+    """Active endpoint: GET /accounts/{accountId}/transactions (paginated {data, pagination})."""
+    out: list[dict[str, Any]] = []
+    offset = 0
+    limit = 1000
+    base_qp = self._auth_query(user_id, user_secret)
+    for _ in range(max_pages):
+      qp: dict[str, Any] = dict(base_qp)
+      qp["offset"] = offset
+      qp["limit"] = limit
+      if start_date:
+        qp["startDate"] = start_date
+      if end_date:
+        qp["endDate"] = end_date
+      res = self._request("GET", f"/accounts/{account_id}/transactions", query_params=qp)
+      if isinstance(res, list):
+        out.extend(res)
+        break
+      if isinstance(res, dict):
+        page = res.get("data") or res.get("results") or []
+        if isinstance(page, list):
+          out.extend(page)
+        pag = res.get("pagination") or {}
+        total = int(pag.get("total") or len(out))
+        if not page or len(out) >= total or len(page) < limit:
+          break
+        offset += len(page)
+      else:
+        break
+    return out
+
+  def get_account_orders(self, account_id: str, user_id: str = "", user_secret: str = "") -> list[dict[str, Any]]:
+    """Active endpoint: GET /accounts/{accountId}/orders/all (returns {results: [...]})."""
+    qp = self._auth_query(user_id, user_secret)
+    res = self._request("GET", f"/accounts/{account_id}/orders/all", query_params=qp)
+    if isinstance(res, dict) and isinstance(res.get("results"), list):
+      return res["results"]
+    return res if isinstance(res, list) else []
+
+
+def _extract_instrument(obj: Any) -> tuple[str, str, str]:
+  """Extract (symbol, description, kind) from v2 Instrument or legacy PositionSymbol."""
+  if not obj:
+    return ("", "", "")
+  if isinstance(obj, str):
+    return (obj.strip().upper(), obj.strip(), "")
+  if not isinstance(obj, dict):
+    return ("", "", "")
+
+  kind = str(obj.get("kind") or "").lower()
+  if kind == "cash":
+    code = str(obj.get("code") or "USD").strip().upper()
+    return (code, f"{code} Cash", "cash")
+
+  # Legacy nested symbol.symbol dict
+  inner = obj.get("symbol")
+  if isinstance(inner, dict):
+    ticker = str(inner.get("raw_symbol") or inner.get("symbol") or "").strip().upper()
+    desc = str(inner.get("description") or obj.get("description") or ticker).strip()
+    return (ticker, desc, kind)
+
+  ticker = str(obj.get("raw_symbol") or inner or obj.get("code") or "").strip().upper()
+  desc = str(obj.get("description") or ticker).strip()
+  return (ticker, desc, kind)
+
+
+def normalize_institution_name(raw_name: str, fallback: str = "Connected Account") -> str:
+  """Normalize institution labels across SnapTrade, Empower, and CSV imports."""
+  s = (raw_name or "").strip()
+  if not s:
+    return fallback
+  low = s.lower()
+  if "fidelity" in low:
+    return "Fidelity"
+  if "schwab" in low:
+    return "Charles Schwab"
+  if "bank of america" in low or low in ("boa", "bofa"):
+    return "Bank of America"
+  if "citi" in low:
+    return "Citi"
+  if "vanguard" in low:
+    return "Vanguard"
+  if "chase" in low or "jpmorgan" in low or "jp morgan" in low:
+    return "Chase"
+  if "american express" in low or low == "amex":
+    return "American Express"
+  if "discover" in low:
+    return "Discover"
+  if "wells fargo" in low:
+    return "Wells Fargo"
+  if "capital one" in low:
+    return "Capital One"
+  if "interactive brokers" in low or low == "ibkr":
+    return "Interactive Brokers"
+  if "etrade" in low or "e*trade" in low:
+    return "E*TRADE"
+  return s
+
+
+def _is_core_sweep_symbol_or_desc(symbol: str, description: str = "") -> bool:
+  sym = (symbol or "").upper().strip()
+  desc = (description or "").upper()
+  if sym in MONEY_MARKET_SYMBOLS or sym.startswith("FDIC"):
+    return True
+  return any(k in desc for k in (
+      "PURCHASE INTO CORE ACCOUNT",
+      "REDEMPTION FROM CORE ACCOUNT",
+      "FDIC INSURED DEPOSIT",
+      "BANK DEPOSIT SWEEP",
+      "FIDELITY GOVERNMENT MONEY MARKET",
+      "FIDELITY GOVERNMENT CASH RESERVES",
+  ))
+
+
+def _map_snaptrade_activity_type(raw_type: str, symbol: str, amount: float, description: str = "") -> tuple[str, bool]:
+  t = (raw_type or "").upper().strip()
+  sym = (symbol or "").upper().strip()
+  is_mm = _is_core_sweep_symbol_or_desc(sym, description)
+
+  if t in ("BUY", "PURCHASE", "BUY_TO_OPEN"):
+    return ("sweep_buy" if is_mm else "trade_buy", is_mm)
+  if t in ("SELL", "SALE", "SELL_TO_CLOSE"):
+    return ("sweep_sell" if is_mm else "trade_sell", is_mm)
+  if t in ("SHORT", "SELL_SHORT", "SELL_TO_OPEN"):
+    return ("trade_short", False)
+  if t in ("COVER", "BUY_TO_COVER", "BUY_TO_CLOSE"):
+    return ("trade_cover", False)
+  if t in ("DIVIDEND", "DIV", "QUALIFIED_DIVIDEND", "SUBSTITUTE_DIVIDEND"):
+    return ("dividend", False)
+  if t in ("REI", "REINVESTMENT", "DRIP"):
+    return ("sweep_buy" if is_mm else "reinvestment", is_mm)
+  if t in ("INTEREST", "INT"):
+    return ("interest", False)
+  if t in ("CONTRIBUTION", "DEPOSIT", "ACH_IN", "WIRE_IN", "GOV_GRANT"):
+    return ("contribution", False)
+  if t in ("WITHDRAWAL", "DISTRIBUTION", "ACH_OUT", "WIRE_OUT"):
+    return ("withdrawal", False)
+  if t in ("FEE", "COMMISSION", "ADVISORY_FEE", "MARGIN_INTEREST"):
+    return ("fee", False)
+  if t in ("TAX", "WITHHOLDING", "FOREIGN_TAX"):
+    return ("tax", False)
+  if "TRANSFER_IN" in t or (t == "TRANSFER" and amount >= 0):
+    return ("transfer_in", False)
+  if "TRANSFER_OUT" in t or (t == "TRANSFER" and amount < 0):
+    return ("transfer_out", False)
+  if t in ("SPLIT", "MERGER", "SPINOFF", "STOCK_DIVIDEND", "CORPORATE_ACTION"):
+    return ("corporate_action", False)
+  if t in ("REBATE", "CAP_GAIN", "CAPITAL_GAIN", "CAPITAL_GAINS_LONG", "CAPITAL_GAINS_SHORT"):
+    return ("cap_gain", False)
+  return ("other", is_mm)
+
+
+def _is_par_quoted_fixed_income(qty: float, price: float, amount: float) -> bool:
+  """Return True when a fixed-income/CD trade quotes price as % of par (e.g. 100.00 = $1.00/face)."""
+  aq = abs(qty)
+  aa = abs(amount)
+  if aq < 1e-6 or price <= 0.0 or aa < 1e-6:
+    return False
+  ratio = (aq * price) / aa
+  return 50.0 <= ratio <= 150.0
+
+
+def _sanitize_account_balance_history(
+    bh_points: list[dict[str, Any]],
+    acct_txs: list[dict[str, Any]],
+    acct_positions: list[dict[str, Any]],
+    *,
+    final_anchor_date: str = "",
+) -> int:
+  """Undo SnapTrade /balanceHistory's 100x par-quoted bond/CD inflation in-place.
+
+  SnapTrade's experimental /balanceHistory values brokered CDs & bonds using raw
+  transaction prices quoted as % of par (e.g. 100.00 instead of 1.00 per $1 face),
+  and linearly interpolates down to /positions/all's per-$1 price (e.g. 0.9734)
+  for held CDs — inflating historical balances by ~99x the CD face value.
+  Returns the count of balanceHistory points corrected.
+  """
+  if not bh_points or not acct_txs:
+    return 0
+
+  # Identify all symbols in this account with par-quoted (% of 100) trades
+  par_syms: set[str] = set()
+  for t in acct_txs:
+    sym = str(t.get("symbol") or "").strip().upper()
+    if not sym:
+      continue
+    raw_px = float(t.get("_rawPrice") or t.get("price") or 0.0)
+    if _is_par_quoted_fixed_income(float(t.get("quantity") or 0.0), raw_px, float(t.get("amount") or 0.0)):
+      par_syms.add(sym)
+  if not par_syms:
+    return 0
+
+  bh_sorted = sorted(bh_points, key=lambda p: p.get("date") or "")
+  last_bh_date = max(bh_sorted[-1].get("date") or "", final_anchor_date or "")
+  pos_by_sym = {str(p.get("symbol") or "").strip().upper(): p for p in acct_positions}
+
+  sym_events: dict[str, tuple[dict[str, float], dict[str, tuple[float, float]], list[str]]] = {}
+  for sym in par_syms:
+    sym_txs = sorted(
+        [
+            t for t in acct_txs
+            if str(t.get("symbol") or "").strip().upper() == sym
+            and t.get("category") in ("trade_buy", "trade_sell")
+        ],
+        key=lambda t: t.get("date") or "",
+    )
+    qty_changes: dict[str, float] = {}
+    anchors: dict[str, tuple[float, float]] = {}
+    for t in sym_txs:
+      d = str(t.get("date") or "")
+      if not d:
+        continue
+      q = abs(float(t.get("quantity") or 0.0))
+      signed_q = q if t["category"] == "trade_buy" else -q
+      qty_changes[d] = qty_changes.get(d, 0.0) + signed_q
+      raw_px = float(t.get("_rawPrice") or t.get("price") or 0.0)
+      amt = abs(float(t.get("amount") or 0.0))
+      if raw_px > 0.0 and q > 0.0 and amt > 0.0:
+        if _is_par_quoted_fixed_income(q, raw_px, amt):
+          anchors[d] = (raw_px, raw_px / 100.0)
+        else:
+          anchors[d] = (raw_px, raw_px)
+
+    if sym in pos_by_sym and last_bh_date:
+      cur_px = float(pos_by_sym[sym].get("lastPrice") or 0.0)
+      if cur_px > 0.0:
+        anchors[last_bh_date] = (cur_px, cur_px)
+
+    if anchors:
+      sym_events[sym] = (qty_changes, anchors, sorted(anchors.keys()))
+
+  if not sym_events:
+    return 0
+
+  def _interp_excess_px(d_iso: str, anchors: dict[str, tuple[float, float]], adates: list[str]) -> float:
+    if d_iso <= adates[0]:
+      b, tr = anchors[adates[0]]
+      return b - tr
+    if d_iso >= adates[-1]:
+      b, tr = anchors[adates[-1]]
+      return b - tr
+    for i in range(len(adates) - 1):
+      d0, d1 = adates[i], adates[i + 1]
+      if d0 <= d_iso <= d1:
+        b0, t0 = anchors[d0]
+        b1, t1 = anchors[d1]
+        span = (dt.date.fromisoformat(d1) - dt.date.fromisoformat(d0)).days
+        if span <= 0:
+          return b1 - t1
+        frac = (dt.date.fromisoformat(d_iso) - dt.date.fromisoformat(d0)).days / span
+        return (b0 + (b1 - b0) * frac) - (t0 + (t1 - t0) * frac)
+    return 0.0
+
+  running_qty = {sym: 0.0 for sym in sym_events}
+  cdates_by_sym = {sym: sorted(ev[0].keys()) for sym, ev in sym_events.items()}
+  ptrs = {sym: 0 for sym in sym_events}
+
+  adjusted = 0
+  for pt in bh_sorted:
+    d = str(pt.get("date") or "")
+    if not d:
+      continue
+    excess = 0.0
+    for sym, (qchg, anchors, adates) in sym_events.items():
+      cdates = cdates_by_sym[sym]
+      while ptrs[sym] < len(cdates) and cdates[ptrs[sym]] <= d:
+        running_qty[sym] += qchg[cdates[ptrs[sym]]]
+        ptrs[sym] += 1
+      if running_qty[sym] > 1e-6:
+        ex_px = _interp_excess_px(d, anchors, adates)
+        if abs(ex_px) > 1e-6:
+          excess += running_qty[sym] * ex_px
+
+    # Only adjust raw /balanceHistory points (never /positions/all snapshots with cash set,
+    # and never double-adjust a point already tagged parAdjusted=True).
+    if (
+        excess > 1.0
+        and pt.get("source") == "snaptrade_api"
+        and pt.get("cash") is None
+        and not pt.get("parAdjusted")
+        and float(pt.get("balance") or 0.0) > excess * 0.8
+    ):
+      pt["balance"] = round(float(pt["balance"]) - excess, 2)
+      pt["parAdjusted"] = True
+      adjusted += 1
+
+  return adjusted
+
+
+_SPLIT_STOP_WORDS = {
+    "SPLIT", "REVERSE", "FORWARD", "SHARES", "TRUST", "FUND", "CORP", "INC",
+    "DAILY", "ETF", "EFF", "LONG", "SHORT", "ULTRA", "PROSHARES",
+}
+
+
+def _build_global_price_map(
+    transactions: list[dict[str, Any]],
+    positions: list[dict[str, Any]],
+) -> dict[str, list[tuple[str, float]]]:
+  """Build sorted observed (date, price) series per symbol from all vault txs & positions."""
+  obs: dict[str, dict[str, float]] = {}
+  for t in transactions:
+    if t.get("isSweep") or t.get("category") not in ("trade_buy", "trade_sell", "trade_short", "trade_cover"):
+      continue
+    sym = str(t.get("symbol") or "").strip().upper()
+    if not sym:
+      continue
+    qty = abs(float(t.get("quantity") or 0.0))
+    px = float(t.get("price") or 0.0)
+    amt = abs(float(t.get("amount") or 0.0))
+    if qty > 1e-8 and px > 0.0 and amt > 0.0 and _is_par_quoted_fixed_income(qty, px, amt):
+      px = px / 100.0
+    if px <= 0.0 and qty > 1e-8 and amt > 0.0:
+      px = amt / qty
+    d = str(t.get("date") or "")
+    if d and px > 0.0:
+      obs.setdefault(sym, {})[d] = px
+
+  for p in positions:
+    sym = str(p.get("symbol") or "").strip().upper()
+    px = float(p.get("lastPrice") or 0.0)
+    d = str(p.get("asOf") or "")
+    if sym and d and px > 0.0:
+      obs.setdefault(sym, {})[d] = px
+
+  return {sym: sorted(dmap.items()) for sym, dmap in obs.items()}
+
+
+def _interp_split_adjusted_price(
+    sym: str,
+    d_iso: str,
+    price_map: dict[str, list[tuple[str, float]]],
+    split_ratios: dict[str, list[tuple[str, float]]],
+) -> float | None:
+  """Interpolate a symbol's price on d_iso, normalizing observations across stock split boundaries."""
+  arr = price_map.get(sym)
+  if not arr:
+    return None
+  splits = split_ratios.get(sym, [])
+
+  def _adj(px: float, d_obs: str) -> float:
+    val = px
+    for s_date, ratio in splits:
+      if ratio <= 0.0:
+        continue
+      if d_obs >= s_date and d_iso < s_date:
+        val *= ratio
+      elif d_obs < s_date and d_iso >= s_date:
+        val /= ratio
+    return val
+
+  if d_iso <= arr[0][0]:
+    return _adj(arr[0][1], arr[0][0])
+  if d_iso >= arr[-1][0]:
+    return _adj(arr[-1][1], arr[-1][0])
+
+  lo, hi = 0, len(arr) - 1
+  while lo <= hi:
+    mid = (lo + hi) // 2
+    if arr[mid][0] == d_iso:
+      return _adj(arr[mid][1], arr[mid][0])
+    if arr[mid][0] < d_iso:
+      lo = mid + 1
+    else:
+      hi = mid - 1
+  d0, p0 = arr[hi]
+  d1, p1 = arr[lo]
+  ap0 = _adj(p0, d0)
+  ap1 = _adj(p1, d1)
+  span = (dt.date.fromisoformat(d1) - dt.date.fromisoformat(d0)).days
+  if span <= 0:
+    return ap1
+  frac = (dt.date.fromisoformat(d_iso) - dt.date.fromisoformat(d0)).days / span
+  return ap0 + (ap1 - ap0) * frac
+
+
+def _is_non_security_cash_sym(sym: str) -> bool:
+  s = (sym or "").strip().upper()
+  return (
+      not s
+      or s in ("CASH", "SPAXX", "FDRXX", "FCASH", "FDLXX", "FZFXX", "SWVXX", "SCHFDX0")
+      or s.startswith("FDIC")
+  )
+
+
+def _repair_split_corrupted_balance_history(
+    acct_obj: dict[str, Any] | None,
+    acct_bh_points: list[dict[str, Any]],
+    acct_txs: list[dict[str, Any]],
+    acct_positions: list[dict[str, Any]],
+    global_price_map: dict[str, list[tuple[str, float]]],
+) -> int:
+  """Repair SnapTrade /balanceHistory corrupted by reverse/forward split CUSIP changes.
+
+  When a brokerage records a reverse split as two corporate actions on different
+  identifiers (e.g. +10,000 XYZ and -100,000 old CUSIP 53656TEST), SnapTrade's
+  backwards /balanceHistory walk misses the old-CUSIP removal and carries a huge
+  phantom short position (-100,000 XYZ) on every date prior to the split,
+  turning positive accounts deeply negative (e.g. -$1M+).
+
+  We detect paired CUSIP split events, verify that an unlinked phantom short
+  actually occurs, and reconstruct daily balances strictly prior to the split
+  date via a split-aware backwards walk from current cash & positions.
+  """
+  if not acct_obj or not acct_bh_points or not acct_txs:
+    return 0
+
+  tx_by_date: dict[str, list[dict[str, Any]]] = {}
+  for t in acct_txs:
+    d = str(t.get("date") or "")
+    if d:
+      tx_by_date.setdefault(d, []).append(t)
+
+  def _desc_tokens(t: dict[str, Any]) -> set[str]:
+    txt = f"{t.get('action') or ''} {t.get('description') or ''}".upper()
+    return {w for w in re.findall(r"[A-Z0-9]{4,}", txt) if w not in _SPLIT_STOP_WORDS}
+
+  split_cusip_to_sym: dict[tuple[str, str], str] = {}
+  split_ratios: dict[str, list[tuple[str, float]]] = {}
+  affected_syms: set[str] = set()
+  max_split_date = ""
+
+  for d, dtxs in tx_by_date.items():
+    pos_ca = [
+        t for t in dtxs
+        if t.get("category") == "corporate_action" and float(t.get("quantity") or 0.0) > 1e-6
+    ]
+    neg_ca = [
+        t for t in dtxs
+        if t.get("category") == "corporate_action" and float(t.get("quantity") or 0.0) < -1e-6
+    ]
+    if not pos_ca or not neg_ca:
+      continue
+    for pt in pos_ca:
+      psym = str(pt.get("symbol") or "").strip().upper()
+      if _is_non_security_cash_sym(psym):
+        continue
+      ptoks = _desc_tokens(pt)
+      best_nt = None
+      for nt in neg_ca:
+        nsym = str(nt.get("symbol") or "").strip().upper()
+        if not nsym or nsym == psym:
+          continue
+        if len(pos_ca) == 1 and len(neg_ca) == 1:
+          best_nt = nt
+          break
+        if ptoks & _desc_tokens(nt):
+          best_nt = nt
+          break
+      if best_nt is not None:
+        nsym = str(best_nt.get("symbol") or "").strip().upper()
+        ratio = abs(float(pt.get("quantity") or 0.0)) / abs(float(best_nt.get("quantity") or 1.0))
+        split_cusip_to_sym[(d, nsym)] = psym
+        split_ratios.setdefault(psym, []).append((d, ratio))
+        affected_syms.add(psym)
+        if d > max_split_date:
+          max_split_date = d
+
+  if not split_cusip_to_sym or not max_split_date:
+    return 0
+
+  # Verify that without the CUSIP link, at least one affected symbol actually goes phantom-short (< -1 share)
+  cur_shares_init: dict[str, float] = {}
+  for p in acct_positions:
+    sym = str(p.get("symbol") or "").strip().upper()
+    if _is_non_security_cash_sym(sym) or p.get("isCoreCash"):
+      continue
+    cur_shares_init[sym] = cur_shares_init.get(sym, 0.0) + float(p.get("quantity") or 0.0)
+
+  unlinked_shares = dict(cur_shares_init)
+  has_phantom_short = False
+  for d in sorted(tx_by_date.keys(), reverse=True):
+    for t in tx_by_date[d]:
+      if t.get("isSweep"):
+        continue
+      sym = str(t.get("symbol") or "").strip().upper()
+      if sym not in affected_syms:
+        continue
+      cat = t.get("category")
+      q = float(t.get("quantity") or 0.0)
+      if cat in ("trade_buy", "reinvestment", "trade_cover"):
+        unlinked_shares[sym] = unlinked_shares.get(sym, 0.0) - abs(q)
+      elif cat in ("trade_sell", "trade_short"):
+        unlinked_shares[sym] = unlinked_shares.get(sym, 0.0) + abs(q)
+      elif cat == "corporate_action":
+        unlinked_shares[sym] = unlinked_shares.get(sym, 0.0) - q
+    for sym in affected_syms:
+      if unlinked_shares.get(sym, 0.0) < -1.0:
+        has_phantom_short = True
+        break
+    if has_phantom_short:
+      break
+
+  if not has_phantom_short:
+    return 0
+
+  # Check if any pre-split SnapTrade point still needs repair (fast idempotency exit)
+  bh_by_date: dict[str, dict[str, Any]] = {}
+  needs_work = False
+  for pt in acct_bh_points:
+    d = str(pt.get("date") or "")
+    if not d:
+      continue
+    bh_by_date[d] = pt
+    if (
+        d < max_split_date
+        and pt.get("source") == "snaptrade_api"
+        and pt.get("cash") is None
+        and not pt.get("splitAdjusted")
+    ):
+      needs_work = True
+  if not needs_work:
+    return 0
+
+  # Reconstruct daily balance backwards from today's exact cash & positions with split CUSIPs paired
+  cur_cash = float(acct_obj.get("cashValue") or 0.0)
+  cur_shares = dict(cur_shares_init)
+  all_dates = sorted(set(bh_by_date.keys()) | set(tx_by_date.keys()), reverse=True)
+
+  adjusted = 0
+  for d in all_dates:
+    pt = bh_by_date.get(d)
+    if (
+        pt is not None
+        and d < max_split_date
+        and pt.get("source") == "snaptrade_api"
+        and pt.get("cash") is None
+        and not pt.get("splitAdjusted")
+    ):
+      pos_val = 0.0
+      for sym, q in cur_shares.items():
+        if abs(q) < 1e-6:
+          continue
+        px = _interp_split_adjusted_price(sym, d, global_price_map, split_ratios)
+        if px is not None:
+          pos_val += q * px
+      new_bal = round(cur_cash + pos_val, 2)
+      pt["balance"] = new_bal
+      pt["splitAdjusted"] = True
+      adjusted += 1
+
+    # Undo date d transactions to step backwards to end of day d-1
+    for t in tx_by_date.get(d, []):
+      if t.get("isSweep"):
+        continue
+      cat = t.get("category")
+      cur_cash -= float(t.get("amount") or 0.0)
+      sym = str(t.get("symbol") or "").strip().upper()
+      if _is_non_security_cash_sym(sym):
+        continue
+      q = float(t.get("quantity") or 0.0)
+      if cat in ("trade_buy", "reinvestment", "trade_cover"):
+        cur_shares[sym] = cur_shares.get(sym, 0.0) - abs(q)
+      elif cat in ("trade_sell", "trade_short"):
+        cur_shares[sym] = cur_shares.get(sym, 0.0) + abs(q)
+      elif cat == "corporate_action":
+        mapped = split_cusip_to_sym.get((d, sym), sym)
+        cur_shares[mapped] = cur_shares.get(mapped, 0.0) - q
+
+  return adjusted
+
+
+def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
+  """Idempotently repair SnapTrade vaults affected by par-quoted CDs, split CUSIPs & FDIC sweeps."""
+  if not isinstance(vault, dict):
+    return {"balancePointsFixed": 0, "parTxPricesFixed": 0, "fdicSweepsFixed": 0, "institutionsFixed": 0}
+
+  txs = vault.get("transactions") or []
+  bh = vault.get("balanceHistory") or []
+  positions = vault.get("positions") or []
+  accts = vault.get("accounts") or {}
+
+  txs_by_aid: dict[str, list[dict[str, Any]]] = {}
+  for t in txs:
+    aid = t.get("accountId")
+    if aid:
+      txs_by_aid.setdefault(aid, []).append(t)
+
+  bh_by_aid: dict[str, list[dict[str, Any]]] = {}
+  for pt in bh:
+    aid = pt.get("accountId")
+    if aid:
+      bh_by_aid.setdefault(aid, []).append(pt)
+
+  pos_by_aid: dict[str, list[dict[str, Any]]] = {}
+  for p in positions:
+    aid = p.get("accountId")
+    if aid:
+      pos_by_aid.setdefault(aid, []).append(p)
+
+  # 1. De-inflate 100x par-quoted CD/bond spikes in /balanceHistory BEFORE normalizing tx prices
+  bh_fixed = 0
+  for aid, pts in bh_by_aid.items():
+    bh_fixed += _sanitize_account_balance_history(pts, txs_by_aid.get(aid, []), pos_by_aid.get(aid, []))
+
+  # 2. Normalize par-quoted CD/bond tx prices (100.00 -> 1.00) & tag FDIC* sweeps as isSweep=True
+  par_tx_fixed = 0
+  fdic_sweeps_fixed = 0
+  for t in txs:
+    qty = float(t.get("quantity") or 0.0)
+    px = float(t.get("price") or 0.0)
+    amt = float(t.get("amount") or 0.0)
+    if _is_par_quoted_fixed_income(qty, px, amt):
+      t["price"] = round(px / 100.0, 6)
+      t["parQuoted"] = True
+      par_tx_fixed += 1
+
+    if t.get("accountTypeFlag") == "SnapTrade" and not t.get("isSweep"):
+      if t.get("category") in ("trade_buy", "trade_sell") and _is_core_sweep_symbol_or_desc(
+          str(t.get("symbol") or ""), str(t.get("action") or "") + " " + str(t.get("description") or "")
+      ):
+        t["category"] = "sweep_buy" if t["category"] == "trade_buy" else "sweep_sell"
+        t["isSweep"] = True
+        fdic_sweeps_fixed += 1
+
+  # 2b. Repair /balanceHistory corrupted by reverse/forward split CUSIP mismatches (phantom shorts)
+  global_px_map = _build_global_price_map(txs, positions)
+  for aid, pts in bh_by_aid.items():
+    bh_fixed += _repair_split_corrupted_balance_history(
+        accts.get(aid),
+        pts,
+        txs_by_aid.get(aid, []),
+        pos_by_aid.get(aid, []),
+        global_px_map,
+    )
+
+  # 3. Normalize institution aliases across existing accounts (e.g. "Schwab" -> "Charles Schwab")
+  inst_fixed = 0
+  for a in (vault.get("accounts") or {}).values():
+    raw_inst = str(a.get("institution") or "").strip()
+    if raw_inst:
+      norm_inst = normalize_institution_name(raw_inst, raw_inst)
+      if norm_inst != raw_inst:
+        a["institution"] = norm_inst
+        inst_fixed += 1
+
+  return {
+      "balancePointsFixed": bh_fixed,
+      "parTxPricesFixed": par_tx_fixed,
+      "fdicSweepsFixed": fdic_sweeps_fixed,
+      "institutionsFixed": inst_fixed,
+  }
+
+
+def fetch_and_normalize_snaptrade(
+    client: SnapTradeClient,
+    user_id: str = "",
+    user_secret: str = "",
+    *,
+    only_fidelity: bool = False,
+    on_progress: Callable[[str, int, int], None] | None = None,
+) -> dict[str, Any]:
+  """Pull all SnapTrade accounts, balances/v2, positions/all, transactions, orders/all & balanceHistory."""
+  snap_date = _today_iso()
+
+  def _prog(msg: str, done: int, total: int) -> None:
+    if on_progress:
+      try:
+        on_progress(msg, done, total)
+      except Exception:
+        pass
+
+  _prog("Loading connected authorizations & accounts...", 0, 0)
+
+  # Map connection_id -> institution name via GET /authorizations (best-effort)
+  conn_inst_map: dict[str, str] = {}
+  for auth in client.list_authorizations(user_id, user_secret):
+    cid = str(auth.get("id") or "")
+    brk = auth.get("brokerage") or {}
+    bname = str(brk.get("display_name") or brk.get("name") or auth.get("name") or "").strip()
+    if cid and bname:
+      conn_inst_map[cid] = normalize_institution_name(bname, bname)
+
+  raw_accounts = client.list_accounts(user_id, user_secret)
+  open_accounts = [
+      a for a in raw_accounts
+      if str(a.get("id") or "").strip() and str(a.get("status") or "").lower() != "closed"
+  ]
+  total_accts = len(open_accounts)
+  _prog(f"Found {total_accts} account(s). Pulling balances, positions & history...", 0, total_accts)
+
+  accounts: dict[str, dict[str, Any]] = {}
+  positions: list[dict[str, Any]] = []
+  transactions: list[dict[str, Any]] = []
+  balance_history: list[dict[str, Any]] = []
+  orders: list[dict[str, Any]] = []
+  warnings: list[str] = []
+
+  for acct_idx, raw_acct in enumerate(open_accounts, start=1):
+    st_acct_id = str(raw_acct.get("id") or "").strip()
+
+    conn_id = str(raw_acct.get("connection_id") or "")
+    inst_name = normalize_institution_name(
+        str(raw_acct.get("institution_name") or conn_inst_map.get(conn_id) or ""),
+        "Connected Account",
+    )
+    if only_fidelity and "fidelity" not in inst_name.lower():
+      continue
+
+    acct_kind = str(raw_acct.get("kind") or "investment").lower()
+    raw_num = str(
+        raw_acct.get("institution_account_id")
+        or raw_acct.get("number")
+        or raw_acct.get("masked_account_number")
+        or st_acct_id
+    ).strip()
+    masked_num = str(raw_acct.get("masked_account_number") or _mask_acct_num(raw_num)).strip()
+    clean_num = re.sub(r"[^A-Za-z0-9_-]", "", raw_num.upper())
+    acct_id = clean_num if (clean_num and not raw_num.startswith("*") and len(clean_num) >= 5) else f"ST_{st_acct_id[:12]}"
+    acct_name = str(raw_acct.get("display_name") or raw_acct.get("name") or f"{inst_name} {masked_num}").strip()
+    _prog(f"Syncing {acct_idx}/{total_accts}: {acct_name} (balances & positions)...", acct_idx - 1, total_accts)
+    raw_type = str(raw_acct.get("raw_type") or (raw_acct.get("meta") or {}).get("type") or acct_kind).strip()
+    acct_type, tax_bucket = classify_account_type(f"{acct_name} {raw_type}")
+    if acct_kind == "credit" and tax_bucket != "liability":
+      acct_type, tax_bucket = ("Credit Card", "liability")
+    elif acct_kind == "mortgage" and tax_bucket != "liability":
+      acct_type, tax_bucket = ("Mortgage", "liability")
+    elif acct_kind == "loan" and tax_bucket != "liability":
+      acct_type, tax_bucket = ("Loan", "liability")
+    elif acct_kind == "deposit" and tax_bucket in ("taxable", "other"):
+      acct_type, tax_bucket = ("Cash & Banking", "cash")
+
+    # Account-level net_value from /accounts/all
+    reported_total: float | None = None
+    nv_obj = raw_acct.get("net_value")
+    if isinstance(nv_obj, dict) and nv_obj.get("amount") is not None:
+      reported_total = _safe_float(nv_obj.get("amount"), None)
+    elif isinstance(raw_acct.get("balance"), dict) and isinstance(raw_acct["balance"].get("total"), dict):
+      reported_total = _safe_float(raw_acct["balance"]["total"].get("amount"), None)
+
+    # 1. Balances v2
+    cash_total = 0.0
+    try:
+      bal_v2 = client.get_account_balances(st_acct_id, user_id, user_secret)
+      bv_nv = bal_v2.get("net_value")
+      if isinstance(bv_nv, dict) and bv_nv.get("amount") is not None:
+        reported_total = _safe_float(bv_nv.get("amount"), reported_total)
+      cash_entries = bal_v2.get("cash")
+      if isinstance(cash_entries, list):
+        for ce in cash_entries:
+          if isinstance(ce, dict):
+            cash_total += _safe_float(ce.get("amount") if "amount" in ce else ce.get("cash"), 0.0) or 0.0
+      elif cash_entries is not None:
+        cash_total += _safe_float(cash_entries, 0.0) or 0.0
+    except SnapTradeApiError as exc:
+      warnings.append(f"Balances ({acct_name}): {exc}")
+
+    # 2. Positions/all (for investment / stock_plan accounts)
+    raw_positions: list[dict[str, Any]] = []
+    if acct_kind in ("investment", "stock_plan", "annuity", ""):
+      try:
+        raw_positions = client.get_account_positions(st_acct_id, user_id, user_secret)
+      except SnapTradeApiError as exc:
+        if exc.status not in (400, 404):
+          warnings.append(f"Positions ({acct_name}): {exc}")
+
+    acct_positions: list[dict[str, Any]] = []
+    pos_value_sum = 0.0
+    pos_cash_sum = 0.0
+    pos_cash_equiv_sum = 0.0
+    pos_cost_sum = 0.0
+    pos_gain_sum = 0.0
+
+    for rp in raw_positions:
+      sym, desc, inst_kind = _extract_instrument(rp.get("instrument") or rp.get("symbol"))
+      if not sym:
+        continue
+      units = (_safe_float(rp.get("units"), 0.0) or 0.0) + (_safe_float(rp.get("fractional_units"), 0.0) or 0.0)
+      price = _safe_float(rp.get("price"), 0.0) or 0.0
+      # Per SnapTrade v2 JSDoc: cost_basis is the per-share average purchase price!
+      avg_cost = _safe_float(rp.get("cost_basis"), None)
+      if avg_cost is None:
+        avg_cost = _safe_float(rp.get("average_purchase_price"), None)
+      open_pnl = _safe_float(rp.get("open_pnl"), None)
+
+      is_option = inst_kind == "option" or bool(OPTION_SYMBOL_RE.match(sym))
+      mult = 100.0 if is_option else 1.0
+      cur_val = round(units * price * mult, 2)
+      is_cash_equiv = bool(rp.get("cash_equivalent"))
+      is_core = is_cash_equiv or inst_kind == "cash" or (sym in MONEY_MARKET_SYMBOLS)
+
+      if is_core:
+        cost_basis = cur_val
+        tot_gl = 0.0
+        tot_pct = 0.0
+        avg_cost = 1.0 if price == 0 else price
+      else:
+        if avg_cost is not None and abs(units) > 1e-8:
+          cost_basis = round(avg_cost * units * mult, 2)
+        elif open_pnl is not None:
+          cost_basis = round(cur_val - open_pnl, 2)
+          avg_cost = round(cost_basis / (units * mult), 4) if abs(units) > 1e-8 else 0.0
+        else:
+          cost_basis = cur_val
+          avg_cost = price
+        tot_gl = round(open_pnl if open_pnl is not None else (cur_val - cost_basis), 2)
+        tot_pct = round((tot_gl / abs(cost_basis)) * 100.0, 2) if abs(cost_basis) > 1e-6 else 0.0
+
+      if is_core:
+        asset_class = "Cash & Core"
+      elif is_option:
+        asset_class = "Options"
+      elif inst_kind == "crypto":
+        asset_class = "Crypto & Digital"
+      elif inst_kind == "bond":
+        asset_class = "Fixed Income"
+      else:
+        asset_class = classify_asset_class(sym, desc, inst_kind)
+
+      pos_value_sum += cur_val
+      if is_core or asset_class == "Cash & Core":
+        pos_cash_sum += cur_val
+      if is_cash_equiv or sym in MONEY_MARKET_SYMBOLS:
+        pos_cash_equiv_sum += cur_val
+      pos_cost_sum += cost_basis
+      pos_gain_sum += tot_gl
+
+      acct_positions.append({
+          "accountId": acct_id,
+          "accountName": acct_name,
+          "symbol": sym,
+          "description": desc or sym,
+          "quantity": round(units, 6),
+          "lastPrice": round(price, 4),
+          "lastPriceChange": 0.0,
+          "currentValue": cur_val,
+          "dayGain": 0.0,
+          "dayGainPct": 0.0,
+          "totalGain": tot_gl,
+          "totalGainPct": tot_pct,
+          "percentOfAccount": None,
+          "costBasis": cost_basis,
+          "avgCost": round(avg_cost or 0.0, 4),
+          "holdingType": inst_kind or "Cash",
+          "assetClass": asset_class,
+          "isCoreCash": is_core,
+          "asOf": snap_date,
+      })
+
+    # Per SnapTrade v2 JSDoc: cash_equivalent=true positions (e.g. SPAXX) are ALREADY counted in balances.cash!
+    extra_cash = round(cash_total - pos_cash_equiv_sum, 2)
+    if extra_cash > 0.50:
+      acct_positions.append({
+          "accountId": acct_id,
+          "accountName": acct_name,
+          "symbol": "CASH",
+          "description": f"{inst_name} Cash Balance",
+          "quantity": extra_cash,
+          "lastPrice": 1.0,
+          "lastPriceChange": 0.0,
+          "currentValue": extra_cash,
+          "dayGain": 0.0,
+          "dayGainPct": 0.0,
+          "totalGain": 0.0,
+          "totalGainPct": 0.0,
+          "percentOfAccount": None,
+          "costBasis": extra_cash,
+          "avgCost": 1.0,
+          "holdingType": "cash",
+          "assetClass": "Cash & Core",
+          "isCoreCash": True,
+          "asOf": snap_date,
+      })
+      pos_value_sum += extra_cash
+      pos_cash_sum += extra_cash
+      pos_cost_sum += extra_cash
+    elif acct_kind == "deposit" and not acct_positions and reported_total and reported_total > 0:
+      # Deposit account with only net_value reported
+      acct_positions.append({
+          "accountId": acct_id,
+          "accountName": acct_name,
+          "symbol": "CASH",
+          "description": f"{inst_name} Deposit Balance",
+          "quantity": round(reported_total, 2),
+          "lastPrice": 1.0,
+          "lastPriceChange": 0.0,
+          "currentValue": round(reported_total, 2),
+          "dayGain": 0.0,
+          "dayGainPct": 0.0,
+          "totalGain": 0.0,
+          "totalGainPct": 0.0,
+          "percentOfAccount": 100.0,
+          "costBasis": round(reported_total, 2),
+          "avgCost": 1.0,
+          "holdingType": "cash",
+          "assetClass": "Cash & Core",
+          "isCoreCash": True,
+          "asOf": snap_date,
+      })
+      pos_value_sum = round(reported_total, 2)
+      pos_cash_sum = pos_value_sum
+      pos_cost_sum = pos_value_sum
+
+    final_val = round(reported_total if (reported_total is not None and abs(reported_total) > 0.01 and pos_value_sum == 0) else pos_value_sum, 2)
+    for p in acct_positions:
+      p["percentOfAccount"] = round((p["currentValue"] / final_val) * 100.0, 2) if final_val else 0.0
+    positions.extend(acct_positions)
+
+    accounts[acct_id] = {
+        "id": acct_id,
+        "snapTradeId": st_acct_id,
+        "number": raw_num,
+        "maskedNumber": masked_num,
+        "name": acct_name,
+        "type": acct_type,
+        "taxBucket": tax_bucket,
+        "institution": inst_name,
+        "currentValue": final_val,
+        "cashValue": round(pos_cash_sum, 2),
+        "investedValue": round(max(0.0, final_val - pos_cash_sum), 2),
+        "costBasis": round(pos_cost_sum, 2),
+        "dayGain": 0.0,
+        "totalGain": round(pos_gain_sum, 2),
+        "asOf": snap_date,
+    }
+    balance_history.append({
+        "date": snap_date,
+        "accountId": acct_id,
+        "balance": final_val,
+        "cash": round(pos_cash_sum, 2),
+        "invested": round(max(0.0, final_val - pos_cash_sum), 2),
+        "source": "snaptrade_api",
+    })
+
+    # 3. Historical account value curve (best-effort; sanitized below once transactions are fetched)
+    acct_bh_points: list[dict[str, Any]] = []
+    raw_bh_max_date = snap_date
+    for item in client.get_account_balance_history(st_acct_id, user_id, user_secret):
+      h_dt = _extract_iso_date(item.get("date"))
+      h_val = _safe_float(item.get("total_value"), None)
+      if h_dt and h_dt > raw_bh_max_date:
+        raw_bh_max_date = h_dt
+      if h_dt and h_val is not None and h_dt != snap_date:
+        acct_bh_points.append({
+            "date": h_dt,
+            "accountId": acct_id,
+            "balance": round(h_val, 2),
+            "source": "snaptrade_api",
+        })
+
+    # 4. Orders/all (best-effort)
+    if acct_kind in ("investment", "stock_plan", ""):
+      try:
+        for ro in client.get_account_orders(st_acct_id, user_id, user_secret):
+          legs = ro.get("legs") or []
+          first_leg = legs[0] if (isinstance(legs, list) and legs and isinstance(legs[0], dict)) else {}
+          sym, sym_desc, _ = _extract_instrument(
+              first_leg.get("instrument") or ro.get("universal_symbol") or ro.get("symbol")
+          )
+          ot = ro.get("order_type")
+          order_type_str = str(ot.get("kind") or ot.get("type") or "") if isinstance(ot, dict) else str(ot or "")
+          orders.append({
+              "id": str(ro.get("brokerage_order_id") or ro.get("id") or ""),
+              "accountId": acct_id,
+              "accountName": acct_name,
+              "symbol": sym,
+              "description": sym_desc,
+              "action": str(first_leg.get("action") or ro.get("action") or "").upper(),
+              "status": str(ro.get("status") or "").upper(),
+              "orderType": order_type_str,
+              "totalQuantity": _safe_float(ro.get("total_quantity") or first_leg.get("total_quantity"), 0.0) or 0.0,
+              "filledQuantity": _safe_float(ro.get("filled_quantity") or first_leg.get("filled_quantity"), 0.0) or 0.0,
+              "executionPrice": _safe_float(ro.get("execution_price") or first_leg.get("execution_price"), 0.0) or 0.0,
+              "limitPrice": _safe_float(ot.get("limit_price") if isinstance(ot, dict) else ro.get("limit_price"), None),
+              "timePlaced": str(ro.get("time_placed") or ""),
+              "timeUpdated": str(ro.get("time_updated") or ro.get("time_executed") or ""),
+          })
+      except SnapTradeApiError:
+        pass
+
+    # 5. Transactions (paginated active v2 endpoint)
+    _prog(f"Syncing {acct_idx}/{total_accts}: {acct_name} (transactions & history)...", acct_idx - 1, total_accts)
+    try:
+      raw_txs = client.get_account_transactions(st_acct_id, user_id, user_secret)
+    except SnapTradeApiError as exc:
+      raw_txs = []
+      if exc.status not in (400, 404):
+        warnings.append(f"Transactions ({acct_name}): {exc}")
+
+    acct_transactions: list[dict[str, Any]] = []
+    for act in raw_txs:
+      trade_dt = _extract_iso_date(act.get("date") or act.get("trade_date") or act.get("settlement_date"))
+      if not trade_dt:
+        continue
+      settle_dt = _extract_iso_date(act.get("settlement_date")) or trade_dt
+      sym, sym_desc, inst_kind = _extract_instrument(act.get("instrument") or act.get("symbol"))
+      raw_t = str(act.get("type") or "OTHER").upper()
+      units = _safe_float(act.get("units"), 0.0) or 0.0
+      raw_price = _safe_float(act.get("price"), 0.0) or 0.0
+      amount = _safe_float(act.get("amount"), 0.0) or 0.0
+      fee = abs(_safe_float(act.get("fee"), 0.0) or 0.0)
+      desc = str(act.get("description") or sym_desc or raw_t).strip()
+      category, is_sweep = _map_snaptrade_activity_type(raw_t, sym, amount, desc)
+      is_option = inst_kind == "option" or bool(sym and OPTION_SYMBOL_RE.match(sym))
+      par_quoted = _is_par_quoted_fixed_income(units, raw_price, amount)
+      norm_price = round(raw_price / 100.0, 6) if par_quoted else round(raw_price, 4)
+
+      raw_aid = str(act.get("transaction_id") or act.get("id") or "").strip()
+      if raw_aid:
+        tx_id = "st_" + hashlib.sha1(raw_aid.encode("utf-8")).hexdigest()[:14]
+      else:
+        sig = f"{trade_dt}|{acct_id}|{raw_t}|{sym}|{units:.6f}|{raw_price:.4f}|{amount:.2f}"
+        tx_id = "st_" + hashlib.sha1(sig.encode("utf-8")).hexdigest()[:14]
+
+      tx_obj: dict[str, Any] = {
+          "id": tx_id,
+          "date": trade_dt,
+          "settlementDate": settle_dt,
+          "accountId": acct_id,
+          "accountName": acct_name,
+          "action": f"{raw_t}: {desc}" if desc and desc.upper() != raw_t else raw_t,
+          "category": category,
+          "isSweep": is_sweep,
+          "isOption": is_option,
+          "symbol": sym,
+          "description": desc,
+          "quantity": round(units, 6),
+          "price": norm_price,
+          "commission": 0.0,
+          "fees": round(fee, 2),
+          "accruedInterest": 0.0,
+          "amount": round(amount, 2),
+          "cashBalance": None,
+          "accountTypeFlag": "SnapTrade",
+      }
+      if par_quoted:
+        tx_obj["parQuoted"] = True
+        tx_obj["_rawPrice"] = raw_price
+      acct_transactions.append(tx_obj)
+
+    # Sanitize SnapTrade /balanceHistory against 100x par-quoted CD/bond price artifacts!
+    _sanitize_account_balance_history(
+        acct_bh_points,
+        acct_transactions,
+        acct_positions,
+        final_anchor_date=raw_bh_max_date,
+    )
+    for tx_obj in acct_transactions:
+      tx_obj.pop("_rawPrice", None)
+    balance_history.extend(acct_bh_points)
+    transactions.extend(acct_transactions)
+
+    _prog(f"Finished {acct_idx}/{total_accts}: {acct_name}", acct_idx, total_accts)
+
+  transactions.sort(key=lambda t: (t["date"], t["id"]))
+
+  # Repair any account whose /balanceHistory was corrupted by a reverse/forward split CUSIP change
+  global_px_map = _build_global_price_map(transactions, positions)
+  bh_by_aid: dict[str, list[dict[str, Any]]] = {}
+  for pt in balance_history:
+    bh_by_aid.setdefault(pt["accountId"], []).append(pt)
+  txs_by_aid: dict[str, list[dict[str, Any]]] = {}
+  for tx in transactions:
+    txs_by_aid.setdefault(tx["accountId"], []).append(tx)
+  pos_by_aid: dict[str, list[dict[str, Any]]] = {}
+  for pos in positions:
+    pos_by_aid.setdefault(pos["accountId"], []).append(pos)
+  for aid, acct_obj in accounts.items():
+    _repair_split_corrupted_balance_history(
+        acct_obj,
+        bh_by_aid.get(aid, []),
+        txs_by_aid.get(aid, []),
+        pos_by_aid.get(aid, []),
+        global_px_map,
+    )
+
+  return {
+      "kind": "snaptrade_api",
+      "filename": f"SnapTrade Sync ({snap_date})",
+      "sha256": hashlib.sha256(f"snaptrade|{snap_date}|{len(accounts)}|{len(positions)}|{len(transactions)}".encode()).hexdigest(),
+      "sizeBytes": 0,
+      "asOf": snap_date,
+      "accounts": accounts,
+      "positions": positions,
+      "transactions": transactions,
+      "balanceHistory": balance_history,
+      "orders": orders,
+      "warnings": warnings,
+  }
+
+
+class SnapTradeManager:
+  """Manages local 0600 SnapTrade credentials (Personal or Commercial), OAuth links & background sync.
+
+  Lock discipline: self._lock is an RLock and is NEVER held during network I/O,
+  guaranteeing status/vault endpoints always stay instant while syncs run in
+  a background daemon thread.
+  """
+
+  def __init__(
+      self,
+      config_path: Path,
+      on_synced: Callable[[dict[str, Any]], tuple[dict[str, Any], int]],
+      *,
+      base_url: str = DEFAULT_SNAPTRADE_BASE_URL,
+  ) -> None:
+    self.config_path = config_path.resolve()
+    self._on_synced = on_synced
+    self._base_url = base_url
+    self._lock = threading.RLock()
+    self._cfg: dict[str, Any] = self._default_cfg()
+    self._syncing = False
+    self._sync_progress: dict[str, Any] | None = None
+    self._sync_thread: threading.Thread | None = None
+    self._stop = threading.Event()
+    self._thread: threading.Thread | None = None
+    self._load_locked()
+
+  @staticmethod
+  def _default_cfg() -> dict[str, Any]:
+    return {
+        "authMode": "personal",  # "personal" (default) | "commercial"
+        "clientId": os.environ.get("SNAPTRADE_CLIENT_ID", "").strip(),
+        "consumerKey": os.environ.get("SNAPTRADE_CONSUMER_KEY", "").strip(),
+        "userId": "",
+        "userSecret": "",
+        "verified": False,
+        "brokerSlug": "",
+        "onlyFidelity": False,
+        "autoSyncMinutes": 0,
+        "lastSyncAt": None,
+        "lastSyncSummary": None,
+        "lastSyncError": None,
+        "connectedAccountsCount": 0,
+        "connectedInstitutions": [],
+    }
+
+  def _load_locked(self) -> None:
+    base = self._default_cfg()
+    if self.config_path.is_file():
+      try:
+        raw = json.loads(self.config_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+          base.update(raw)
+      except Exception:
+        pass
+    self._cfg = base
+
+  def _save_locked(self) -> None:
+    write_json_atomic(self.config_path, self._cfg, mode=0o600, fsync=True)
+
+  def _build_client(self, cid: str, ckey: str, auth_mode: str) -> SnapTradeClient:
+    return SnapTradeClient(cid, ckey, auth_mode=auth_mode, base_url=self._base_url, timeout=15.0)
+
+  def _is_ready_locked(self) -> bool:
+    has_keys = bool(self._cfg.get("clientId") and self._cfg.get("consumerKey"))
+    if not has_keys:
+      return False
+    if self._cfg.get("authMode") == "commercial":
+      return bool(self._cfg.get("userId") and self._cfg.get("userSecret"))
+    return bool(self._cfg.get("verified"))
+
+  def _public_status_locked(self) -> dict[str, Any]:
+    has_keys = bool(self._cfg.get("clientId") and self._cfg.get("consumerKey"))
+    ready = self._is_ready_locked()
+    mode = self._cfg.get("authMode", "personal")
+    return {
+        "authMode": mode,
+        "configured": has_keys,
+        "registered": ready,
+        "syncing": bool(self._syncing),
+        "syncProgress": dict(self._sync_progress) if self._sync_progress else None,
+        "clientId": self._cfg.get("clientId", ""),
+        "userId": "Personal Key (auto)" if mode == "personal" and ready else self._cfg.get("userId", ""),
+        "brokerSlug": self._cfg.get("brokerSlug", ""),
+        "onlyFidelity": bool(self._cfg.get("onlyFidelity", False)),
+        "autoSyncMinutes": int(self._cfg.get("autoSyncMinutes") or 0),
+        "connectedAccountsCount": int(self._cfg.get("connectedAccountsCount") or 0),
+        "connectedInstitutions": list(self._cfg.get("connectedInstitutions") or []),
+        "lastSyncAt": self._cfg.get("lastSyncAt"),
+        "lastSyncSummary": self._cfg.get("lastSyncSummary"),
+        "lastSyncError": self._cfg.get("lastSyncError"),
+    }
+
+  def public_status(self) -> dict[str, Any]:
+    """Return sanitized status for UI (NEVER exposes consumerKey or userSecret)."""
+    with self._lock:
+      return self._public_status_locked()
+
+  def configure_and_register(
+      self,
+      *,
+      auth_mode: str | None = None,
+      client_id: str | None = None,
+      consumer_key: str | None = None,
+      user_id: str | None = None,
+      user_secret: str | None = None,
+      broker_slug: str | None = None,
+      only_fidelity: bool | None = None,
+      auto_sync_minutes: int | None = None,
+  ) -> dict[str, Any]:
+    # 1. Stage config changes under lock, then release lock BEFORE any network calls!
+    with self._lock:
+      cand_mode = auth_mode if auth_mode in ("personal", "commercial") else self._cfg.get("authMode", "personal")
+      cand_cid = client_id.strip() if (client_id is not None and client_id.strip()) else self._cfg.get("clientId", "")
+      cand_ckey = consumer_key.strip() if (consumer_key is not None and consumer_key.strip()) else self._cfg.get("consumerKey", "")
+      cand_uid = user_id.strip() if (user_id is not None and user_id.strip()) else self._cfg.get("userId", "")
+      cand_usec = user_secret.strip() if (user_secret is not None and user_secret.strip()) else self._cfg.get("userSecret", "")
+      if user_secret is not None and user_secret.strip() and auth_mode is None:
+        cand_mode = "commercial"
+
+      if broker_slug is not None:
+        self._cfg["brokerSlug"] = broker_slug.strip().upper()
+      if only_fidelity is not None:
+        self._cfg["onlyFidelity"] = bool(only_fidelity)
+      if auto_sync_minutes is not None:
+        self._cfg["autoSyncMinutes"] = max(0, min(1440, int(auto_sync_minutes)))
+
+      if not cand_cid or not cand_ckey:
+        raise ValueError("Both SnapTrade Client ID and Consumer Key are required.")
+
+      keys_changed = bool(
+          (client_id and client_id.strip() and client_id.strip() != self._cfg.get("clientId"))
+          or (consumer_key and consumer_key.strip())
+          or (auth_mode in ("personal", "commercial") and auth_mode != self._cfg.get("authMode"))
+          or not self._is_ready_locked()
+      )
+      if not keys_changed:
+        self._save_locked()
+        return self._public_status_locked()
+
+    # 2. Verify/register outside the lock so UI & status endpoints never stall!
+    final_mode = cand_mode
+    final_uid = cand_uid
+    final_usec = cand_usec
+    acct_count = 0
+
+    if cand_mode == "personal":
+      client = self._build_client(cand_cid, cand_ckey, "personal")
+      try:
+        accts = client.list_accounts()
+        acct_count = len(accts)
+        final_mode = "personal"
+      except SnapTradeApiError as exc:
+        msg_low = str(exc).lower()
+        if exc.status in (400, 401, 403) and ("userid" in msg_low or "usersecret" in msg_low or "commercial" in msg_low):
+          final_mode = "commercial"
+          c_client = self._build_client(cand_cid, cand_ckey, "commercial")
+          if not final_usec:
+            uid = final_uid or f"mynetworth_{secrets.token_hex(4)}"
+            reg = c_client.register_user(uid)
+            final_uid = str(reg.get("userId") or uid)
+            final_usec = str(reg.get("userSecret") or "")
+        else:
+          raise
+    else:
+      c_client = self._build_client(cand_cid, cand_ckey, "commercial")
+      if not final_usec:
+        uid = final_uid or f"mynetworth_{secrets.token_hex(4)}"
+        try:
+          reg = c_client.register_user(uid)
+          final_uid = str(reg.get("userId") or uid)
+          final_usec = str(reg.get("userSecret") or "")
+        except SnapTradeApiError as exc:
+          if "personal" in str(exc).lower() and "registeruser" in str(exc).lower():
+            p_client = self._build_client(cand_cid, cand_ckey, "personal")
+            accts = p_client.list_accounts()
+            acct_count = len(accts)
+            final_mode = "personal"
+          else:
+            raise
+
+    # 3. Commit verified credentials atomically under lock
+    with self._lock:
+      self._cfg["authMode"] = final_mode
+      self._cfg["clientId"] = cand_cid
+      self._cfg["consumerKey"] = cand_ckey
+      self._cfg["userId"] = final_uid
+      self._cfg["userSecret"] = final_usec
+      self._cfg["verified"] = True
+      if final_mode == "personal":
+        self._cfg["connectedAccountsCount"] = acct_count
+      self._cfg["lastSyncError"] = None
+      self._save_locked()
+      return self._public_status_locked()
+
+  def create_connect_url(self, *, custom_redirect: str | None = None, broker: str | None = None) -> str:
+    with self._lock:
+      if not self._is_ready_locked():
+        raise ValueError("Configure and verify your SnapTrade Client ID and Consumer Key first.")
+      cid = self._cfg["clientId"]
+      ckey = self._cfg["consumerKey"]
+      mode = self._cfg.get("authMode", "personal")
+      uid = self._cfg.get("userId", "") if mode == "commercial" else ""
+      usec = self._cfg.get("userSecret", "") if mode == "commercial" else ""
+      brk = broker if broker is not None else self._cfg.get("brokerSlug", "")
+    client = self._build_client(cid, ckey, mode)
+    res = client.create_login_link(
+        uid,
+        usec,
+        broker=brk or None,
+        connection_type="read",
+        custom_redirect=custom_redirect,
+        immediate_redirect=bool(custom_redirect),
+    )
+    uri = str(res.get("redirectURI") or res.get("loginRedirectURI") or "").strip()
+    if not uri:
+      raise SnapTradeApiError(502, "SnapTrade login did not return redirectURI.")
+    return uri
+
+  def _set_progress(self, msg: str, done: int, total: int) -> None:
+    with self._lock:
+      self._sync_progress = {
+          "message": msg,
+          "completedAccounts": done,
+          "totalAccounts": total,
+          "updatedAt": _now_iso(),
+      }
+
+  def _run_sync_body(self) -> tuple[dict[str, Any], int]:
+    with self._lock:
+      if not self._is_ready_locked():
+        raise ValueError("SnapTrade is not configured yet. Enter your Client ID and Consumer Key first.")
+      cid = self._cfg["clientId"]
+      ckey = self._cfg["consumerKey"]
+      mode = self._cfg.get("authMode", "personal")
+      uid = self._cfg.get("userId", "") if mode == "commercial" else ""
+      usec = self._cfg.get("userSecret", "") if mode == "commercial" else ""
+      only_fid = bool(self._cfg.get("onlyFidelity", False))
+      self._syncing = True
+      self._sync_progress = {
+          "message": "Connecting to SnapTrade...",
+          "completedAccounts": 0,
+          "totalAccounts": 0,
+          "updatedAt": _now_iso(),
+      }
+      self._cfg["lastSyncError"] = None
+
+    client = self._build_client(cid, ckey, mode)
+    try:
+      parsed = fetch_and_normalize_snaptrade(
+          client,
+          uid,
+          usec,
+          only_fidelity=only_fid,
+          on_progress=self._set_progress,
+      )
+      self._set_progress("Saving synced accounts to local vault...", len(parsed.get("accounts") or {}), len(parsed.get("accounts") or {}))
+      summary, rev = self._on_synced(parsed)
+      synced_insts = sorted({
+          str(a.get("institution") or "").strip()
+          for a in (parsed.get("accounts") or {}).values()
+          if str(a.get("institution") or "").strip()
+      })
+      summary["accountCount"] = len(parsed.get("accounts") or {})
+      summary["institutions"] = synced_insts
+      summary["positionCount"] = len(parsed.get("positions") or [])
+      summary["transactionCount"] = len(parsed.get("transactions") or [])
+      summary["orderCount"] = len(parsed.get("orders") or [])
+      summary["balancePoints"] = len(parsed.get("balanceHistory") or [])
+      summary["warnings"] = parsed.get("warnings") or []
+      with self._lock:
+        self._cfg["lastSyncAt"] = _now_iso()
+        self._cfg["lastSyncSummary"] = summary
+        self._cfg["lastSyncError"] = None
+        self._cfg["connectedAccountsCount"] = summary["accountCount"]
+        self._cfg["connectedInstitutions"] = synced_insts
+        self._save_locked()
+      return (summary, rev)
+    except Exception as exc:
+      with self._lock:
+        self._cfg["lastSyncError"] = str(exc)
+        self._save_locked()
+      raise
+    finally:
+      with self._lock:
+        self._syncing = False
+        self._sync_progress = None
+
+  def sync_now(self) -> tuple[dict[str, Any], int]:
+    """Run sync synchronously (used by tests or explicit ?wait=1 callers)."""
+    return self._run_sync_body()
+
+  def start_sync_async(self) -> tuple[bool, dict[str, Any]]:
+    """Launch Fidelity sync in a background daemon thread; returns immediately.
+
+    Returns (started_new, public_status). If a sync is already running, returns
+    (False, current_status) without starting a duplicate thread.
+    """
+    with self._lock:
+      if not self._is_ready_locked():
+        raise ValueError("SnapTrade is not configured yet. Enter your Client ID and Consumer Key first.")
+      if self._syncing:
+        return (False, self._public_status_locked())
+      self._syncing = True
+      self._sync_progress = {
+          "message": "Starting background account sync...",
+          "completedAccounts": 0,
+          "totalAccounts": 0,
+          "updatedAt": _now_iso(),
+      }
+      self._cfg["lastSyncError"] = None
+      status = self._public_status_locked()
+
+    def _worker() -> None:
+      try:
+        self._run_sync_body()
+      except Exception:
+        # Error already persisted in self._cfg["lastSyncError"]
+        pass
+
+    t = threading.Thread(target=_worker, name="snaptrade-sync-worker", daemon=True)
+    with self._lock:
+      self._sync_thread = t
+    t.start()
+    return (True, status)
+
+  def disconnect(self) -> dict[str, Any]:
+    with self._lock:
+      self._cfg = self._default_cfg()
+      self._cfg["clientId"] = ""
+      self._cfg["consumerKey"] = ""
+      if self.config_path.exists():
+        try:
+          self.config_path.unlink()
+        except OSError:
+          pass
+      return self._public_status_locked()
+
+  def start_auto_sync(self) -> None:
+    if self._thread and self._thread.is_alive():
+      return
+    self._stop.clear()
+
+    def _loop() -> None:
+      last_run = time.monotonic()
+      while not self._stop.wait(15.0):
+        with self._lock:
+          interval_min = int(self._cfg.get("autoSyncMinutes") or 0)
+          ready = self._is_ready_locked() and not self._syncing
+        if interval_min > 0 and ready and (time.monotonic() - last_run) >= interval_min * 60:
+          last_run = time.monotonic()
+          try:
+            self.start_sync_async()
+          except Exception:
+            pass
+
+    self._thread = threading.Thread(target=_loop, name="snaptrade-autosync", daemon=True)
+    self._thread.start()
+
+  def stop_auto_sync(self) -> None:
+    self._stop.set()
+    if self._thread and self._thread.is_alive():
+      self._thread.join(timeout=2.0)

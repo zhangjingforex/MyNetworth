@@ -1,0 +1,408 @@
+  <main class="main-col" id="main-col">
+    <!-- Compact KPI Ribbon -->
+    <section class="kpi-strip" id="kpi-strip" aria-label="Portfolio Key Metrics">
+      <div class="kpi-card kpi-primary">
+        <div class="kpi-head">
+          <span class="kpi-label">Total Net Worth</span>
+          <span class="kpi-sub-tag" id="kpi-asof">--</span>
+        </div>
+        <div class="kpi-val" id="kpi-networth">$0.00</div>
+        <div class="kpi-foot" id="kpi-nw-sub">0 accounts</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-label">Today's Change</span>
+        </div>
+        <div class="kpi-val" id="kpi-day">$0.00</div>
+        <div class="kpi-foot" id="kpi-day-pct">0.00%</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-label">Period Change</span>
+          <span class="kpi-sub-tag" id="kpi-tf-tag">ALL</span>
+        </div>
+        <div class="kpi-val" id="kpi-period">$0.00</div>
+        <div class="kpi-foot" id="kpi-period-pct">0.00%</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-label">Unrealized P&amp;L</span>
+        </div>
+        <div class="kpi-val" id="kpi-unrealized">$0.00</div>
+        <div class="kpi-foot" id="kpi-unrealized-pct">Cost basis --</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-label">Realized + Income</span>
+        </div>
+        <div class="kpi-val" id="kpi-realized">$0.00</div>
+        <div class="kpi-foot" id="kpi-income-sub">Div/Int $0.00</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-label">Cash &amp; Core</span>
+        </div>
+        <div class="kpi-val" id="kpi-cash">$0.00</div>
+        <div class="kpi-foot" id="kpi-cash-pct">0.0% of net worth</div>
+      </div>
+    </section>
+
+    <!-- View Container -->
+    <div class="views-host" id="views-host">
+
+      <!-- VIEW 1: OVERVIEW -->
+      <section class="view-pane active" id="view-overview" data-view="overview">
+        <div class="overview-grid">
+          <div class="canvas-panel nw-main-panel">
+            <div class="panel-bar">
+              <div class="panel-bar-left">
+                <h2 class="panel-title">Net Worth Trajectory</h2>
+                <div class="seg-group" id="nw-mode-group" role="group" aria-label="Chart mode">
+                  <button type="button" class="seg-btn active" data-mode="total">Total</button>
+                  <button type="button" class="seg-btn" data-mode="institution">By Institution</button>
+                  <button type="button" class="seg-btn" data-mode="accounts">By Account</button>
+                  <button type="button" class="seg-btn" data-mode="tax">By Tax Bucket</button>
+                  <button type="button" class="seg-btn" data-mode="capital">Net Worth vs Invested</button>
+                </div>
+              </div>
+              <div class="panel-bar-right">
+                <div class="seg-group" id="nw-scale-group" role="group" aria-label="Y-axis scale">
+                  <button type="button" class="seg-btn active" data-scale="linear">Lin</button>
+                  <button type="button" class="seg-btn" data-scale="log">Log</button>
+                  <button type="button" class="seg-btn" data-scale="pct">%</button>
+                </div>
+                <label class="inline-chk" title="Show underwater drawdown sub-pane">
+                  <input type="checkbox" id="chk-drawdown" checked>
+                  <span>Drawdown</span>
+                </label>
+                <label class="inline-chk" title="Show monthly net cash flow bars below chart">
+                  <input type="checkbox" id="chk-cfbars" checked>
+                  <span>Cash Flow</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="chart-legend-bar" id="nw-legend-bar"></div>
+
+            <div class="stage nw-stage" id="nw-stage">
+              <canvas id="nw-canvas-base" class="cv-base" aria-label="Net Worth interactive chart"></canvas>
+              <canvas id="nw-canvas-overlay" class="cv-overlay"></canvas>
+              <div class="canvas-empty" id="nw-empty" hidden>
+                <div class="empty-title">Connect Your Accounts &amp; Exports</div>
+                <p class="empty-desc">Sync Fidelity, Charles Schwab, Citi, and Bank of America via SnapTrade OAuth, drop CSV/PDF statements, or load the sample portfolio to explore immediately.</p>
+                <div class="empty-actions">
+                  <button type="button" class="btn-primary" id="empty-sync-btn">Sync / Import Accounts</button>
+                  <button type="button" class="btn-secondary" id="empty-demo-btn">Load Sample Portfolio</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="overview-bottom-row">
+            <div class="canvas-panel alloc-panel">
+              <div class="panel-bar">
+                <div class="panel-bar-left">
+                  <h2 class="panel-title">Asset Allocation</h2>
+                  <div class="seg-group" id="alloc-dim-group">
+                    <button type="button" class="seg-btn active" data-dim="assetClass">Asset Class</button>
+                    <button type="button" class="seg-btn" data-dim="institution">Institution</button>
+                    <button type="button" class="seg-btn" data-dim="taxBucket">Tax Bucket</button>
+                    <button type="button" class="seg-btn" data-dim="account">Account</button>
+                  </div>
+                </div>
+              </div>
+              <div class="alloc-body">
+                <div class="stage donut-stage" id="donut-stage">
+                  <canvas id="donut-canvas-base" class="cv-base"></canvas>
+                  <canvas id="donut-canvas-overlay" class="cv-overlay"></canvas>
+                </div>
+                <div class="alloc-legend" id="alloc-legend"></div>
+              </div>
+            </div>
+
+            <div class="canvas-panel movers-panel">
+              <div class="panel-bar">
+                <div class="panel-bar-left">
+                  <h2 class="panel-title">Top Holdings &amp; Concentration</h2>
+                </div>
+                <div class="panel-bar-right">
+                  <span class="muted-meta" id="conc-badge">Top 5: --%</span>
+                </div>
+              </div>
+              <div class="movers-list" id="top-holdings-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: ACCOUNTS & FLOW NETWORK -->
+      <section class="view-pane" id="view-flow" data-view="flow">
+        <div class="canvas-panel full-panel">
+          <div class="panel-bar">
+            <div class="panel-bar-left">
+              <h2 class="panel-title">Wealth Flow &amp; Account Network</h2>
+              <div class="seg-group" id="flow-mode-group" role="group" aria-label="Flow view mode">
+                <button type="button" class="seg-btn active" data-flow="sankey">Wealth Sankey Flow</button>
+                <button type="button" class="seg-btn" data-flow="institution_flow">Institution Flow</button>
+                <button type="button" class="seg-btn" data-flow="network">Account-Asset Network</button>
+                <button type="button" class="seg-btn" data-flow="capital_flow">Capital Growth Flow</button>
+              </div>
+            </div>
+            <div class="panel-bar-right">
+              <span class="muted-meta" id="flow-hint">Hover any node or ribbon to trace flows • Click an account node to focus</span>
+              <button type="button" class="btn-ghost btn-sm" id="flow-reset-btn">Reset Layout</button>
+            </div>
+          </div>
+          <div class="stage flow-stage" id="flow-stage">
+            <canvas id="flow-canvas-base" class="cv-base" aria-label="Interactive Wealth Flow and Account Network Canvas"></canvas>
+            <canvas id="flow-canvas-overlay" class="cv-overlay"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: HOLDINGS -->
+      <section class="view-pane" id="view-holdings" data-view="holdings">
+        <div class="holdings-layout">
+          <div class="canvas-panel treemap-panel">
+            <div class="panel-bar">
+              <div class="panel-bar-left">
+                <h2 class="panel-title">Holdings Map</h2>
+                <div class="seg-group" id="tm-color-group">
+                  <button type="button" class="seg-btn active" data-metric="totalGainPct">Total Return %</button>
+                  <button type="button" class="seg-btn" data-metric="dayGainPct">Day Return %</button>
+                  <button type="button" class="seg-btn" data-metric="assetClass">Asset Class</button>
+                </div>
+              </div>
+              <div class="panel-bar-right">
+                <label class="inline-chk">
+                  <input type="checkbox" id="chk-tm-aggregate" checked>
+                  <span>Combine same ticker across accounts</span>
+                </label>
+              </div>
+            </div>
+            <div class="stage treemap-stage" id="treemap-stage">
+              <canvas id="tm-canvas-base" class="cv-base" aria-label="Holdings Treemap"></canvas>
+              <canvas id="tm-canvas-overlay" class="cv-overlay"></canvas>
+            </div>
+          </div>
+
+          <div class="table-panel holdings-table-panel">
+            <div class="panel-bar">
+              <div class="panel-bar-left">
+                <h2 class="panel-title">Positions Ledger</h2>
+                <span class="count-pill" id="holdings-count-pill">0</span>
+              </div>
+              <div class="panel-bar-right table-filters">
+                <input type="search" id="holdings-search" class="ctrl-input" placeholder="Search symbol, name, account...">
+                <select id="holdings-class-sel" class="ctrl-select" aria-label="Filter asset class">
+                  <option value="">All Asset Classes</option>
+                </select>
+                <label class="inline-chk">
+                  <input type="checkbox" id="chk-holdings-group">
+                  <span>Aggregate Tickers</span>
+                </label>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="holdings-table">
+                <thead>
+                  <tr>
+                    <th data-sort="symbol" class="sortable">Symbol</th>
+                    <th data-sort="accountName" class="sortable">Account</th>
+                    <th data-sort="assetClass" class="sortable">Class</th>
+                    <th data-sort="quantity" class="sortable num">Qty</th>
+                    <th data-sort="lastPrice" class="sortable num">Last</th>
+                    <th data-sort="avgCost" class="sortable num">Avg Cost</th>
+                    <th data-sort="currentValue" class="sortable num active-sort desc">Value</th>
+                    <th data-sort="dayGain" class="sortable num">Day P&amp;L</th>
+                    <th data-sort="totalGain" class="sortable num">Total P&amp;L</th>
+                    <th data-sort="totalGainPct" class="sortable num">Return %</th>
+                    <th data-sort="weight" class="sortable num">Weight</th>
+                  </tr>
+                </thead>
+                <tbody id="holdings-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: TRADING & ORDERS -->
+      <section class="view-pane" id="view-trading" data-view="trading">
+        <div class="trading-layout">
+          <div class="canvas-panel trading-chart-panel">
+            <div class="panel-bar">
+              <div class="panel-bar-left">
+                <h2 class="panel-title">Realized P&amp;L &amp; Trading Performance</h2>
+                <div class="seg-group" id="tr-chart-mode">
+                  <button type="button" class="seg-btn active" data-mode="equity">Cumulative P&amp;L</button>
+                  <button type="button" class="seg-btn" data-mode="monthly">Monthly P&amp;L</button>
+                  <button type="button" class="seg-btn" data-mode="by_symbol">By Ticker</button>
+                </div>
+              </div>
+              <div class="panel-bar-right trading-stats-strip" id="trading-stats-strip"></div>
+            </div>
+            <div class="stage trading-stage" id="trading-stage">
+              <canvas id="tr-canvas-base" class="cv-base" aria-label="Trading Realized P&amp;L Chart"></canvas>
+              <canvas id="tr-canvas-overlay" class="cv-overlay"></canvas>
+            </div>
+          </div>
+
+          <div class="table-panel trading-table-panel">
+            <div class="panel-bar">
+              <div class="panel-bar-left">
+                <div class="seg-group" id="tr-ledger-tabs">
+                  <button type="button" class="seg-btn active" data-tab="roundtrips">FIFO Round-Trips</button>
+                  <button type="button" class="seg-btn" data-tab="orders">All Orders &amp; Activity</button>
+                  <button type="button" class="seg-btn" data-tab="broker_orders">Broker Orders</button>
+                </div>
+                <span class="count-pill" id="trading-count-pill">0</span>
+              </div>
+              <div class="panel-bar-right table-filters">
+                <input type="search" id="trading-search" class="ctrl-input" placeholder="Search ticker or action...">
+                <select id="trading-cat-sel" class="ctrl-select" aria-label="Filter category">
+                  <option value="">All Categories</option>
+                  <option value="trades">Trades (Buy/Sell)</option>
+                  <option value="income">Dividends &amp; Interest</option>
+                  <option value="cashflow">Deposits &amp; Withdrawals</option>
+                  <option value="transfers">Transfers</option>
+                  <option value="fees_tax">Fees &amp; Taxes</option>
+                </select>
+                <label class="inline-chk" title="Include money-market auto-sweeps like SPAXX">
+                  <input type="checkbox" id="chk-show-sweeps">
+                  <span>Show Cash Sweeps</span>
+                </label>
+              </div>
+            </div>
+            <div class="table-wrap" id="trading-table-wrap">
+              <table class="data-table" id="trading-table">
+                <thead id="trading-thead"></thead>
+                <tbody id="trading-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 5: CASH FLOW & INCOME -->
+      <section class="view-pane" id="view-cashflow" data-view="cashflow">
+        <div class="cashflow-layout">
+          <div class="canvas-panel cf-chart-panel">
+            <div class="panel-bar">
+              <div class="panel-bar-left">
+                <h2 class="panel-title">Cash Flow &amp; Passive Income</h2>
+                <div class="seg-group" id="cf-mode-group">
+                  <button type="button" class="seg-btn active" data-mode="monthly">Monthly Flows</button>
+                  <button type="button" class="seg-btn" data-mode="income">Dividends &amp; Interest</button>
+                  <button type="button" class="seg-btn" data-mode="cumulative">Invested Capital vs Value</button>
+                </div>
+              </div>
+              <div class="panel-bar-right cf-summary-strip" id="cf-summary-strip"></div>
+            </div>
+            <div class="stage cf-stage" id="cf-stage">
+              <canvas id="cf-canvas-base" class="cv-base" aria-label="Cash Flow &amp; Income Chart"></canvas>
+              <canvas id="cf-canvas-overlay" class="cv-overlay"></canvas>
+            </div>
+          </div>
+
+          <div class="table-panel cf-table-panel">
+            <div class="panel-bar">
+              <div class="panel-bar-left">
+                <h2 class="panel-title">Monthly Cash Flow Breakdown</h2>
+              </div>
+              <div class="panel-bar-right">
+                <span class="muted-meta" id="cf-months-meta">0 months</span>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="cf-table">
+                <thead>
+                  <tr>
+                    <th>Month</th>
+                    <th class="num">Contributions</th>
+                    <th class="num">Withdrawals</th>
+                    <th class="num">Net Contributions</th>
+                    <th class="num">Dividends</th>
+                    <th class="num">Interest</th>
+                    <th class="num">Fees &amp; Taxes</th>
+                    <th class="num">Net Cash Flow</th>
+                  </tr>
+                </thead>
+                <tbody id="cf-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 6: STATEMENTS -->
+      <section class="view-pane" id="view-statements" data-view="statements">
+        <div class="statements-layout">
+          <div class="panel-bar statements-top-bar">
+            <div class="panel-bar-left">
+              <h2 class="panel-title">Monthly Statements &amp; Balance Reconciliation</h2>
+              <span class="count-pill" id="stmt-count-pill">0</span>
+            </div>
+            <div class="panel-bar-right">
+              <button type="button" class="btn-secondary btn-sm" id="add-snapshot-btn">+ Add Manual Statement / Balance</button>
+              <button type="button" class="btn-primary btn-sm" id="stmt-upload-btn">Import Statement PDFs</button>
+            </div>
+          </div>
+
+          <div class="table-panel statements-table-panel">
+            <div class="table-wrap">
+              <table class="data-table" id="stmt-table">
+                <thead>
+                  <tr>
+                    <th>Statement Period</th>
+                    <th>Accounts</th>
+                    <th class="num">Beginning Value</th>
+                    <th class="num">Additions</th>
+                    <th class="num">Withdrawals</th>
+                    <th class="num">Market Change</th>
+                    <th class="num">Dividends &amp; Int</th>
+                    <th class="num">Ending Value</th>
+                    <th>Source / PDF</th>
+                  </tr>
+                </thead>
+                <tbody id="stmt-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- Right Side Accounts Rail -->
+  <aside class="side-rail" id="side-rail" aria-label="Accounts Rail">
+    <div class="rail-header">
+      <div class="rail-title-row">
+        <span class="rail-title">Accounts</span>
+        <div class="rail-header-controls">
+          <div class="seg-group rail-grp-seg" id="rail-group-seg" role="group" aria-label="Group accounts by">
+            <button type="button" class="seg-btn active" data-rail-grp="tax">By Type</button>
+            <button type="button" class="seg-btn" data-rail-grp="institution">By Inst</button>
+          </div>
+          <span class="count-pill" id="rail-acct-count">0</span>
+        </div>
+      </div>
+      <div class="rail-sub" id="rail-total-sub">Click an account to isolate</div>
+    </div>
+
+    <div class="rail-accounts-list" id="rail-accounts-list"></div>
+
+    <div class="rail-footer-section">
+      <div class="rail-sec-head">
+        <span>Recent Imports &amp; Sync</span>
+        <button type="button" class="link-btn" id="rail-scan-btn" title="Scan watched folders now">Scan</button>
+      </div>
+      <div class="rail-imports-list" id="rail-imports-list"></div>
+    </div>
+  </aside>

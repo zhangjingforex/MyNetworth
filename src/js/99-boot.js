@@ -1,0 +1,216 @@
+  // --- Bootstrap, Canvas Redraw Coordinator & Keyboard Shortcuts ---
+  function redrawActiveCanvases() {
+    if (APP.activeView === "overview") {
+      nwChart.draw();
+      donutChart.draw();
+    } else if (APP.activeView === "flow") {
+      flowCanvas.draw();
+    } else if (APP.activeView === "holdings") {
+      treemapChart.draw();
+    } else if (APP.activeView === "trading") {
+      tradingChart.draw();
+    } else if (APP.activeView === "cashflow") {
+      cashflowChart.draw();
+    }
+  }
+
+  let pendingCanvasRaf = 0;
+
+  function scheduleActiveCanvasRedraw() {
+    if (pendingCanvasRaf) cancelAnimationFrame(pendingCanvasRaf);
+    pendingCanvasRaf = requestAnimationFrame(() => {
+      pendingCanvasRaf = 0;
+      redrawActiveCanvases();
+    });
+  }
+
+  function currentViewRenderKey() {
+    return `${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}`;
+  }
+
+  function ensureActiveViewRendered(force = false) {
+    const v = APP.activeView;
+    const key = currentViewRenderKey();
+    if (!force && APP.viewRenderKeys[v] === key) {
+      // View DOM is already up-to-date for current derived data + privacy mode — 0ms DOM work!
+      scheduleActiveCanvasRedraw();
+      return;
+    }
+    if (v === "overview") {
+      renderAllocationLegend();
+      renderTopHoldings();
+    } else if (v === "holdings") {
+      renderHoldingsTable();
+    } else if (v === "trading") {
+      renderTradingView();
+    } else if (v === "cashflow") {
+      renderCashflowView();
+    } else if (v === "statements") {
+      renderStatementsView();
+    }
+    APP.viewRenderKeys[v] = key;
+    scheduleActiveCanvasRedraw();
+  }
+
+  function renderUIForReason(reason) {
+    if (reason === "snaptrade-config" || reason === "snaptrade-sync-start" || reason === "snaptrade-disconnect") {
+      renderHeaderAndStatus();
+      if (typeof renderSyncModalState === "function") renderSyncModalState();
+      return;
+    }
+    if (reason === "analytics-pending") {
+      renderHeaderAndStatus();
+      return;
+    }
+    if (reason === "view") {
+      ensureActiveViewRendered(false);
+      return;
+    }
+    // Data/scope/timeframe/privacy update: refresh shared shell + ONLY the currently active view!
+    renderHeaderAndStatus();
+    renderKpis();
+    renderAccountsRail();
+    ensureActiveViewRendered(true);
+  }
+
+  function bindKeyboardShortcuts() {
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        closeAllModals();
+        const pop = document.getElementById("acct-pop");
+        if (pop) pop.hidden = true;
+        return;
+      }
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const viewMap = { "1": "overview", "2": "flow", "3": "holdings", "4": "trading", "5": "cashflow", "6": "statements" };
+      if (viewMap[e.key]) {
+        setView(viewMap[e.key]);
+      } else if (e.key === "p" || e.key === "P") {
+        applyPrivacy(!APP.privacyMode);
+        scheduleSettingsSave();
+        notify("privacy");
+      } else if (e.key === "i" || e.key === "I") {
+        openModal("sync-modal");
+      }
+    });
+  }
+
+  function boot() {
+    nwChart.init();
+    flowCanvas.init();
+    donutChart.init();
+    treemapChart.init();
+    tradingChart.init();
+    cashflowChart.init();
+
+    initHeaderNav();
+    initHoldingsView();
+    initTradingAndCashflowViews();
+    initStatementsView();
+    initSyncModal();
+    bindKeyboardShortcuts();
+
+    subscribe((reason) => renderUIForReason(reason));
+
+    // Hydrate initial vault: server boot -> localStorage -> sample Fidelity portfolio on clean first open
+    const srvBoot = readServerBoot();
+    if (srvBoot && srvBoot.serverMode) {
+      APP.serverMode = true;
+      APP.serverRev = srvBoot.rev || 1;
+      APP.watcher = srvBoot.watcher || null;
+      APP.snaptrade = srvBoot.snaptrade || null;
+      APP.importStatus = srvBoot.importStatus || null;
+      APP.vault = srvBoot.vault || createEmptyVault();
+      const hasData = Object.keys(APP.vault.accounts || {}).length > 0
+        || (APP.vault.positions || []).length > 0
+        || (APP.vault.transactions || []).length > 0
+        || (APP.vault.statements || []).length > 0;
+      if (!hasData && !APP.vault.updatedAt) {
+        // Fresh server start with empty vault: preload realistic sample Fidelity portfolio
+        APP.vault = generateDemoFidelityVault();
+      }
+      startServerPoller();
+
+      // Auto-sync immediately when returning from Fidelity SnapTrade OAuth portal
+      try {
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.get("snaptrade") === "connected" && APP.snaptrade && APP.snaptrade.registered) {
+          window.history.replaceState({}, document.title, window.location.pathname);
+          setTimeout(() => runSnapTradeSyncUI(), 250);
+        }
+      } catch (_) {}
+    } else {
+      const saved = loadLocalStorageVault();
+      if (saved) {
+        APP.vault = saved;
+      } else {
+        APP.vault = generateDemoFidelityVault();
+      }
+    }
+
+    // Apply saved preferences
+    const s = APP.vault.settings || {};
+    applyTheme(s.theme || "system");
+    applyPrivacy(Boolean(s.privacyMode));
+    if (s.defaultTimeframe) {
+      APP.timeframe = s.defaultTimeframe;
+      document.querySelectorAll(".tf-btn").forEach((b) => b.classList.toggle("active", b.dataset.tf === APP.timeframe));
+    }
+    if (s.chartMode) {
+      APP.nwMode = s.chartMode;
+      document.querySelectorAll("#nw-mode-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === APP.nwMode));
+    }
+    if (s.chartScale) {
+      APP.nwScale = s.chartScale;
+      document.querySelectorAll("#nw-scale-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.scale === APP.nwScale));
+    }
+    if (s.flowMode) {
+      APP.flowMode = s.flowMode;
+      document.querySelectorAll("#flow-mode-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.flow === APP.flowMode));
+    }
+    if (s.railGroupBy) {
+      APP.railGroupBy = s.railGroupBy === "institution" ? "institution" : "tax";
+      document.querySelectorAll("#rail-group-seg .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.railGrp === APP.railGroupBy));
+    }
+
+    // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
+    window.__MYNETWORTH__ = {
+      getState: () => ({
+        serverMode: APP.serverMode,
+        activeView: APP.activeView,
+        scope: APP.scope,
+        timeframe: APP.timeframe,
+        privacyMode: APP.privacyMode,
+        isDemo: APP.vault.isDemo,
+        accountCount: Object.keys(APP.vault.accounts || {}).length,
+        positionCount: (APP.vault.positions || []).length,
+        txCount: (APP.vault.transactions || []).length,
+        orderCount: (APP.vault.orders || []).length,
+        stmtCount: (APP.vault.statements || []).length,
+        snaptrade: APP.snaptrade,
+        importStatus: APP.importStatus,
+        analyticsStats: AnalyticsEngine.getStats(),
+        analyticsPending: APP.analyticsPending,
+        totalNetWorth: APP.derived ? APP.derived.kpis.totalNetWorth : 0,
+        realizedPnl: APP.derived ? APP.derived.kpis.realizedPnl : 0,
+      }),
+      importCsvText: (filename, text) => {
+        const parsed = parseFidelityCsvClient(filename, text);
+        const summary = mergeParsedIntoVaultClient(APP.vault, parsed);
+        saveLocalStorageVault(APP.vault);
+        notify("test-import");
+        return summary;
+      },
+      setView,
+    };
+
+    notify("boot");
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
+  }
