@@ -1459,6 +1459,79 @@ class WatcherBuilderServerTests(unittest.TestCase):
       next_dt_pre = dt.datetime.fromisoformat(st_pre["nextAutoSyncAt"].replace("Z", "+00:00")).astimezone(et)
       self.assertEqual((next_dt_pre.day, next_dt_pre.hour, next_dt_pre.minute), (23, 9, 30))
 
+  def test_snaptrade_yesterday_fallback_future_date_guard_and_live_snapshot_priority(self) -> None:
+    import datetime as dt
+    from py.snaptrade_client import fetch_and_normalize_snaptrade
+
+    today = dt.date.today()
+    tomorrow = (today + dt.timedelta(days=1)).isoformat()
+    yesterday = (today - dt.timedelta(days=1)).isoformat()
+    two_days_ago = (today - dt.timedelta(days=2)).isoformat()
+
+    # 1. Even when sync_status.balances already moved to today (no < snap_date EOD timestamp),
+    #    /balanceHistory [tomorrow, today, two_days_ago] must:
+    #      - drop future UTC date `tomorrow`
+    #      - map `today`'s /balanceHistory EOD close onto `yesterday` (no Dec 20 -> Dec 22 gap!)
+    class FakeUtcSkipClient:
+      def list_authorizations(self, uid, usec):
+        return [{"id": "c1", "brokerage": {"name": "Fidelity"}}]
+      def list_accounts(self, uid, usec):
+        return [{
+            "id": "a1",
+            "connection_id": "c1",
+            "kind": "investment",
+            "display_name": "Main IRA",
+            "institution_account_id": "Z77777777",
+            "net_value": {"amount": "105000.00"},
+            "sync_status": {"balances": f"{today.isoformat()}T15:00:00"},
+        }]
+      def get_account_balances(self, aid, uid, usec):
+        return {"net_value": {"amount": "106500.00"}, "cash": [{"currency": "USD", "amount": "6500.00"}]}
+      def get_account_positions(self, aid, uid, usec):
+        return [{"instrument": {"kind": "etf", "symbol": "VOO", "description": "VOO"}, "units": "200", "price": "500.00", "cost_basis": "480.00", "cash_equivalent": False}]
+      def get_account_balance_history(self, aid, uid, usec):
+        return [
+            {"date": tomorrow, "total_value": "106500.00"},       # bogus future UTC date -> must be dropped
+            {"date": today.isoformat(), "total_value": "105000.00"},  # yesterday's EOD stamped on today -> map to yesterday!
+            {"date": two_days_ago, "total_value": "104000.00"},
+        ]
+      def get_account_orders(self, aid, uid, usec):
+        return []
+      def get_account_transactions(self, aid, uid, usec):
+        return []
+
+    parsed = fetch_and_normalize_snaptrade(FakeUtcSkipClient(), enrich_quotes=False)
+    by_d = {pt["date"]: pt for pt in parsed["balanceHistory"]}
+    self.assertNotIn(tomorrow, by_d)
+    self.assertIn(yesterday, by_d)
+    self.assertAlmostEqual(by_d[yesterday]["balance"], 105000.0, places=2)
+    self.assertTrue(by_d[yesterday].get("eodFallback"))
+    self.assertAlmostEqual(by_d[today.isoformat()]["balance"], 106500.0, places=2)
+    self.assertAlmostEqual(parsed["accounts"]["Z77777777"]["dayGain"], 1500.0, places=2)
+
+    # 2. Existing live cash-backed yesterday snapshot in vault must NOT be overwritten by weaker eodFallback
+    v = empty_vault()
+    v["accounts"]["Z77777777"] = {
+        "id": "Z77777777", "name": "Main IRA", "type": "Traditional IRA",
+        "taxBucket": "tax_deferred", "institution": "Fidelity",
+        "currentValue": 105200.0, "asOf": yesterday,
+    }
+    v["balanceHistory"] = [
+        {"date": two_days_ago, "accountId": "Z77777777", "balance": 104123.45, "cash": 500.0, "source": "snaptrade_api"},
+        {"date": yesterday, "accountId": "Z77777777", "balance": 105200.0, "cash": 500.0, "source": "snaptrade_api"},
+        {"date": tomorrow, "accountId": "Z77777777", "balance": 999999.0, "source": "snaptrade_api"},
+    ]
+    merge_parsed_into_vault(v, parsed)
+    merged_by_d = {pt["date"]: pt["balance"] for pt in v["balanceHistory"]}
+    self.assertAlmostEqual(merged_by_d[yesterday], 105200.0, places=2)     # preserved live yesterday snapshot!
+    self.assertAlmostEqual(merged_by_d[two_days_ago], 104123.45, places=2)  # preserved live 2-days-ago snapshot!
+    self.assertAlmostEqual(merged_by_d[today.isoformat()], 106500.0, places=2)
+
+    # 3. Startup repair prunes any pre-existing bogus future UTC date points
+    rep = repair_snaptrade_vault_anomalies(v)
+    self.assertEqual(rep["balancePointsFixed"], 1)
+    self.assertNotIn(tomorrow, {pt["date"] for pt in v["balanceHistory"]})
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

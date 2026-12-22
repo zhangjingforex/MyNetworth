@@ -62,6 +62,19 @@
           this.updateLegend(-1);
         }
       });
+
+      window.addEventListener("keydown", (e) => {
+        if (APP.activeView !== "overview" || !this.geom || !this.geom.series.length || this.hoverIdx < 0) return;
+        const tag = (e.target && e.target.tagName) || "";
+        if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          const step = e.key === "ArrowLeft" ? -1 : 1;
+          this.hoverIdx = Math.max(0, Math.min(this.geom.series.length - 1, this.hoverIdx + step));
+          this.drawOverlay();
+          this.updateLegend(this.hoverIdx);
+        }
+      });
     },
 
     _xToIdx(mx) {

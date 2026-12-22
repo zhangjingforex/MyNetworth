@@ -2334,7 +2334,24 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
     by_key: dict[tuple[str, str], dict[str, Any]] = {}
     for pt in vault.get("balanceHistory") or []:
       by_key[(pt["date"], pt["accountId"])] = pt
-    priority = {"manual": 4, "statement_pdf": 3, "positions_csv": 2, "snaptrade_api": 2, "balances_csv": 2, "empower_csv": 2}
+    def _bal_priority(p: dict[str, Any]) -> float:
+      src = p.get("source", "")
+      if src == "manual":
+        return 5.0
+      if src == "statement_pdf":
+        return 4.0
+      if src == "positions_csv":
+        return 3.0
+      if src == "snaptrade_api":
+        if p.get("cash") is not None:
+          return 3.0  # Live balances/v2 snapshot
+        if p.get("eodSnapshot"):
+          return 2.4 if p.get("eodFallback") else 2.8
+        return 2.0  # Reconstructed /balanceHistory estimate
+      if src in ("balances_csv", "empower_csv"):
+        return 2.0
+      return 1.0
+
     is_bal_import = kind in ("balances_csv", "empower_balances_wide_csv")
     for pt in new_bal:
       pt_copy = dict(pt)
@@ -2346,8 +2363,8 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
         if is_bal_import:
           added += 1
       else:
-        p_new = priority.get(pt_copy.get("source", ""), 1)
-        p_old = priority.get(prev.get("source", ""), 1)
+        p_new = _bal_priority(pt_copy)
+        p_old = _bal_priority(prev)
         if p_new >= p_old:
           by_key[key] = pt_copy
         elif is_bal_import:

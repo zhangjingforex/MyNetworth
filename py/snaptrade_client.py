@@ -1132,6 +1132,23 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
   positions = vault.get("positions") or []
   accts = vault.get("accounts") or {}
 
+  # 0. Prune any bogus future UTC date points (> today local) emitted by SnapTrade after 00:00 UTC
+  today_str = _today_iso()
+  orig_bh_len = len(bh)
+  if bh:
+    pruned_bh = [
+        pt for pt in bh
+        if not (pt.get("source") == "snaptrade_api" and str(pt.get("date") or "") > today_str)
+    ]
+    if len(pruned_bh) < orig_bh_len:
+      vault["balanceHistory"] = pruned_bh
+      bh = pruned_bh
+      future_pruned = orig_bh_len - len(pruned_bh)
+    else:
+      future_pruned = 0
+  else:
+    future_pruned = 0
+
   txs_by_aid: dict[str, list[dict[str, Any]]] = {}
   for t in txs:
     aid = t.get("accountId")
@@ -1151,7 +1168,7 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
       pos_by_aid.setdefault(aid, []).append(p)
 
   # 1. De-inflate 100x par-quoted CD/bond spikes in /balanceHistory BEFORE normalizing tx prices
-  bh_fixed = 0
+  bh_fixed = future_pruned
   for aid, pts in bh_by_aid.items():
     bh_fixed += _sanitize_account_balance_history(pts, txs_by_aid.get(aid, []), pos_by_aid.get(aid, []))
 
@@ -1592,6 +1609,11 @@ def fetch_and_normalize_snaptrade(
     # 3. Historical account value curve (best-effort; sanitized below once transactions are fetched)
     acct_bh_points: list[dict[str, Any]] = []
     raw_bh_max_date = snap_date
+    bh_snap_date_val: float | None = None
+    try:
+      yesterday_date = (dt.date.fromisoformat(snap_date) - dt.timedelta(days=1)).isoformat()
+    except ValueError:
+      yesterday_date = ""
     try:
       raw_bh_items = client.get_account_balance_history(st_acct_id, user_id, user_secret)
     except SnapTradeApiError as exc:
@@ -1600,15 +1622,24 @@ def fetch_and_normalize_snaptrade(
     for item in raw_bh_items:
       h_dt = _extract_iso_date(item.get("date"))
       h_val = _safe_float(item.get("total_value"), None)
-      if h_dt and h_dt > raw_bh_max_date:
+      if not h_dt or h_val is None:
+        continue
+      if h_dt > raw_bh_max_date and h_dt <= snap_date:
         raw_bh_max_date = h_dt
-      if h_dt and h_val is not None and h_dt != snap_date:
+      if h_dt < snap_date:
         acct_bh_points.append({
             "date": h_dt,
             "accountId": acct_id,
             "balance": round(h_val, 2),
             "source": "snaptrade_api",
         })
+      elif h_dt == snap_date:
+        # SnapTrade stamps its overnight UTC EOD run (prior US trading day's close) onto snap_date,
+        # which skips yesterday_date in /balanceHistory; keep this value as a fallback for yesterday!
+        bh_snap_date_val = round(h_val, 2)
+      # Note: h_dt > snap_date (future UTC date after 4 PM PST / 7 PM EST) is intentionally ignored
+      # because our live balances/v2 snapshot already records local snap_date.
+
     # Preserve SnapTrade's prior nightly EOD net_value under its local calendar date when
     # /balanceHistory stamped the overnight UTC run onto snap_date (leaving yesterday missing).
     if acct_cached_total is not None and acct_cached_date and acct_cached_date < snap_date:
@@ -1627,6 +1658,28 @@ def fetch_and_normalize_snaptrade(
           break
       if not replaced_eod:
         acct_bh_points.append(eod_pt)
+
+    # Fallback: if yesterday is STILL missing (e.g. sync_status.balances already refreshed past
+    # local midnight or user is in EST/UTC) and /balanceHistory has a snap_date EOD entry right
+    # after a recent prior date (e.g. Dec 20 -> Dec 22 skipping Dec 21), map it cleanly onto yesterday!
+    if yesterday_date and bh_snap_date_val is not None:
+      existing_dates = {str(p.get("date") or "") for p in acct_bh_points}
+      if yesterday_date not in existing_dates:
+        prev_dates = [d for d in existing_dates if d < yesterday_date]
+        if prev_dates:
+          try:
+            gap_before = (dt.date.fromisoformat(yesterday_date) - dt.date.fromisoformat(max(prev_dates))).days
+          except ValueError:
+            gap_before = 99
+          if 1 <= gap_before <= 5:
+            acct_bh_points.append({
+                "date": yesterday_date,
+                "accountId": acct_id,
+                "balance": bh_snap_date_val,
+                "source": "snaptrade_api",
+                "eodSnapshot": True,
+                "eodFallback": True,
+            })
 
     # 4. Orders/all (best-effort)
     if acct_kind in ("investment", "stock_plan", ""):
