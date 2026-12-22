@@ -49,6 +49,7 @@
       railGroupBy: APP.railGroupBy,
       rankAgeGroup: APP.rankAgeGroup,
       rankBasis: APP.rankBasis,
+      retirementPlan: APP.retirementPlan,
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);

@@ -435,6 +435,65 @@ def main() -> int:
     cdp.eval("document.querySelector('#spend-mode-group [data-mode=\"monthly\"]').click()")
     print(f"[PASS] 6b. Spending & Income Canvases & Ledger OK (sp_px={sp_px}, donut={sp_donut_px}, rows={sp_rows})")
 
+    # === 6c. Retirement Plan, Calculator & Net Worth Projection View ===
+    cdp.eval("document.querySelector('#view-tabs [data-view=\"retirement\"]').click()")
+    wait_ms(280)
+    ret_px = count_non_white_pixels(cdp, "ret-canvas-base")
+    ret_info = cdp.eval("""(() => ({
+      rows: document.querySelectorAll('#ret-tbody tr').length,
+      success: document.getElementById('ret-kpi-success')?.textContent || '',
+      retire: document.getElementById('ret-kpi-retire')?.textContent || '',
+      fi: document.getElementById('ret-kpi-fi')?.textContent || '',
+      safeSpend: document.getElementById('ret-kpi-safespend')?.textContent || '',
+      legacy: document.getElementById('ret-kpi-legacy')?.textContent || '',
+      summary: window.__MYNETWORTH__.getState().retirement,
+    }))()""")
+    assert ret_px > 250, f"Retirement projection canvas blank ({ret_px})"
+    assert ret_info["rows"] >= 45, f"Expected >=45 yearly projection rows, got {ret_info['rows']}"
+    assert ret_info["success"].endswith("%") and ret_info["summary"]["retireReal"] > 1000000, ret_info
+
+    # Hover Retirement trajectory canvas to verify crosshair + tooltip
+    rtbox = cdp.eval("(() => { const r = document.getElementById('ret-canvas-overlay').getBoundingClientRect(); return {x: r.left + r.width*0.52, y: r.top + r.height*0.42}; })()")
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": rtbox["x"], "y": rtbox["y"]})
+    wait_ms(120)
+    ret_ov_px = count_non_white_pixels(cdp, "ret-canvas-overlay")
+    assert ret_ov_px > 20, f"Retirement hover overlay blank ({ret_ov_px})"
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "06c_retirement_trajectory.png")
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 5, "y": 5})
+
+    # Verify By Tax Bucket & Retirement Cash Flow modes + Today's $ / Future $ toggle + live slider reactivity
+    cdp.eval("document.querySelector('#ret-chart-mode [data-mode=\"buckets\"]').click()")
+    wait_ms(150)
+    ret_bkt_px = count_non_white_pixels(cdp, "ret-canvas-base")
+    assert ret_bkt_px > 250, f"Retirement buckets canvas blank ({ret_bkt_px})"
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "06d_retirement_buckets.png")
+
+    cdp.eval("document.querySelector('#ret-chart-mode [data-mode=\"cashflow\"]').click()")
+    wait_ms(150)
+    ret_cf_px = count_non_white_pixels(cdp, "ret-canvas-base")
+    assert ret_cf_px > 180, f"Retirement cashflow canvas blank ({ret_cf_px})"
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "06e_retirement_cashflow.png")
+
+    cdp.eval("document.querySelector('#ret-chart-mode [data-mode=\"trajectory\"]').click()")
+    cdp.eval("document.querySelector('#ret-dollars-mode [data-dollars=\"nominal\"]').click()")
+    wait_ms(120)
+    ret_nom_txt = cdp.eval("document.getElementById('ret-kpi-retire').textContent")
+    assert ret_nom_txt != ret_info["retire"], f"Expected nominal display to differ from real ({ret_nom_txt} vs {ret_info['retire']})"
+    cdp.eval("document.querySelector('#ret-dollars-mode [data-dollars=\"real\"]').click()")
+
+    # Test live spending shock lowers Monte Carlo success rate, then Reset restores it
+    base_sr = ret_info["summary"]["successRate"]
+    cdp.eval("(() => { const inp = document.getElementById('ret-in-spend'); inp.value = '380000'; inp.dispatchEvent(new Event('input')); })()")
+    wait_ms(120)
+    shock_sr = cdp.eval("window.__MYNETWORTH__.getState().retirement.successRate")
+    assert shock_sr < base_sr, f"Expected higher spend to reduce success rate ({shock_sr} vs {base_sr})"
+    cdp.eval("document.getElementById('ret-reset-btn').click()")
+    wait_ms(120)
+    print(f"[PASS] 6c. Retirement Plan, Monte Carlo & Projections OK (traj={ret_px}, bkt={ret_bkt_px}, cf={ret_cf_px}, sr={base_sr}%->{shock_sr}%, rows={ret_info['rows']})")
+
     cdp.eval("window.__MYNETWORTH__.setView('statements')")
     wait_ms(200)
     st_cnt = cdp.eval("document.querySelectorAll('#stmt-tbody tr').length")

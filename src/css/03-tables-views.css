@@ -324,6 +324,326 @@
     min-height: 230px;
   }
 
+  /* Retirement Planning & Net Worth Projection View */
+  .retirement-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .ret-kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+
+  .ret-kpi-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 7px 10px;
+    min-width: 0;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .ret-kpi-k {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ret-kpi-v {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ret-kpi-v.pos { color: var(--up); }
+  .ret-kpi-v.neg { color: var(--down); }
+  .ret-kpi-v.warn { color: var(--warn); }
+
+  .ret-kpi-sub {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ret-workspace {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 8px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .ret-controls-panel {
+    min-height: 0;
+  }
+
+  .ret-controls-scroll {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 8px 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .ret-preset-row {
+    display: flex;
+  }
+
+  .ret-preset-seg {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .ret-preset-seg .seg-btn {
+    padding: 0 4px;
+    font-size: 10.5px;
+    height: 24px;
+  }
+
+  .ret-start-box {
+    padding: 7px 9px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--accent-border);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .ret-start-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .ret-start-lbl {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .ret-start-tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--accent-hover);
+    background: var(--accent-soft);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+
+  .ret-start-val {
+    font-family: var(--mono);
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--text);
+  }
+
+  .ret-bucket-bar {
+    display: flex;
+    height: 5px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--border);
+    gap: 1px;
+  }
+
+  .ret-bucket-mini-leg {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  .ret-bkt-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .ret-bkt-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 2px;
+  }
+
+  .ret-custom-chk {
+    margin-top: 2px;
+    font-size: 11px;
+  }
+
+  .ret-num-wide {
+    width: 100%;
+    height: 26px;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  .ret-sec-hdr {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
+  }
+
+  .ret-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .ret-field-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--text-2);
+    font-weight: 500;
+  }
+
+  .ret-field-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .ret-num {
+    width: 64px;
+    height: 23px;
+    padding: 0 5px;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    text-align: right;
+    outline: none;
+  }
+  .ret-num-lg {
+    width: 84px;
+  }
+  .ret-num:focus {
+    border-color: var(--accent);
+  }
+
+  .ret-range {
+    width: 100%;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  .ret-live-pill {
+    appearance: none;
+    height: 20px;
+    padding: 0 5px;
+    border: 1px solid var(--accent-border);
+    border-radius: 4px;
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+    font-size: 9.5px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .ret-live-pill:hover {
+    background: var(--accent);
+    color: #ffffff;
+  }
+
+  .ret-main-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .ret-chart-panel {
+    flex: 1.25 1 280px;
+    min-height: 245px;
+  }
+
+  .ret-stage {
+    min-height: 150px;
+  }
+
+  .ret-table-panel {
+    flex: 0.9 1 200px;
+    min-height: 185px;
+  }
+
+  .data-table tbody tr.ret-row-milestone {
+    background: var(--accent-soft);
+  }
+  .data-table tbody tr.ret-row-ss {
+    background: var(--up-soft);
+  }
+  .data-table tbody tr.ret-row-depleted {
+    background: var(--down-soft);
+  }
+
+  @media (max-width: 1280px) {
+    .ret-kpi-strip {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .ret-kpi-card {
+      padding: 6px 8px;
+    }
+    .ret-kpi-v {
+      font-size: 15px;
+    }
+    .ret-workspace {
+      grid-template-columns: 274px minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 1100px) {
+    .ret-kpi-strip {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .ret-workspace {
+      grid-template-columns: 1fr;
+    }
+    .ret-controls-panel {
+      max-height: 320px;
+    }
+  }
+
   @media (max-width: 1280px) {
     .kpi-strip {
       grid-template-columns: repeat(3, minmax(0, 1fr));

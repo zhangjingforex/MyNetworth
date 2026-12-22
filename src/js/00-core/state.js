@@ -22,6 +22,7 @@
         railGroupBy: "tax",
         rankAgeGroup: "all",
         rankBasis: "dfa",
+        retirementPlan: null,
         watchDownloads: false,
         watchDirs: [],
       },
@@ -82,6 +83,9 @@
     railGroupBy: "tax",    // tax | institution
     rankAgeGroup: "all",   // all | u35 | 35_44 | 45_54 | 55_64 | 65_74 | 75p
     rankBasis: "dfa",      // dfa (quarterly Fed DFA adjusted) | scf (triennial Fed SCF)
+    retirementPlan: null,
+    retProjection: null,
+    retProjVersion: 0,
     hideActivityOnlyRail: false,
     hoveredAllocKey: null,
   };
@@ -210,7 +214,7 @@
   }
 
   function setView(viewName) {
-    const valid = ["overview", "flow", "holdings", "trading", "cashflow", "spending", "statements"];
+    const valid = ["overview", "flow", "holdings", "trading", "cashflow", "spending", "retirement", "statements"];
     if (!valid.includes(viewName)) return;
     if (APP.activeView === viewName && APP.viewRenderKeys[viewName]) return;
     APP.activeView = viewName;

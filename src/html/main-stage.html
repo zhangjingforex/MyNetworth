@@ -502,6 +502,259 @@
         </div>
       </section>
 
+      <!-- VIEW 8: RETIREMENT PLAN & NET WORTH PROJECTION -->
+      <section class="view-pane" id="view-retirement" data-view="retirement">
+        <div class="retirement-layout">
+          <div class="ret-kpi-strip" aria-label="Retirement Plan Summary">
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k">Success Probability</div>
+              <div class="ret-kpi-v" id="ret-kpi-success">--%</div>
+              <div class="ret-kpi-sub" id="ret-kpi-success-sub">500 Monte Carlo runs</div>
+            </div>
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k" id="ret-kpi-retire-lbl">At Retirement</div>
+              <div class="ret-kpi-v" id="ret-kpi-retire">--</div>
+              <div class="ret-kpi-sub" id="ret-kpi-retire-sub">--</div>
+            </div>
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k">FI / FIRE Milestone</div>
+              <div class="ret-kpi-v" id="ret-kpi-fi">--</div>
+              <div class="ret-kpi-sub" id="ret-kpi-fi-sub">--</div>
+            </div>
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k">Max Safe Spending</div>
+              <div class="ret-kpi-v" id="ret-kpi-safespend">--</div>
+              <div class="ret-kpi-sub" id="ret-kpi-safespend-sub">--</div>
+            </div>
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k" id="ret-kpi-legacy-lbl">Projected Legacy</div>
+              <div class="ret-kpi-v" id="ret-kpi-legacy">--</div>
+              <div class="ret-kpi-sub" id="ret-kpi-legacy-sub">--</div>
+            </div>
+          </div>
+
+          <div class="ret-workspace">
+            <!-- Left Interactive Plan Controls -->
+            <aside class="table-panel ret-controls-panel" aria-label="Retirement Plan Assumptions">
+              <div class="panel-bar">
+                <div class="panel-bar-left">
+                  <h2 class="panel-title">Retirement Plan</h2>
+                </div>
+                <div class="panel-bar-right">
+                  <button type="button" class="link-btn" id="ret-reset-btn" title="Reset retirement assumptions to defaults">Reset</button>
+                </div>
+              </div>
+
+              <div class="ret-controls-scroll">
+                <div class="ret-preset-row">
+                  <div class="seg-group ret-preset-seg" id="ret-presets-group" role="group" aria-label="Scenario presets">
+                    <button type="button" class="seg-btn active" data-preset="base">Base</button>
+                    <button type="button" class="seg-btn" data-preset="conservative">Conserv.</button>
+                    <button type="button" class="seg-btn" data-preset="optimistic">Optimistic</button>
+                    <button type="button" class="seg-btn" data-preset="early">Early -5y</button>
+                  </div>
+                </div>
+
+                <!-- Live Portfolio Starting Balance Box -->
+                <div class="ret-start-box">
+                  <div class="ret-start-head">
+                    <span class="ret-start-lbl">Starting Portfolio</span>
+                    <span class="ret-start-tag" id="ret-start-tag">Live</span>
+                  </div>
+                  <div class="ret-start-val" id="ret-start-val">$0</div>
+                  <div class="ret-bucket-bar" id="ret-bucket-bar"></div>
+                  <div class="ret-bucket-mini-leg" id="ret-bucket-mini-leg"></div>
+                  <label class="inline-chk ret-custom-chk">
+                    <input type="checkbox" id="ret-chk-custom-start">
+                    <span>Use custom starting balance</span>
+                  </label>
+                  <div class="ret-custom-nw-wrap" id="ret-custom-nw-wrap" hidden>
+                    <input type="number" id="ret-in-custom-nw" class="ctrl-input ret-num-wide" min="0" max="250000000" step="25000" value="1000000">
+                  </div>
+                </div>
+
+                <div class="ret-sec-hdr">Timeline</div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-cur-age">Current Age</label>
+                    <input type="number" id="ret-in-cur-age" class="ret-num" min="18" max="85" step="1" value="38">
+                  </div>
+                  <input type="range" id="ret-rng-cur-age" class="ret-range" min="18" max="80" step="1" value="38">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-ret-age">Retirement Age</label>
+                    <input type="number" id="ret-in-ret-age" class="ret-num" min="25" max="90" step="1" value="60">
+                  </div>
+                  <input type="range" id="ret-rng-ret-age" class="ret-range" min="30" max="85" step="1" value="60">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-life-age">Plan To Age</label>
+                    <input type="number" id="ret-in-life-age" class="ret-num" min="55" max="105" step="1" value="92">
+                  </div>
+                  <input type="range" id="ret-rng-life-age" class="ret-range" min="65" max="105" step="1" value="92">
+                </div>
+
+                <div class="ret-sec-hdr">Savings &amp; Retirement Income</div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-contrib">Annual Savings</label>
+                    <div class="ret-field-right">
+                      <button type="button" class="ret-live-pill" id="ret-use-live-sav" hidden>Use Live</button>
+                      <input type="number" id="ret-in-contrib" class="ret-num ret-num-lg" min="0" max="5000000" step="2000" value="48000">
+                    </div>
+                  </div>
+                  <input type="range" id="ret-rng-contrib" class="ret-range" min="0" max="300000" step="2000" value="48000">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-match">Employer Match ($/yr)</label>
+                    <input type="number" id="ret-in-match" class="ret-num ret-num-lg" min="0" max="500000" step="1000" value="10000">
+                  </div>
+                  <input type="range" id="ret-rng-match" class="ret-range" min="0" max="60000" step="1000" value="10000">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-spend">Annual Spend</label>
+                    <div class="ret-field-right">
+                      <button type="button" class="ret-live-pill" id="ret-use-live-spend" hidden>Use Live</button>
+                      <input type="number" id="ret-in-spend" class="ret-num ret-num-lg" min="10000" max="5000000" step="2000" value="120000">
+                    </div>
+                  </div>
+                  <input type="range" id="ret-rng-spend" class="ret-range" min="24000" max="400000" step="2000" value="120000">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-ss">Social Security ($/yr)</label>
+                    <input type="number" id="ret-in-ss" class="ret-num ret-num-lg" min="0" max="200000" step="1000" value="36000">
+                  </div>
+                  <input type="range" id="ret-rng-ss" class="ret-range" min="0" max="100000" step="1000" value="36000">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-ss-age">Social Security Age</label>
+                    <input type="number" id="ret-in-ss-age" class="ret-num" min="62" max="75" step="1" value="67">
+                  </div>
+                  <input type="range" id="ret-rng-ss-age" class="ret-range" min="62" max="70" step="1" value="67">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-other-inc">Other Retire Income ($/yr)</label>
+                    <input type="number" id="ret-in-other-inc" class="ret-num ret-num-lg" min="0" max="2000000" step="2000" value="0">
+                  </div>
+                </div>
+
+                <div class="ret-sec-hdr">Returns, Risk &amp; Taxes</div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-pre-ret">Pre-Retire Return (%)</label>
+                    <input type="number" id="ret-in-pre-ret" class="ret-num" min="0" max="18" step="0.25" value="7">
+                  </div>
+                  <input type="range" id="ret-rng-pre-ret" class="ret-range" min="2" max="12" step="0.25" value="7">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-post-ret">Post-Retire Return (%)</label>
+                    <input type="number" id="ret-in-post-ret" class="ret-num" min="0" max="15" step="0.25" value="5.5">
+                  </div>
+                  <input type="range" id="ret-rng-post-ret" class="ret-range" min="2" max="10" step="0.25" value="5.5">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-infl">Inflation Rate (%)</label>
+                    <input type="number" id="ret-in-infl" class="ret-num" min="0" max="10" step="0.1" value="2.5">
+                  </div>
+                  <input type="range" id="ret-rng-infl" class="ret-range" min="1" max="6" step="0.1" value="2.5">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-vol">Annual Volatility (MC %)</label>
+                    <input type="number" id="ret-in-vol" class="ret-num" min="0" max="35" step="0.5" value="14">
+                  </div>
+                  <input type="range" id="ret-rng-vol" class="ret-range" min="4" max="25" step="0.5" value="14">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-swr">Safe Withdrawal Rate (%)</label>
+                    <input type="number" id="ret-in-swr" class="ret-num" min="2" max="8" step="0.1" value="4">
+                  </div>
+                  <input type="range" id="ret-rng-swr" class="ret-range" min="2.5" max="6" step="0.1" value="4">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-tax">Effective Tax Rate (%)</label>
+                    <input type="number" id="ret-in-tax" class="ret-num" min="0" max="45" step="0.5" value="18">
+                  </div>
+                  <input type="range" id="ret-rng-tax" class="ret-range" min="0" max="35" step="0.5" value="18">
+                </div>
+              </div>
+            </aside>
+
+            <!-- Right Interactive Projection Chart + Year-by-Year Schedule -->
+            <div class="ret-main-col">
+              <div class="canvas-panel ret-chart-panel">
+                <div class="panel-bar">
+                  <div class="panel-bar-left">
+                    <h2 class="panel-title">Net Worth Projection</h2>
+                    <div class="seg-group" id="ret-chart-mode" role="group" aria-label="Projection chart mode">
+                      <button type="button" class="seg-btn active" data-mode="trajectory">Monte Carlo Fan</button>
+                      <button type="button" class="seg-btn" data-mode="buckets">By Tax Bucket</button>
+                      <button type="button" class="seg-btn" data-mode="cashflow">Retirement Cash Flow</button>
+                    </div>
+                  </div>
+                  <div class="panel-bar-right">
+                    <div class="seg-group" id="ret-dollars-mode" role="group" aria-label="Dollar display basis">
+                      <button type="button" class="seg-btn active" data-dollars="real" title="Inflation-adjusted purchasing power in today's dollars">Today's $</button>
+                      <button type="button" class="seg-btn" data-dollars="nominal" title="Unadjusted future nominal dollars">Future $</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="chart-legend-bar" id="ret-legend-bar"></div>
+                <div class="stage ret-stage" id="ret-stage">
+                  <canvas id="ret-canvas-base" class="cv-base" aria-label="Retirement Net Worth Projection Chart"></canvas>
+                  <canvas id="ret-canvas-overlay" class="cv-overlay"></canvas>
+                </div>
+              </div>
+
+              <div class="table-panel ret-table-panel">
+                <div class="panel-bar">
+                  <div class="panel-bar-left">
+                    <h2 class="panel-title">Year-by-Year Projection Schedule</h2>
+                    <span class="count-pill" id="ret-sched-count">0 yrs</span>
+                  </div>
+                  <div class="panel-bar-right">
+                    <div class="seg-group" id="ret-sched-filter" role="group" aria-label="Filter projection phase">
+                      <button type="button" class="seg-btn active" data-phase="all">All</button>
+                      <button type="button" class="seg-btn" data-phase="accumulating">Accumulating</button>
+                      <button type="button" class="seg-btn" data-phase="retired">Retired</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table" id="ret-table">
+                    <thead>
+                      <tr>
+                        <th class="num">Age</th>
+                        <th class="num">Year</th>
+                        <th>Phase</th>
+                        <th class="num">Start Bal.</th>
+                        <th class="num">Contrib / Income</th>
+                        <th class="num">Withdrawal</th>
+                        <th class="num">Growth</th>
+                        <th class="num">Est. Tax</th>
+                        <th class="num">Ending Net Worth</th>
+                      </tr>
+                    </thead>
+                    <tbody id="ret-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- VIEW 6: STATEMENTS -->
       <section class="view-pane" id="view-statements" data-view="statements">
         <div class="statements-layout">

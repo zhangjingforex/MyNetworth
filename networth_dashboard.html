@@ -576,48 +576,76 @@
     animation: nw-spin 0.9s linear infinite;
   }
 
-  @media (max-width: 1380px) {
+  @media (max-width: 1520px) {
     .topbar {
       gap: 6px;
-      padding: 0 8px;
+      padding: 0 9px;
     }
     .topbar-left,
     .topbar-right {
       gap: 5px;
     }
-    .brand {
+    .acct-btn {
+      max-width: 156px;
+      padding: 0 7px;
+      font-size: 12px;
+    }
+    .view-tab {
+      padding: 0 6.5px;
+      font-size: 11.5px;
+    }
+    .tf-btn {
+      padding: 0 5px;
+      font-size: 11px;
+    }
+    .sync-cta {
+      padding: 0 9px;
+      font-size: 12px;
+    }
+  }
+
+  @media (max-width: 1380px) {
+    .topbar {
       gap: 5px;
+      padding: 0 7px;
+    }
+    .topbar-left,
+    .topbar-right {
+      gap: 4px;
+    }
+    .brand {
+      gap: 4px;
       padding-right: 0;
     }
     .brand-title {
-      font-size: 13px;
+      font-size: 12.5px;
     }
     .acct-btn {
-      max-width: 142px;
-      height: 30px;
-      padding: 0 7px;
-      font-size: 11.5px;
+      max-width: 128px;
+      height: 29px;
+      padding: 0 6px;
+      font-size: 11px;
       gap: 4px;
     }
     .view-tab {
       height: 26px;
-      padding: 0 6px;
-      font-size: 11.5px;
+      padding: 0 5px;
+      font-size: 11px;
     }
     .tf-btn {
-      height: 28px;
-      padding: 0 4.5px;
-      font-size: 10.5px;
+      height: 27px;
+      padding: 0 4px;
+      font-size: 10px;
     }
     .icon-btn {
-      width: 28px;
-      height: 28px;
+      width: 27px;
+      height: 27px;
     }
     .sync-cta {
-      height: 28px;
-      padding: 0 8px;
-      font-size: 11.5px;
-      gap: 5px;
+      height: 27px;
+      padding: 0 7px;
+      font-size: 11px;
+      gap: 4px;
     }
   }
 
@@ -1972,6 +2000,326 @@
     min-height: 230px;
   }
 
+  /* Retirement Planning & Net Worth Projection View */
+  .retirement-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .ret-kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+
+  .ret-kpi-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 7px 10px;
+    min-width: 0;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .ret-kpi-k {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ret-kpi-v {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ret-kpi-v.pos { color: var(--up); }
+  .ret-kpi-v.neg { color: var(--down); }
+  .ret-kpi-v.warn { color: var(--warn); }
+
+  .ret-kpi-sub {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ret-workspace {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 8px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .ret-controls-panel {
+    min-height: 0;
+  }
+
+  .ret-controls-scroll {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 8px 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .ret-preset-row {
+    display: flex;
+  }
+
+  .ret-preset-seg {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .ret-preset-seg .seg-btn {
+    padding: 0 4px;
+    font-size: 10.5px;
+    height: 24px;
+  }
+
+  .ret-start-box {
+    padding: 7px 9px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--accent-border);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .ret-start-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .ret-start-lbl {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .ret-start-tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--accent-hover);
+    background: var(--accent-soft);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+
+  .ret-start-val {
+    font-family: var(--mono);
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--text);
+  }
+
+  .ret-bucket-bar {
+    display: flex;
+    height: 5px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--border);
+    gap: 1px;
+  }
+
+  .ret-bucket-mini-leg {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  .ret-bkt-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .ret-bkt-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 2px;
+  }
+
+  .ret-custom-chk {
+    margin-top: 2px;
+    font-size: 11px;
+  }
+
+  .ret-num-wide {
+    width: 100%;
+    height: 26px;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  .ret-sec-hdr {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
+  }
+
+  .ret-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .ret-field-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--text-2);
+    font-weight: 500;
+  }
+
+  .ret-field-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .ret-num {
+    width: 64px;
+    height: 23px;
+    padding: 0 5px;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    text-align: right;
+    outline: none;
+  }
+  .ret-num-lg {
+    width: 84px;
+  }
+  .ret-num:focus {
+    border-color: var(--accent);
+  }
+
+  .ret-range {
+    width: 100%;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  .ret-live-pill {
+    appearance: none;
+    height: 20px;
+    padding: 0 5px;
+    border: 1px solid var(--accent-border);
+    border-radius: 4px;
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+    font-size: 9.5px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .ret-live-pill:hover {
+    background: var(--accent);
+    color: #ffffff;
+  }
+
+  .ret-main-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .ret-chart-panel {
+    flex: 1.25 1 280px;
+    min-height: 245px;
+  }
+
+  .ret-stage {
+    min-height: 150px;
+  }
+
+  .ret-table-panel {
+    flex: 0.9 1 200px;
+    min-height: 185px;
+  }
+
+  .data-table tbody tr.ret-row-milestone {
+    background: var(--accent-soft);
+  }
+  .data-table tbody tr.ret-row-ss {
+    background: var(--up-soft);
+  }
+  .data-table tbody tr.ret-row-depleted {
+    background: var(--down-soft);
+  }
+
+  @media (max-width: 1280px) {
+    .ret-kpi-strip {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .ret-kpi-card {
+      padding: 6px 8px;
+    }
+    .ret-kpi-v {
+      font-size: 15px;
+    }
+    .ret-workspace {
+      grid-template-columns: 274px minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 1100px) {
+    .ret-kpi-strip {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .ret-workspace {
+      grid-template-columns: 1fr;
+    }
+    .ret-controls-panel {
+      max-height: 320px;
+    }
+  }
+
   @media (max-width: 1280px) {
     .kpi-strip {
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2774,6 +3122,7 @@
         <button type="button" class="view-tab" data-view="trading" role="tab" aria-selected="false" title="Trading P&amp;L &amp; Order History (Shortcut: 4)">Trading &amp; Orders</button>
         <button type="button" class="view-tab" data-view="cashflow" role="tab" aria-selected="false" title="Contributions, Withdrawals &amp; Dividends (Shortcut: 5)">Cash Flow</button>
         <button type="button" class="view-tab" data-view="spending" role="tab" aria-selected="false" title="Spending &amp; Income — Bank of America, Citi &amp; Card Analytics (Shortcut: 7)">Spending</button>
+        <button type="button" class="view-tab" data-view="retirement" role="tab" aria-selected="false" title="Retirement Planning, Calculator &amp; Net Worth Projection (Shortcut: 8)">Retirement</button>
         <button type="button" class="view-tab" data-view="statements" role="tab" aria-selected="false" title="Monthly Statements &amp; Balance Reconciliation (Shortcut: 6)">Statements</button>
       </nav>
     </div>
@@ -3331,6 +3680,259 @@
         </div>
       </section>
 
+      <!-- VIEW 8: RETIREMENT PLAN & NET WORTH PROJECTION -->
+      <section class="view-pane" id="view-retirement" data-view="retirement">
+        <div class="retirement-layout">
+          <div class="ret-kpi-strip" aria-label="Retirement Plan Summary">
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k">Success Probability</div>
+              <div class="ret-kpi-v" id="ret-kpi-success">--%</div>
+              <div class="ret-kpi-sub" id="ret-kpi-success-sub">500 Monte Carlo runs</div>
+            </div>
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k" id="ret-kpi-retire-lbl">At Retirement</div>
+              <div class="ret-kpi-v" id="ret-kpi-retire">--</div>
+              <div class="ret-kpi-sub" id="ret-kpi-retire-sub">--</div>
+            </div>
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k">FI / FIRE Milestone</div>
+              <div class="ret-kpi-v" id="ret-kpi-fi">--</div>
+              <div class="ret-kpi-sub" id="ret-kpi-fi-sub">--</div>
+            </div>
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k">Max Safe Spending</div>
+              <div class="ret-kpi-v" id="ret-kpi-safespend">--</div>
+              <div class="ret-kpi-sub" id="ret-kpi-safespend-sub">--</div>
+            </div>
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k" id="ret-kpi-legacy-lbl">Projected Legacy</div>
+              <div class="ret-kpi-v" id="ret-kpi-legacy">--</div>
+              <div class="ret-kpi-sub" id="ret-kpi-legacy-sub">--</div>
+            </div>
+          </div>
+
+          <div class="ret-workspace">
+            <!-- Left Interactive Plan Controls -->
+            <aside class="table-panel ret-controls-panel" aria-label="Retirement Plan Assumptions">
+              <div class="panel-bar">
+                <div class="panel-bar-left">
+                  <h2 class="panel-title">Retirement Plan</h2>
+                </div>
+                <div class="panel-bar-right">
+                  <button type="button" class="link-btn" id="ret-reset-btn" title="Reset retirement assumptions to defaults">Reset</button>
+                </div>
+              </div>
+
+              <div class="ret-controls-scroll">
+                <div class="ret-preset-row">
+                  <div class="seg-group ret-preset-seg" id="ret-presets-group" role="group" aria-label="Scenario presets">
+                    <button type="button" class="seg-btn active" data-preset="base">Base</button>
+                    <button type="button" class="seg-btn" data-preset="conservative">Conserv.</button>
+                    <button type="button" class="seg-btn" data-preset="optimistic">Optimistic</button>
+                    <button type="button" class="seg-btn" data-preset="early">Early -5y</button>
+                  </div>
+                </div>
+
+                <!-- Live Portfolio Starting Balance Box -->
+                <div class="ret-start-box">
+                  <div class="ret-start-head">
+                    <span class="ret-start-lbl">Starting Portfolio</span>
+                    <span class="ret-start-tag" id="ret-start-tag">Live</span>
+                  </div>
+                  <div class="ret-start-val" id="ret-start-val">$0</div>
+                  <div class="ret-bucket-bar" id="ret-bucket-bar"></div>
+                  <div class="ret-bucket-mini-leg" id="ret-bucket-mini-leg"></div>
+                  <label class="inline-chk ret-custom-chk">
+                    <input type="checkbox" id="ret-chk-custom-start">
+                    <span>Use custom starting balance</span>
+                  </label>
+                  <div class="ret-custom-nw-wrap" id="ret-custom-nw-wrap" hidden>
+                    <input type="number" id="ret-in-custom-nw" class="ctrl-input ret-num-wide" min="0" max="250000000" step="25000" value="1000000">
+                  </div>
+                </div>
+
+                <div class="ret-sec-hdr">Timeline</div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-cur-age">Current Age</label>
+                    <input type="number" id="ret-in-cur-age" class="ret-num" min="18" max="85" step="1" value="38">
+                  </div>
+                  <input type="range" id="ret-rng-cur-age" class="ret-range" min="18" max="80" step="1" value="38">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-ret-age">Retirement Age</label>
+                    <input type="number" id="ret-in-ret-age" class="ret-num" min="25" max="90" step="1" value="60">
+                  </div>
+                  <input type="range" id="ret-rng-ret-age" class="ret-range" min="30" max="85" step="1" value="60">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-life-age">Plan To Age</label>
+                    <input type="number" id="ret-in-life-age" class="ret-num" min="55" max="105" step="1" value="92">
+                  </div>
+                  <input type="range" id="ret-rng-life-age" class="ret-range" min="65" max="105" step="1" value="92">
+                </div>
+
+                <div class="ret-sec-hdr">Savings &amp; Retirement Income</div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-contrib">Annual Savings</label>
+                    <div class="ret-field-right">
+                      <button type="button" class="ret-live-pill" id="ret-use-live-sav" hidden>Use Live</button>
+                      <input type="number" id="ret-in-contrib" class="ret-num ret-num-lg" min="0" max="5000000" step="2000" value="48000">
+                    </div>
+                  </div>
+                  <input type="range" id="ret-rng-contrib" class="ret-range" min="0" max="300000" step="2000" value="48000">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-match">Employer Match ($/yr)</label>
+                    <input type="number" id="ret-in-match" class="ret-num ret-num-lg" min="0" max="500000" step="1000" value="10000">
+                  </div>
+                  <input type="range" id="ret-rng-match" class="ret-range" min="0" max="60000" step="1000" value="10000">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-spend">Annual Spend</label>
+                    <div class="ret-field-right">
+                      <button type="button" class="ret-live-pill" id="ret-use-live-spend" hidden>Use Live</button>
+                      <input type="number" id="ret-in-spend" class="ret-num ret-num-lg" min="10000" max="5000000" step="2000" value="120000">
+                    </div>
+                  </div>
+                  <input type="range" id="ret-rng-spend" class="ret-range" min="24000" max="400000" step="2000" value="120000">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-ss">Social Security ($/yr)</label>
+                    <input type="number" id="ret-in-ss" class="ret-num ret-num-lg" min="0" max="200000" step="1000" value="36000">
+                  </div>
+                  <input type="range" id="ret-rng-ss" class="ret-range" min="0" max="100000" step="1000" value="36000">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-ss-age">Social Security Age</label>
+                    <input type="number" id="ret-in-ss-age" class="ret-num" min="62" max="75" step="1" value="67">
+                  </div>
+                  <input type="range" id="ret-rng-ss-age" class="ret-range" min="62" max="70" step="1" value="67">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-other-inc">Other Retire Income ($/yr)</label>
+                    <input type="number" id="ret-in-other-inc" class="ret-num ret-num-lg" min="0" max="2000000" step="2000" value="0">
+                  </div>
+                </div>
+
+                <div class="ret-sec-hdr">Returns, Risk &amp; Taxes</div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-pre-ret">Pre-Retire Return (%)</label>
+                    <input type="number" id="ret-in-pre-ret" class="ret-num" min="0" max="18" step="0.25" value="7">
+                  </div>
+                  <input type="range" id="ret-rng-pre-ret" class="ret-range" min="2" max="12" step="0.25" value="7">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-post-ret">Post-Retire Return (%)</label>
+                    <input type="number" id="ret-in-post-ret" class="ret-num" min="0" max="15" step="0.25" value="5.5">
+                  </div>
+                  <input type="range" id="ret-rng-post-ret" class="ret-range" min="2" max="10" step="0.25" value="5.5">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-infl">Inflation Rate (%)</label>
+                    <input type="number" id="ret-in-infl" class="ret-num" min="0" max="10" step="0.1" value="2.5">
+                  </div>
+                  <input type="range" id="ret-rng-infl" class="ret-range" min="1" max="6" step="0.1" value="2.5">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-vol">Annual Volatility (MC %)</label>
+                    <input type="number" id="ret-in-vol" class="ret-num" min="0" max="35" step="0.5" value="14">
+                  </div>
+                  <input type="range" id="ret-rng-vol" class="ret-range" min="4" max="25" step="0.5" value="14">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-swr">Safe Withdrawal Rate (%)</label>
+                    <input type="number" id="ret-in-swr" class="ret-num" min="2" max="8" step="0.1" value="4">
+                  </div>
+                  <input type="range" id="ret-rng-swr" class="ret-range" min="2.5" max="6" step="0.1" value="4">
+                </div>
+                <div class="ret-field">
+                  <div class="ret-field-top">
+                    <label for="ret-in-tax">Effective Tax Rate (%)</label>
+                    <input type="number" id="ret-in-tax" class="ret-num" min="0" max="45" step="0.5" value="18">
+                  </div>
+                  <input type="range" id="ret-rng-tax" class="ret-range" min="0" max="35" step="0.5" value="18">
+                </div>
+              </div>
+            </aside>
+
+            <!-- Right Interactive Projection Chart + Year-by-Year Schedule -->
+            <div class="ret-main-col">
+              <div class="canvas-panel ret-chart-panel">
+                <div class="panel-bar">
+                  <div class="panel-bar-left">
+                    <h2 class="panel-title">Net Worth Projection</h2>
+                    <div class="seg-group" id="ret-chart-mode" role="group" aria-label="Projection chart mode">
+                      <button type="button" class="seg-btn active" data-mode="trajectory">Monte Carlo Fan</button>
+                      <button type="button" class="seg-btn" data-mode="buckets">By Tax Bucket</button>
+                      <button type="button" class="seg-btn" data-mode="cashflow">Retirement Cash Flow</button>
+                    </div>
+                  </div>
+                  <div class="panel-bar-right">
+                    <div class="seg-group" id="ret-dollars-mode" role="group" aria-label="Dollar display basis">
+                      <button type="button" class="seg-btn active" data-dollars="real" title="Inflation-adjusted purchasing power in today's dollars">Today's $</button>
+                      <button type="button" class="seg-btn" data-dollars="nominal" title="Unadjusted future nominal dollars">Future $</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="chart-legend-bar" id="ret-legend-bar"></div>
+                <div class="stage ret-stage" id="ret-stage">
+                  <canvas id="ret-canvas-base" class="cv-base" aria-label="Retirement Net Worth Projection Chart"></canvas>
+                  <canvas id="ret-canvas-overlay" class="cv-overlay"></canvas>
+                </div>
+              </div>
+
+              <div class="table-panel ret-table-panel">
+                <div class="panel-bar">
+                  <div class="panel-bar-left">
+                    <h2 class="panel-title">Year-by-Year Projection Schedule</h2>
+                    <span class="count-pill" id="ret-sched-count">0 yrs</span>
+                  </div>
+                  <div class="panel-bar-right">
+                    <div class="seg-group" id="ret-sched-filter" role="group" aria-label="Filter projection phase">
+                      <button type="button" class="seg-btn active" data-phase="all">All</button>
+                      <button type="button" class="seg-btn" data-phase="accumulating">Accumulating</button>
+                      <button type="button" class="seg-btn" data-phase="retired">Retired</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table" id="ret-table">
+                    <thead>
+                      <tr>
+                        <th class="num">Age</th>
+                        <th class="num">Year</th>
+                        <th>Phase</th>
+                        <th class="num">Start Bal.</th>
+                        <th class="num">Contrib / Income</th>
+                        <th class="num">Withdrawal</th>
+                        <th class="num">Growth</th>
+                        <th class="num">Est. Tax</th>
+                        <th class="num">Ending Net Worth</th>
+                      </tr>
+                    </thead>
+                    <tbody id="ret-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- VIEW 6: STATEMENTS -->
       <section class="view-pane" id="view-statements" data-view="statements">
         <div class="statements-layout">
@@ -3410,7 +4012,7 @@
       <span id="status-last-sync">Never synced</span>
     </div>
     <div class="status-right">
-      <span class="status-kbd">1-7 Views • P Privacy • I Sync • Drag to measure Δ</span>
+      <span class="status-kbd">1-8 Views • P Privacy • I Sync • Drag to measure Δ</span>
     </div>
   </footer>
   <!-- GUIDED MULTI-INSTITUTION SYNC & IMPORT MODAL -->
@@ -4395,6 +4997,7 @@
         railGroupBy: "tax",
         rankAgeGroup: "all",
         rankBasis: "dfa",
+        retirementPlan: null,
         watchDownloads: false,
         watchDirs: [],
       },
@@ -4455,6 +5058,9 @@
     railGroupBy: "tax",    // tax | institution
     rankAgeGroup: "all",   // all | u35 | 35_44 | 45_54 | 55_64 | 65_74 | 75p
     rankBasis: "dfa",      // dfa (quarterly Fed DFA adjusted) | scf (triennial Fed SCF)
+    retirementPlan: null,
+    retProjection: null,
+    retProjVersion: 0,
     hideActivityOnlyRail: false,
     hoveredAllocKey: null,
   };
@@ -4583,7 +5189,7 @@
   }
 
   function setView(viewName) {
-    const valid = ["overview", "flow", "holdings", "trading", "cashflow", "spending", "statements"];
+    const valid = ["overview", "flow", "holdings", "trading", "cashflow", "spending", "retirement", "statements"];
     if (!valid.includes(viewName)) return;
     if (APP.activeView === viewName && APP.viewRenderKeys[viewName]) return;
     APP.activeView = viewName;
@@ -4651,6 +5257,7 @@
       railGroupBy: APP.railGroupBy,
       rankAgeGroup: APP.rankAgeGroup,
       rankBasis: APP.rankBasis,
+      retirementPlan: APP.retirementPlan,
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);
@@ -8828,6 +9435,611 @@
     };
   }
 
+  /* === 01-parsers/retirement-engine.js === */
+  // --- Retirement Planning, Tax-Aware Projection & Monte Carlo Simulation Engine ---
+  const DEFAULT_RETIREMENT_PLAN = {
+    currentAge: 38,
+    retirementAge: 60,
+    lifeExpectancy: 92,
+    annualContribution: 48000,
+    employerMatch: 10000,
+    annualRetirementSpend: 120000,
+    socialSecurityAnnual: 36000,
+    socialSecurityAge: 67,
+    otherIncomeAnnual: 0,
+    preRetireReturn: 7.0,
+    postRetireReturn: 5.5,
+    inflationRate: 2.5,
+    volatility: 14.0,
+    safeWithdrawalRate: 4.0,
+    effectiveTaxRate: 18.0,
+    useCustomStart: false,
+    customStartNetWorth: 1000000,
+    displayDollars: "real", // real (today's $) | nominal (future $)
+    chartMode: "trajectory", // trajectory | buckets | cashflow
+  };
+
+  function clampNum(v, lo, hi, fallback) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(lo, Math.min(hi, n));
+  }
+
+  function sanitizeRetirementPlan(raw) {
+    const src = Object.assign({}, DEFAULT_RETIREMENT_PLAN, (raw && typeof raw === "object") ? raw : {});
+    const currentAge = Math.round(clampNum(src.currentAge, 18, 85, DEFAULT_RETIREMENT_PLAN.currentAge));
+    const retirementAge = Math.round(clampNum(src.retirementAge, currentAge, 90, Math.max(currentAge + 1, DEFAULT_RETIREMENT_PLAN.retirementAge)));
+    const lifeExpectancy = Math.round(clampNum(src.lifeExpectancy, Math.max(retirementAge + 1, currentAge + 2), 108, Math.max(retirementAge + 5, DEFAULT_RETIREMENT_PLAN.lifeExpectancy)));
+    const ssAge = Math.round(clampNum(src.socialSecurityAge, 62, 75, DEFAULT_RETIREMENT_PLAN.socialSecurityAge));
+    const displayDollars = src.displayDollars === "nominal" ? "nominal" : "real";
+    const chartMode = ["trajectory", "buckets", "cashflow"].includes(src.chartMode) ? src.chartMode : "trajectory";
+    return {
+      currentAge,
+      retirementAge,
+      lifeExpectancy,
+      annualContribution: Math.round(clampNum(src.annualContribution, 0, 5000000, DEFAULT_RETIREMENT_PLAN.annualContribution)),
+      employerMatch: Math.round(clampNum(src.employerMatch, 0, 500000, DEFAULT_RETIREMENT_PLAN.employerMatch)),
+      annualRetirementSpend: Math.round(clampNum(src.annualRetirementSpend, 10000, 5000000, DEFAULT_RETIREMENT_PLAN.annualRetirementSpend)),
+      socialSecurityAnnual: Math.round(clampNum(src.socialSecurityAnnual, 0, 200000, DEFAULT_RETIREMENT_PLAN.socialSecurityAnnual)),
+      socialSecurityAge: ssAge,
+      otherIncomeAnnual: Math.round(clampNum(src.otherIncomeAnnual, 0, 2000000, DEFAULT_RETIREMENT_PLAN.otherIncomeAnnual)),
+      preRetireReturn: +clampNum(src.preRetireReturn, 0, 18, DEFAULT_RETIREMENT_PLAN.preRetireReturn).toFixed(2),
+      postRetireReturn: +clampNum(src.postRetireReturn, 0, 15, DEFAULT_RETIREMENT_PLAN.postRetireReturn).toFixed(2),
+      inflationRate: +clampNum(src.inflationRate, 0, 10, DEFAULT_RETIREMENT_PLAN.inflationRate).toFixed(2),
+      volatility: +clampNum(src.volatility, 0, 35, DEFAULT_RETIREMENT_PLAN.volatility).toFixed(1),
+      safeWithdrawalRate: +clampNum(src.safeWithdrawalRate, 2.0, 8.0, DEFAULT_RETIREMENT_PLAN.safeWithdrawalRate).toFixed(2),
+      effectiveTaxRate: +clampNum(src.effectiveTaxRate, 0, 45, DEFAULT_RETIREMENT_PLAN.effectiveTaxRate).toFixed(1),
+      useCustomStart: Boolean(src.useCustomStart),
+      customStartNetWorth: Math.round(clampNum(src.customStartNetWorth, 0, 250000000, DEFAULT_RETIREMENT_PLAN.customStartNetWorth)),
+      displayDollars,
+      chartMode,
+    };
+  }
+
+  // IRS Uniform Lifetime Table divisor approximation (for Tax-Deferred RMDs starting age 73/75)
+  function irsRmdDivisor(age) {
+    const tbl = {
+      73: 26.5, 74: 25.5, 75: 24.6, 76: 23.7, 77: 22.9, 78: 22.0, 79: 21.1,
+      80: 20.2, 81: 19.4, 82: 18.5, 83: 17.7, 84: 16.8, 85: 16.0, 86: 15.2,
+      87: 14.4, 88: 13.7, 89: 12.9, 90: 12.2, 91: 11.5, 92: 10.8, 93: 10.1,
+      94: 9.5, 95: 8.9, 96: 8.4, 97: 7.8, 98: 7.3, 99: 6.8, 100: 6.4,
+    };
+    if (age < 73) return 0;
+    if (tbl[age]) return tbl[age];
+    return Math.max(2.0, 6.4 - (age - 100) * 0.45);
+  }
+
+  // Extract live tax-bucket starting balances + trailing 12M spending/savings hints from APP.derived
+  function extractPortfolioBucketsForRetirement(derived) {
+    const buckets = {
+      total: 0,
+      taxable: 0,
+      taxDeferred: 0,
+      taxFree: 0,
+      cash: 0,
+      liveAnnualSpend: null,
+      liveAnnualSavings: null,
+      accountCount: 0,
+    };
+    if (!derived) return buckets;
+
+    const accts = derived.scopedAccounts || derived.allAccounts || [];
+    buckets.accountCount = accts.length;
+    for (const a of accts) {
+      const val = Number(a.currentValue || 0);
+      if (!Number.isFinite(val)) continue;
+      const bk = a.taxBucket || "other";
+      if (bk === "tax_deferred") buckets.taxDeferred += val;
+      else if (bk === "tax_free" || bk === "hsa") buckets.taxFree += val;
+      else if (bk === "cash") buckets.cash += val;
+      else buckets.taxable += val; // taxable, real_estate, liability, other net into taxable bucket
+    }
+    buckets.taxable = Math.max(0, buckets.taxable);
+    buckets.taxDeferred = Math.max(0, buckets.taxDeferred);
+    buckets.taxFree = Math.max(0, buckets.taxFree);
+    buckets.cash = Math.max(0, buckets.cash);
+    buckets.total = Math.max(0, (derived.kpis && Number.isFinite(derived.kpis.totalNetWorth))
+      ? derived.kpis.totalNetWorth
+      : (buckets.taxable + buckets.taxDeferred + buckets.taxFree + buckets.cash));
+
+    // Reconcile bucket sum to exact totalNetWorth if liabilities reduced total below gross positive buckets
+    const bSum = buckets.taxable + buckets.taxDeferred + buckets.taxFree + buckets.cash;
+    if (bSum > 0 && Math.abs(bSum - buckets.total) > 1) {
+      const scale = buckets.total / bSum;
+      buckets.taxable *= scale;
+      buckets.taxDeferred *= scale;
+      buckets.taxFree *= scale;
+      buckets.cash *= scale;
+    }
+
+    // Trailing 12-month annualized spending estimate from Spending & Income analytics (if available)
+    const sp = derived.spendingIncome;
+    if (sp && Array.isArray(sp.monthly) && sp.monthly.length >= 2) {
+      const tail = sp.monthly.slice(-12);
+      const sumSpend = tail.reduce((s, m) => s + Math.max(0, Number(m.spending || 0)), 0);
+      if (sumSpend > 1000) {
+        buckets.liveAnnualSpend = Math.round((sumSpend / tail.length) * 12);
+      }
+    }
+
+    // Trailing 12-month annualized contributions from Cash Flow analytics (if available)
+    const cf = derived.monthlyCashFlow;
+    if (cf && cf.length >= 2) {
+      const tail = cf.slice(-12);
+      const sumContrib = tail.reduce((s, m) => s + Math.max(0, Number(m.contributions || 0)), 0);
+      if (sumContrib > 500) {
+        buckets.liveAnnualSavings = Math.round((sumContrib / tail.length) * 12);
+      }
+    }
+
+    return buckets;
+  }
+
+  // Deterministic Mulberry32 PRNG so Monte Carlo bands never jitter on hover/re-render
+  function _mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function _sortedQuantile(sortedArr, q) {
+    const n = sortedArr.length;
+    if (!n) return 0;
+    const pos = Math.max(0, Math.min(n - 1, q * (n - 1)));
+    const lo = Math.floor(pos);
+    const hi = Math.min(n - 1, Math.ceil(pos));
+    return sortedArr[lo] + (pos - lo) * (sortedArr[hi] - sortedArr[lo]);
+  }
+
+  // Simulate deterministic year-by-year path for a given annual spending level (in today's $)
+  function _simulateDeterministic(plan, initBuckets, annualSpendReal, baseYear) {
+    const totalYears = Math.max(1, plan.lifeExpectancy - plan.currentAge);
+    const rPre = plan.preRetireReturn / 100;
+    const rPost = plan.postRetireReturn / 100;
+    const infl = plan.inflationRate / 100;
+    const rCash = Math.max(infl, 0.035);
+    const effTax = Math.max(0, Math.min(0.45, plan.effectiveTaxRate / 100));
+    const capGainTax = Math.min(0.20, effTax * 0.65);
+
+    let bTaxable = initBuckets.taxable;
+    let bDeferred = initBuckets.taxDeferred;
+    let bTaxFree = initBuckets.taxFree;
+    let bCash = initBuckets.cash;
+
+    const rows = [];
+    let depletionAge = null;
+    let fiAge = null;
+    const swr = Math.max(0.02, plan.safeWithdrawalRate / 100);
+    const fiTargetReal = annualSpendReal / swr;
+    const fiTargetWithSsReal = Math.max(0, annualSpendReal - (plan.retirementAge >= plan.socialSecurityAge ? plan.socialSecurityAnnual : 0) - plan.otherIncomeAnnual) / swr;
+
+    for (let y = 0; y <= totalYears; y++) {
+      const age = plan.currentAge + y;
+      const calYear = baseYear + y;
+      const inflFactor = Math.pow(1 + infl, y);
+      const isRetired = age >= plan.retirementAge;
+      const startTotal = bTaxable + bDeferred + bTaxFree + bCash;
+
+      if (y === 0) {
+        if (fiAge === null && startTotal >= fiTargetReal) fiAge = age;
+        rows.push({
+          yearIndex: 0,
+          age,
+          year: calYear,
+          phase: isRetired ? "Retired" : "Accumulating",
+          inflFactor: 1,
+          startNom: startTotal,
+          startReal: startTotal,
+          contribNom: 0,
+          contribReal: 0,
+          ssIncomeNom: 0,
+          ssIncomeReal: 0,
+          otherIncomeNom: 0,
+          otherIncomeReal: 0,
+          spendNom: 0,
+          spendReal: 0,
+          withdrawNom: 0,
+          withdrawReal: 0,
+          wTaxableNom: 0,
+          wDeferredNom: 0,
+          wTaxFreeNom: 0,
+          wCashNom: 0,
+          taxNom: 0,
+          taxReal: 0,
+          growthNom: 0,
+          growthReal: 0,
+          endNom: startTotal,
+          endReal: startTotal,
+          taxableNom: bTaxable,
+          taxDeferredNom: bDeferred,
+          taxFreeNom: bTaxFree,
+          cashNom: bCash,
+          taxableReal: bTaxable,
+          taxDeferredReal: bDeferred,
+          taxFreeReal: bTaxFree,
+          cashReal: bCash,
+          depleted: startTotal <= 0 && isRetired,
+        });
+        continue;
+      }
+
+      const rate = isRetired ? rPost : rPre;
+      let contribNom = 0;
+      let ssIncomeNom = 0;
+      let otherIncomeNom = 0;
+      let spendNom = 0;
+      let withdrawNom = 0;
+      let wTaxableNom = 0;
+      let wDeferredNom = 0;
+      let wTaxFreeNom = 0;
+      let wCashNom = 0;
+      let taxNom = 0;
+
+      // 1. Investment compounding across buckets
+      const gTaxable = bTaxable * rate;
+      const gDeferred = bDeferred * rate;
+      const gTaxFree = bTaxFree * rate;
+      const gCash = bCash * Math.min(rate, rCash);
+      const growthNom = gTaxable + gDeferred + gTaxFree + gCash;
+      bTaxable += gTaxable;
+      bDeferred += gDeferred;
+      bTaxFree += gTaxFree;
+      bCash += gCash;
+
+      if (!isRetired) {
+        // 2a. Accumulation: inflation-indexed contributions + employer match
+        const empContrib = plan.annualContribution * inflFactor;
+        const matchContrib = plan.employerMatch * inflFactor;
+        contribNom = empContrib + matchContrib;
+
+        // Realistic IRS-aware allocation of annual savings across tax buckets
+        const defCap = 24000 * inflFactor;
+        const rothCap = 7500 * inflFactor;
+        const toDef = Math.min(empContrib * 0.55, defCap);
+        const rem1 = Math.max(0, empContrib - toDef);
+        const toRoth = Math.min(rem1 * 0.4, rothCap);
+        const toTaxable = Math.max(0, rem1 - toRoth);
+
+        bDeferred += toDef + matchContrib;
+        bTaxFree += toRoth;
+        bTaxable += toTaxable;
+      } else {
+        // 2b. Retirement Decumulation: spending, SS/other income, IRS RMDs & tax-ordered drawdown
+        spendNom = annualSpendReal * inflFactor;
+        ssIncomeNom = age >= plan.socialSecurityAge ? plan.socialSecurityAnnual * inflFactor : 0;
+        otherIncomeNom = plan.otherIncomeAnnual * inflFactor;
+
+        // First: mandatory IRS RMD on Tax-Deferred starting at age 73
+        let rmdNetCash = 0;
+        if (age >= 73 && bDeferred > 0) {
+          const div = irsRmdDivisor(age);
+          const rmdGross = div > 0 ? Math.min(bDeferred, bDeferred / div) : 0;
+          if (rmdGross > 0) {
+            const rmdTax = rmdGross * effTax;
+            bDeferred -= rmdGross;
+            wDeferredNom += rmdGross;
+            taxNom += rmdTax;
+            rmdNetCash = rmdGross - rmdTax;
+          }
+        }
+
+        // Net after-tax cash required from portfolio after SS, Other Income, and RMD
+        const ssTax = ssIncomeNom * Math.min(0.15, effTax * 0.6);
+        const otherTax = otherIncomeNom * effTax;
+        taxNom += ssTax + otherTax;
+        const netNonPortfolio = Math.max(0, ssIncomeNom - ssTax) + Math.max(0, otherIncomeNom - otherTax) + rmdNetCash;
+        let netNeed = Math.max(0, spendNom - netNonPortfolio);
+
+        // Excess RMD above spending gets reinvested into Taxable bucket!
+        if (netNonPortfolio > spendNom) {
+          bTaxable += (netNonPortfolio - spendNom);
+        }
+
+        // Drawdown Order: Cash reserve (keep modest buffer or draw) -> Taxable -> Tax-Deferred -> Tax-Free Roth/HSA
+        if (netNeed > 0 && bCash > 0) {
+          const take = Math.min(bCash, netNeed);
+          bCash -= take;
+          wCashNom += take;
+          netNeed -= take;
+        }
+        if (netNeed > 0 && bTaxable > 0) {
+          // Assume ~55% of taxable withdrawal is capital gain subject to capGainTax
+          const effTaxableRate = capGainTax * 0.55;
+          const grossNeeded = netNeed / Math.max(0.5, 1 - effTaxableRate);
+          const grossTake = Math.min(bTaxable, grossNeeded);
+          const tx = grossTake * effTaxableRate;
+          bTaxable -= grossTake;
+          wTaxableNom += grossTake;
+          taxNom += tx;
+          netNeed = Math.max(0, netNeed - (grossTake - tx));
+        }
+        if (netNeed > 0 && bDeferred > 0) {
+          const grossNeeded = netNeed / Math.max(0.45, 1 - effTax);
+          const grossTake = Math.min(bDeferred, grossNeeded);
+          const tx = grossTake * effTax;
+          bDeferred -= grossTake;
+          wDeferredNom += grossTake;
+          taxNom += tx;
+          netNeed = Math.max(0, netNeed - (grossTake - tx));
+        }
+        if (netNeed > 0 && bTaxFree > 0) {
+          const take = Math.min(bTaxFree, netNeed);
+          bTaxFree -= take;
+          wTaxFreeNom += take;
+          netNeed -= take;
+        }
+
+        withdrawNom = wCashNom + wTaxableNom + wDeferredNom + wTaxFreeNom;
+        if (netNeed > 1 && depletionAge === null) {
+          depletionAge = age;
+        }
+      }
+
+      const endNom = Math.max(0, bTaxable + bDeferred + bTaxFree + bCash);
+      const endReal = endNom / inflFactor;
+      const prevInflFactor = Math.pow(1 + infl, Math.max(0, y - 1));
+      if (fiAge === null && endReal >= fiTargetReal) fiAge = age;
+      if (isRetired && endNom <= 1 && depletionAge === null) depletionAge = age;
+
+      rows.push({
+        yearIndex: y,
+        age,
+        year: calYear,
+        phase: isRetired ? "Retired" : "Accumulating",
+        inflFactor,
+        startNom: startTotal,
+        startReal: startTotal / prevInflFactor,
+        contribNom,
+        contribReal: contribNom / inflFactor,
+        ssIncomeNom,
+        ssIncomeReal: ssIncomeNom / inflFactor,
+        otherIncomeNom,
+        otherIncomeReal: otherIncomeNom / inflFactor,
+        spendNom,
+        spendReal: spendNom / inflFactor,
+        withdrawNom,
+        withdrawReal: withdrawNom / inflFactor,
+        wTaxableNom,
+        wDeferredNom,
+        wTaxFreeNom,
+        wCashNom,
+        taxNom,
+        taxReal: taxNom / inflFactor,
+        growthNom,
+        growthReal: growthNom / inflFactor,
+        endNom,
+        endReal,
+        taxableNom: bTaxable,
+        taxDeferredNom: bDeferred,
+        taxFreeNom: bTaxFree,
+        cashNom: bCash,
+        taxableReal: bTaxable / inflFactor,
+        taxDeferredReal: bDeferred / inflFactor,
+        taxFreeReal: bTaxFree / inflFactor,
+        cashReal: bCash / inflFactor,
+        depleted: depletionAge !== null && age >= depletionAge,
+      });
+    }
+
+    return {
+      rows,
+      depletionAge,
+      fiAge,
+      fiTargetReal,
+      fiTargetWithSsReal,
+      survived: depletionAge === null,
+      endNom: rows[rows.length - 1].endNom,
+      endReal: rows[rows.length - 1].endReal,
+    };
+  }
+
+  // Fast 500-trial log-normal Monte Carlo engine (<4ms) returning P10/P25/P50/P75/P90 bands & success %
+  function _runMonteCarlo(plan, startTotal, trials = 500) {
+    const totalYears = Math.max(1, plan.lifeExpectancy - plan.currentAge);
+    const rPre = plan.preRetireReturn / 100;
+    const rPost = plan.postRetireReturn / 100;
+    const infl = plan.inflationRate / 100;
+    const sigma = Math.max(0.001, plan.volatility / 100);
+    const effTax = Math.max(0, Math.min(0.45, plan.effectiveTaxRate / 100));
+    // Blended withdrawal tax drag across mixed buckets (~65% of effective tax rate)
+    const blendedTaxDrag = effTax * 0.65;
+
+    // Seed depends cleanly on plan timeline/volatility so bands stay stable across hover
+    const seed = ((plan.currentAge * 977) ^ (plan.retirementAge * 1301) ^ (plan.lifeExpectancy * 1777) ^ Math.round(plan.volatility * 100)) >>> 0;
+    const rand = _mulberry32(seed || 424242);
+
+    const perYearNom = Array.from({ length: totalYears + 1 }, () => new Float64Array(trials));
+    let survivedCount = 0;
+
+    // Log-normal drift adjustment: E[exp(mu + sigma*Z)] = 1 + r => mu = ln(1 + r) - 0.5*sigma^2
+    const muPre = Math.log(1 + rPre) - 0.5 * sigma * sigma;
+    const muPost = Math.log(1 + rPost) - 0.5 * sigma * sigma;
+
+    for (let t = 0; t < trials; t++) {
+      let bal = Math.max(0, startTotal);
+      let failed = false;
+      perYearNom[0][t] = bal;
+
+      for (let y = 1; y <= totalYears; y++) {
+        const age = plan.currentAge + y;
+        const inflFactor = Math.pow(1 + infl, y);
+        const isRetired = age >= plan.retirementAge;
+
+        // Box-Muller standard normal sample
+        const u1 = Math.max(1e-7, rand());
+        const u2 = rand();
+        const z = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+        const mu = isRetired ? muPost : muPre;
+        const factor = Math.exp(mu + sigma * z);
+
+        if (bal > 0) {
+          bal *= factor;
+        }
+
+        if (!isRetired) {
+          bal += (plan.annualContribution + plan.employerMatch) * inflFactor;
+        } else {
+          const spendNom = plan.annualRetirementSpend * inflFactor;
+          const ssNom = age >= plan.socialSecurityAge ? plan.socialSecurityAnnual * inflFactor : 0;
+          const otherNom = plan.otherIncomeAnnual * inflFactor;
+          const netNonPort = ssNom * (1 - Math.min(0.15, effTax * 0.6)) + otherNom * (1 - effTax);
+          const netNeed = Math.max(0, spendNom - netNonPort);
+          const grossDraw = netNeed / Math.max(0.5, 1 - blendedTaxDrag);
+          if (bal < grossDraw) {
+            bal = 0;
+            failed = true;
+          } else {
+            bal -= grossDraw;
+          }
+        }
+        perYearNom[y][t] = bal;
+      }
+      if (!failed) survivedCount++;
+    }
+
+    const bands = [];
+    for (let y = 0; y <= totalYears; y++) {
+      const inflFactor = Math.pow(1 + infl, y);
+      const arr = Array.from(perYearNom[y]).sort((a, b) => a - b);
+      const p10 = _sortedQuantile(arr, 0.10);
+      const p25 = _sortedQuantile(arr, 0.25);
+      const p50 = _sortedQuantile(arr, 0.50);
+      const p75 = _sortedQuantile(arr, 0.75);
+      const p90 = _sortedQuantile(arr, 0.90);
+      bands.push({
+        age: plan.currentAge + y,
+        p10Nom: p10, p25Nom: p25, p50Nom: p50, p75Nom: p75, p90Nom: p90,
+        p10Real: p10 / inflFactor,
+        p25Real: p25 / inflFactor,
+        p50Real: p50 / inflFactor,
+        p75Real: p75 / inflFactor,
+        p90Real: p90 / inflFactor,
+      });
+    }
+
+    return {
+      trials,
+      successRate: +((survivedCount / trials) * 100).toFixed(1),
+      bands,
+      endP10Nom: bands[bands.length - 1].p10Nom,
+      endP50Nom: bands[bands.length - 1].p50Nom,
+      endP90Nom: bands[bands.length - 1].p90Nom,
+      endP10Real: bands[bands.length - 1].p10Real,
+      endP50Real: bands[bands.length - 1].p50Real,
+      endP90Real: bands[bands.length - 1].p90Real,
+    };
+  }
+
+  // Binary search maximum sustainable constant real annual spending through lifeExpectancy
+  function _solveMaxSafeSpend(plan, initBuckets, baseYear) {
+    let lo = 0;
+    let hi = Math.max(plan.annualRetirementSpend * 2, initBuckets.total * 0.2 + plan.socialSecurityAnnual + plan.otherIncomeAnnual + 200000);
+    // Ensure hi actually depletes
+    for (let k = 0; k < 8; k++) {
+      const probe = _simulateDeterministic(plan, initBuckets, hi, baseYear);
+      if (!probe.survived) break;
+      hi *= 2;
+      if (hi > 25000000) break;
+    }
+    for (let iter = 0; iter < 22; iter++) {
+      const mid = (lo + hi) * 0.5;
+      const res = _simulateDeterministic(plan, initBuckets, mid, baseYear);
+      if (res.survived) lo = mid;
+      else hi = mid;
+    }
+    return Math.round(lo);
+  }
+
+  function runRetirementProjection(rawPlan, liveBuckets) {
+    const plan = sanitizeRetirementPlan(rawPlan);
+    const live = liveBuckets || { total: 0, taxable: 0, taxDeferred: 0, taxFree: 0, cash: 0 };
+    const baseYear = new Date().getFullYear();
+
+    let initBuckets;
+    if (plan.useCustomStart) {
+      const t = Math.max(0, plan.customStartNetWorth);
+      // Preserve live bucket proportions if live > 0, else clean 40/40/15/5 split
+      if (live.total > 0) {
+        const s = t / live.total;
+        initBuckets = {
+          total: t,
+          taxable: live.taxable * s,
+          taxDeferred: live.taxDeferred * s,
+          taxFree: live.taxFree * s,
+          cash: live.cash * s,
+        };
+      } else {
+        initBuckets = { total: t, taxable: t * 0.40, taxDeferred: t * 0.40, taxFree: t * 0.15, cash: t * 0.05 };
+      }
+    } else {
+      initBuckets = {
+        total: Math.max(0, live.total || 0),
+        taxable: Math.max(0, live.taxable || 0),
+        taxDeferred: Math.max(0, live.taxDeferred || 0),
+        taxFree: Math.max(0, live.taxFree || 0),
+        cash: Math.max(0, live.cash || 0),
+      };
+    }
+
+    const det = _simulateDeterministic(plan, initBuckets, plan.annualRetirementSpend, baseYear);
+    const mc = _runMonteCarlo(plan, initBuckets.total, 500);
+    const maxSafeSpendReal = _solveMaxSafeSpend(plan, initBuckets, baseYear);
+
+    const retireIdx = Math.min(det.rows.length - 1, Math.max(0, plan.retirementAge - plan.currentAge));
+    const atRetireRow = det.rows[retireIdx];
+    const atRetireMc = mc.bands[retireIdx];
+    const endRow = det.rows[det.rows.length - 1];
+
+    // Projected US Nationwide Rank at Retirement (evaluated in today's purchasing-power dollars!)
+    let retireUsRank = null;
+    if (typeof computeUsNetWorthRank === "function") {
+      retireUsRank = computeUsNetWorthRank(atRetireRow.endReal, "all", (APP && APP.rankBasis) || "dfa");
+    }
+
+    // Coast FI number: amount needed today to reach FI Target at retirementAge with $0 further savings
+    const yearsToRetire = Math.max(0, plan.retirementAge - plan.currentAge);
+    const realPreReturn = ((1 + plan.preRetireReturn / 100) / Math.max(1e-6, 1 + plan.inflationRate / 100)) - 1;
+    const coastFiTarget = yearsToRetire > 0
+      ? det.fiTargetReal / Math.pow(Math.max(0.5, 1 + realPreReturn), yearsToRetire)
+      : det.fiTargetReal;
+
+    return {
+      plan,
+      baseYear,
+      initBuckets,
+      liveBuckets: live,
+      rows: det.rows,
+      mc,
+      summary: {
+        startNetWorth: initBuckets.total,
+        yearsToRetire,
+        yearsInRetirement: Math.max(0, plan.lifeExpectancy - plan.retirementAge),
+        retireNom: atRetireRow.endNom,
+        retireReal: atRetireRow.endReal,
+        retireMcP50Real: atRetireMc.p50Real,
+        retireMcP50Nom: atRetireMc.p50Nom,
+        endNom: endRow.endNom,
+        endReal: endRow.endReal,
+        depletionAge: det.depletionAge,
+        survived: det.survived,
+        fiTargetReal: det.fiTargetReal,
+        fiTargetWithSsReal: det.fiTargetWithSsReal,
+        fiAge: det.fiAge,
+        alreadyFi: initBuckets.total >= det.fiTargetReal,
+        coastFiTarget,
+        coastFiAchieved: initBuckets.total >= coastFiTarget,
+        maxSafeSpendReal,
+        spendBufferReal: maxSafeSpendReal - plan.annualRetirementSpend,
+        successRate: mc.successRate,
+        retireUsRank,
+      },
+    };
+  }
+
   /* === 02-canvas/canvas-kit.js === */
   // --- High-DPI 2-Layer HTML5 Canvas Engine Utilities (MyTradingGears standard) ---
   class DualCanvas {
@@ -12275,6 +13487,572 @@
     },
   };
 
+  /* === 02-canvas/retirement-canvas.js === */
+  // --- 2-Layer HTML5 Canvas Retirement & Net Worth Projection Charts ---
+  const retirementChart = {
+    dc: null,
+    geom: null,
+    proj: null,
+    hoverIdx: -1,
+    lastDrawKey: "",
+
+    init() {
+      this.dc = new DualCanvas("ret-stage", "ret-canvas-base", "ret-canvas-overlay", () => this.draw(true));
+      const ov = this.dc.overlay;
+      if (!ov) return;
+
+      ov.addEventListener("mousemove", (e) => {
+        if (!this.geom || !this.proj) return;
+        const rect = ov.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const g = this.geom;
+        if (mx < g.padL - 8 || mx > g.padL + g.plotW + 8 || my < g.padT - 8 || my > g.padT + g.plotH + 8) {
+          if (this.hoverIdx !== -1) {
+            this.hoverIdx = -1;
+            this.drawOverlay();
+          }
+          return;
+        }
+        const n = g.items.length;
+        if (!n) return;
+        let idx;
+        if (g.kind === "cashflow") {
+          const slotW = g.plotW / n;
+          idx = Math.max(0, Math.min(n - 1, Math.floor((mx - g.padL) / Math.max(1e-6, slotW))));
+        } else {
+          const frac = Math.max(0, Math.min(1, (mx - g.padL) / Math.max(1, g.plotW)));
+          idx = Math.min(n - 1, Math.round(frac * (n - 1)));
+        }
+        if (idx !== this.hoverIdx) {
+          this.hoverIdx = idx;
+          this.drawOverlay();
+        }
+      });
+
+      ov.addEventListener("mouseleave", () => {
+        if (this.hoverIdx !== -1) {
+          this.hoverIdx = -1;
+          this.drawOverlay();
+        }
+      });
+    },
+
+    draw(force = false, projOverride = null) {
+      if (!this.dc || APP.activeView !== "retirement") return;
+      this.dc.resize();
+      if (!this.dc.w || !this.dc.h) return;
+
+      const proj = projOverride || APP.retProjection;
+      if (!proj) return;
+      this.proj = proj;
+
+      const p = proj.plan;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.privacyMode ? 1 : 0}|${APP.retProjVersion || 0}|${p.chartMode}|${p.displayDollars}`;
+      if (!force && drawKey === this.lastDrawKey) return;
+      this.lastDrawKey = drawKey;
+
+      this.dc.clearBase();
+      this.dc.clearOverlay();
+
+      const ctx = this.dc.bctx;
+      const W = this.dc.w;
+      const H = this.dc.h;
+      const isReal = p.displayDollars !== "nominal";
+
+      if (p.chartMode === "buckets") {
+        this._drawTaxBuckets(ctx, W, H, proj, isReal);
+      } else if (p.chartMode === "cashflow") {
+        this._drawRetirementCashFlow(ctx, W, H, proj, isReal);
+      } else {
+        this._drawTrajectory(ctx, W, H, proj, isReal);
+      }
+      this.drawOverlay();
+    },
+
+    _drawXAxisAges(ctx, items, idxToX, padL, plotW, bottomY) {
+      const n = items.length;
+      if (!n) return;
+      const maxLabels = Math.max(3, Math.floor(plotW / 76));
+      const step = Math.max(1, Math.ceil((n - 1) / maxLabels));
+      ctx.save();
+      ctx.fillStyle = CANVAS_COLORS.muted;
+      ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textBaseline = "top";
+      let lastX = -999;
+      const lastPos = idxToX(n - 1);
+      for (let i = 0; i < n; i += step) {
+        const x = idxToX(i);
+        if (x - lastX < 58) continue;
+        if (i < n - 1 && lastPos - x < 64) continue;
+        ctx.textAlign = x < padL + 22 ? "left" : (x > padL + plotW - 22 ? "right" : "center");
+        ctx.fillText(`Age ${items[i].age}`, x, bottomY + 6);
+        lastX = x;
+      }
+      if (n > 1 && lastPos - lastX >= 58) {
+        ctx.textAlign = "right";
+        ctx.fillText(`Age ${items[n - 1].age}`, lastPos, bottomY + 6);
+      }
+      ctx.restore();
+    },
+
+    _drawMilestoneMarkers(ctx, plan, items, idxToX, padT, plotH, padL, plotW) {
+      const markers = [
+        { age: plan.retirementAge, label: `Retire @ ${plan.retirementAge}`, color: "#0284c7", bg: "#e0f2fe" },
+      ];
+      if (plan.socialSecurityAnnual > 0 && plan.socialSecurityAge >= plan.currentAge && plan.socialSecurityAge <= plan.lifeExpectancy) {
+        markers.push({ age: plan.socialSecurityAge, label: `SS @ ${plan.socialSecurityAge}`, color: "#089981", bg: "#dcfce7" });
+      }
+      let lastPillRight = -999;
+      ctx.save();
+      for (const mk of markers) {
+        const idx = items.findIndex((r) => r.age === mk.age);
+        if (idx < 0) continue;
+        const x = idxToX(idx);
+        ctx.beginPath();
+        ctx.setLineDash([4, 3]);
+        ctx.moveTo(x, padT);
+        ctx.lineTo(x, padT + plotH);
+        ctx.strokeStyle = mk.color;
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.font = "700 10px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+        const tw = ctx.measureText(mk.label).width;
+        const pw = tw + 10;
+        const ph = 16;
+        let px = Math.max(padL + 2, Math.min(padL + plotW - pw - 2, x - pw / 2));
+        if (px < lastPillRight + 6) px = Math.min(padL + plotW - pw - 2, lastPillRight + 6);
+        if (px >= lastPillRight + 2) {
+          drawRoundRect(ctx, px, padT + 3, pw, ph, 4);
+          ctx.fillStyle = mk.bg;
+          ctx.fill();
+          ctx.fillStyle = mk.color;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(mk.label, px + pw / 2, padT + 3 + ph / 2 + 0.5);
+          lastPillRight = px + pw;
+        }
+      }
+      ctx.restore();
+    },
+
+    _drawTrajectory(ctx, W, H, proj, isReal) {
+      const rows = proj.rows || [];
+      const bands = (proj.mc && proj.mc.bands) || [];
+      if (rows.length < 2) return;
+
+      const padL = 16, axisR = 82, padT = 22, padB = 26;
+      const plotW = Math.max(50, W - padL - axisR);
+      const plotH = Math.max(50, H - padT - padB);
+
+      const getDet = (r) => isReal ? r.endReal : r.endNom;
+      const getBand = (b, k) => isReal ? b[`${k}Real`] : b[`${k}Nom`];
+
+      let yMax = 50000;
+      for (let i = 0; i < rows.length; i++) {
+        yMax = Math.max(yMax, getDet(rows[i]));
+        if (bands[i]) yMax = Math.max(yMax, getBand(bands[i], "p90"));
+      }
+      const fiRef = isReal ? proj.summary.fiTargetReal : null;
+      if (fiRef && fiRef < yMax * 1.4) yMax = Math.max(yMax, fiRef * 1.08);
+      yMax *= 1.12;
+      const yMin = 0;
+
+      const idxToX = (i) => padL + (i / Math.max(1, rows.length - 1)) * plotW;
+      const valToY = (v) => padT + plotH - ((Math.max(yMin, v) - yMin) / Math.max(1e-6, yMax - yMin)) * plotH;
+
+      // Grid & Right-Axis Ticks
+      const ticks = niceTicks(yMin, yMax, 5);
+      ctx.save();
+      ctx.strokeStyle = CANVAS_COLORS.grid;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (const tv of ticks) {
+        const y = Math.round(valToY(tv)) + 0.5;
+        ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y);
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = CANVAS_COLORS.muted;
+      ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      for (const tv of ticks) {
+        ctx.fillText(fmtMoney(tv, { compact: true }), padL + plotW + 8, valToY(tv));
+      }
+      ctx.restore();
+
+      // Monte Carlo P10-P90 Outer Fan & P25-P75 Inner Fan
+      const drawBand = (loKey, hiKey, fillStyle) => {
+        if (bands.length !== rows.length) return;
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i < bands.length; i++) {
+          const x = idxToX(i), y = valToY(getBand(bands[i], hiKey));
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        for (let i = bands.length - 1; i >= 0; i--) {
+          ctx.lineTo(idxToX(i), valToY(getBand(bands[i], loKey)));
+        }
+        ctx.closePath();
+        ctx.fillStyle = fillStyle;
+        ctx.fill();
+        ctx.restore();
+      };
+
+      drawBand("p10", "p90", "rgba(2, 132, 199, 0.11)");
+      drawBand("p25", "p75", "rgba(2, 132, 199, 0.16)");
+
+      // Horizontal FI Target Reference Line (in Today's $)
+      if (fiRef && fiRef > 0 && fiRef <= yMax) {
+        const fy = valToY(fiRef);
+        ctx.save();
+        ctx.beginPath();
+        ctx.setLineDash([5, 4]);
+        ctx.moveTo(padL, fy);
+        ctx.lineTo(padL + plotW, fy);
+        ctx.strokeStyle = "#089981";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const fiLbl = `FI Target ${fmtMoney(fiRef, { compact: true })}`;
+        ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        const lw = ctx.measureText(fiLbl).width + 10;
+        drawRoundRect(ctx, padL + 4, Math.max(padT + 20, fy - 16), lw, 15, 3);
+        ctx.fillStyle = "rgba(236, 253, 245, 0.95)";
+        ctx.fill();
+        ctx.fillStyle = "#047857";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(fiLbl, padL + 9, Math.max(padT + 20, fy - 16) + 7.5);
+        ctx.restore();
+      }
+
+      // Milestone vertical lines (Retire Age & SS Age)
+      this._drawMilestoneMarkers(ctx, proj.plan, rows, idxToX, padT, plotH, padL, plotW);
+
+      // Monte Carlo P50 Median dashed curve
+      if (bands.length === rows.length) {
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i < bands.length; i++) {
+          const x = idxToX(i), y = valToY(getBand(bands[i], "p50"));
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = "#0e7490";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // Deterministic Projection bold sky-blue curve
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i < rows.length; i++) {
+        const x = idxToX(i), y = valToY(getDet(rows[i]));
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = "#0284c7";
+      ctx.lineWidth = 2.4;
+      ctx.lineJoin = "round";
+      ctx.stroke();
+
+      // Retirement Age highlight dot
+      const rIdx = rows.findIndex((r) => r.age === proj.plan.retirementAge);
+      if (rIdx >= 0) {
+        const rx = idxToX(rIdx), ry = valToY(getDet(rows[rIdx]));
+        ctx.beginPath();
+        ctx.arc(rx, ry, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = "#0284c7";
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Axis frame
+      ctx.save();
+      ctx.strokeStyle = CANVAS_COLORS.axis;
+      ctx.beginPath();
+      ctx.moveTo(padL, padT + plotH); ctx.lineTo(padL + plotW, padT + plotH);
+      ctx.moveTo(padL + plotW, padT); ctx.lineTo(padL + plotW, padT + plotH);
+      ctx.stroke();
+      ctx.restore();
+
+      this._drawXAxisAges(ctx, rows, idxToX, padL, plotW, padT + plotH);
+      this.geom = { kind: "trajectory", isReal, padL, axisR, padT, plotW, plotH, items: rows, bands, idxToX, valToY };
+    },
+
+    _drawTaxBuckets(ctx, W, H, proj, isReal) {
+      const rows = proj.rows || [];
+      if (rows.length < 2) return;
+
+      const padL = 16, axisR = 82, padT = 22, padB = 26;
+      const plotW = Math.max(50, W - padL - axisR);
+      const plotH = Math.max(50, H - padT - padB);
+
+      const getB = (r, k) => isReal ? r[`${k}Real`] : r[`${k}Nom`];
+      let yMax = 50000;
+      for (const r of rows) {
+        const tot = getB(r, "taxable") + getB(r, "taxDeferred") + getB(r, "taxFree") + getB(r, "cash");
+        if (tot > yMax) yMax = tot;
+      }
+      yMax *= 1.12;
+
+      const idxToX = (i) => padL + (i / Math.max(1, rows.length - 1)) * plotW;
+      const valToY = (v) => padT + plotH - (Math.max(0, v) / Math.max(1e-6, yMax)) * plotH;
+
+      const ticks = niceTicks(0, yMax, 5);
+      ctx.save();
+      ctx.strokeStyle = CANVAS_COLORS.grid;
+      ctx.beginPath();
+      for (const tv of ticks) {
+        const y = Math.round(valToY(tv)) + 0.5;
+        ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y);
+      }
+      ctx.stroke();
+      ctx.fillStyle = CANVAS_COLORS.muted;
+      ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      for (const tv of ticks) ctx.fillText(fmtMoney(tv, { compact: true }), padL + plotW + 8, valToY(tv));
+      ctx.restore();
+
+      const layers = [
+        { key: "cash", label: "Cash", color: "#64748b", fill: "rgba(100, 116, 139, 0.35)" },
+        { key: "taxable", label: "Taxable", color: "#0284c7", fill: "rgba(2, 132, 199, 0.35)" },
+        { key: "taxDeferred", label: "Tax-Deferred", color: "#d97706", fill: "rgba(217, 119, 6, 0.32)" },
+        { key: "taxFree", label: "Tax-Free (Roth/HSA)", color: "#089981", fill: "rgba(8, 153, 129, 0.35)" },
+      ];
+
+      const cumBase = new Float64Array(rows.length);
+      for (const ly of layers) {
+        const topVals = new Float64Array(rows.length);
+        for (let i = 0; i < rows.length; i++) topVals[i] = cumBase[i] + getB(rows[i], ly.key);
+
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i < rows.length; i++) {
+          const x = idxToX(i), y = valToY(topVals[i]);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        for (let i = rows.length - 1; i >= 0; i--) {
+          ctx.lineTo(idxToX(i), valToY(cumBase[i]));
+        }
+        ctx.closePath();
+        ctx.fillStyle = ly.fill;
+        ctx.fill();
+
+        ctx.beginPath();
+        for (let i = 0; i < rows.length; i++) {
+          const x = idxToX(i), y = valToY(topVals[i]);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = ly.color;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+
+        for (let i = 0; i < rows.length; i++) cumBase[i] = topVals[i];
+      }
+
+      this._drawMilestoneMarkers(ctx, proj.plan, rows, idxToX, padT, plotH, padL, plotW);
+
+      ctx.save();
+      ctx.strokeStyle = CANVAS_COLORS.axis;
+      ctx.beginPath();
+      ctx.moveTo(padL, padT + plotH); ctx.lineTo(padL + plotW, padT + plotH);
+      ctx.moveTo(padL + plotW, padT); ctx.lineTo(padL + plotW, padT + plotH);
+      ctx.stroke();
+      ctx.restore();
+
+      this._drawXAxisAges(ctx, rows, idxToX, padL, plotW, padT + plotH);
+      this.geom = { kind: "buckets", isReal, padL, axisR, padT, plotW, plotH, items: rows, idxToX, valToY };
+    },
+
+    _drawRetirementCashFlow(ctx, W, H, proj, isReal) {
+      const retRows = (proj.rows || []).filter((r) => r.age >= proj.plan.retirementAge && r.yearIndex > 0);
+      if (!retRows.length) {
+        this.geom = null;
+        ctx.fillStyle = CANVAS_COLORS.muted;
+        ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Set Plan To Age greater than Retirement Age to view Retirement Cash Flow", W / 2, H / 2);
+        return;
+      }
+
+      const padL = 16, axisR = 82, padT = 22, padB = 26;
+      const plotW = Math.max(50, W - padL - axisR);
+      const plotH = Math.max(50, H - padT - padB);
+
+      const scale = (r, nom) => isReal ? (nom / Math.max(1e-6, r.inflFactor)) : nom;
+      let yMax = 20000;
+      for (const r of retRows) {
+        const grossIn = scale(r, r.ssIncomeNom + r.otherIncomeNom + r.withdrawNom);
+        const sp = scale(r, r.spendNom);
+        yMax = Math.max(yMax, grossIn, sp);
+      }
+      yMax *= 1.15;
+
+      const slotW = plotW / retRows.length;
+      const barW = Math.max(3, Math.min(26, slotW * 0.72));
+      const idxToX = (i) => padL + slotW * (i + 0.5);
+      const valToY = (v) => padT + plotH - (Math.max(0, v) / Math.max(1e-6, yMax)) * plotH;
+      const zeroY = valToY(0);
+
+      const ticks = niceTicks(0, yMax, 5);
+      ctx.save();
+      ctx.strokeStyle = CANVAS_COLORS.grid;
+      ctx.beginPath();
+      for (const tv of ticks) {
+        const y = Math.round(valToY(tv)) + 0.5;
+        ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y);
+      }
+      ctx.stroke();
+
+      // Stacked bars: SS/Other (emerald) -> Taxable/Cash Draw (sky) -> Tax-Deferred/RMD (amber) -> Tax-Free Roth/HSA (teal)
+      for (let i = 0; i < retRows.length; i++) {
+        const r = retRows[i];
+        const x = idxToX(i) - barW / 2;
+        const parts = [
+          { v: scale(r, r.ssIncomeNom + r.otherIncomeNom), color: "#089981" },
+          { v: scale(r, r.wCashNom + r.wTaxableNom), color: "#0284c7" },
+          { v: scale(r, r.wDeferredNom), color: "#d97706" },
+          { v: scale(r, r.wTaxFreeNom), color: "#0e7490" },
+        ];
+        let cur = 0;
+        for (const pt of parts) {
+          if (pt.v <= 0) continue;
+          const y0 = valToY(cur);
+          const y1 = valToY(cur + pt.v);
+          ctx.fillStyle = pt.color;
+          ctx.fillRect(x, y1, barW, Math.max(1, y0 - y1));
+          cur += pt.v;
+        }
+      }
+
+      // Target Spending Line Overlay
+      ctx.beginPath();
+      for (let i = 0; i < retRows.length; i++) {
+        const x = idxToX(i), y = valToY(scale(retRows[i], retRows[i].spendNom));
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+
+      ctx.fillStyle = CANVAS_COLORS.muted;
+      ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      for (const tv of ticks) ctx.fillText(fmtMoney(tv, { compact: true }), padL + plotW + 8, valToY(tv));
+
+      ctx.strokeStyle = CANVAS_COLORS.axis;
+      ctx.beginPath();
+      ctx.moveTo(padL, zeroY); ctx.lineTo(padL + plotW, zeroY);
+      ctx.moveTo(padL + plotW, padT); ctx.lineTo(padL + plotW, padT + plotH);
+      ctx.stroke();
+      ctx.restore();
+
+      this._drawXAxisAges(ctx, retRows, idxToX, padL, plotW, padT + plotH);
+      this.geom = { kind: "cashflow", isReal, padL, axisR, padT, plotW, plotH, items: retRows, idxToX, valToY };
+    },
+
+    drawOverlay() {
+      if (!this.dc || !this.geom || !this.proj) return;
+      this.dc.clearOverlay();
+      if (this.hoverIdx < 0 || this.hoverIdx >= this.geom.items.length) return;
+
+      const g = this.geom;
+      const ctx = this.dc.octx;
+      const r = g.items[this.hoverIdx];
+      const x = g.idxToX(this.hoverIdx);
+      const isReal = g.isReal;
+      const sc = (nom) => isReal ? (nom / Math.max(1e-6, r.inflFactor)) : nom;
+
+      let focusVal = 0;
+      let rows = [];
+      if (g.kind === "trajectory") {
+        focusVal = isReal ? r.endReal : r.endNom;
+        const b = g.bands && g.bands[this.hoverIdx];
+        const p50 = b ? (isReal ? b.p50Real : b.p50Nom) : focusVal;
+        const p10 = b ? (isReal ? b.p10Real : b.p10Nom) : focusVal;
+        const p90 = b ? (isReal ? b.p90Real : b.p90Nom) : focusVal;
+        rows = [
+          { k: "Deterministic Net Worth", v: fmtMoney(focusVal, { compact: true }), color: "#0284c7" },
+          { k: "Monte Carlo Median (P50)", v: fmtMoney(p50, { compact: true }), color: "#0e7490" },
+          { k: "10th – 90th Pct Range", v: `${fmtMoney(p10, { compact: true })} – ${fmtMoney(p90, { compact: true })}` },
+          r.phase === "Retired"
+            ? { k: "Annual Spend / Draw", v: `${fmtMoney(sc(r.spendNom), { compact: true })} / ${fmtMoney(sc(r.withdrawNom), { compact: true })}` }
+            : { k: "Annual Savings", v: fmtMoney(sc(r.contribNom), { compact: true }), vColor: CANVAS_COLORS.up },
+        ];
+      } else if (g.kind === "buckets") {
+        const tx = isReal ? r.taxableReal : r.taxableNom;
+        const df = isReal ? r.taxDeferredReal : r.taxDeferredNom;
+        const tf = isReal ? r.taxFreeReal : r.taxFreeNom;
+        const ca = isReal ? r.cashReal : r.cashNom;
+        focusVal = tx + df + tf + ca;
+        rows = [
+          { k: "Total Net Worth", v: fmtMoney(focusVal, { compact: true }) },
+          { k: "Taxable", v: fmtMoney(tx, { compact: true }), color: "#0284c7" },
+          { k: "Tax-Deferred (401k/IRA)", v: fmtMoney(df, { compact: true }), color: "#d97706" },
+          { k: "Tax-Free (Roth/HSA)", v: fmtMoney(tf, { compact: true }), color: "#089981" },
+          { k: "Cash & Banking", v: fmtMoney(ca, { compact: true }), color: "#64748b" },
+        ];
+      } else {
+        focusVal = sc(r.spendNom);
+        const totSrc = sc(r.ssIncomeNom + r.otherIncomeNom + r.withdrawNom);
+        rows = [
+          { k: "Target Spending", v: fmtMoney(focusVal, { compact: true }) },
+          { k: "Social Security + Other", v: fmtMoney(sc(r.ssIncomeNom + r.otherIncomeNom), { compact: true }), color: "#089981" },
+          { k: "Taxable / Cash Draw", v: fmtMoney(sc(r.wTaxableNom + r.wCashNom), { compact: true }), color: "#0284c7" },
+          { k: "Tax-Deferred / RMD", v: fmtMoney(sc(r.wDeferredNom), { compact: true }), color: "#d97706" },
+          { k: "Tax-Free (Roth/HSA)", v: fmtMoney(sc(r.wTaxFreeNom), { compact: true }), color: "#0e7490" },
+          { k: "Est. Annual Taxes", v: fmtMoney(sc(r.taxNom), { compact: true }), vColor: CANVAS_COLORS.down },
+          { k: "Total Cash Inflow", v: fmtMoney(totSrc, { compact: true }) },
+        ];
+      }
+
+      const y = g.valToY(focusVal);
+      ctx.save();
+      ctx.strokeStyle = CANVAS_COLORS.crosshair;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(x, g.padT); ctx.lineTo(x, g.padT + g.plotH);
+      ctx.moveTo(g.padL, y); ctx.lineTo(g.padL + g.plotW, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.beginPath();
+      ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#0284c7";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+      ctx.restore();
+
+      drawRightAxisPill(ctx, g.padL + g.plotW, y, g.axisR, fmtMoney(focusVal, { compact: true }), "#0f172a");
+      drawBottomAxisPill(ctx, x, g.padT + g.plotH, this.dc.w, `Age ${r.age} (${r.year})`);
+      drawCanvasTooltip(
+        ctx,
+        x,
+        y,
+        this.dc.w,
+        this.dc.h,
+        `Age ${r.age} (${r.year}) • ${r.phase}${isReal ? " • Today's $" : " • Future $"}`,
+        rows
+      );
+    },
+  };
+
   /* === 03-ui/header-nav.js === */
   // --- Header Navigation, Account Scope Picker, Chart Controls & Statusbar ---
   function initHeaderNav() {
@@ -14251,6 +16029,377 @@
     tbody.appendChild(frag);
   }
 
+  /* === 03-ui/retirement-view.js === */
+  // --- Retirement Planning, Calculator & Net Worth Projection View Controller ---
+  let retScheduleFilter = "all"; // all | accumulating | retired
+  let retControlsBound = false;
+
+  const RET_INPUT_FIELDS = [
+    { key: "currentAge",            numId: "ret-in-cur-age",    rngId: "ret-rng-cur-age" },
+    { key: "retirementAge",         numId: "ret-in-ret-age",    rngId: "ret-rng-ret-age" },
+    { key: "lifeExpectancy",        numId: "ret-in-life-age",   rngId: "ret-rng-life-age" },
+    { key: "annualContribution",    numId: "ret-in-contrib",    rngId: "ret-rng-contrib" },
+    { key: "employerMatch",         numId: "ret-in-match",      rngId: "ret-rng-match" },
+    { key: "annualRetirementSpend", numId: "ret-in-spend",      rngId: "ret-rng-spend" },
+    { key: "socialSecurityAnnual",  numId: "ret-in-ss",         rngId: "ret-rng-ss" },
+    { key: "socialSecurityAge",     numId: "ret-in-ss-age",     rngId: "ret-rng-ss-age" },
+    { key: "otherIncomeAnnual",     numId: "ret-in-other-inc",  rngId: null },
+    { key: "preRetireReturn",       numId: "ret-in-pre-ret",    rngId: "ret-rng-pre-ret" },
+    { key: "postRetireReturn",      numId: "ret-in-post-ret",   rngId: "ret-rng-post-ret" },
+    { key: "inflationRate",         numId: "ret-in-infl",       rngId: "ret-rng-infl" },
+    { key: "volatility",            numId: "ret-in-vol",        rngId: "ret-rng-vol" },
+    { key: "safeWithdrawalRate",    numId: "ret-in-swr",        rngId: "ret-rng-swr" },
+    { key: "effectiveTaxRate",      numId: "ret-in-tax",        rngId: "ret-rng-tax" },
+    { key: "customStartNetWorth",   numId: "ret-in-custom-nw",  rngId: null },
+  ];
+
+  function syncRetirementInputsFromPlan() {
+    const plan = sanitizeRetirementPlan(APP.retirementPlan);
+    APP.retirementPlan = plan;
+    for (const f of RET_INPUT_FIELDS) {
+      const val = plan[f.key];
+      const numEl = document.getElementById(f.numId);
+      if (numEl && document.activeElement !== numEl) numEl.value = String(val);
+      if (f.rngId) {
+        const rngEl = document.getElementById(f.rngId);
+        if (rngEl && document.activeElement !== rngEl) rngEl.value = String(val);
+      }
+    }
+    const chk = document.getElementById("ret-chk-custom-start");
+    if (chk) chk.checked = Boolean(plan.useCustomStart);
+    const custWrap = document.getElementById("ret-custom-nw-wrap");
+    if (custWrap) custWrap.hidden = !plan.useCustomStart;
+
+    document.querySelectorAll("#ret-chart-mode .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.mode === plan.chartMode);
+    });
+    document.querySelectorAll("#ret-dollars-mode .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.dollars === plan.displayDollars);
+    });
+  }
+
+  function applyRetirementPlanPatch(patch, { syncDom = true, save = true } = {}) {
+    APP.retirementPlan = sanitizeRetirementPlan(Object.assign({}, APP.retirementPlan, patch));
+    APP.retProjVersion = (APP.retProjVersion || 0) + 1;
+    if (syncDom) syncRetirementInputsFromPlan();
+    if (save) scheduleSettingsSave();
+    renderRetirementView(true);
+    retirementChart.draw(true);
+  }
+
+  function initRetirementView() {
+    if (retControlsBound) return;
+    retControlsBound = true;
+
+    // Bind paired numeric inputs + range sliders for smooth real-time recompute
+    for (const f of RET_INPUT_FIELDS) {
+      const numEl = document.getElementById(f.numId);
+      const rngEl = f.rngId ? document.getElementById(f.rngId) : null;
+      if (numEl) {
+        numEl.addEventListener("input", () => {
+          const v = Number(numEl.value);
+          if (!Number.isFinite(v)) return;
+          if (rngEl) rngEl.value = String(v);
+          applyRetirementPlanPatch({ [f.key]: v }, { syncDom: false, save: true });
+        });
+        numEl.addEventListener("change", () => syncRetirementInputsFromPlan());
+      }
+      if (rngEl) {
+        rngEl.addEventListener("input", () => {
+          const v = Number(rngEl.value);
+          if (!Number.isFinite(v)) return;
+          if (numEl) numEl.value = String(v);
+          applyRetirementPlanPatch({ [f.key]: v }, { syncDom: false, save: true });
+        });
+        rngEl.addEventListener("change", () => syncRetirementInputsFromPlan());
+      }
+    }
+
+    const chkCustom = document.getElementById("ret-chk-custom-start");
+    if (chkCustom) {
+      chkCustom.addEventListener("change", () => {
+        const live = extractPortfolioBucketsForRetirement(APP.derived);
+        const patch = { useCustomStart: chkCustom.checked };
+        if (chkCustom.checked && (!APP.retirementPlan.customStartNetWorth || APP.retirementPlan.customStartNetWorth === DEFAULT_RETIREMENT_PLAN.customStartNetWorth) && live.total > 0) {
+          patch.customStartNetWorth = Math.round(live.total);
+        }
+        applyRetirementPlanPatch(patch);
+      });
+    }
+
+    // Quick Scenario Presets
+    document.querySelectorAll("#ret-presets-group .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const preset = btn.dataset.preset;
+        document.querySelectorAll("#ret-presets-group .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        const cur = sanitizeRetirementPlan(APP.retirementPlan);
+        if (preset === "conservative") {
+          applyRetirementPlanPatch({ preRetireReturn: 5.5, postRetireReturn: 4.2, inflationRate: 3.0, volatility: 12.0, safeWithdrawalRate: 3.5 });
+        } else if (preset === "optimistic") {
+          applyRetirementPlanPatch({ preRetireReturn: 8.5, postRetireReturn: 6.5, inflationRate: 2.2, volatility: 15.0, safeWithdrawalRate: 4.25 });
+        } else if (preset === "early") {
+          const earlyAge = Math.max(cur.currentAge + 2, Math.min(55, cur.retirementAge - 5));
+          applyRetirementPlanPatch({ retirementAge: earlyAge, safeWithdrawalRate: 3.75 });
+        } else {
+          applyRetirementPlanPatch({ preRetireReturn: 7.0, postRetireReturn: 5.5, inflationRate: 2.5, volatility: 14.0, safeWithdrawalRate: 4.0 });
+        }
+      });
+    });
+
+    // Reset to clean defaults (synced to live portfolio)
+    const resetBtn = document.getElementById("ret-reset-btn");
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        document.querySelectorAll("#ret-presets-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.preset === "base"));
+        applyRetirementPlanPatch(Object.assign({}, DEFAULT_RETIREMENT_PLAN));
+        showToast("Retirement plan reset to defaults", "info", 2200);
+      });
+    }
+
+    // One-click live spending & live savings auto-fill pills
+    const liveSpendBtn = document.getElementById("ret-use-live-spend");
+    if (liveSpendBtn) {
+      liveSpendBtn.addEventListener("click", () => {
+        const live = extractPortfolioBucketsForRetirement(APP.derived);
+        if (live.liveAnnualSpend && live.liveAnnualSpend >= 10000) {
+          applyRetirementPlanPatch({ annualRetirementSpend: Math.round(live.liveAnnualSpend / 1000) * 1000 });
+          showToast(`Set retirement spend from trailing 12M spending (${fmtMoney(live.liveAnnualSpend, { compact: true })}/yr)`, "ok", 3000);
+        }
+      });
+    }
+    const liveSavBtn = document.getElementById("ret-use-live-sav");
+    if (liveSavBtn) {
+      liveSavBtn.addEventListener("click", () => {
+        const live = extractPortfolioBucketsForRetirement(APP.derived);
+        if (live.liveAnnualSavings && live.liveAnnualSavings >= 1000) {
+          applyRetirementPlanPatch({ annualContribution: Math.round(live.liveAnnualSavings / 1000) * 1000 });
+          showToast(`Set annual savings from trailing 12M contributions (${fmtMoney(live.liveAnnualSavings, { compact: true })}/yr)`, "ok", 3000);
+        }
+      });
+    }
+
+    // Chart mode toggle (Projection & Monte Carlo | By Tax Bucket | Retirement Cash Flow)
+    document.querySelectorAll("#ret-chart-mode .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        applyRetirementPlanPatch({ chartMode: btn.dataset.mode });
+      });
+    });
+
+    // Dollar display basis toggle (Today's Real $ | Future Nominal $)
+    document.querySelectorAll("#ret-dollars-mode .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        applyRetirementPlanPatch({ displayDollars: btn.dataset.dollars });
+      });
+    });
+
+    // Schedule table phase filter
+    document.querySelectorAll("#ret-sched-filter .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        retScheduleFilter = btn.dataset.phase || "all";
+        document.querySelectorAll("#ret-sched-filter .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        if (APP.retProjection) renderRetirementSchedule(APP.retProjection);
+      });
+    });
+  }
+
+  function renderRetirementLegend(proj) {
+    const host = document.getElementById("ret-legend-bar");
+    if (!host || !proj) return;
+    clearEl(host);
+    const mode = proj.plan.chartMode;
+    const items = mode === "buckets"
+      ? [
+          { color: "#0284c7", k: "Taxable" },
+          { color: "#d97706", k: "Tax-Deferred (401k/IRA)" },
+          { color: "#089981", k: "Tax-Free (Roth/HSA)" },
+          { color: "#64748b", k: "Cash & Banking" },
+        ]
+      : (mode === "cashflow"
+          ? [
+              { color: "#089981", k: "SS + Other" },
+              { color: "#0284c7", k: "Taxable/Cash" },
+              { color: "#d97706", k: "Tax-Deferred/RMD" },
+              { color: "#0e7490", k: "Roth/HSA" },
+              { color: "#0f172a", k: "Target Spend" },
+            ]
+          : [
+              { color: "#0284c7", k: "Projected" },
+              { color: "#0e7490", k: "MC Median (P50)" },
+              { color: "rgba(2, 132, 199, 0.35)", k: "P10–P90 Band" },
+              { color: "#089981", k: "FI Target" },
+            ]);
+    for (const it of items) {
+      host.appendChild(el("span", { class: "lg-item" }, [
+        el("span", { class: "lg-swatch", style: { background: it.color } }),
+        el("span", { class: "lg-k", text: it.k }),
+      ]));
+    }
+    const basisNote = proj.plan.displayDollars === "nominal"
+      ? `Future $ (${proj.plan.inflationRate}% infl.)`
+      : `Today's $ (${proj.baseYear})`;
+    host.appendChild(el("span", { class: "lg-item", style: { marginLeft: "auto" } }, [
+      el("span", { class: "lg-k", text: basisNote }),
+    ]));
+  }
+
+  function renderRetirementSchedule(proj) {
+    const tbody = document.getElementById("ret-tbody");
+    const pill = document.getElementById("ret-sched-count");
+    if (!tbody || !proj) return;
+    clearEl(tbody);
+
+    const isReal = proj.plan.displayDollars !== "nominal";
+    const sc = (r, nom) => isReal ? (nom / Math.max(1e-6, r.inflFactor)) : nom;
+    const rows = (proj.rows || []).filter((r) => {
+      if (retScheduleFilter === "accumulating") return r.phase === "Accumulating";
+      if (retScheduleFilter === "retired") return r.phase === "Retired";
+      return true;
+    });
+    if (pill) pill.textContent = `${rows.length} yrs`;
+
+    const frag = document.createDocumentFragment();
+    for (const r of rows) {
+      const isRetireYr = r.age === proj.plan.retirementAge;
+      const isSsYr = proj.plan.socialSecurityAnnual > 0 && r.age === proj.plan.socialSecurityAge;
+      const cls = r.depleted
+        ? "ret-row-depleted"
+        : (isRetireYr ? "ret-row-milestone" : (isSsYr ? "ret-row-ss" : ""));
+
+      const phaseBadgeCls = r.phase === "Retired" ? "cat-badge sell" : "cat-badge buy";
+      const phaseTxt = isRetireYr ? "Retire" : (isSsYr ? "SS Starts" : r.phase);
+      const inflowVal = r.phase === "Retired"
+        ? sc(r, r.ssIncomeNom + r.otherIncomeNom)
+        : sc(r, r.contribNom);
+      const withdrawVal = sc(r, r.withdrawNom);
+      const growthVal = sc(r, r.growthNom);
+      const taxVal = sc(r, r.taxNom);
+      const startVal = isReal ? r.startReal : r.startNom;
+      const endVal = isReal ? r.endReal : r.endNom;
+
+      frag.appendChild(el("tr", { class: cls }, [
+        el("td", { class: "num", text: String(r.age) }),
+        el("td", { class: "num muted", text: String(r.year) }),
+        el("td", {}, [el("span", { class: phaseBadgeCls, text: phaseTxt })]),
+        el("td", { class: "num", text: fmtMoney(startVal, { compact: true }) }),
+        el("td", { class: `num ${inflowVal > 0 ? "pos" : "muted"}`, text: inflowVal > 0 ? fmtMoney(inflowVal, { compact: true, signed: true }) : "--" }),
+        el("td", { class: `num ${withdrawVal > 0 ? "neg" : "muted"}`, text: withdrawVal > 0 ? fmtMoney(-withdrawVal, { compact: true, signed: true }) : "--" }),
+        el("td", { class: `num ${growthVal >= 0 ? "pos" : "neg"}`, text: r.yearIndex === 0 ? "--" : fmtMoney(growthVal, { compact: true, signed: true }) }),
+        el("td", { class: `num ${taxVal > 0 ? "neg" : "muted"}`, text: taxVal > 0 ? fmtMoney(taxVal, { compact: true }) : "--" }),
+        el("td", { class: `num ${r.depleted ? "neg" : ""}`, style: { fontWeight: "700" }, text: fmtMoney(endVal, { compact: true }) }),
+      ]));
+    }
+    tbody.appendChild(frag);
+  }
+
+  function renderRetirementView(skipInputSync = false) {
+    if (!APP.derived) return;
+    if (!skipInputSync) syncRetirementInputsFromPlan();
+
+    const live = extractPortfolioBucketsForRetirement(APP.derived);
+    const proj = runRetirementProjection(APP.retirementPlan, live);
+    APP.retProjection = proj;
+    const s = proj.summary;
+    const p = proj.plan;
+    const isReal = p.displayDollars !== "nominal";
+
+    const setTxt = (id, text, cls = null, title = null) => {
+      const n = document.getElementById(id);
+      if (!n) return;
+      n.textContent = text;
+      if (title !== null) n.title = title;
+      if (cls !== null) {
+        n.classList.remove("pos", "neg", "warn");
+        if (cls) n.classList.add(cls);
+      }
+    };
+
+    // 1. Live Starting Portfolio Card inside Left Controls
+    const startTotal = proj.initBuckets.total;
+    setTxt("ret-start-val", fmtMoney(startTotal, { compact: true }), null, p.useCustomStart ? "Using custom starting net worth" : `Live portfolio across ${live.accountCount} account(s)`);
+    const scopeTag = p.useCustomStart
+      ? "Custom override"
+      : (APP.scope && APP.scope.kind !== "all" ? `Scoped: ${APP.scope.label}` : `Live (${live.accountCount} accts)`);
+    setTxt("ret-start-tag", scopeTag);
+
+    const bucketBar = document.getElementById("ret-bucket-bar");
+    const bucketLegend = document.getElementById("ret-bucket-mini-leg");
+    if (bucketBar && bucketLegend) {
+      clearEl(bucketBar);
+      clearEl(bucketLegend);
+      const totB = Math.max(1, proj.initBuckets.taxable + proj.initBuckets.taxDeferred + proj.initBuckets.taxFree + proj.initBuckets.cash);
+      const bkItems = [
+        { k: "Taxable", v: proj.initBuckets.taxable, c: "#0284c7" },
+        { k: "Deferred", v: proj.initBuckets.taxDeferred, c: "#d97706" },
+        { k: "Roth/HSA", v: proj.initBuckets.taxFree, c: "#089981" },
+        { k: "Cash", v: proj.initBuckets.cash, c: "#64748b" },
+      ];
+      for (const b of bkItems) {
+        const pct = (b.v / totB) * 100;
+        if (pct > 0.5) {
+          bucketBar.appendChild(el("span", { style: { width: `${pct.toFixed(1)}%`, background: b.c }, title: `${b.k}: ${fmtMoney(b.v, { compact: true })} (${pct.toFixed(1)}%)` }));
+        }
+        bucketLegend.appendChild(el("span", { class: "ret-bkt-chip" }, [
+          el("span", { class: "ret-bkt-dot", style: { background: b.c } }),
+          el("span", { text: `${b.k} ${pct.toFixed(0)}%` }),
+        ]));
+      }
+    }
+
+    // Show/hide one-click "Use Live Spend" / "Use Live Savings" pills
+    const liveSpendBtn = document.getElementById("ret-use-live-spend");
+    if (liveSpendBtn) {
+      liveSpendBtn.hidden = !(live.liveAnnualSpend && live.liveAnnualSpend >= 10000);
+      if (!liveSpendBtn.hidden) {
+        liveSpendBtn.textContent = `Use Live (${fmtMoney(live.liveAnnualSpend, { compact: true })})`;
+      }
+    }
+    const liveSavBtn = document.getElementById("ret-use-live-sav");
+    if (liveSavBtn) {
+      liveSavBtn.hidden = !(live.liveAnnualSavings && live.liveAnnualSavings >= 1000);
+      if (!liveSavBtn.hidden) {
+        liveSavBtn.textContent = `Use Live (${fmtMoney(live.liveAnnualSavings, { compact: true })})`;
+      }
+    }
+
+    // 2. Top 5 Retirement Summary KPI Cards
+    const srCls = s.successRate >= 85 ? "pos" : (s.successRate >= 70 ? "warn" : "neg");
+    setTxt("ret-kpi-success", `${s.successRate.toFixed(0)}%`, srCls);
+    setTxt("ret-kpi-success-sub", `${proj.mc.trials} Monte Carlo runs to age ${p.lifeExpectancy}`);
+
+    const retireVal = isReal ? s.retireReal : s.retireNom;
+    const rankSub = s.retireUsRank ? ` • US ${s.retireUsRank.headline}` : "";
+    setTxt("ret-kpi-retire-lbl", `At Age ${p.retirementAge} (${proj.baseYear + s.yearsToRetire})`);
+    setTxt("ret-kpi-retire", fmtMoney(retireVal, { compact: true }));
+    setTxt("ret-kpi-retire-sub", `${isReal ? "Today's $" : "Future $"}${rankSub}`);
+
+    const fiHeadline = s.alreadyFi
+      ? "Achieved ✓"
+      : (s.fiAge !== null ? `Age ${s.fiAge}` : `>${p.lifeExpectancy}`);
+    const fiCls = (s.alreadyFi || (s.fiAge !== null && s.fiAge <= p.retirementAge)) ? "pos" : "warn";
+    setTxt("ret-kpi-fi", fiHeadline, fiCls);
+    const coastTxt = s.coastFiAchieved ? " • Coast FI ✓" : "";
+    setTxt("ret-kpi-fi-sub", `Target ${fmtMoney(s.fiTargetReal, { compact: true })} @ ${p.safeWithdrawalRate}%${coastTxt}`);
+
+    const bufCls = s.spendBufferReal >= 0 ? "pos" : "neg";
+    setTxt("ret-kpi-safespend", `${fmtMoney(s.maxSafeSpendReal, { compact: true })}/yr`, bufCls);
+    setTxt("ret-kpi-safespend-sub", `${fmtMoney(s.spendBufferReal, { compact: true, signed: true })} vs ${fmtMoney(p.annualRetirementSpend, { compact: true })} plan`);
+
+    const endVal = isReal ? s.endReal : s.endNom;
+    const p10End = isReal ? proj.mc.endP10Real : proj.mc.endP10Nom;
+    const p90End = isReal ? proj.mc.endP90Real : proj.mc.endP90Nom;
+    setTxt("ret-kpi-legacy-lbl", s.survived ? `Legacy @ Age ${p.lifeExpectancy}` : "Depletion Risk");
+    setTxt(
+      "ret-kpi-legacy",
+      s.survived ? fmtMoney(endVal, { compact: true }) : `Depletes @ ${s.depletionAge}`,
+      s.survived ? "pos" : "neg"
+    );
+    setTxt("ret-kpi-legacy-sub", `P10 ${fmtMoney(p10End, { compact: true })} • P90 ${fmtMoney(p90End, { compact: true })}`);
+
+    // 3. Legend & Year-by-Year Schedule Table
+    renderRetirementLegend(proj);
+    renderRetirementSchedule(proj);
+  }
+
   /* === 03-ui/statements-view.js === */
   // --- Statements Archive, Detail Modal & Manual Balance/Statement Entry ---
   function initStatementsView() {
@@ -15176,6 +17325,8 @@
     } else if (APP.activeView === "spending") {
       spendingChart.draw();
       spendDonutChart.draw();
+    } else if (APP.activeView === "retirement") {
+      retirementChart.draw();
     }
   }
 
@@ -15213,6 +17364,8 @@
       renderCashflowView();
     } else if (v === "spending") {
       renderSpendingView();
+    } else if (v === "retirement") {
+      renderRetirementView();
     } else if (v === "statements") {
       renderStatementsView();
     }
@@ -15252,7 +17405,7 @@
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
 
-      const viewMap = { "1": "overview", "2": "flow", "3": "holdings", "4": "trading", "5": "cashflow", "6": "statements", "7": "spending" };
+      const viewMap = { "1": "overview", "2": "flow", "3": "holdings", "4": "trading", "5": "cashflow", "6": "statements", "7": "spending", "8": "retirement" };
       if (viewMap[e.key]) {
         setView(viewMap[e.key]);
       } else if (e.key === "p" || e.key === "P") {
@@ -15275,11 +17428,13 @@
     cashflowChart.init();
     spendingChart.init();
     spendDonutChart.init();
+    retirementChart.init();
 
     initHeaderNav();
     initHoldingsView();
     initTradingAndCashflowViews();
     initSpendingView();
+    initRetirementView();
     initStatementsView();
     initSyncModal();
     bindKeyboardShortcuts();
@@ -15358,6 +17513,8 @@
       APP.rankBasis = s.rankBasis === "scf" ? "scf" : "dfa";
       document.querySelectorAll("#us-rank-basis-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.basis === APP.rankBasis));
     }
+    APP.retirementPlan = sanitizeRetirementPlan(s.retirementPlan);
+    syncRetirementInputsFromPlan();
 
     // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
     window.__MYNETWORTH__ = {
@@ -15380,6 +17537,7 @@
         totalNetWorth: APP.derived ? APP.derived.kpis.totalNetWorth : 0,
         realizedPnl: APP.derived ? APP.derived.kpis.realizedPnl : 0,
         usRank: APP.derived ? computeUsNetWorthRank(APP.derived.kpis.totalNetWorth, APP.rankAgeGroup, APP.rankBasis) : null,
+        retirement: APP.retProjection ? APP.retProjection.summary : null,
       }),
       importCsvText: (filename, text) => {
         const parsed = parseFidelityCsvClient(filename, text);

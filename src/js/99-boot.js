@@ -15,6 +15,8 @@
     } else if (APP.activeView === "spending") {
       spendingChart.draw();
       spendDonutChart.draw();
+    } else if (APP.activeView === "retirement") {
+      retirementChart.draw();
     }
   }
 
@@ -52,6 +54,8 @@
       renderCashflowView();
     } else if (v === "spending") {
       renderSpendingView();
+    } else if (v === "retirement") {
+      renderRetirementView();
     } else if (v === "statements") {
       renderStatementsView();
     }
@@ -91,7 +95,7 @@
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
 
-      const viewMap = { "1": "overview", "2": "flow", "3": "holdings", "4": "trading", "5": "cashflow", "6": "statements", "7": "spending" };
+      const viewMap = { "1": "overview", "2": "flow", "3": "holdings", "4": "trading", "5": "cashflow", "6": "statements", "7": "spending", "8": "retirement" };
       if (viewMap[e.key]) {
         setView(viewMap[e.key]);
       } else if (e.key === "p" || e.key === "P") {
@@ -114,11 +118,13 @@
     cashflowChart.init();
     spendingChart.init();
     spendDonutChart.init();
+    retirementChart.init();
 
     initHeaderNav();
     initHoldingsView();
     initTradingAndCashflowViews();
     initSpendingView();
+    initRetirementView();
     initStatementsView();
     initSyncModal();
     bindKeyboardShortcuts();
@@ -197,6 +203,8 @@
       APP.rankBasis = s.rankBasis === "scf" ? "scf" : "dfa";
       document.querySelectorAll("#us-rank-basis-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.basis === APP.rankBasis));
     }
+    APP.retirementPlan = sanitizeRetirementPlan(s.retirementPlan);
+    syncRetirementInputsFromPlan();
 
     // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
     window.__MYNETWORTH__ = {
@@ -219,6 +227,7 @@
         totalNetWorth: APP.derived ? APP.derived.kpis.totalNetWorth : 0,
         realizedPnl: APP.derived ? APP.derived.kpis.realizedPnl : 0,
         usRank: APP.derived ? computeUsNetWorthRank(APP.derived.kpis.totalNetWorth, APP.rankAgeGroup, APP.rankBasis) : null,
+        retirement: APP.retProjection ? APP.retProjection.summary : null,
       }),
       importCsvText: (filename, text) => {
         const parsed = parseFidelityCsvClient(filename, text);

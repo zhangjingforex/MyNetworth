@@ -322,6 +322,7 @@ def empty_vault() -> dict[str, object]:
           "flowMode": "sankey",
           "rankAgeGroup": "all",
           "rankBasis": "dfa",
+          "retirementPlan": None,
           "watchDownloads": False,
           "watchDirs": [],
       },
