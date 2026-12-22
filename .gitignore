@@ -3,6 +3,7 @@ vault.json
 vault*.json
 user_state.json
 snaptrade_config.json
+fed_benchmarks.json
 .env
 .env.*
 *.key

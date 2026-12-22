@@ -109,7 +109,8 @@
       const d = APP.derived;
       const nw = d && d.kpis ? d.kpis.totalNetWorth : 0;
       const cohortKey = APP.rankAgeGroup || "all";
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${cohortKey}`;
+      const basis = APP.rankBasis || "dfa";
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${cohortKey}|${basis}|${APP.fedRev || 0}`;
       if (!force && drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
 
@@ -119,7 +120,7 @@
       const ctx = this.dc.bctx;
       const W = this.dc.w;
       const H = this.dc.h;
-      const rank = computeUsNetWorthRank(nw, cohortKey);
+      const rank = computeUsNetWorthRank(nw, cohortKey, basis);
       this.rank = rank;
 
       const padL = 14;

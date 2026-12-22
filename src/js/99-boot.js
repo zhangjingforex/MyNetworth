@@ -133,6 +133,8 @@
       APP.watcher = srvBoot.watcher || null;
       APP.snaptrade = srvBoot.snaptrade || null;
       APP.importStatus = srvBoot.importStatus || null;
+      APP.fedBenchmarks = srvBoot.fedBenchmarks || (SCHEMA && SCHEMA.fedBenchmarks) || null;
+      APP.fedRev = (APP.fedBenchmarks && APP.fedBenchmarks.rev) || 0;
       APP.vault = srvBoot.vault || createEmptyVault();
       const hasData = Object.keys(APP.vault.accounts || {}).length > 0
         || (APP.vault.positions || []).length > 0
@@ -153,6 +155,7 @@
         }
       } catch (_) {}
     } else {
+      APP.fedBenchmarks = (SCHEMA && SCHEMA.fedBenchmarks) || null;
       const saved = loadLocalStorageVault();
       if (saved) {
         APP.vault = saved;
@@ -190,6 +193,10 @@
       const rSel = document.getElementById("us-rank-age-sel");
       if (rSel) rSel.value = APP.rankAgeGroup;
     }
+    if (s.rankBasis) {
+      APP.rankBasis = s.rankBasis === "scf" ? "scf" : "dfa";
+      document.querySelectorAll("#us-rank-basis-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.basis === APP.rankBasis));
+    }
 
     // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
     window.__MYNETWORTH__ = {
@@ -211,7 +218,7 @@
         analyticsPending: APP.analyticsPending,
         totalNetWorth: APP.derived ? APP.derived.kpis.totalNetWorth : 0,
         realizedPnl: APP.derived ? APP.derived.kpis.realizedPnl : 0,
-        usRank: APP.derived ? computeUsNetWorthRank(APP.derived.kpis.totalNetWorth, APP.rankAgeGroup) : null,
+        usRank: APP.derived ? computeUsNetWorthRank(APP.derived.kpis.totalNetWorth, APP.rankAgeGroup, APP.rankBasis) : null,
       }),
       importCsvText: (filename, text) => {
         const parsed = parseFidelityCsvClient(filename, text);

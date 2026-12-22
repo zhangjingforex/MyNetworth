@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import webbrowser
 
 from py.builder import build_html
+from py.fed_benchmarks import FedBenchmarkManager
 from py.fidelity_parser import merge_parsed_into_vault, parse_fidelity_file
 from py.io_utils import write_bytes_atomic, write_json_atomic
 from py.market_quotes import enrich_positions_with_quotes, fetch_market_quotes
@@ -39,6 +40,7 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_HTML = PROJECT_DIR / "networth_dashboard.html"
 DEFAULT_VAULT = PROJECT_DIR / "vault.json"
 DEFAULT_SNAPTRADE_CFG = PROJECT_DIR / "snaptrade_config.json"
+DEFAULT_FED_CACHE = PROJECT_DIR / "fed_benchmarks.json"
 DEFAULT_IMPORTS = PROJECT_DIR / "imports"
 DEFAULT_ARCHIVE = PROJECT_DIR / "statements_archive"
 DEFAULT_HOST = "127.0.0.1"
@@ -373,6 +375,7 @@ class NetWorthServer(ThreadingHTTPServer):
       watcher: FidelityFolderWatcher,
       archive_dir: Path,
       snaptrade_mgr: SnapTradeManager,
+      fed_mgr: FedBenchmarkManager,
       quote_fetcher: object = None,
   ) -> None:
     super().__init__(server_address, NetWorthHandler)
@@ -381,6 +384,7 @@ class NetWorthServer(ThreadingHTTPServer):
     self.watcher = watcher
     self.archive_dir = archive_dir.resolve()
     self.snaptrade_mgr = snaptrade_mgr
+    self.fed_mgr = fed_mgr
     self.quote_fetcher = quote_fetcher
     self.import_mgr = ImportJobManager(vault_store, self.archive_dir)
 
@@ -462,6 +466,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
           "watcher": self.server.watcher.status(),
           "snaptrade": self.server.snaptrade_mgr.public_status(),
           "importStatus": self.server.import_mgr.public_status(),
+          "fedBenchmarks": self.server.fed_mgr.public_payload(),
       })
       boot_json = meta_bytes[:-1] + b',"vault":' + _escape_inline_json_bytes(vault_bytes) + b"}"
       injection = b'<script type="application/json" id="nw-server-boot">' + boot_json + b"</script>"
@@ -480,6 +485,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
             "watcher": self.server.watcher.status(),
             "snaptrade": self.server.snaptrade_mgr.public_status(),
             "importStatus": self.server.import_mgr.public_status(),
+            "fedMeta": self.server.fed_mgr.public_meta(),
         })
         return
       rev, vault_bytes = self.server.vault_store.snapshot_json_bytes()
@@ -491,9 +497,14 @@ class NetWorthHandler(BaseHTTPRequestHandler):
               "watcher": self.server.watcher.status(),
               "snaptrade": self.server.snaptrade_mgr.public_status(),
               "importStatus": self.server.import_mgr.public_status(),
+              "fedMeta": self.server.fed_mgr.public_meta(),
           },
           vault_bytes,
       )
+      return
+
+    if path == "/api/fed/benchmarks":
+      self._send_json(HTTPStatus.OK, {"ok": True, "fedBenchmarks": self.server.fed_mgr.public_payload()})
       return
 
     if path == "/api/import/status":
@@ -742,6 +753,20 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
       return
 
+    if path == "/api/fed/refresh":
+      try:
+        qs = parse_qs(urlparse(self.path).query)
+        force_scf = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
+        payload = self.server.fed_mgr.refresh_now(force_scf=force_scf)
+        self._send_json(HTTPStatus.OK, {"ok": True, "fedBenchmarks": payload})
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {
+            "ok": False,
+            "error": str(exc),
+            "fedBenchmarks": self.server.fed_mgr.public_payload(),
+        })
+      return
+
     if path == "/api/snaptrade/disconnect":
       st = self.server.snaptrade_mgr.disconnect()
       self._send_json(HTTPStatus.OK, {"ok": True, "snaptrade": st})
@@ -771,6 +796,8 @@ def create_server(
     archive_dir: Path = DEFAULT_ARCHIVE,
     snaptrade_config_path: Path = DEFAULT_SNAPTRADE_CFG,
     snaptrade_base_url: str = DEFAULT_SNAPTRADE_BASE_URL,
+    fed_cache_path: Path | None = None,
+    fed_fetcher: object = None,
     watch_downloads: bool = False,
     watch_interval: float = 5.0,
     quote_fetcher: object = None,
@@ -792,6 +819,11 @@ def create_server(
       on_synced=lambda parsed: store.ingest_parsed(parsed),
       base_url=snaptrade_base_url,
   )
+  eff_fed_cache = fed_cache_path or (vault_path.resolve().parent / "fed_benchmarks.json")
+  fed_mgr = FedBenchmarkManager(
+      cache_path=eff_fed_cache,
+      fetcher=fed_fetcher,  # type: ignore[arg-type]
+  )
   return NetWorthServer(
       (host, port),
       html_path=html_path,
@@ -799,6 +831,7 @@ def create_server(
       watcher=watcher,
       archive_dir=archive_dir,
       snaptrade_mgr=snaptrade_mgr,
+      fed_mgr=fed_mgr,
       quote_fetcher=quote_fetcher,
   )
 
@@ -835,6 +868,7 @@ def main(argv: list[str] | None = None) -> int:
   )
   srv.watcher.start()
   srv.snaptrade_mgr.start_auto_sync()
+  srv.fed_mgr.start_auto_refresh()
   threading.Thread(
       target=lambda: srv.vault_store.enrich_market_quotes(fetch_market_quotes, force=False),
       name="startup-quote-enricher",
@@ -842,9 +876,11 @@ def main(argv: list[str] | None = None) -> int:
   ).start()
   url = f"http://{args.host}:{srv.server_address[1]}/"
   st_stat = srv.snaptrade_mgr.public_status()
+  fed_stat = srv.fed_mgr.public_meta()
   print(f"MyNetWorth running at {url}")
   print(f"  Vault:     {args.vault.resolve()}")
   print(f"  SnapTrade: {'Configured (user=' + st_stat['userId'] + ')' if st_stat['registered'] else 'Not configured (click Sync Fidelity in UI)'}")
+  print(f"  Fed Data:  {fed_stat['scfYear']} SCF + {fed_stat['dfaQuarter']} DFA (auto-checks federalreserve.gov weekly)")
   print(f"  Imports:   {args.imports.resolve()} (auto-watch ON)")
   if srv.watcher.status()["watchDownloads"]:
     print(f"  Downloads watch: ON ({Path.home() / 'Downloads'})")
@@ -855,6 +891,7 @@ def main(argv: list[str] | None = None) -> int:
   except KeyboardInterrupt:
     print("\nShutting down MyNetWorth server...")
   finally:
+    srv.fed_mgr.stop_auto_refresh()
     srv.snaptrade_mgr.stop_auto_sync()
     srv.watcher.stop()
     srv.server_close()

@@ -144,10 +144,13 @@
               <div class="panel-bar-left">
                 <h2 class="panel-title">US Nationwide Net Worth Rank</h2>
                 <span class="us-rank-scope-pill" id="us-rank-scope-pill" hidden></span>
-                <span class="muted-meta" id="us-rank-source-meta">Fed SCF 2022 • 131.3M US Households</span>
+                <span class="muted-meta" id="us-rank-source-meta">Fed 2026 Q3 DFA • 134.5M US Households</span>
               </div>
               <div class="panel-bar-right">
-                <label class="us-rank-cohort-lbl" for="us-rank-age-sel">Compare</label>
+                <div class="seg-group us-rank-basis-seg" id="us-rank-basis-group" role="group" aria-label="Federal Reserve benchmark dataset">
+                  <button type="button" class="seg-btn active" data-basis="dfa" id="us-rank-btn-dfa" title="2025 SCF scaled forward with quarterly Federal Reserve Distributional Financial Accounts">2026 Q3 DFA</button>
+                  <button type="button" class="seg-btn" data-basis="scf" id="us-rank-btn-scf" title="Published triennial Federal Reserve Survey of Consumer Finances microdata">2025 SCF</button>
+                </div>
                 <select id="us-rank-age-sel" class="ctrl-select us-rank-select" aria-label="US Net Worth comparison cohort">
                   <option value="all">All US Households</option>
                   <option value="u35">Age Under 35</option>
@@ -157,6 +160,7 @@
                   <option value="65_74">Age 65–74</option>
                   <option value="75p">Age 75+</option>
                 </select>
+                <button type="button" class="btn-secondary btn-sm us-rank-refresh-btn" id="us-rank-refresh-btn" hidden title="Check federalreserve.gov for newer quarterly DFA or triennial SCF releases">Refresh Fed</button>
               </div>
             </div>
             <div class="us-rank-body">

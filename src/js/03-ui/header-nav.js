@@ -123,7 +123,7 @@
       });
     });
 
-    // US Nationwide Net Worth Rank cohort selector
+    // US Nationwide Net Worth Rank cohort selector, dataset basis toggle & Fed refresh
     const rankAgeSel = document.getElementById("us-rank-age-sel");
     if (rankAgeSel) {
       rankAgeSel.addEventListener("change", () => {
@@ -131,6 +131,36 @@
         scheduleSettingsSave();
         renderUsNetWorthRank();
         usRankChart.draw(true);
+      });
+    }
+
+    document.querySelectorAll("#us-rank-basis-group .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.rankBasis = btn.dataset.basis === "scf" ? "scf" : "dfa";
+        document.querySelectorAll("#us-rank-basis-group .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        scheduleSettingsSave();
+        renderUsNetWorthRank();
+        usRankChart.draw(true);
+      });
+    });
+
+    const rankRefBtn = document.getElementById("us-rank-refresh-btn");
+    if (rankRefBtn) {
+      rankRefBtn.addEventListener("click", async () => {
+        if (rankRefBtn.disabled) return;
+        const origTxt = rankRefBtn.textContent;
+        rankRefBtn.disabled = true;
+        rankRefBtn.textContent = "Checking…";
+        try {
+          const fed = await refreshFedBenchmarks(false);
+          const qTxt = fed && fed.dfaQuarter ? ` + ${fmtFedQuarterShort(fed.dfaQuarter)} DFA` : "";
+          showToast(`Federal Reserve data up to date (${(fed && fed.scfYear) || 2025} SCF${qTxt})`, "ok", 4000);
+        } catch (err) {
+          showToast(`Federal Reserve check failed: ${err.message || err}`, "err", 4800);
+        } finally {
+          rankRefBtn.disabled = false;
+          rankRefBtn.textContent = origTxt;
+        }
       });
     }
 

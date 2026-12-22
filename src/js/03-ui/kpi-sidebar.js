@@ -125,7 +125,8 @@
     if (!APP.derived) return;
     const nw = APP.derived.kpis ? APP.derived.kpis.totalNetWorth : 0;
     const cohortKey = APP.rankAgeGroup || "all";
-    const r = computeUsNetWorthRank(nw, cohortKey);
+    const basis = APP.rankBasis || "dfa";
+    const r = computeUsNetWorthRank(nw, cohortKey, basis);
     const c = r.cohort;
 
     const setTxt = (id, text, title = null) => {
@@ -145,11 +146,32 @@
     const sel = document.getElementById("us-rank-age-sel");
     if (sel && sel.value !== c.key) sel.value = c.key;
 
+    const dfaBtn = document.getElementById("us-rank-btn-dfa");
+    const scfBtn = document.getElementById("us-rank-btn-scf");
+    if (dfaBtn) {
+      dfaBtn.textContent = r.dfaQuarter ? `${fmtFedQuarterShort(r.dfaQuarter)} DFA` : "Latest DFA";
+      dfaBtn.classList.toggle("active", r.basis === "dfa");
+    }
+    if (scfBtn) {
+      scfBtn.textContent = `${r.scfYear} SCF`;
+      scfBtn.classList.toggle("active", r.basis === "scf");
+    }
+    const refBtn = document.getElementById("us-rank-refresh-btn");
+    if (refBtn) {
+      refBtn.hidden = !APP.serverMode;
+    }
+
+    const checkedNote = r.lastCheckedAt
+      ? `Last checked federalreserve.gov: ${fmtLocalDateTime(r.lastCheckedAt)} (auto-checks weekly)`
+      : (APP.serverMode
+          ? "Auto-checks federalreserve.gov weekly for new quarterly DFA & triennial SCF data"
+          : "Offline embedded baseline — run serve_networth.py for automatic Federal Reserve updates");
     setTxt(
       "us-rank-source-meta",
       c.key === "all"
-        ? `Fed SCF 2022 • ${c.householdsLabel} US Households`
-        : `Fed SCF 2022 • ${c.label} (~${c.householdsLabel} households)`
+        ? `${r.sourceTag} • ${c.householdsLabel} US Households`
+        : `${r.sourceTag} • ${c.label} (~${c.householdsLabel})`,
+      checkedNote
     );
 
     const headEl = document.getElementById("us-rank-headline");

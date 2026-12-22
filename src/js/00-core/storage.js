@@ -48,6 +48,7 @@
       flowMode: APP.flowMode,
       railGroupBy: APP.railGroupBy,
       rankAgeGroup: APP.rankAgeGroup,
+      rankBasis: APP.rankBasis,
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);
@@ -328,6 +329,41 @@
     return data;
   }
 
+  async function fetchFedBenchmarks() {
+    if (!APP.serverMode) return null;
+    try {
+      const resp = await fetch("/api/fed/benchmarks");
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      if (data && data.ok && data.fedBenchmarks) {
+        APP.fedBenchmarks = data.fedBenchmarks;
+        APP.fedRev = data.fedBenchmarks.rev || APP.fedRev;
+        if (typeof renderUsNetWorthRank === "function") renderUsNetWorthRank();
+        if (typeof usRankChart !== "undefined" && usRankChart) usRankChart.draw(true);
+        return data.fedBenchmarks;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function refreshFedBenchmarks(forceScf = false) {
+    if (!APP.serverMode) throw new Error("Automatic Federal Reserve updates require local server mode.");
+    const resp = await fetch(`/api/fed/refresh${forceScf ? "?force=1" : ""}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const data = await resp.json();
+    if (data && data.fedBenchmarks) {
+      APP.fedBenchmarks = data.fedBenchmarks;
+      APP.fedRev = data.fedBenchmarks.rev || APP.fedRev;
+      if (typeof renderUsNetWorthRank === "function") renderUsNetWorthRank();
+      if (typeof usRankChart !== "undefined" && usRankChart) usRankChart.draw(true);
+    }
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    return data.fedBenchmarks;
+  }
+
   let fastPollTimer = null;
   let wasSnapSyncing = false;
   let wasImporting = false;
@@ -345,6 +381,9 @@
       APP.watcher = data.watcher || APP.watcher;
       APP.snaptrade = data.snaptrade || APP.snaptrade;
       APP.importStatus = data.importStatus || APP.importStatus;
+      if (data.fedMeta && data.fedMeta.rev && data.fedMeta.rev !== APP.fedRev) {
+        fetchFedBenchmarks();
+      }
       const nowSyncing = Boolean(APP.snaptrade && APP.snaptrade.syncing);
       const nowImporting = Boolean(APP.importStatus && APP.importStatus.importing);
       wasSnapSyncing = nowSyncing;

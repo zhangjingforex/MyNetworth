@@ -21,6 +21,7 @@
         flowMode: "sankey",
         railGroupBy: "tax",
         rankAgeGroup: "all",
+        rankBasis: "dfa",
         watchDownloads: false,
         watchDirs: [],
       },
@@ -39,6 +40,8 @@
     watcher: null,
     snaptrade: null,
     importStatus: null,
+    fedBenchmarks: null,
+    fedRev: 0,
     syncModalTab: "snaptrade",
 
     // Interactive view state
@@ -78,6 +81,7 @@
     railVisible: true,
     railGroupBy: "tax",    // tax | institution
     rankAgeGroup: "all",   // all | u35 | 35_44 | 45_54 | 55_64 | 65_74 | 75p
+    rankBasis: "dfa",      // dfa (quarterly Fed DFA adjusted) | scf (triennial Fed SCF)
     hideActivityOnlyRail: false,
     hoveredAllocKey: null,
   };

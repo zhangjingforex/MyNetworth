@@ -1532,6 +1532,144 @@ class WatcherBuilderServerTests(unittest.TestCase):
     self.assertEqual(rep["balancePointsFixed"], 1)
     self.assertNotIn(tomorrow, {pt["date"] for pt in v["balanceHistory"]})
 
+  def test_fed_benchmarks_scf_discovery_dfa_projection_and_server_refresh(self) -> None:
+    import io
+    import zipfile
+    from py.fed_benchmarks import (
+        FED_DFA_ZIP_URL,
+        FED_SCF_INDEX_URL,
+        FedBenchmarkManager,
+        apply_dfa_projection,
+        default_fed_benchmarks,
+        discover_latest_scf_url,
+        parse_dfa_zip,
+        parse_scf_excel_zip,
+    )
+
+    # 1. Bundled 2025 SCF + 2026:Q3 DFA baseline is valid and strictly monotonic
+    base = default_fed_benchmarks()
+    self.assertEqual(base["scfYear"], 2025)
+    self.assertEqual(base["dfaQuarter"], "2026:Q3")
+    for mode in ("scfCohorts", "dfaCohorts"):
+      pts = base[mode]["all"]["points"]
+      for i in range(1, len(pts)):
+        self.assertGreater(pts[i][1], pts[i - 1][1])
+
+    # 2. Discover newest triennial SCF release link automatically (e.g. 2028 over 2025)
+    fake_idx = (
+        '<a href="/econres/files/scfp2022excel.zip">2022</a>'
+        '<a href="/econres/files/scfp2025excel.zip">2025</a>'
+        '<a href="/econres/files/scfp2028excel.zip">2028</a>'
+    )
+    found = discover_latest_scf_url(fake_idx)
+    self.assertEqual(found, (2028, "https://www.federalreserve.gov/econres/files/scfp2028excel.zip"))
+
+    # 3. Build synthetic SCF 2028 CSV ZIP + DFA 2028:Q4 ZIP and verify parsing & auto-upgrade
+    scf_buf = io.BytesIO()
+    with zipfile.ZipFile(scf_buf, "w") as zf:
+      lines = ["WGT,NETWORTH,AGECL"]
+      # 100 synthetic weighted households across AGECL 1..6 spanning negative to $80M
+      vals = [-50000, -5000, 1000, 15000, 35000, 70000, 150000, 260000, 500000, 950000,
+              1500000, 3000000, 6000000, 12000000, 20000000, 35000000, 80000000]
+      for i, v in enumerate(vals):
+        for agecl in range(1, 7):
+          lines.append(f"{1300000 + i * 10000},{v * (0.6 + 0.15 * agecl):.0f},{agecl}")
+      zf.writestr("SCFP2028.csv", "\n".join(lines) + "\n")
+    scf_zip_bytes = scf_buf.getvalue()
+
+    parsed_scf = parse_scf_excel_zip(scf_zip_bytes, 2028)
+    self.assertIn("all", parsed_scf)
+    self.assertIn("35_44", parsed_scf)
+    self.assertGreater(parsed_scf["all"]["median"], 100000)
+
+    dfa_buf = io.BytesIO()
+    with zipfile.ZipFile(dfa_buf, "w") as zf:
+      nw_csv = "\n".join([
+          "Date,Category,Net worth,Household count",
+          "2028:Q2,Bottom50,5000000,68000000",
+          "2028:Q2,Next40,60000000,54000000",
+          "2028:Q2,Next9,80000000,12200000",
+          "2028:Q2,RemainingTop1,32000000,1220000",
+          "2028:Q2,TopPt1,26000000,137000",
+          "2028:Q4,Bottom50,5250000,68000000",
+          "2028:Q4,Next40,66000000,54000000",
+          "2028:Q4,Next9,92000000,12200000",
+          "2028:Q4,RemainingTop1,38400000,1220000",
+          "2028:Q4,TopPt1,31200000,137000",
+      ]) + "\n"
+      age_csv = "\n".join([
+          "Date,Category,Net worth,Household count",
+          "2028:Q2,ageunder40,12000000,38000000",
+          "2028:Q2,age40to54,40000000,32000000",
+          "2028:Q2,age55to69,75000000,34000000",
+          "2028:Q2,age70plus,70000000,31000000",
+          "2028:Q4,ageunder40,13200000,38000000",
+          "2028:Q4,age40to54,44800000,32000000",
+          "2028:Q4,age55to69,84000000,34000000",
+          "2028:Q4,age70plus,78400000,31000000",
+      ]) + "\n"
+      zf.writestr("dfa-networth-levels-detail.csv", nw_csv)
+      zf.writestr("dfa-age-levels-detail.csv", age_csv)
+    dfa_zip_bytes = dfa_buf.getvalue()
+
+    dfa_info = parse_dfa_zip(dfa_zip_bytes, "2028:Q2")
+    self.assertEqual(dfa_info["latestQuarter"], "2028:Q4")
+    self.assertAlmostEqual(dfa_info["tierRatios"]["Next9"], 1.15, places=3)
+    proj = apply_dfa_projection(parsed_scf, dfa_info)
+    # Negative 1st percentile stays un-inflated while positive 95th scales up
+    self.assertEqual(proj["all"]["points"][0][1], parsed_scf["all"]["points"][0][1])
+    self.assertGreater(dict(proj["all"]["points"])[95], dict(parsed_scf["all"]["points"])[95])
+
+    def fake_fetcher(url: str) -> bytes:
+      if url == FED_SCF_INDEX_URL:
+        return fake_idx.encode("utf-8")
+      if url.endswith("scfp2028excel.zip"):
+        return scf_zip_bytes
+      if url == FED_DFA_ZIP_URL:
+        return dfa_zip_bytes
+      raise ValueError(f"Unexpected URL {url}")
+
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      html_out = build_html(tmp / "dash.html")
+      srv = create_server(
+          host="127.0.0.1",
+          port=0,
+          html_path=html_out,
+          vault_path=tmp / "vault.json",
+          imports_dir=tmp / "imports",
+          archive_dir=tmp / "archive",
+          snaptrade_config_path=tmp / "snaptrade_config.json",
+          fed_cache_path=tmp / "fed_benchmarks.json",
+          fed_fetcher=fake_fetcher,
+      )
+      port = srv.server_address[1]
+      t = threading.Thread(target=srv.serve_forever, daemon=True)
+      t.start()
+      try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/fed/refresh",
+            data=b"{}",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as r:
+          res = json.loads(r.read().decode("utf-8"))
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["fedBenchmarks"]["source"], "live_fed")
+        self.assertEqual(res["fedBenchmarks"]["scfYear"], 2028)
+        self.assertEqual(res["fedBenchmarks"]["dfaQuarter"], "2028:Q4")
+        self.assertTrue((tmp / "fed_benchmarks.json").is_file())
+
+        # Reloading FedBenchmarkManager from cache retains 2028 SCF + 2028:Q4 DFA offline
+        mgr2 = FedBenchmarkManager(tmp / "fed_benchmarks.json", fetcher=fake_fetcher)
+        meta2 = mgr2.public_meta()
+        self.assertEqual(meta2["scfYear"], 2028)
+        self.assertEqual(meta2["dfaQuarter"], "2028:Q4")
+      finally:
+        srv.shutdown()
+        srv.server_close()
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

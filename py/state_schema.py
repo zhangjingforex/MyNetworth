@@ -321,6 +321,7 @@ def empty_vault() -> dict[str, object]:
           "chartScale": "linear",
           "flowMode": "sankey",
           "rankAgeGroup": "all",
+          "rankBasis": "dfa",
           "watchDownloads": False,
           "watchDirs": [],
       },
@@ -329,6 +330,8 @@ def empty_vault() -> dict[str, object]:
 
 def client_schema_payload() -> dict[str, object]:
   """Subset of schema constants embedded in the standalone HTML bundle."""
+  from py.fed_benchmarks import default_fed_benchmarks  # local import avoids circularity
+
   return {
       "version": VAULT_SCHEMA_VERSION,
       "taxBuckets": list(ACCOUNT_TAX_BUCKETS),
@@ -339,4 +342,5 @@ def client_schema_payload() -> dict[str, object]:
       "broadEtfSymbols": sorted(BROAD_ETF_SYMBOLS),
       "commodityReitSymbols": sorted(COMMODITY_REIT_SYMBOLS),
       "fidelityUrls": dict(FIDELITY_EXPORT_URLS),
+      "fedBenchmarks": default_fed_benchmarks(),
   }

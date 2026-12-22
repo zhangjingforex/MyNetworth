@@ -1000,6 +1000,18 @@
     padding: 0 7px;
   }
 
+  .us-rank-basis-seg .seg-btn {
+    height: 23px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  .us-rank-refresh-btn {
+    height: 24px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
   .us-rank-body {
     display: grid;
     grid-template-columns: minmax(275px, 0.92fr) minmax(0, 1.48fr);
@@ -2961,10 +2973,13 @@
               <div class="panel-bar-left">
                 <h2 class="panel-title">US Nationwide Net Worth Rank</h2>
                 <span class="us-rank-scope-pill" id="us-rank-scope-pill" hidden></span>
-                <span class="muted-meta" id="us-rank-source-meta">Fed SCF 2022 • 131.3M US Households</span>
+                <span class="muted-meta" id="us-rank-source-meta">Fed 2026 Q3 DFA • 134.5M US Households</span>
               </div>
               <div class="panel-bar-right">
-                <label class="us-rank-cohort-lbl" for="us-rank-age-sel">Compare</label>
+                <div class="seg-group us-rank-basis-seg" id="us-rank-basis-group" role="group" aria-label="Federal Reserve benchmark dataset">
+                  <button type="button" class="seg-btn active" data-basis="dfa" id="us-rank-btn-dfa" title="2025 SCF scaled forward with quarterly Federal Reserve Distributional Financial Accounts">2026 Q3 DFA</button>
+                  <button type="button" class="seg-btn" data-basis="scf" id="us-rank-btn-scf" title="Published triennial Federal Reserve Survey of Consumer Finances microdata">2025 SCF</button>
+                </div>
                 <select id="us-rank-age-sel" class="ctrl-select us-rank-select" aria-label="US Net Worth comparison cohort">
                   <option value="all">All US Households</option>
                   <option value="u35">Age Under 35</option>
@@ -2974,6 +2989,7 @@
                   <option value="65_74">Age 65–74</option>
                   <option value="75p">Age 75+</option>
                 </select>
+                <button type="button" class="btn-secondary btn-sm us-rank-refresh-btn" id="us-rank-refresh-btn" hidden title="Check federalreserve.gov for newer quarterly DFA or triennial SCF releases">Refresh Fed</button>
               </div>
             </div>
             <div class="us-rank-body">
@@ -3788,7 +3804,7 @@
   </div>
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 </div>
-<script type="application/json" id="nw-schema">{"version":1,"taxBuckets":["taxable","tax_deferred","tax_free","hsa","cash","real_estate","liability","other"],"moneyMarketSymbols":["CASH","CORE","FCASH","FDLXX","FDRXX","FMPXX","FRGXX","FSIXX","FTEXX","FZDXX","FZFXX","SPAXX","SPRXX","USD"],"bondSymbols":["AGG","BIL","BND","BNDX","FTBFX","FXNAX","HYG","IEF","LQD","MUB","SCHP","SGOV","SHY","TFLO","TIP","TLT","USFR","VBTLX","VCIT","VCSH","VTEB"],"intlSymbols":["EEM","EFA","EWJ","FSPSX","FTIHX","FXI","FZILX","IEFA","IEMG","INDA","IXUS","KWEB","SCHF","VEA","VWO","VXUS"],"cryptoSymbols":["ARKB","BITB","BITI","BITU","BITX","BTC","COIN","ETH","ETHA","ETHD","ETHE","ETHT","ETHU","FBTC","FETH","GBTC","IBIT","MSTR","SBIT","SOL"],"broadEtfSymbols":["DIA","FNILX","FSKAX","FTEC","FXAIX","FZROX","ITOT","IVV","IWM","ONEQ","QLD","QQQ","QQQM","RSP","SCHB","SCHD","SMH","SOXL","SOXS","SOXX","SPXL","SPY","SQQQ","TQQQ","UPRO","VB","VIG","VO","VOO","VTI","VTV","VUG","XLE","XLF","XLK","XLV"],"commodityReitSymbols":["AMT","DBC","GLD","GLDM","IAU","O","PDBC","PLD","SCHH","SLV","UNG","USO","VNQ"],"fidelityUrls":{"positions":"https://digital.fidelity.com/ftgw/digital/portfolio/positions","activity":"https://digital.fidelity.com/ftgw/digital/portfolio/activity","statements":"https://digital.fidelity.com/ftgw/digital/portfolio/documents","summary":"https://digital.fidelity.com/ftgw/digital/portfolio/summary"}}</script>
+<script type="application/json" id="nw-schema">{"version":1,"taxBuckets":["taxable","tax_deferred","tax_free","hsa","cash","real_estate","liability","other"],"moneyMarketSymbols":["CASH","CORE","FCASH","FDLXX","FDRXX","FMPXX","FRGXX","FSIXX","FTEXX","FZDXX","FZFXX","SPAXX","SPRXX","USD"],"bondSymbols":["AGG","BIL","BND","BNDX","FTBFX","FXNAX","HYG","IEF","LQD","MUB","SCHP","SGOV","SHY","TFLO","TIP","TLT","USFR","VBTLX","VCIT","VCSH","VTEB"],"intlSymbols":["EEM","EFA","EWJ","FSPSX","FTIHX","FXI","FZILX","IEFA","IEMG","INDA","IXUS","KWEB","SCHF","VEA","VWO","VXUS"],"cryptoSymbols":["ARKB","BITB","BITI","BITU","BITX","BTC","COIN","ETH","ETHA","ETHD","ETHE","ETHT","ETHU","FBTC","FETH","GBTC","IBIT","MSTR","SBIT","SOL"],"broadEtfSymbols":["DIA","FNILX","FSKAX","FTEC","FXAIX","FZROX","ITOT","IVV","IWM","ONEQ","QLD","QQQ","QQQM","RSP","SCHB","SCHD","SMH","SOXL","SOXS","SOXX","SPXL","SPY","SQQQ","TQQQ","UPRO","VB","VIG","VO","VOO","VTI","VTV","VUG","XLE","XLF","XLK","XLV"],"commodityReitSymbols":["AMT","DBC","GLD","GLDM","IAU","O","PDBC","PLD","SCHH","SLV","UNG","USO","VNQ"],"fidelityUrls":{"positions":"https://digital.fidelity.com/ftgw/digital/portfolio/positions","activity":"https://digital.fidelity.com/ftgw/digital/portfolio/activity","statements":"https://digital.fidelity.com/ftgw/digital/portfolio/documents","summary":"https://digital.fidelity.com/ftgw/digital/portfolio/summary"},"fedBenchmarks":{"version":1,"source":"bundled","scfYear":2025,"dfaQuarter":"2026:Q3","dfaBaseQuarter":"2025:Q2","lastCheckedAt":null,"lastUpdatedAt":"2026-12-22T00:00:00Z","lastError":null,"scfCohorts":{"all":{"key":"all","label":"All US Households","shortLabel":"All US","households":134950000,"householdsLabel":"135.0M","mean":1231997,"median":216100,"points":[[1,-71250],[5,-8700],[10,210],[20,13100],[25,27900],[30,55200],[50,216100],[75,813000],[80,1084300],[90,2538520],[95,4937390],[98,10064700],[99,16269700],[99.5,22878100],[99.9,63983000]]},"u35":{"key":"u35","label":"Age Under 35","shortLabel":"Age <35","households":26450000,"householdsLabel":"26.5M","mean":135718,"median":32820,"points":[[1,-112480],[10,-11700],[25,3100],[50,32820],[75,145090],[90,351200],[95,476501],[98,910200],[99,1591230],[99.9,5350490]]},"35_44":{"key":"35_44","label":"Age 35–44","shortLabel":"Age 35–44","households":23400000,"householdsLabel":"23.4M","mean":669312,"median":156000,"points":[[1,-85810],[10,-840],[25,18000],[50,156000],[75,467520],[90,1233620],[95,2382520],[98,5516800],[99,8346100],[99.9,39544000]]},"45_54":{"key":"45_54","label":"Age 45–54","shortLabel":"Age 45–54","households":21800000,"householdsLabel":"21.8M","mean":1243609,"median":254670,"points":[[1,-52300],[10,2081],[25,54730],[50,254670],[75,941970],[90,2557390],[95,5219000],[98,9931600],[99,14050600],[99.9,63013700]]},"55_64":{"key":"55_64","label":"Age 55–64","shortLabel":"Age 55–64","households":23200000,"householdsLabel":"23.2M","mean":1871019,"median":411340,"points":[[1,-93320],[10,1700],[25,71790],[50,411340],[75,1416200],[90,3457640],[95,7545000],[98,14818320],[99,20072200],[99.9,102852000]]},"65_74":{"key":"65_74","label":"Age 65–74","shortLabel":"Age 65–74","households":22000000,"householdsLabel":"22.0M","mean":1870917,"median":431900,"points":[[1,-32530],[10,6530],[25,118105],[50,431900],[75,1312100],[90,3656000],[95,7301050],[98,13992600],[99,20499000],[99.9,100807260]]},"75p":{"key":"75p","label":"Age 75+","shortLabel":"Age 75+","households":18100000,"householdsLabel":"18.1M","mean":1949715,"median":504600,"points":[[1,-13480],[10,9380],[25,144060],[50,504600],[75,1417000],[90,4188260],[95,6849500],[98,15828000],[99,20337060],[99.9,77882100]]}},"dfaCohorts":{"all":{"key":"all","label":"All US Households","shortLabel":"All US","households":134486431,"householdsLabel":"134.5M","mean":1382975,"median":236230,"points":[[1,-71250],[5,-8700],[10,235],[20,14676],[25,31256],[30,61541],[50,236230],[75,866663],[80,1169506],[90,2801847],[95,5635828],[98,11526144],[99,18652455],[99.5,26342942],[99.9,74532197]]},"u35":{"key":"u35","label":"Age Under 35","shortLabel":"Age <35","households":26428628,"householdsLabel":"26.4M","mean":146776,"median":34579,"points":[[1,-112480],[10,-11700],[25,3347],[50,34579],[75,149069],[90,373602],[95,524221],[98,1004640],[99,1758247],[99.9,6007078]]},"35_44":{"key":"35_44","label":"Age 35–44","shortLabel":"Age 35–44","households":23381093,"householdsLabel":"23.4M","mean":736600,"median":167256,"points":[[1,-85810],[10,-840],[25,19778],[50,167256],[75,488805],[90,1335430],[95,2667306],[98,6196499],[99,9384605],[99.9,45178924]]},"45_54":{"key":"45_54","label":"Age 45–54","shortLabel":"Age 45–54","households":21782386,"householdsLabel":"21.8M","mean":1392331,"median":277773,"points":[[1,-52300],[10,2326],[25,61177],[50,277773],[75,1001908],[90,2816386],[95,5944002],[98,11348376],[99,16072470],[99.9,73239543]]},"55_64":{"key":"55_64","label":"Age 55–64","shortLabel":"Age 55–64","households":23181254,"householdsLabel":"23.2M","mean":2083911,"median":446329,"points":[[1,-93320],[10,1890],[25,79831],[50,446329],[75,1498504],[90,3788064],[95,8548565],[98,16844411],[99,22841525],[99.9,118922967]]},"65_74":{"key":"65_74","label":"Age 65–74","shortLabel":"Age 65–74","households":21982224,"householdsLabel":"22.0M","mean":2081245,"median":468064,"points":[[1,-32530],[10,7252],[25,131172],[50,468064],[75,1386654],[90,4000474],[95,8262037],[98,15886312],[99,23298642],[99.9,116415985]]},"75p":{"key":"75p","label":"Age 75+","shortLabel":"Age 75+","households":18085375,"householdsLabel":"18.1M","mean":2166243,"median":546180,"points":[[1,-13480],[10,10405],[25,159803],[50,546180],[75,1495678],[90,4577266],[95,7741548],[98,17948075],[99,23086243],[99.9,89830873]]}}}}</script>
 <!--__SERVER_STATE__-->
 <script>
 "use strict";
@@ -4378,6 +4394,7 @@
         flowMode: "sankey",
         railGroupBy: "tax",
         rankAgeGroup: "all",
+        rankBasis: "dfa",
         watchDownloads: false,
         watchDirs: [],
       },
@@ -4396,6 +4413,8 @@
     watcher: null,
     snaptrade: null,
     importStatus: null,
+    fedBenchmarks: null,
+    fedRev: 0,
     syncModalTab: "snaptrade",
 
     // Interactive view state
@@ -4435,6 +4454,7 @@
     railVisible: true,
     railGroupBy: "tax",    // tax | institution
     rankAgeGroup: "all",   // all | u35 | 35_44 | 45_54 | 55_64 | 65_74 | 75p
+    rankBasis: "dfa",      // dfa (quarterly Fed DFA adjusted) | scf (triennial Fed SCF)
     hideActivityOnlyRail: false,
     hoveredAllocKey: null,
   };
@@ -4630,6 +4650,7 @@
       flowMode: APP.flowMode,
       railGroupBy: APP.railGroupBy,
       rankAgeGroup: APP.rankAgeGroup,
+      rankBasis: APP.rankBasis,
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);
@@ -4910,6 +4931,41 @@
     return data;
   }
 
+  async function fetchFedBenchmarks() {
+    if (!APP.serverMode) return null;
+    try {
+      const resp = await fetch("/api/fed/benchmarks");
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      if (data && data.ok && data.fedBenchmarks) {
+        APP.fedBenchmarks = data.fedBenchmarks;
+        APP.fedRev = data.fedBenchmarks.rev || APP.fedRev;
+        if (typeof renderUsNetWorthRank === "function") renderUsNetWorthRank();
+        if (typeof usRankChart !== "undefined" && usRankChart) usRankChart.draw(true);
+        return data.fedBenchmarks;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function refreshFedBenchmarks(forceScf = false) {
+    if (!APP.serverMode) throw new Error("Automatic Federal Reserve updates require local server mode.");
+    const resp = await fetch(`/api/fed/refresh${forceScf ? "?force=1" : ""}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const data = await resp.json();
+    if (data && data.fedBenchmarks) {
+      APP.fedBenchmarks = data.fedBenchmarks;
+      APP.fedRev = data.fedBenchmarks.rev || APP.fedRev;
+      if (typeof renderUsNetWorthRank === "function") renderUsNetWorthRank();
+      if (typeof usRankChart !== "undefined" && usRankChart) usRankChart.draw(true);
+    }
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    return data.fedBenchmarks;
+  }
+
   let fastPollTimer = null;
   let wasSnapSyncing = false;
   let wasImporting = false;
@@ -4927,6 +4983,9 @@
       APP.watcher = data.watcher || APP.watcher;
       APP.snaptrade = data.snaptrade || APP.snaptrade;
       APP.importStatus = data.importStatus || APP.importStatus;
+      if (data.fedMeta && data.fedMeta.rev && data.fedMeta.rev !== APP.fedRev) {
+        fetchFedBenchmarks();
+      }
       const nowSyncing = Boolean(APP.snaptrade && APP.snaptrade.syncing);
       const nowImporting = Boolean(APP.importStatus && APP.importStatus.importing);
       wasSnapSyncing = nowSyncing;
@@ -8485,157 +8544,36 @@
   }
 
   /* === 01-parsers/us-rank.js === */
-  // --- US Nationwide Net Worth Rank (Federal Reserve 2022 Survey of Consumer Finances) ---
-  // Source: Federal Reserve 2022 SCF microdata (published late 2023; ~131.3M US households / primary economic units).
+  // --- US Nationwide Net Worth Rank (Federal Reserve SCF + Quarterly DFA Auto-Updater) ---
+  // Uses live server-cached Federal Reserve benchmarks when available, falling back seamlessly
+  // to the verified 2025 SCF + 2026:Q3 DFA bundle embedded in SCHEMA.fedBenchmarks.
   const US_NW_COHORT_ORDER = ["all", "u35", "35_44", "45_54", "55_64", "65_74", "75p"];
 
-  const US_NW_COHORTS = {
-    all: {
-      key: "all",
-      label: "All US Households",
-      shortLabel: "All US",
-      households: 131300000,
-      householdsLabel: "131.3M",
-      mean: 1059470,
-      median: 192084,
-      points: [
-        [1, -76472],
-        [5, -9878],
-        [10, 440],
-        [20, 13528],
-        [25, 27016],
-        [30, 51366],
-        [50, 192084],
-        [75, 658340],
-        [80, 891750],
-        [90, 1920758],
-        [95, 3779600],
-        [98, 8464740],
-        [99, 13666778],
-        [99.5, 20149352],
-        [99.9, 61827166],
-      ],
+  const FALLBACK_FED_BENCHMARKS = {
+    source: "bundled",
+    scfYear: 2025,
+    dfaQuarter: "2026:Q3",
+    dfaBaseQuarter: "2025:Q2",
+    lastCheckedAt: null,
+    lastUpdatedAt: null,
+    scfCohorts: {
+      all: {
+        key: "all",
+        label: "All US Households",
+        shortLabel: "All US",
+        households: 134950000,
+        householdsLabel: "135.0M",
+        mean: 1231997,
+        median: 216100,
+        points: [
+          [1, -71250], [5, -8700], [10, 210], [20, 13100], [25, 27900],
+          [30, 55200], [50, 216100], [75, 813000], [80, 1084300],
+          [90, 2538520], [95, 4937390], [98, 10064700], [99, 16269700],
+          [99.5, 22878100], [99.9, 63983000],
+        ],
+      },
     },
-    u35: {
-      key: "u35",
-      label: "Age Under 35",
-      shortLabel: "Age <35",
-      households: 26500000,
-      householdsLabel: "26.5M",
-      mean: 183376,
-      median: 39040,
-      points: [
-        [1, -76000],
-        [10, -10000],
-        [25, 4000],
-        [50, 39040],
-        [75, 147000],
-        [90, 350000],
-        [95, 476000],
-        [99, 1605000],
-        [99.9, 9500000],
-      ],
-    },
-    "35_44": {
-      key: "35_44",
-      label: "Age 35–44",
-      shortLabel: "Age 35–44",
-      households: 22800000,
-      householdsLabel: "22.8M",
-      mean: 548072,
-      median: 135300,
-      points: [
-        [1, -70000],
-        [10, -2500],
-        [25, 16000],
-        [50, 135300],
-        [75, 468000],
-        [90, 1230000],
-        [95, 2385000],
-        [99, 8340000],
-        [99.9, 36000000],
-      ],
-    },
-    "45_54": {
-      key: "45_54",
-      label: "Age 45–54",
-      shortLabel: "Age 45–54",
-      households: 21400000,
-      householdsLabel: "21.4M",
-      mean: 971274,
-      median: 246700,
-      points: [
-        [1, -55000],
-        [10, 500],
-        [25, 35000],
-        [50, 246700],
-        [75, 940000],
-        [90, 2570000],
-        [95, 5240000],
-        [99, 14300000],
-        [99.9, 64000000],
-      ],
-    },
-    "55_64": {
-      key: "55_64",
-      label: "Age 55–64",
-      shortLabel: "Age 55–64",
-      households: 23100000,
-      householdsLabel: "23.1M",
-      mean: 1564072,
-      median: 364270,
-      points: [
-        [1, -35000],
-        [10, 2000],
-        [25, 58000],
-        [50, 364270],
-        [75, 1405000],
-        [90, 3430000],
-        [95, 7510000],
-        [99, 20280000],
-        [99.9, 88000000],
-      ],
-    },
-    "65_74": {
-      key: "65_74",
-      label: "Age 65–74",
-      shortLabel: "Age 65–74",
-      households: 21900000,
-      householdsLabel: "21.9M",
-      mean: 1780715,
-      median: 410000,
-      points: [
-        [1, -20000],
-        [10, 4000],
-        [25, 74500],
-        [50, 410000],
-        [75, 1315000],
-        [90, 3625000],
-        [95, 7200000],
-        [99, 20510000],
-        [99.9, 90000000],
-      ],
-    },
-    "75p": {
-      key: "75p",
-      label: "Age 75+",
-      shortLabel: "Age 75+",
-      households: 15600000,
-      householdsLabel: "15.6M",
-      mean: 1620104,
-      median: 334700,
-      points: [
-        [1, -10000],
-        [10, 4500],
-        [25, 62000],
-        [50, 334700],
-        [75, 1415000],
-        [90, 4160000],
-        [95, 6870000],
-        [99, 20350000],
-        [99.9, 86000000],
-      ],
-    },
+    dfaCohorts: null,
   };
 
   const US_RANK_TIERS = [
@@ -8650,8 +8588,26 @@
     { pct: 99.9, label: "Top 0.1%", short: "Top 0.1%" },
   ];
 
-  function getUsRankCohort(cohortKey) {
-    return US_NW_COHORTS[cohortKey] || US_NW_COHORTS.all;
+  function getActiveFedBenchmarks() {
+    if (APP && APP.fedBenchmarks && APP.fedBenchmarks.scfCohorts && APP.fedBenchmarks.scfCohorts.all) {
+      return APP.fedBenchmarks;
+    }
+    if (SCHEMA && SCHEMA.fedBenchmarks && SCHEMA.fedBenchmarks.scfCohorts && SCHEMA.fedBenchmarks.scfCohorts.all) {
+      return SCHEMA.fedBenchmarks;
+    }
+    return FALLBACK_FED_BENCHMARKS;
+  }
+
+  function fmtFedQuarterShort(qStr) {
+    return String(qStr || "").replace(":", " ");
+  }
+
+  function getUsRankCohort(cohortKey, basis = null) {
+    const fed = getActiveFedBenchmarks();
+    const effBasis = basis || (APP && APP.rankBasis) || "dfa";
+    const useDfa = effBasis === "dfa" && fed.dfaCohorts && fed.dfaCohorts.all;
+    const map = useDfa ? fed.dfaCohorts : fed.scfCohorts;
+    return map[cohortKey] || map.all || FALLBACK_FED_BENCHMARKS.scfCohorts.all;
   }
 
   function _tailParetoAlpha(pts) {
@@ -8665,7 +8621,7 @@
   }
 
   function usRankThresholdAt(cohort, pct) {
-    const c = typeof cohort === "string" ? getUsRankCohort(cohort) : (cohort || US_NW_COHORTS.all);
+    const c = typeof cohort === "string" ? getUsRankCohort(cohort) : (cohort || getUsRankCohort("all"));
     const pts = c.points;
     const p = Math.max(0.1, Math.min(99.99, Number(pct) || 0));
     if (p <= pts[0][0]) {
@@ -8683,14 +8639,12 @@
       const [p1, v1] = pts[i + 1];
       if (p >= p0 && p <= p1) {
         if (p0 >= 90 && v0 > 0 && v1 > 0) {
-          // Pareto power-law tail interpolation: ln(100 - p) linear in ln(v)
           const s0 = Math.log(100 - p0);
           const s1 = Math.log(100 - p1);
           const t = (Math.log(100 - p) - s0) / (s1 - s0);
           return Math.exp(Math.log(v0) + t * (Math.log(v1) - Math.log(v0)));
         }
         if (v0 > 0 && v1 > 0) {
-          // Log-linear wealth interpolation across positive middle quantiles
           const t = (p - p0) / (p1 - p0);
           return Math.exp(Math.log(v0) + t * (Math.log(v1) - Math.log(v0)));
         }
@@ -8702,7 +8656,7 @@
   }
 
   function usRankPercentileFor(cohort, netWorth) {
-    const c = typeof cohort === "string" ? getUsRankCohort(cohort) : (cohort || US_NW_COHORTS.all);
+    const c = typeof cohort === "string" ? getUsRankCohort(cohort) : (cohort || getUsRankCohort("all"));
     const pts = c.points;
     const val = Number.isFinite(netWorth) ? netWorth : 0;
     if (val <= pts[0][1]) {
@@ -8768,9 +8722,7 @@
   }
 
   function fmtTopPctLabel(topPct) {
-    if (topPct < 0.1) return `Top ${topPct.toFixed(2)}%`;
     if (topPct < 1) return `Top ${topPct.toFixed(2)}%`;
-    if (topPct < 10) return `Top ${topPct.toFixed(1)}%`;
     return `Top ${topPct.toFixed(1)}%`;
   }
 
@@ -8781,8 +8733,11 @@
     return `~#${r.toLocaleString("en-US")}`;
   }
 
-  function computeUsNetWorthRank(netWorth, cohortKey = "all") {
-    const cohort = getUsRankCohort(cohortKey);
+  function computeUsNetWorthRank(netWorth, cohortKey = "all", basis = null) {
+    const fed = getActiveFedBenchmarks();
+    const effBasis = basis || (APP && APP.rankBasis) || "dfa";
+    const activeBasis = (effBasis === "dfa" && fed.dfaCohorts && fed.dfaCohorts.all) ? "dfa" : "scf";
+    const cohort = getUsRankCohort(cohortKey, activeBasis);
     const nw = Number.isFinite(netWorth) ? netWorth : 0;
     const percentile = usRankPercentileFor(cohort, nw);
     const topPct = Math.max(0.01, 100 - percentile);
@@ -8841,8 +8796,21 @@
       ? fmtTopPctLabel(topPct)
       : `${fmtPercentileOrdinal(percentile)} Pct`;
 
+    const scfYear = Number(fed.scfYear) || 2025;
+    const dfaQuarter = String(fed.dfaQuarter || "");
+    const sourceTag = activeBasis === "dfa" && dfaQuarter
+      ? `Fed ${fmtFedQuarterShort(dfaQuarter)} DFA`
+      : `Fed ${scfYear} SCF`;
+
     return {
       cohort,
+      basis: activeBasis,
+      scfYear,
+      dfaQuarter,
+      sourceTag,
+      fedSource: fed.source || "bundled",
+      lastCheckedAt: fed.lastCheckedAt || null,
+      lastError: fed.lastError || null,
       netWorth: nw,
       percentile,
       topPct,
@@ -11976,7 +11944,8 @@
       const d = APP.derived;
       const nw = d && d.kpis ? d.kpis.totalNetWorth : 0;
       const cohortKey = APP.rankAgeGroup || "all";
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${cohortKey}`;
+      const basis = APP.rankBasis || "dfa";
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${cohortKey}|${basis}|${APP.fedRev || 0}`;
       if (!force && drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
 
@@ -11986,7 +11955,7 @@
       const ctx = this.dc.bctx;
       const W = this.dc.w;
       const H = this.dc.h;
-      const rank = computeUsNetWorthRank(nw, cohortKey);
+      const rank = computeUsNetWorthRank(nw, cohortKey, basis);
       this.rank = rank;
 
       const padL = 14;
@@ -12432,7 +12401,7 @@
       });
     });
 
-    // US Nationwide Net Worth Rank cohort selector
+    // US Nationwide Net Worth Rank cohort selector, dataset basis toggle & Fed refresh
     const rankAgeSel = document.getElementById("us-rank-age-sel");
     if (rankAgeSel) {
       rankAgeSel.addEventListener("change", () => {
@@ -12440,6 +12409,36 @@
         scheduleSettingsSave();
         renderUsNetWorthRank();
         usRankChart.draw(true);
+      });
+    }
+
+    document.querySelectorAll("#us-rank-basis-group .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.rankBasis = btn.dataset.basis === "scf" ? "scf" : "dfa";
+        document.querySelectorAll("#us-rank-basis-group .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        scheduleSettingsSave();
+        renderUsNetWorthRank();
+        usRankChart.draw(true);
+      });
+    });
+
+    const rankRefBtn = document.getElementById("us-rank-refresh-btn");
+    if (rankRefBtn) {
+      rankRefBtn.addEventListener("click", async () => {
+        if (rankRefBtn.disabled) return;
+        const origTxt = rankRefBtn.textContent;
+        rankRefBtn.disabled = true;
+        rankRefBtn.textContent = "Checking…";
+        try {
+          const fed = await refreshFedBenchmarks(false);
+          const qTxt = fed && fed.dfaQuarter ? ` + ${fmtFedQuarterShort(fed.dfaQuarter)} DFA` : "";
+          showToast(`Federal Reserve data up to date (${(fed && fed.scfYear) || 2025} SCF${qTxt})`, "ok", 4000);
+        } catch (err) {
+          showToast(`Federal Reserve check failed: ${err.message || err}`, "err", 4800);
+        } finally {
+          rankRefBtn.disabled = false;
+          rankRefBtn.textContent = origTxt;
+        }
       });
     }
 
@@ -12784,7 +12783,8 @@
     if (!APP.derived) return;
     const nw = APP.derived.kpis ? APP.derived.kpis.totalNetWorth : 0;
     const cohortKey = APP.rankAgeGroup || "all";
-    const r = computeUsNetWorthRank(nw, cohortKey);
+    const basis = APP.rankBasis || "dfa";
+    const r = computeUsNetWorthRank(nw, cohortKey, basis);
     const c = r.cohort;
 
     const setTxt = (id, text, title = null) => {
@@ -12804,11 +12804,32 @@
     const sel = document.getElementById("us-rank-age-sel");
     if (sel && sel.value !== c.key) sel.value = c.key;
 
+    const dfaBtn = document.getElementById("us-rank-btn-dfa");
+    const scfBtn = document.getElementById("us-rank-btn-scf");
+    if (dfaBtn) {
+      dfaBtn.textContent = r.dfaQuarter ? `${fmtFedQuarterShort(r.dfaQuarter)} DFA` : "Latest DFA";
+      dfaBtn.classList.toggle("active", r.basis === "dfa");
+    }
+    if (scfBtn) {
+      scfBtn.textContent = `${r.scfYear} SCF`;
+      scfBtn.classList.toggle("active", r.basis === "scf");
+    }
+    const refBtn = document.getElementById("us-rank-refresh-btn");
+    if (refBtn) {
+      refBtn.hidden = !APP.serverMode;
+    }
+
+    const checkedNote = r.lastCheckedAt
+      ? `Last checked federalreserve.gov: ${fmtLocalDateTime(r.lastCheckedAt)} (auto-checks weekly)`
+      : (APP.serverMode
+          ? "Auto-checks federalreserve.gov weekly for new quarterly DFA & triennial SCF data"
+          : "Offline embedded baseline — run serve_networth.py for automatic Federal Reserve updates");
     setTxt(
       "us-rank-source-meta",
       c.key === "all"
-        ? `Fed SCF 2022 • ${c.householdsLabel} US Households`
-        : `Fed SCF 2022 • ${c.label} (~${c.householdsLabel} households)`
+        ? `${r.sourceTag} • ${c.householdsLabel} US Households`
+        : `${r.sourceTag} • ${c.label} (~${c.householdsLabel})`,
+      checkedNote
     );
 
     const headEl = document.getElementById("us-rank-headline");
@@ -15273,6 +15294,8 @@
       APP.watcher = srvBoot.watcher || null;
       APP.snaptrade = srvBoot.snaptrade || null;
       APP.importStatus = srvBoot.importStatus || null;
+      APP.fedBenchmarks = srvBoot.fedBenchmarks || (SCHEMA && SCHEMA.fedBenchmarks) || null;
+      APP.fedRev = (APP.fedBenchmarks && APP.fedBenchmarks.rev) || 0;
       APP.vault = srvBoot.vault || createEmptyVault();
       const hasData = Object.keys(APP.vault.accounts || {}).length > 0
         || (APP.vault.positions || []).length > 0
@@ -15293,6 +15316,7 @@
         }
       } catch (_) {}
     } else {
+      APP.fedBenchmarks = (SCHEMA && SCHEMA.fedBenchmarks) || null;
       const saved = loadLocalStorageVault();
       if (saved) {
         APP.vault = saved;
@@ -15330,6 +15354,10 @@
       const rSel = document.getElementById("us-rank-age-sel");
       if (rSel) rSel.value = APP.rankAgeGroup;
     }
+    if (s.rankBasis) {
+      APP.rankBasis = s.rankBasis === "scf" ? "scf" : "dfa";
+      document.querySelectorAll("#us-rank-basis-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.basis === APP.rankBasis));
+    }
 
     // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
     window.__MYNETWORTH__ = {
@@ -15351,7 +15379,7 @@
         analyticsPending: APP.analyticsPending,
         totalNetWorth: APP.derived ? APP.derived.kpis.totalNetWorth : 0,
         realizedPnl: APP.derived ? APP.derived.kpis.realizedPnl : 0,
-        usRank: APP.derived ? computeUsNetWorthRank(APP.derived.kpis.totalNetWorth, APP.rankAgeGroup) : null,
+        usRank: APP.derived ? computeUsNetWorthRank(APP.derived.kpis.totalNetWorth, APP.rankAgeGroup, APP.rankBasis) : null,
       }),
       importCsvText: (filename, text) => {
         const parsed = parseFidelityCsvClient(filename, text);

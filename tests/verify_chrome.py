@@ -254,7 +254,7 @@ def main() -> int:
     assert us_rank_px > 150, f"US Net Worth Rank canvas looks blank ({us_rank_px})"
     print(f"[PASS] 1. file:// boot OK — Net Worth={state['totalNetWorth']:.2f}, nw_px={nw_px}, donut_px={donut_px}, us_rank_px={us_rank_px}")
 
-    # === 1b. US Nationwide Net Worth Rank Panel, Age Cohorts & Hover Crosshair ===
+    # === 1b. US Nationwide Net Worth Rank Panel, Age Cohorts, Basis Toggle & Hover Crosshair ===
     rank_all = cdp.eval("""(() => ({
       headline: document.getElementById('us-rank-headline')?.textContent || '',
       pctPill: document.getElementById('us-rank-pct-pill')?.textContent || '',
@@ -262,13 +262,25 @@ def main() -> int:
       medVal: document.getElementById('us-rank-med-val')?.textContent || '',
       msTitle: document.getElementById('us-rank-ms-title')?.textContent || '',
       msGap: document.getElementById('us-rank-ms-gap')?.textContent || '',
+      dfaLbl: document.getElementById('us-rank-btn-dfa')?.textContent || '',
+      scfLbl: document.getElementById('us-rank-btn-scf')?.textContent || '',
       pct: window.__MYNETWORTH__.getState().usRank?.percentile || 0,
+      basis: window.__MYNETWORTH__.getState().usRank?.basis || '',
     }))()""")
     assert rank_all["headline"].startswith("Top "), rank_all
     assert "Percentile" in rank_all["pctPill"], rank_all
-    assert "131.3M" in rank_all["hhLine"], rank_all
+    assert "134.5M" in rank_all["hhLine"], rank_all
     assert "×" in rank_all["medVal"], rank_all
+    assert rank_all["basis"] == "dfa" and "2026 Q3 DFA" in rank_all["dfaLbl"] and "2025 SCF" in rank_all["scfLbl"], rank_all
     assert 60.0 < rank_all["pct"] < 99.0, rank_all
+
+    # Toggle from 2026 Q3 DFA -> 2025 SCF -> back to DFA (2025 SCF yields slightly higher percentile than 2026 Q3 DFA)
+    cdp.eval("document.getElementById('us-rank-btn-scf').click()")
+    wait_ms(120)
+    rank_scf = cdp.eval("window.__MYNETWORTH__.getState().usRank")
+    assert rank_scf["basis"] == "scf" and rank_scf["percentile"] > rank_all["pct"], (rank_scf, rank_all)
+    cdp.eval("document.getElementById('us-rank-btn-dfa').click()")
+    wait_ms(120)
 
     # Hover US Net Worth Rank canvas to verify interactive crosshair + tooltip overlay
     rbox = cdp.eval("(() => { const r = document.getElementById('us-rank-canvas-overlay').getBoundingClientRect(); return {x: r.left + r.width*0.62, y: r.top + r.height*0.48}; })()")
@@ -290,7 +302,7 @@ def main() -> int:
     assert pct_u35 > rank_all["pct"] > pct_55, f"Expected Age <35 ({pct_u35}) > All US ({rank_all['pct']}) > Age 55-64 ({pct_55})"
     cdp.eval("(() => { const s = document.getElementById('us-rank-age-sel'); s.value = 'all'; s.dispatchEvent(new Event('change')); })()")
     wait_ms(120)
-    print(f"[PASS] 1b. US Nationwide Net Worth Rank OK (All US={rank_all['headline']} / {rank_all['pct']:.1f}th, <35={pct_u35:.1f}th, 55-64={pct_55:.1f}th, ov_px={rank_ov_px})")
+    print(f"[PASS] 1b. US Nationwide Net Worth Rank OK (DFA={rank_all['pct']:.1f}th, 2025 SCF={rank_scf['percentile']:.1f}th, <35={pct_u35:.1f}th, 55-64={pct_55:.1f}th, ov_px={rank_ov_px})")
 
     # Hover crosshair on Net Worth canvas
     box = cdp.eval("(() => { const r = document.getElementById('nw-canvas-overlay').getBoundingClientRect(); return {x: r.left + r.width*0.62, y: r.top + r.height*0.35}; })()")
@@ -522,7 +534,35 @@ def main() -> int:
     assert s_citi["kind"] == "citi_csv" and s_citi["added"] == 1, s_citi
     print("[PASS] 8. XSS Hardening, Fidelity, Empower, BofA & Citi CSV Import OK")
 
-    # === 9. Local HTTP Server + Auto-Ingest Watcher + SnapTrade Direct Sync UI E2E ===
+    # === 9. Local HTTP Server + Auto-Ingest Watcher + SnapTrade Direct Sync + Live Fed Refresh UI E2E ===
+    import io as _io
+    import zipfile as _zipfile
+    from py.fed_benchmarks import FED_DFA_ZIP_URL as _FED_DFA_URL, FED_SCF_INDEX_URL as _FED_SCF_IDX
+
+    _mock_dfa_buf = _io.BytesIO()
+    with _zipfile.ZipFile(_mock_dfa_buf, "w") as _zf:
+      _zf.writestr("dfa-networth-levels-detail.csv", "\n".join([
+          "Date,Category,Net worth,Household count",
+          "2025:Q2,Bottom50,4168869,67315172",
+          "2025:Q2,Next40,52207932,53826960",
+          "2025:Q2,Next9,62934443,12107806",
+          "2025:Q2,RemainingTop1,26057505,1209439",
+          "2025:Q2,TopPt1,20524330,135741",
+          "2027:Q1,Bottom50,4900000,67500000",
+          "2027:Q1,Next40,58000000,54000000",
+          "2027:Q1,Next9,76000000,12200000",
+          "2027:Q1,RemainingTop1,32000000,1215000",
+          "2027:Q1,TopPt1,25500000,137000",
+      ]) + "\n")
+    _mock_dfa_bytes = _mock_dfa_buf.getvalue()
+
+    def _mock_fed_fetcher(url: str) -> bytes:
+      if url == _FED_SCF_IDX:
+        return b'<a href="/econres/files/scfp2025excel.zip">2025</a>'
+      if url == _FED_DFA_URL:
+        return _mock_dfa_bytes
+      raise ValueError(f"Unexpected Fed URL {url}")
+
     with tempfile.TemporaryDirectory() as td:
       tmp = Path(td)
       imp_dir = tmp / "imports"
@@ -541,6 +581,8 @@ def main() -> int:
           imports_dir=imp_dir,
           archive_dir=tmp / "archive",
           snaptrade_config_path=tmp / "snaptrade_config.json",
+          fed_cache_path=tmp / "fed_benchmarks.json",
+          fed_fetcher=_mock_fed_fetcher,
           watch_interval=1.0,
       )
       srv.watcher.scan_now()
@@ -557,6 +599,14 @@ def main() -> int:
         assert s_state["totalNetWorth"] == 20000, s_state
         last_sync_txt = cdp.eval("document.getElementById('status-last-sync')?.textContent || ''")
         assert last_sync_txt.startswith("Updated ") and "UTC" not in last_sync_txt, f"Expected local time without UTC suffix, got {last_sync_txt!r}"
+
+        # Verify Refresh Fed button is visible in server mode and dynamically upgrades to 2027 Q1 DFA!
+        fed_btn_vis = cdp.eval("!document.getElementById('us-rank-refresh-btn').hidden")
+        assert fed_btn_vis, "Expected Refresh Fed button visible in local server mode"
+        cdp.eval("document.getElementById('us-rank-refresh-btn').click()")
+        wait_ms(350)
+        fed_after = cdp.eval("({ dfaLbl: document.getElementById('us-rank-btn-dfa')?.textContent, meta: document.getElementById('us-rank-source-meta')?.textContent, q: window.__MYNETWORTH__.getState().usRank?.dfaQuarter })")
+        assert fed_after["q"] == "2027:Q1" and "2027 Q1 DFA" in (fed_after["dfaLbl"] or ""), f"Expected live Fed refresh to 2027:Q1, got {fed_after}"
 
         # Open Sync Fidelity modal in server mode -> defaults to Direct API Sync (SnapTrade OAuth) tab!
         cdp.eval("document.getElementById('open-sync-btn').click()")
