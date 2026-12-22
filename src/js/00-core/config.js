@@ -36,7 +36,8 @@
     tax_free:     { label: "Tax-Free (Roth/529)", short: "Tax-Free",   color: "#089981" },
     hsa:          { label: "HSA",               short: "HSA",          color: "#d97706" },
     cash:         { label: "Cash & Banking",    short: "Cash",         color: "#475569" },
-    real_estate:  { label: "Real Estate & Property", short: "Property", color: "#ea580c" },
+    real_estate:  { label: "Real Estate & Property", short: "Real Estate", color: "#ea580c" },
+    fixed_asset:  { label: "Vehicles & Fixed Assets", short: "Fixed Assets", color: "#ca8a04" },
     liability:    { label: "Credit & Loans",    short: "Liabilities",  color: "#d92d20" },
     other:        { label: "Other Accounts",    short: "Other",        color: "#64748b" },
   };
@@ -54,6 +55,9 @@
     "Capital One":         { short: "CapOne",   color: "#0284c7" },
     "Interactive Brokers": { short: "IBKR",     color: "#475569" },
     "Empower":             { short: "Empower",  color: "#64748b" },
+    "Real Estate":         { short: "Real Estate", color: "#ea580c" },
+    "Vehicles":            { short: "Vehicles", color: "#ca8a04" },
+    "Fixed Assets":        { short: "Assets",   color: "#0f766e" },
   };
 
   function normalizeInstitutionName(rawName, fallback = "Other") {
@@ -115,6 +119,8 @@
     "Cash & Core":          "#64748b",
     "Crypto & Digital":     "#d97706",
     "Real Assets":          "#ea580c",
+    "Real Estate":          "#ea580c",
+    "Vehicles & Property":  "#ca8a04",
     "Options":              "#dc2626",
   };
 

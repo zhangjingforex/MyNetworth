@@ -1342,8 +1342,18 @@
       };
 
       const byClassMap = new Map();
+      const posAcctIds = new Set();
       for (const p of positions) {
+        posAcctIds.add(p.accountId);
         byClassMap.set(p.assetClass, (byClassMap.get(p.assetClass) || 0) + Math.max(0, p.currentValue));
+      }
+      for (const a of scopedAccounts) {
+        if (posAcctIds.has(a.id) || !(a.currentValue > 0)) continue;
+        if (a.taxBucket === "real_estate") {
+          byClassMap.set("Real Estate", (byClassMap.get("Real Estate") || 0) + a.currentValue);
+        } else if (a.taxBucket === "fixed_asset") {
+          byClassMap.set("Vehicles & Property", (byClassMap.get("Vehicles & Property") || 0) + a.currentValue);
+        }
       }
       const allocByClass = buildAlloc(Array.from(byClassMap.entries()).map(([k, v]) => ({
         key: k, label: k, value: +v.toFixed(2), color: assetClassColor(k),

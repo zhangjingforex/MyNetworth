@@ -25,6 +25,14 @@ import webbrowser
 from py.builder import build_html
 from py.fed_benchmarks import FedBenchmarkManager
 from py.fidelity_parser import merge_parsed_into_vault, parse_fidelity_file
+from py.fixed_assets import (
+    decode_vin_nhtsa,
+    estimate_car_value,
+    estimate_house_value,
+    list_vehicle_models_nhtsa,
+    normalize_fixed_asset,
+    sync_fixed_assets_into_vault,
+)
 from py.io_utils import write_bytes_atomic, write_json_atomic
 from py.market_quotes import enrich_positions_with_quotes, fetch_market_quotes
 from py.snaptrade_client import (
@@ -142,7 +150,7 @@ class VaultStore:
       if payload.get("replaceFull") and isinstance(payload.get("vault"), dict):
         base = empty_vault()
         incoming = payload["vault"]
-        for k in ("isDemo", "accounts", "positions", "positionSnapshots", "transactions", "balanceHistory", "statements", "imports"):
+        for k in ("isDemo", "accounts", "positions", "positionSnapshots", "transactions", "balanceHistory", "statements", "fixedAssets", "imports"):
           if k in incoming:
             base[k] = incoming[k]
         if isinstance(incoming.get("settings"), dict):
@@ -150,11 +158,16 @@ class VaultStore:
           s.update(incoming["settings"])
           base["settings"] = s
         self._vault = base
+        if base.get("fixedAssets"):
+          sync_fixed_assets_into_vault(self._vault)
       else:
         if isinstance(payload.get("settings"), dict):
           cur_s = dict(self._vault.get("settings") or {})
+          prev_inc_fa = bool(cur_s.get("includeFixedAssetsInNetWorth", True))
           cur_s.update(payload["settings"])
           self._vault["settings"] = cur_s
+          if bool(cur_s.get("includeFixedAssetsInNetWorth", True)) != prev_inc_fa:
+            sync_fixed_assets_into_vault(self._vault)
         if isinstance(payload.get("accounts"), dict):
           cur_a = dict(self._vault.get("accounts") or {})
           for aid, patch in payload["accounts"].items():
@@ -167,8 +180,123 @@ class VaultStore:
           self._vault["balanceHistory"] = payload["balanceHistory"]
         if isinstance(payload.get("statements"), list):
           self._vault["statements"] = payload["statements"]
+        if isinstance(payload.get("fixedAssets"), list):
+          self._vault["fixedAssets"] = [
+              normalize_fixed_asset(a) for a in payload["fixedAssets"] if isinstance(a, dict)
+          ]
+          sync_fixed_assets_into_vault(self._vault)
       self._save_locked()
       return self._rev
+
+  def upsert_fixed_asset(self, raw_asset: dict[str, object]) -> tuple[dict[str, object], int]:
+    with self._lock:
+      asset = normalize_fixed_asset(raw_asset)
+      assets = self._vault.setdefault("fixedAssets", [])
+      if not isinstance(assets, list):
+        assets = []
+        self._vault["fixedAssets"] = assets
+      replaced = False
+      for i, existing in enumerate(assets):
+        if isinstance(existing, dict) and existing.get("id") == asset["id"]:
+          assets[i] = asset
+          replaced = True
+          break
+      if not replaced:
+        assets.append(asset)
+      sync_fixed_assets_into_vault(self._vault)
+      self._save_locked()
+      return (asset, self._rev)
+
+  def delete_fixed_asset(self, asset_id: str) -> tuple[bool, int]:
+    with self._lock:
+      assets = self._vault.get("fixedAssets")
+      if not isinstance(assets, list):
+        return (False, self._rev)
+      before = len(assets)
+      self._vault["fixedAssets"] = [a for a in assets if not (isinstance(a, dict) and a.get("id") == asset_id)]
+      removed = len(self._vault["fixedAssets"]) < before
+      if removed:
+        sync_fixed_assets_into_vault(self._vault)
+        self._save_locked()
+      return (removed, self._rev)
+
+  def refresh_fixed_assets(
+      self,
+      *,
+      asset_id: str | None = None,
+      fetcher: object = None,
+      stream_opener: object = None,
+  ) -> tuple[int, list[str], int]:
+    with self._lock:
+      src_list = [dict(a) for a in (self._vault.get("fixedAssets") or []) if isinstance(a, dict)]
+    targets = [
+        a for a in src_list
+        if (asset_id and a.get("id") == asset_id)
+        or (not asset_id and a.get("valuationMode") != "manual" and a.get("kind") in ("house", "car"))
+    ]
+    if not targets:
+      return (0, [], self.rev())
+
+    refreshed_by_id: dict[str, dict[str, object]] = {}
+    errors: list[str] = []
+    for a in targets:
+      aid = str(a.get("id") or "")
+      kind = str(a.get("kind") or "")
+      meta = a.get("valuationMeta") if isinstance(a.get("valuationMeta"), dict) else {}
+      try:
+        if kind == "house":
+          est = estimate_house_value(
+              address=str(meta.get("address") or a.get("name") or ""),
+              property_type=str(meta.get("propertyType") or "sfr"),
+              bedrooms=int(meta.get("bedrooms") or 0),
+              sqft=float(meta.get("sqft") or 0),
+              purchase_price=float(a.get("purchasePrice") or 0),
+              purchase_date=str(a.get("purchaseDate") or ""),
+              fetcher=fetcher,  # type: ignore[arg-type]
+              stream_opener=stream_opener,  # type: ignore[arg-type]
+          )
+        elif kind == "car":
+          est = estimate_car_value(
+              year=int(meta.get("year") or 0),
+              make=str(meta.get("make") or ""),
+              model=str(meta.get("model") or ""),
+              trim_tier=str(meta.get("trimTier") or "standard"),
+              mileage=float(meta.get("mileage") if meta.get("mileage") is not None else -1),
+              condition=str(meta.get("condition") or "good"),
+              vin=str(meta.get("vin") or ""),
+              purchase_price=float(a.get("purchasePrice") or 0),
+              purchase_date=str(a.get("purchaseDate") or ""),
+              fetcher=fetcher,  # type: ignore[arg-type]
+          )
+        else:
+          continue
+        merged = dict(a)
+        merged["estimatedValue"] = est["estimatedValue"]
+        merged["asOf"] = est["asOf"]
+        merged["valuationSource"] = est["valuationSource"]
+        merged["valuationMeta"] = est["valuationMeta"]
+        merged["history"] = est["history"]
+        merged["valuationMode"] = "auto"
+        refreshed_by_id[aid] = normalize_fixed_asset(merged)
+      except Exception as exc:
+        errors.append(f"{a.get('name') or aid}: {exc}")
+
+    if not refreshed_by_id:
+      return (0, errors, self.rev())
+
+    with self._lock:
+      cur_assets = self._vault.get("fixedAssets")
+      if not isinstance(cur_assets, list):
+        return (0, errors, self._rev)
+      updated = 0
+      for i, existing in enumerate(cur_assets):
+        if isinstance(existing, dict) and existing.get("id") in refreshed_by_id:
+          cur_assets[i] = refreshed_by_id[str(existing["id"])]
+          updated += 1
+      if updated:
+        sync_fixed_assets_into_vault(self._vault)
+        self._save_locked()
+      return (updated, errors, self._rev)
 
   def reset(self) -> int:
     with self._lock:
@@ -377,6 +505,8 @@ class NetWorthServer(ThreadingHTTPServer):
       snaptrade_mgr: SnapTradeManager,
       fed_mgr: FedBenchmarkManager,
       quote_fetcher: object = None,
+      fixed_asset_fetcher: object = None,
+      fixed_asset_stream_opener: object = None,
   ) -> None:
     super().__init__(server_address, NetWorthHandler)
     self.html_path = html_path.resolve()
@@ -386,6 +516,8 @@ class NetWorthServer(ThreadingHTTPServer):
     self.snaptrade_mgr = snaptrade_mgr
     self.fed_mgr = fed_mgr
     self.quote_fetcher = quote_fetcher
+    self.fixed_asset_fetcher = fixed_asset_fetcher
+    self.fixed_asset_stream_opener = fixed_asset_stream_opener
     self.import_mgr = ImportJobManager(vault_store, self.archive_dir)
 
 
@@ -505,6 +637,14 @@ class NetWorthHandler(BaseHTTPRequestHandler):
 
     if path == "/api/fed/benchmarks":
       self._send_json(HTTPStatus.OK, {"ok": True, "fedBenchmarks": self.server.fed_mgr.public_payload()})
+      return
+
+    if path == "/api/fixed-assets/models":
+      make = (qs.get("make") or [""])[0]
+      year_s = (qs.get("year") or ["0"])[0]
+      year_i = int(year_s) if year_s.isdigit() else 0
+      models = list_vehicle_models_nhtsa(make, year_i, fetcher=self.server.fixed_asset_fetcher)  # type: ignore[arg-type]
+      self._send_json(HTTPStatus.OK, {"ok": True, "make": make, "year": year_i, "models": models})
       return
 
     if path == "/api/import/status":
@@ -767,6 +907,102 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         })
       return
 
+    if path == "/api/fixed-assets/decode-vin":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          raise ValueError("Expected JSON object")
+        dec = decode_vin_nhtsa(
+            str(payload.get("vin") or ""),
+            fetcher=self.server.fixed_asset_fetcher,  # type: ignore[arg-type]
+        )
+        self._send_json(HTTPStatus.OK, {"ok": True, "vehicle": dec})
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/fixed-assets/estimate":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          raise ValueError("Expected JSON object")
+        kind = str(payload.get("kind") or "house").strip().lower()
+        if kind == "house":
+          est = estimate_house_value(
+              address=str(payload.get("address") or ""),
+              property_type=str(payload.get("propertyType") or "sfr"),
+              bedrooms=int(payload.get("bedrooms") or 0),
+              sqft=float(payload.get("sqft") or 0),
+              purchase_price=float(payload.get("purchasePrice") or 0),
+              purchase_date=str(payload.get("purchaseDate") or ""),
+              rentcast_api_key=str(payload.get("rentcastApiKey") or ""),
+              fetcher=self.server.fixed_asset_fetcher,  # type: ignore[arg-type]
+              stream_opener=self.server.fixed_asset_stream_opener,  # type: ignore[arg-type]
+          )
+        elif kind == "car":
+          est = estimate_car_value(
+              year=int(payload.get("year") or 0),
+              make=str(payload.get("make") or ""),
+              model=str(payload.get("model") or ""),
+              trim_tier=str(payload.get("trimTier") or "standard"),
+              mileage=float(payload.get("mileage") if payload.get("mileage") not in (None, "") else -1),
+              condition=str(payload.get("condition") or "good"),
+              vin=str(payload.get("vin") or ""),
+              purchase_price=float(payload.get("purchasePrice") or 0),
+              purchase_date=str(payload.get("purchaseDate") or ""),
+              fetcher=self.server.fixed_asset_fetcher,  # type: ignore[arg-type]
+          )
+        else:
+          raise ValueError(f"Online estimation is supported for house and car assets (got {kind!r}).")
+        self._send_json(HTTPStatus.OK, {"ok": True, "estimate": est})
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/fixed-assets/save":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          raise ValueError("Expected JSON object")
+        raw_asset = payload.get("asset") if isinstance(payload.get("asset"), dict) else payload
+        asset, rev = self.server.vault_store.upsert_fixed_asset(raw_asset)
+        _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+        self._send_json_with_vault_bytes(HTTPStatus.OK, {"ok": True, "asset": asset, "rev": rev}, vault_bytes)
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/fixed-assets/delete":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict) or not payload.get("id"):
+          raise ValueError("Missing fixed asset id")
+        removed, rev = self.server.vault_store.delete_fixed_asset(str(payload["id"]))
+        _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+        self._send_json_with_vault_bytes(HTTPStatus.OK, {"ok": True, "removed": removed, "rev": rev}, vault_bytes)
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/fixed-assets/refresh":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        aid = str(payload.get("id") or "").strip() if isinstance(payload, dict) else ""
+        updated, errors, rev = self.server.vault_store.refresh_fixed_assets(
+            asset_id=aid or None,
+            fetcher=self.server.fixed_asset_fetcher,
+            stream_opener=self.server.fixed_asset_stream_opener,
+        )
+        _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+        self._send_json_with_vault_bytes(
+            HTTPStatus.OK,
+            {"ok": True, "updated": updated, "errors": errors, "rev": rev},
+            vault_bytes,
+        )
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
     if path == "/api/snaptrade/disconnect":
       st = self.server.snaptrade_mgr.disconnect()
       self._send_json(HTTPStatus.OK, {"ok": True, "snaptrade": st})
@@ -801,6 +1037,8 @@ def create_server(
     watch_downloads: bool = False,
     watch_interval: float = 5.0,
     quote_fetcher: object = None,
+    fixed_asset_fetcher: object = None,
+    fixed_asset_stream_opener: object = None,
 ) -> NetWorthServer:
   store = VaultStore(vault_path)
   _, init_vault = store.snapshot()
@@ -833,6 +1071,8 @@ def create_server(
       snaptrade_mgr=snaptrade_mgr,
       fed_mgr=fed_mgr,
       quote_fetcher=quote_fetcher,
+      fixed_asset_fetcher=fixed_asset_fetcher,
+      fixed_asset_stream_opener=fixed_asset_stream_opener,
   )
 
 

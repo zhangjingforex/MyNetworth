@@ -15,6 +15,8 @@
     } else if (APP.activeView === "spending") {
       spendingChart.draw();
       spendDonutChart.draw();
+    } else if (APP.activeView === "assets") {
+      fixedAssetsChart.draw();
     } else if (APP.activeView === "retirement") {
       retirementChart.draw();
     }
@@ -54,6 +56,8 @@
       renderCashflowView();
     } else if (v === "spending") {
       renderSpendingView();
+    } else if (v === "assets") {
+      renderFixedAssetsView();
     } else if (v === "retirement") {
       renderRetirementView();
     } else if (v === "statements") {
@@ -95,7 +99,7 @@
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
 
-      const viewMap = { "1": "overview", "2": "flow", "3": "holdings", "4": "trading", "5": "cashflow", "6": "statements", "7": "spending", "8": "retirement" };
+      const viewMap = { "1": "overview", "2": "flow", "3": "holdings", "4": "trading", "5": "cashflow", "6": "statements", "7": "spending", "8": "retirement", "9": "assets" };
       if (viewMap[e.key]) {
         setView(viewMap[e.key]);
       } else if (e.key === "p" || e.key === "P") {
@@ -118,12 +122,14 @@
     cashflowChart.init();
     spendingChart.init();
     spendDonutChart.init();
+    fixedAssetsChart.init();
     retirementChart.init();
 
     initHeaderNav();
     initHoldingsView();
     initTradingAndCashflowViews();
     initSpendingView();
+    initFixedAssetsView();
     initRetirementView();
     initStatementsView();
     initSyncModal();
@@ -205,6 +211,9 @@
     }
     APP.retirementPlan = sanitizeRetirementPlan(s.retirementPlan);
     syncRetirementInputsFromPlan();
+    APP.includeFixedAssets = s.includeFixedAssetsInNetWorth !== false;
+    const gfaChk = document.getElementById("fa-global-include-chk");
+    if (gfaChk) gfaChk.checked = APP.includeFixedAssets;
 
     // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
     window.__MYNETWORTH__ = {
@@ -220,6 +229,8 @@
         txCount: (APP.vault.transactions || []).length,
         orderCount: (APP.vault.orders || []).length,
         stmtCount: (APP.vault.statements || []).length,
+        fixedAssetCount: (APP.vault.fixedAssets || []).length,
+        includeFixedAssets: APP.includeFixedAssets,
         snaptrade: APP.snaptrade,
         importStatus: APP.importStatus,
         analyticsStats: AnalyticsEngine.getStats(),

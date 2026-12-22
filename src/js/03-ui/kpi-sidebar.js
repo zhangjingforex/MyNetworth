@@ -22,6 +22,20 @@
       : `${k.accountCount} acct${k.accountCount === 1 ? "" : "s"} • ${d.positions.length} holdings`;
     setTxt("kpi-nw-sub", acctSub);
 
+    const faToggleBtn = document.getElementById("kpi-fa-toggle-btn");
+    const faToggleLbl = document.getElementById("kpi-fa-toggle-lbl");
+    const faCount = (APP.vault && Array.isArray(APP.vault.fixedAssets)) ? APP.vault.fixedAssets.length : 0;
+    if (faToggleBtn) {
+      faToggleBtn.hidden = faCount === 0;
+      const isOn = APP.includeFixedAssets !== false;
+      faToggleBtn.classList.toggle("on", isOn);
+      faToggleBtn.setAttribute("aria-pressed", String(isOn));
+      if (faToggleLbl) faToggleLbl.textContent = isOn ? "Fixed ON" : "Fixed OFF";
+      faToggleBtn.title = isOn
+        ? "Fixed Assets are included in Total Net Worth — click to exclude (liquid net worth only)"
+        : "Fixed Assets are excluded from Total Net Worth — click to include";
+    }
+
     const dayCls = k.dayGain > 0 ? "pos" : (k.dayGain < 0 ? "neg" : "");
     setTxt("kpi-day", fmtMoney(k.dayGain, { signed: true }), dayCls);
     setTxt("kpi-day-ref", k.dayPrevDate ? `vs ${fmtMonthDay(k.dayPrevDate)}` : "", null, k.dayPrevDate ? `Change vs ${fmtShortDate(k.dayPrevDate)}` : "");
@@ -367,7 +381,7 @@
             if (!groups.has(bk)) groups.set(bk, []);
             groups.get(bk).push(a);
           }
-          const order = ["taxable", "tax_deferred", "tax_free", "hsa", "cash", "real_estate", "liability", "other"];
+          const order = ["taxable", "tax_deferred", "tax_free", "hsa", "cash", "real_estate", "fixed_asset", "liability", "other"];
           for (const bk of order) {
             const items = groups.get(bk);
             if (!items || !items.length) continue;

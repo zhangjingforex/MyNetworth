@@ -17,6 +17,7 @@ ACCOUNT_TAX_BUCKETS = (
     "hsa",
     "cash",
     "real_estate",
+    "fixed_asset",
     "liability",
     "other",
 )
@@ -312,6 +313,7 @@ def empty_vault() -> dict[str, object]:
       "orders": [],
       "balanceHistory": [],
       "statements": [],
+      "fixedAssets": [],
       "imports": [],
       "settings": {
           "privacyMode": False,
@@ -323,6 +325,7 @@ def empty_vault() -> dict[str, object]:
           "rankAgeGroup": "all",
           "rankBasis": "dfa",
           "retirementPlan": None,
+          "includeFixedAssetsInNetWorth": True,
           "watchDownloads": False,
           "watchDirs": [],
       },

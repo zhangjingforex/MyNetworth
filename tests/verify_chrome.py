@@ -622,6 +622,30 @@ def main() -> int:
         return _mock_dfa_bytes
       raise ValueError(f"Unexpected Fed URL {url}")
 
+    _mock_fa_census = json.dumps({
+        "result": {
+            "addressMatches": [{
+                "matchedAddress": "1600 AMPHITHEATRE PKWY, MOUNTAIN VIEW, CA, 94043",
+                "addressComponents": {"city": "MOUNTAIN VIEW", "state": "CA", "zip": "94043"},
+                "coordinates": {"x": -122.084, "y": 37.422},
+            }]
+        }
+    }).encode("utf-8")
+    _mock_fa_models = json.dumps({"Count": 2, "Results": [{"Model_Name": "Model Y"}, {"Model_Name": "Model 3"}]}).encode("utf-8")
+    _mock_fa_zhvi = (
+        "RegionID,SizeRank,RegionName,RegionType,StateName,State,City,Metro,CountyName,"
+        "2024-11-30,2025-05-31,2025-11-30,2026-05-31,2026-11-30\n"
+        "97564,120,94043,zip,CA,CA,Mountain View,San Jose,Santa Clara,1820000,1880000,1920000,1960000,2000000\n"
+    ).encode("utf-8")
+
+    def _mock_fa_fetcher(url: str) -> bytes:
+      if "geocoding.geo.census.gov" in url:
+        return _mock_fa_census
+      return _mock_fa_models
+
+    def _mock_fa_stream(url: str):
+      return _io.BytesIO(_mock_fa_zhvi)
+
     with tempfile.TemporaryDirectory() as td:
       tmp = Path(td)
       imp_dir = tmp / "imports"
@@ -642,6 +666,8 @@ def main() -> int:
           snaptrade_config_path=tmp / "snaptrade_config.json",
           fed_cache_path=tmp / "fed_benchmarks.json",
           fed_fetcher=_mock_fed_fetcher,
+          fixed_asset_fetcher=_mock_fa_fetcher,
+          fixed_asset_stream_opener=_mock_fa_stream,
           watch_interval=1.0,
       )
       srv.watcher.scan_now()
@@ -689,7 +715,74 @@ def main() -> int:
           cdp.screenshot(args.screenshots_dir / "09_snaptrade_modal.png")
         cdp.eval("document.querySelector('[data-close=\"sync-modal\"]').click()")
         wait_ms(120)
-        print(f"[PASS] 9. Local Server + Auto-Watcher + SnapTrade OAuth UI OK (totalNetWorth={s_state['totalNetWorth']})")
+
+        # === 9b. Fixed Assets (House Address -> Zillow ZHVI + Car -> NHTSA vPIC) Server E2E ===
+        cdp.eval("document.querySelector('#view-tabs [data-view=\"assets\"]').click()")
+        wait_ms(200)
+        cdp.eval("""(() => {
+          document.getElementById('fa-address').value = '1600 Amphitheatre Pkwy, Mountain View, CA 94043';
+          document.getElementById('fa-beds').value = '4';
+          document.getElementById('fa-loan').value = '400000';
+          document.getElementById('fa-purchase-price').value = '1550000';
+          document.getElementById('fa-estimate-btn').click();
+        })()""")
+        wait_ms(350)
+        est_house_v = int(float(cdp.eval("document.getElementById('fa-value').value || '0'")))
+        assert est_house_v == 2000000, f"Expected online house estimate 2000000, got {est_house_v}"
+        cdp.eval("document.getElementById('fa-save-btn').click()")
+        wait_ms(300)
+
+        # Add a 2023 Tesla Model Y via Car online estimation
+        cdp.eval("""(() => {
+          document.querySelector('#fa-kind-seg [data-kind="car"]').click();
+          document.getElementById('fa-car-year').value = '2023';
+          document.getElementById('fa-car-make').value = 'Tesla';
+          document.getElementById('fa-car-model').value = 'Model Y';
+          document.getElementById('fa-car-trim').value = 'mid';
+          document.getElementById('fa-car-mileage').value = '28000';
+          document.getElementById('fa-estimate-btn').click();
+        })()""")
+        wait_ms(300)
+        est_car_v = int(float(cdp.eval("document.getElementById('fa-value').value || '0'")))
+        assert 18000 <= est_car_v <= 42000, f"Unexpected car estimate: {est_car_v}"
+        cdp.eval("document.getElementById('fa-save-btn').click()")
+        wait_ms(300)
+
+        fa_st = cdp.eval("""(() => ({
+          count: window.__MYNETWORTH__.getState().fixedAssetCount,
+          nw: window.__MYNETWORTH__.getState().totalNetWorth,
+          cards: document.querySelectorAll('#fa-cards-list .fa-item-card').length,
+          px: 0,
+        }))()""")
+        fa_px = count_non_white_pixels(cdp, "assets-canvas-base")
+        assert fa_st["count"] == 2 and fa_st["cards"] == 2, fa_st
+        # $20,000 initial portfolio + $1,600,000 home equity + est_car_v
+        assert abs(fa_st["nw"] - (20000 + 1600000 + est_car_v)) < 5, (fa_st, est_car_v)
+        assert fa_px > 180, f"Fixed Assets chart blank ({fa_px})"
+        if args.screenshots_dir:
+          cdp.screenshot(args.screenshots_dir / "09b_fixed_assets.png")
+
+        # Toggle global switch OFF via Assets sliding switch -> Net Worth drops back to liquid $20,000
+        cdp.eval("document.getElementById('fa-global-include-chk').click()")
+        wait_ms(220)
+        fa_off = cdp.eval("""(() => ({
+          inc: window.__MYNETWORTH__.getState().includeFixedAssets,
+          nw: window.__MYNETWORTH__.getState().totalNetWorth,
+          count: window.__MYNETWORTH__.getState().fixedAssetCount,
+          pill: document.getElementById('kpi-fa-toggle-lbl')?.textContent || '',
+          status: document.getElementById('fa-master-status')?.textContent || '',
+        }))()""")
+        assert fa_off["inc"] is False and fa_off["nw"] == 20000 and fa_off["count"] == 2, fa_off
+        assert fa_off["pill"] == "Fixed OFF" and "Excluded" in fa_off["status"], fa_off
+        if args.screenshots_dir:
+          cdp.screenshot(args.screenshots_dir / "09c_fixed_assets_off.png")
+
+        # Toggle back ON via the global KPI card pill switch -> Net Worth restores immediately
+        cdp.eval("document.getElementById('kpi-fa-toggle-btn').click()")
+        wait_ms(220)
+        fa_back = cdp.eval("({ inc: window.__MYNETWORTH__.getState().includeFixedAssets, nw: window.__MYNETWORTH__.getState().totalNetWorth, pill: document.getElementById('kpi-fa-toggle-lbl')?.textContent || '' })")
+        assert fa_back["inc"] is True and abs(fa_back["nw"] - (20000 + 1600000 + est_car_v)) < 5 and fa_back["pill"] == "Fixed ON", fa_back
+        print(f"[PASS] 9. Local Server, Watcher, Live Fed Refresh & Fixed Assets Toggle OK (house=${est_house_v:,}, car=${est_car_v:,}, ON=${fa_back['nw']:,.0f}, OFF=${fa_off['nw']:,.0f}, fa_px={fa_px})")
       finally:
         srv.watcher.stop()
         srv.shutdown()

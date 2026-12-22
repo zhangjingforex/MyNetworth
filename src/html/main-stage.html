@@ -7,7 +7,13 @@
           <span class="kpi-sub-tag" id="kpi-asof">--</span>
         </div>
         <div class="kpi-val" id="kpi-networth">$0.00</div>
-        <div class="kpi-foot" id="kpi-nw-sub">0 accounts</div>
+        <div class="kpi-foot-row">
+          <div class="kpi-foot" id="kpi-nw-sub">0 accounts</div>
+          <button type="button" class="kpi-fa-pill on" id="kpi-fa-toggle-btn" hidden aria-pressed="true" title="Toggle including Fixed Assets (Houses, Cars) in Total Net Worth">
+            <span class="kpi-fa-dot" aria-hidden="true"></span>
+            <span id="kpi-fa-toggle-lbl">Fixed ON</span>
+          </button>
+        </div>
       </div>
 
       <div class="kpi-card">
@@ -497,6 +503,237 @@
                 </thead>
                 <tbody id="spend-tbody"></tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 9: FIXED ASSETS (HOUSES, CARS & PROPERTY) -->
+      <section class="view-pane" id="view-assets" data-view="assets">
+        <div class="assets-layout">
+          <div class="fa-master-bar">
+            <div class="fa-master-left">
+              <label class="nw-switch" for="fa-global-include-chk" title="Include or exclude all fixed assets (houses, vehicles, property) from Total Net Worth, charts, and US Rank">
+                <input type="checkbox" id="fa-global-include-chk" checked>
+                <span class="nw-switch-track" aria-hidden="true"></span>
+                <span class="nw-switch-label">Include Fixed Assets in Net Worth</span>
+              </label>
+              <span class="fa-master-status" id="fa-master-status">Included in Total Net Worth</span>
+            </div>
+            <div class="fa-master-right">
+              <span class="muted-meta" id="fa-master-hint">Toggle off anytime to view liquid financial net worth only</span>
+            </div>
+          </div>
+
+          <div class="fa-kpi-strip" aria-label="Fixed Assets Summary">
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k">Gross Fixed Assets</div>
+              <div class="ret-kpi-v" id="fa-kpi-gross">$0</div>
+              <div class="ret-kpi-sub" id="fa-kpi-gross-sub">No fixed assets yet</div>
+            </div>
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k">Linked Loans</div>
+              <div class="ret-kpi-v" id="fa-kpi-loans">$0</div>
+              <div class="ret-kpi-sub" id="fa-kpi-loans-sub">$0 linked (or tracked in Accounts)</div>
+            </div>
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k">Net Fixed Equity</div>
+              <div class="ret-kpi-v" id="fa-kpi-equity">$0</div>
+              <div class="ret-kpi-sub" id="fa-kpi-equity-sub">0.0% of total net worth</div>
+            </div>
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k">vs Purchase Cost</div>
+              <div class="ret-kpi-v" id="fa-kpi-gain">--</div>
+              <div class="ret-kpi-sub" id="fa-kpi-gain-sub">Add purchase price to track gain</div>
+            </div>
+          </div>
+
+          <div class="assets-workspace">
+            <aside class="table-panel fa-form-panel" aria-label="Add or Estimate Fixed Asset">
+              <div class="panel-bar">
+                <div class="panel-bar-left">
+                  <h2 class="panel-title">Add &amp; Estimate Fixed Asset</h2>
+                </div>
+                <div class="panel-bar-right">
+                  <button type="button" class="link-btn" id="fa-cancel-edit-btn" hidden>Cancel Edit</button>
+                </div>
+              </div>
+              <form class="fa-form-scroll" id="fa-form" autocomplete="off">
+                <div class="seg-group fa-kind-seg" id="fa-kind-seg" role="group" aria-label="Asset type">
+                  <button type="button" class="seg-btn active" data-kind="house">House / Real Estate</button>
+                  <button type="button" class="seg-btn" data-kind="car">Car / Vehicle</button>
+                  <button type="button" class="seg-btn" data-kind="other">Other</button>
+                </div>
+
+                <!-- House Fields -->
+                <div class="fa-sec" id="fa-sec-house">
+                  <div class="fa-field">
+                    <label for="fa-address">Street Address &amp; ZIP</label>
+                    <input type="text" id="fa-address" class="ctrl-input fa-input-full" placeholder="e.g. 1600 Amphitheatre Pkwy, Mountain View, CA 94043">
+                  </div>
+                  <div class="fa-grid-3">
+                    <div class="fa-field">
+                      <label for="fa-prop-type">Property Type</label>
+                      <select id="fa-prop-type" class="ctrl-select fa-input-full">
+                        <option value="sfr">Single Family</option>
+                        <option value="condo">Condo</option>
+                        <option value="townhouse">Townhouse</option>
+                        <option value="multi">Multi-Family</option>
+                      </select>
+                    </div>
+                    <div class="fa-field">
+                      <label for="fa-beds">Bedrooms</label>
+                      <select id="fa-beds" class="ctrl-select fa-input-full">
+                        <option value="0">Any</option>
+                        <option value="1">1 Bed</option>
+                        <option value="2">2 Beds</option>
+                        <option value="3" selected>3 Beds</option>
+                        <option value="4">4 Beds</option>
+                        <option value="5">5+ Beds</option>
+                      </select>
+                    </div>
+                    <div class="fa-field">
+                      <label for="fa-sqft">Living Sq Ft</label>
+                      <input type="number" id="fa-sqft" class="ctrl-input fa-input-full" min="0" max="30000" step="50" placeholder="Optional">
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Car Fields -->
+                <div class="fa-sec" id="fa-sec-car" hidden>
+                  <div class="fa-field">
+                    <label for="fa-vin">VIN (Optional — auto-fills via NHTSA)</label>
+                    <div class="fa-vin-row">
+                      <input type="text" id="fa-vin" class="ctrl-input fa-input-full mono" maxlength="17" placeholder="17-character VIN">
+                      <button type="button" class="btn-secondary btn-sm" id="fa-decode-vin-btn">Decode VIN</button>
+                    </div>
+                  </div>
+                  <div class="fa-grid-3">
+                    <div class="fa-field">
+                      <label for="fa-car-year">Year</label>
+                      <input type="number" id="fa-car-year" class="ctrl-input fa-input-full mono" min="1985" max="2028" value="2023">
+                    </div>
+                    <div class="fa-field">
+                      <label for="fa-car-make">Make</label>
+                      <input type="text" id="fa-car-make" class="ctrl-input fa-input-full" list="fa-car-make-list" placeholder="e.g. Tesla, Toyota">
+                      <datalist id="fa-car-make-list"></datalist>
+                    </div>
+                    <div class="fa-field">
+                      <label for="fa-car-model">Model</label>
+                      <input type="text" id="fa-car-model" class="ctrl-input fa-input-full" list="fa-car-model-list" placeholder="e.g. Model Y, RAV4">
+                      <datalist id="fa-car-model-list"></datalist>
+                    </div>
+                  </div>
+                  <div class="fa-grid-3">
+                    <div class="fa-field">
+                      <label for="fa-car-trim">Trim Tier</label>
+                      <select id="fa-car-trim" class="ctrl-select fa-input-full">
+                        <option value="base">Base</option>
+                        <option value="standard" selected>Standard</option>
+                        <option value="mid">Mid / Limited</option>
+                        <option value="performance">Sport / Perf.</option>
+                      </select>
+                    </div>
+                    <div class="fa-field">
+                      <label for="fa-car-mileage">Mileage</label>
+                      <input type="number" id="fa-car-mileage" class="ctrl-input fa-input-full mono" min="0" max="500000" step="1000" placeholder="Auto">
+                    </div>
+                    <div class="fa-field">
+                      <label for="fa-car-cond">Condition</label>
+                      <select id="fa-car-cond" class="ctrl-select fa-input-full">
+                        <option value="excellent">Excellent</option>
+                        <option value="good" selected>Good</option>
+                        <option value="fair">Fair</option>
+                        <option value="rough">Rough</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Other Asset Fields -->
+                <div class="fa-sec" id="fa-sec-other" hidden>
+                  <div class="fa-field">
+                    <label for="fa-other-cat">Category</label>
+                    <select id="fa-other-cat" class="ctrl-select fa-input-full">
+                      <option value="Property">Land / Property</option>
+                      <option value="Boat / RV">Boat / RV</option>
+                      <option value="Jewelry / Watch">Jewelry / Watch</option>
+                      <option value="Collectibles / Art">Collectibles / Art</option>
+                      <option value="Private Business">Private Business / Equity</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                </div>
+
+                <button type="button" class="btn-secondary fa-est-btn" id="fa-estimate-btn">Estimate Home Value Online</button>
+                <div class="fa-est-preview" id="fa-est-preview" hidden></div>
+
+                <div class="ret-sec-hdr">Valuation &amp; Equity Details</div>
+                <div class="fa-field">
+                  <label for="fa-name">Display Name</label>
+                  <input type="text" id="fa-name" class="ctrl-input fa-input-full" placeholder="Auto-filled from address or model">
+                </div>
+                <div class="fa-grid-2">
+                  <div class="fa-field">
+                    <label for="fa-value">Market Value ($)</label>
+                    <input type="number" id="fa-value" class="ctrl-input fa-input-full mono" min="0" step="100" placeholder="Estimated or manual">
+                  </div>
+                  <div class="fa-field">
+                    <label for="fa-loan" id="fa-loan-lbl">Linked Mortgage ($)</label>
+                    <input type="number" id="fa-loan" class="ctrl-input fa-input-full mono" min="0" step="100" value="0" title="Leave $0 if your mortgage/loan is already linked in Accounts">
+                  </div>
+                </div>
+                <div class="fa-grid-2">
+                  <div class="fa-field">
+                    <label for="fa-purchase-price">Purchase Price ($)</label>
+                    <input type="number" id="fa-purchase-price" class="ctrl-input fa-input-full mono" min="0" step="500" placeholder="Optional">
+                  </div>
+                  <div class="fa-field">
+                    <label for="fa-purchase-date">Purchase Date</label>
+                    <input type="date" id="fa-purchase-date" class="ctrl-input fa-input-full mono">
+                  </div>
+                </div>
+                <div class="fa-loan-hint">Leave Linked Loan at $0 if the mortgage/auto loan is already synced in Accounts to avoid double-counting.</div>
+                <label class="inline-chk">
+                  <input type="checkbox" id="fa-include-nw" checked>
+                  <span>Include net equity in Total Net Worth &amp; Charts</span>
+                </label>
+                <button type="submit" class="btn-primary fa-save-btn" id="fa-save-btn">Save Fixed Asset</button>
+              </form>
+            </aside>
+
+            <div class="assets-main-col">
+              <div class="canvas-panel fa-chart-panel">
+                <div class="panel-bar">
+                  <div class="panel-bar-left">
+                    <h2 class="panel-title">Fixed Asset Value History</h2>
+                    <div class="seg-group" id="assets-chart-mode" role="group" aria-label="Fixed assets chart mode">
+                      <button type="button" class="seg-btn active" data-mode="total">Total Equity</button>
+                      <button type="button" class="seg-btn" data-mode="by_asset">By Asset</button>
+                    </div>
+                  </div>
+                  <div class="panel-bar-right">
+                    <button type="button" class="btn-secondary btn-sm" id="fa-refresh-all-btn" hidden>Refresh Online Estimates</button>
+                  </div>
+                </div>
+                <div class="stage assets-stage" id="assets-stage">
+                  <canvas id="assets-canvas-base" class="cv-base" aria-label="Fixed Assets Valuation History Chart"></canvas>
+                  <canvas id="assets-canvas-overlay" class="cv-overlay"></canvas>
+                </div>
+              </div>
+
+              <div class="table-panel fa-list-panel">
+                <div class="panel-bar">
+                  <div class="panel-bar-left">
+                    <h2 class="panel-title">Tracked Houses, Vehicles &amp; Property</h2>
+                    <span class="count-pill" id="fa-list-count">0</span>
+                  </div>
+                  <div class="panel-bar-right">
+                    <span class="muted-meta">Powered by US Census Geocoder, Zillow Research ZHVI &amp; US DOT NHTSA vPIC</span>
+                  </div>
+                </div>
+                <div class="fa-cards-list" id="fa-cards-list"></div>
+              </div>
             </div>
           </div>
         </div>

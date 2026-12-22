@@ -1670,6 +1670,168 @@ class WatcherBuilderServerTests(unittest.TestCase):
         srv.shutdown()
         srv.server_close()
 
+  def test_fixed_assets_house_car_estimation_and_server_crud(self) -> None:
+    import io
+    from py.fixed_assets import (
+        decode_vin_nhtsa,
+        estimate_car_value,
+        estimate_house_value,
+        _ZHVI_CACHE,
+    )
+
+    _ZHVI_CACHE.clear()
+    fake_census = json.dumps({
+        "result": {
+            "addressMatches": [{
+                "matchedAddress": "1600 AMPHITHEATRE PKWY, MOUNTAIN VIEW, CA, 94043",
+                "addressComponents": {"city": "MOUNTAIN VIEW", "state": "CA", "zip": "94043"},
+                "coordinates": {"x": -122.084, "y": 37.422},
+            }]
+        }
+    }).encode("utf-8")
+    fake_nhtsa_models = json.dumps({
+        "Count": 2,
+        "Results": [{"Model_Name": "Model 3"}, {"Model_Name": "Model Y"}],
+    }).encode("utf-8")
+    fake_nhtsa_vin = json.dumps({
+        "Count": 1,
+        "Results": [{
+            "ModelYear": "2023",
+            "Make": "TESLA",
+            "Model": "Model Y",
+            "Trim": "Long Range",
+            "BodyClass": "Sport Utility Vehicle (SUV)",
+            "FuelTypePrimary": "Electric",
+        }],
+    }).encode("utf-8")
+    fake_zhvi_csv = (
+        "RegionID,SizeRank,RegionName,RegionType,StateName,State,City,Metro,CountyName,"
+        "2021-06-30,2025-11-30,2026-11-30\n"
+        "97564,120,94043,zip,CA,CA,Mountain View,San Jose,Santa Clara,1600000,1920000,2000000\n"
+    ).encode("utf-8")
+
+    def fake_fetcher(url: str) -> bytes:
+      if "geocoding.geo.census.gov" in url:
+        return fake_census
+      if "DecodeVinValues" in url:
+        return fake_nhtsa_vin
+      if "GetModelsForMakeYear" in url:
+        return fake_nhtsa_models
+      raise ValueError(f"Unexpected URL {url}")
+
+    def fake_stream(url: str):
+      return io.BytesIO(fake_zhvi_csv)
+
+    # 1. House estimate: direct ZIP ZHVI + purchase-price indexed appreciation
+    h1 = estimate_house_value(
+        address="1600 Amphitheatre Pkwy, Mountain View, CA 94043",
+        property_type="sfr",
+        bedrooms=4,
+        fetcher=fake_fetcher,
+        stream_opener=fake_stream,
+    )
+    self.assertEqual(h1["estimatedValue"], 2000000)
+    self.assertEqual(h1["valuationMeta"]["zip"], "94043")
+    self.assertIn("redfin.com", h1["valuationMeta"]["redfinUrl"])
+    self.assertGreaterEqual(len(h1["history"]), 3)
+
+    h2 = estimate_house_value(
+        address="1600 Amphitheatre Pkwy, Mountain View, CA 94043",
+        property_type="sfr",
+        bedrooms=4,
+        purchase_price=1500000,
+        purchase_date="2021-06-15",
+        fetcher=fake_fetcher,
+        stream_opener=fake_stream,
+    )
+    # 2,000,000 / 1,600,000 = 1.25x -> 1,500,000 * 1.25 = 1,875,000
+    self.assertEqual(h2["estimatedValue"], 1875000)
+
+    # 2. Car VIN decode & valuation
+    vin_dec = decode_vin_nhtsa("5YJYGDEE1PF123456", fetcher=fake_fetcher)
+    self.assertEqual((vin_dec["year"], vin_dec["make"], vin_dec["model"]), (2023, "Tesla", "Model Y"))
+    c1 = estimate_car_value(year=2023, make="Tesla", model="Model Y", trim_tier="mid", mileage=28000, condition="good", fetcher=fake_fetcher)
+    self.assertTrue(c1["valuationMeta"]["nhtsaVerified"])
+    self.assertGreater(c1["estimatedValue"], 18000)
+    self.assertLess(c1["estimatedValue"], 45000)
+
+    # 3. Server API round-trip: estimate -> save -> vault account/history sync -> refresh -> delete
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      html_out = build_html(tmp / "dash.html")
+      srv = create_server(
+          host="127.0.0.1",
+          port=0,
+          html_path=html_out,
+          vault_path=tmp / "vault.json",
+          imports_dir=tmp / "imports",
+          archive_dir=tmp / "archive",
+          snaptrade_config_path=tmp / "snaptrade_config.json",
+          fed_cache_path=tmp / "fed_benchmarks.json",
+          fixed_asset_fetcher=fake_fetcher,
+          fixed_asset_stream_opener=fake_stream,
+      )
+      port = srv.server_address[1]
+      t = threading.Thread(target=srv.serve_forever, daemon=True)
+      t.start()
+      try:
+        def post_json(ep: str, body: dict) -> dict:
+          req = urllib.request.Request(
+              f"http://127.0.0.1:{port}{ep}",
+              data=json.dumps(body).encode("utf-8"),
+              method="POST",
+              headers={"Content-Type": "application/json"},
+          )
+          with urllib.request.urlopen(req, timeout=5) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+        est_res = post_json("/api/fixed-assets/estimate", {"kind": "house", "address": "1600 Amphitheatre Pkwy, Mountain View, CA 94043", "bedrooms": 4})
+        self.assertTrue(est_res["ok"])
+        self.assertEqual(est_res["estimate"]["estimatedValue"], 2000000)
+
+        save_res = post_json("/api/fixed-assets/save", {
+            "asset": {
+                "kind": "house",
+                "name": "Mountain View Home",
+                "estimatedValue": 2000000,
+                "loanBalance": 400000,
+                "valuationMode": "auto",
+                "valuationSource": est_res["estimate"]["valuationSource"],
+                "valuationMeta": est_res["estimate"]["valuationMeta"],
+                "history": est_res["estimate"]["history"],
+                "includeInNetWorth": True,
+            }
+        })
+        self.assertTrue(save_res["ok"])
+        aid = save_res["asset"]["id"]
+        self.assertEqual(save_res["vault"]["accounts"][aid]["currentValue"], 1600000.0)
+        self.assertEqual(save_res["vault"]["accounts"][aid]["taxBucket"], "real_estate")
+        self.assertTrue(any(pt["accountId"] == aid for pt in save_res["vault"]["balanceHistory"]))
+
+        ref_res = post_json("/api/fixed-assets/refresh", {"id": aid})
+        self.assertTrue(ref_res["ok"] and ref_res["updated"] == 1)
+
+        # Toggle global switch OFF -> excluded from vault.accounts & balanceHistory while fixedAssets preserved
+        off_res = post_json("/api/vault", {"settings": {"includeFixedAssetsInNetWorth": False}})
+        self.assertTrue(off_res["ok"])
+        self.assertEqual(len(off_res["vault"]["fixedAssets"]), 1)
+        self.assertNotIn(aid, off_res["vault"]["accounts"])
+        self.assertFalse(any(pt["accountId"] == aid for pt in off_res["vault"]["balanceHistory"]))
+
+        # Toggle global switch ON -> restored into vault.accounts & balanceHistory
+        on_res = post_json("/api/vault", {"settings": {"includeFixedAssetsInNetWorth": True}})
+        self.assertTrue(on_res["ok"])
+        self.assertIn(aid, on_res["vault"]["accounts"])
+        self.assertEqual(on_res["vault"]["accounts"][aid]["currentValue"], 1600000.0)
+
+        del_res = post_json("/api/fixed-assets/delete", {"id": aid})
+        self.assertTrue(del_res["ok"] and del_res["removed"])
+        self.assertNotIn(aid, del_res["vault"]["accounts"])
+        self.assertFalse(any(pt["accountId"] == aid for pt in del_res["vault"]["balanceHistory"]))
+      finally:
+        srv.shutdown()
+        srv.server_close()
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

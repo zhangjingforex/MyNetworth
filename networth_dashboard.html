@@ -752,6 +752,49 @@
     text-overflow: ellipsis;
   }
 
+  .kpi-foot-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .kpi-fa-pill {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 17px;
+    padding: 0 6px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--muted);
+    font-family: var(--sans);
+    font-size: 9.5px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+    white-space: nowrap;
+    transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  }
+  .kpi-fa-pill:hover {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  .kpi-fa-pill.on {
+    border-color: rgba(8, 153, 129, 0.45);
+    background: var(--up-soft);
+    color: var(--up);
+  }
+  .kpi-fa-dot {
+    width: 5.5px;
+    height: 5.5px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
   /* Views Host */
   .views-host {
     flex: 1 1 auto;
@@ -2000,6 +2043,433 @@
     min-height: 230px;
   }
 
+  /* Fixed Assets (Houses, Cars & Property) View */
+  .assets-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .fa-master-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    padding: 7px 11px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm);
+    flex-shrink: 0;
+  }
+
+  .fa-master-left,
+  .fa-master-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .nw-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+    position: relative;
+  }
+
+  .nw-switch input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
+
+  .nw-switch-track {
+    position: relative;
+    display: inline-block;
+    width: 34px;
+    height: 19px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    transition: background 0.16s ease;
+    flex-shrink: 0;
+  }
+
+  .nw-switch-track::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.28);
+    transition: transform 0.16s ease;
+  }
+
+  .nw-switch input:checked + .nw-switch-track {
+    background: var(--accent);
+  }
+  .nw-switch input:checked + .nw-switch-track::after {
+    transform: translateX(15px);
+  }
+  .nw-switch input:focus-visible + .nw-switch-track {
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+
+  .nw-switch-label {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .nw-switch-sm .nw-switch-track {
+    width: 28px;
+    height: 16px;
+  }
+  .nw-switch-sm .nw-switch-track::after {
+    width: 12px;
+    height: 12px;
+  }
+  .nw-switch-sm input:checked + .nw-switch-track::after {
+    transform: translateX(12px);
+  }
+  .nw-switch-sm .nw-switch-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .fa-master-status {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    background: var(--up-soft);
+    color: var(--up);
+    border: 1px solid rgba(8, 153, 129, 0.35);
+  }
+  .fa-master-status.off {
+    background: var(--surface-2);
+    color: var(--muted);
+    border-color: var(--border-strong);
+  }
+
+  .fa-kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+
+  .assets-workspace {
+    display: grid;
+    grid-template-columns: 345px minmax(0, 1fr);
+    gap: 8px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .fa-form-panel {
+    min-height: 0;
+  }
+
+  .fa-form-scroll {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 9px 11px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .fa-kind-seg {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1.25fr 1fr 0.65fr;
+    flex-shrink: 0;
+  }
+  .fa-kind-seg .seg-btn {
+    height: 26px;
+    padding: 0 5px;
+    font-size: 11px;
+  }
+
+  .fa-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .fa-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .fa-field label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+
+  .fa-input-full {
+    width: 100%;
+    height: 27px;
+    font-size: 12px;
+  }
+
+  .fa-grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+  }
+
+  .fa-grid-3 {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 6px;
+  }
+
+  .fa-vin-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+  }
+
+  .fa-est-btn,
+  .fa-save-btn {
+    width: 100%;
+    height: 30px;
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+
+  .fa-est-preview {
+    padding: 7px 9px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 11px;
+  }
+  .fa-est-preview.ok {
+    border-color: rgba(8, 153, 129, 0.45);
+    background: var(--up-soft);
+  }
+  .fa-est-preview.err {
+    border-color: rgba(217, 45, 32, 0.45);
+    background: var(--down-soft);
+    color: var(--down);
+  }
+
+  .fa-est-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .fa-est-val {
+    font-family: var(--mono);
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--text);
+  }
+
+  .fa-est-rng {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--text-2);
+  }
+
+  .fa-est-src {
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+
+  .fa-est-links {
+    display: flex;
+    gap: 10px;
+    margin-top: 2px;
+  }
+
+  .fa-ext-link {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent-hover);
+    text-decoration: none;
+  }
+  .fa-ext-link:hover {
+    text-decoration: underline;
+  }
+
+  .fa-loan-hint {
+    font-size: 10.5px;
+    color: var(--muted);
+    line-height: 1.35;
+  }
+
+  .assets-main-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .fa-chart-panel {
+    flex: 1.05 1 255px;
+    min-height: 225px;
+  }
+
+  .assets-stage {
+    min-height: 155px;
+  }
+
+  .fa-list-panel {
+    flex: 1.15 1 235px;
+    min-height: 205px;
+  }
+
+  .fa-cards-list {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .fa-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 28px 16px;
+    gap: 6px;
+    color: var(--muted);
+  }
+
+  .fa-empty-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .fa-empty-sub {
+    max-width: 480px;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .fa-item-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 11px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+  .fa-item-card.excluded {
+    opacity: 0.72;
+    border-style: dashed;
+  }
+
+  .fa-item-main {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .fa-item-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .fa-item-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fa-item-sub {
+    font-size: 11.5px;
+    color: var(--text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fa-item-meta {
+    font-size: 10.5px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fa-item-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .fa-item-vals {
+    text-align: right;
+  }
+
+  .fa-item-eq {
+    font-family: var(--mono);
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--text);
+  }
+
+  .fa-item-loan {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+
+  .fa-item-actions {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .fa-act-btn {
+    height: 22px;
+    padding: 0 6px;
+    font-size: 11px;
+  }
+
   /* Retirement Planning & Net Worth Projection View */
   .retirement-layout {
     display: flex;
@@ -2293,6 +2763,9 @@
   }
 
   @media (max-width: 1280px) {
+    .assets-workspace {
+      grid-template-columns: 312px minmax(0, 1fr);
+    }
     .ret-kpi-strip {
       grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 6px;
@@ -2309,14 +2782,17 @@
   }
 
   @media (max-width: 1100px) {
+    .fa-kpi-strip,
     .ret-kpi-strip {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+    .assets-workspace,
     .ret-workspace {
       grid-template-columns: 1fr;
     }
+    .fa-form-panel,
     .ret-controls-panel {
-      max-height: 320px;
+      max-height: 360px;
     }
   }
 
@@ -3117,11 +3593,12 @@
 
       <nav class="view-tabs" id="view-tabs" role="tablist" aria-label="Dashboard views">
         <button type="button" class="view-tab active" data-view="overview" role="tab" aria-selected="true" title="Net Worth Overview (Shortcut: 1)">Overview</button>
-        <button type="button" class="view-tab" data-view="flow" role="tab" aria-selected="false" title="Accounts &amp; Wealth Flow Network (Shortcut: 2)">Accounts &amp; Flow</button>
+        <button type="button" class="view-tab" data-view="flow" role="tab" aria-selected="false" title="Accounts &amp; Wealth Flow Network (Shortcut: 2)">Flow</button>
         <button type="button" class="view-tab" data-view="holdings" role="tab" aria-selected="false" title="Positions &amp; Allocation Treemap (Shortcut: 3)">Holdings</button>
-        <button type="button" class="view-tab" data-view="trading" role="tab" aria-selected="false" title="Trading P&amp;L &amp; Order History (Shortcut: 4)">Trading &amp; Orders</button>
+        <button type="button" class="view-tab" data-view="trading" role="tab" aria-selected="false" title="Trading P&amp;L &amp; Order History (Shortcut: 4)">Trading</button>
         <button type="button" class="view-tab" data-view="cashflow" role="tab" aria-selected="false" title="Contributions, Withdrawals &amp; Dividends (Shortcut: 5)">Cash Flow</button>
         <button type="button" class="view-tab" data-view="spending" role="tab" aria-selected="false" title="Spending &amp; Income — Bank of America, Citi &amp; Card Analytics (Shortcut: 7)">Spending</button>
+        <button type="button" class="view-tab" data-view="assets" role="tab" aria-selected="false" title="Fixed Assets — Houses, Cars &amp; Online Valuation (Shortcut: 9)">Assets</button>
         <button type="button" class="view-tab" data-view="retirement" role="tab" aria-selected="false" title="Retirement Planning, Calculator &amp; Net Worth Projection (Shortcut: 8)">Retirement</button>
         <button type="button" class="view-tab" data-view="statements" role="tab" aria-selected="false" title="Monthly Statements &amp; Balance Reconciliation (Shortcut: 6)">Statements</button>
       </nav>
@@ -3185,7 +3662,13 @@
           <span class="kpi-sub-tag" id="kpi-asof">--</span>
         </div>
         <div class="kpi-val" id="kpi-networth">$0.00</div>
-        <div class="kpi-foot" id="kpi-nw-sub">0 accounts</div>
+        <div class="kpi-foot-row">
+          <div class="kpi-foot" id="kpi-nw-sub">0 accounts</div>
+          <button type="button" class="kpi-fa-pill on" id="kpi-fa-toggle-btn" hidden aria-pressed="true" title="Toggle including Fixed Assets (Houses, Cars) in Total Net Worth">
+            <span class="kpi-fa-dot" aria-hidden="true"></span>
+            <span id="kpi-fa-toggle-lbl">Fixed ON</span>
+          </button>
+        </div>
       </div>
 
       <div class="kpi-card">
@@ -3680,6 +4163,237 @@
         </div>
       </section>
 
+      <!-- VIEW 9: FIXED ASSETS (HOUSES, CARS & PROPERTY) -->
+      <section class="view-pane" id="view-assets" data-view="assets">
+        <div class="assets-layout">
+          <div class="fa-master-bar">
+            <div class="fa-master-left">
+              <label class="nw-switch" for="fa-global-include-chk" title="Include or exclude all fixed assets (houses, vehicles, property) from Total Net Worth, charts, and US Rank">
+                <input type="checkbox" id="fa-global-include-chk" checked>
+                <span class="nw-switch-track" aria-hidden="true"></span>
+                <span class="nw-switch-label">Include Fixed Assets in Net Worth</span>
+              </label>
+              <span class="fa-master-status" id="fa-master-status">Included in Total Net Worth</span>
+            </div>
+            <div class="fa-master-right">
+              <span class="muted-meta" id="fa-master-hint">Toggle off anytime to view liquid financial net worth only</span>
+            </div>
+          </div>
+
+          <div class="fa-kpi-strip" aria-label="Fixed Assets Summary">
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k">Gross Fixed Assets</div>
+              <div class="ret-kpi-v" id="fa-kpi-gross">$0</div>
+              <div class="ret-kpi-sub" id="fa-kpi-gross-sub">No fixed assets yet</div>
+            </div>
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k">Linked Loans</div>
+              <div class="ret-kpi-v" id="fa-kpi-loans">$0</div>
+              <div class="ret-kpi-sub" id="fa-kpi-loans-sub">$0 linked (or tracked in Accounts)</div>
+            </div>
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k">Net Fixed Equity</div>
+              <div class="ret-kpi-v" id="fa-kpi-equity">$0</div>
+              <div class="ret-kpi-sub" id="fa-kpi-equity-sub">0.0% of total net worth</div>
+            </div>
+            <div class="ret-kpi-card">
+              <div class="ret-kpi-k">vs Purchase Cost</div>
+              <div class="ret-kpi-v" id="fa-kpi-gain">--</div>
+              <div class="ret-kpi-sub" id="fa-kpi-gain-sub">Add purchase price to track gain</div>
+            </div>
+          </div>
+
+          <div class="assets-workspace">
+            <aside class="table-panel fa-form-panel" aria-label="Add or Estimate Fixed Asset">
+              <div class="panel-bar">
+                <div class="panel-bar-left">
+                  <h2 class="panel-title">Add &amp; Estimate Fixed Asset</h2>
+                </div>
+                <div class="panel-bar-right">
+                  <button type="button" class="link-btn" id="fa-cancel-edit-btn" hidden>Cancel Edit</button>
+                </div>
+              </div>
+              <form class="fa-form-scroll" id="fa-form" autocomplete="off">
+                <div class="seg-group fa-kind-seg" id="fa-kind-seg" role="group" aria-label="Asset type">
+                  <button type="button" class="seg-btn active" data-kind="house">House / Real Estate</button>
+                  <button type="button" class="seg-btn" data-kind="car">Car / Vehicle</button>
+                  <button type="button" class="seg-btn" data-kind="other">Other</button>
+                </div>
+
+                <!-- House Fields -->
+                <div class="fa-sec" id="fa-sec-house">
+                  <div class="fa-field">
+                    <label for="fa-address">Street Address &amp; ZIP</label>
+                    <input type="text" id="fa-address" class="ctrl-input fa-input-full" placeholder="e.g. 1600 Amphitheatre Pkwy, Mountain View, CA 94043">
+                  </div>
+                  <div class="fa-grid-3">
+                    <div class="fa-field">
+                      <label for="fa-prop-type">Property Type</label>
+                      <select id="fa-prop-type" class="ctrl-select fa-input-full">
+                        <option value="sfr">Single Family</option>
+                        <option value="condo">Condo</option>
+                        <option value="townhouse">Townhouse</option>
+                        <option value="multi">Multi-Family</option>
+                      </select>
+                    </div>
+                    <div class="fa-field">
+                      <label for="fa-beds">Bedrooms</label>
+                      <select id="fa-beds" class="ctrl-select fa-input-full">
+                        <option value="0">Any</option>
+                        <option value="1">1 Bed</option>
+                        <option value="2">2 Beds</option>
+                        <option value="3" selected>3 Beds</option>
+                        <option value="4">4 Beds</option>
+                        <option value="5">5+ Beds</option>
+                      </select>
+                    </div>
+                    <div class="fa-field">
+                      <label for="fa-sqft">Living Sq Ft</label>
+                      <input type="number" id="fa-sqft" class="ctrl-input fa-input-full" min="0" max="30000" step="50" placeholder="Optional">
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Car Fields -->
+                <div class="fa-sec" id="fa-sec-car" hidden>
+                  <div class="fa-field">
+                    <label for="fa-vin">VIN (Optional — auto-fills via NHTSA)</label>
+                    <div class="fa-vin-row">
+                      <input type="text" id="fa-vin" class="ctrl-input fa-input-full mono" maxlength="17" placeholder="17-character VIN">
+                      <button type="button" class="btn-secondary btn-sm" id="fa-decode-vin-btn">Decode VIN</button>
+                    </div>
+                  </div>
+                  <div class="fa-grid-3">
+                    <div class="fa-field">
+                      <label for="fa-car-year">Year</label>
+                      <input type="number" id="fa-car-year" class="ctrl-input fa-input-full mono" min="1985" max="2028" value="2023">
+                    </div>
+                    <div class="fa-field">
+                      <label for="fa-car-make">Make</label>
+                      <input type="text" id="fa-car-make" class="ctrl-input fa-input-full" list="fa-car-make-list" placeholder="e.g. Tesla, Toyota">
+                      <datalist id="fa-car-make-list"></datalist>
+                    </div>
+                    <div class="fa-field">
+                      <label for="fa-car-model">Model</label>
+                      <input type="text" id="fa-car-model" class="ctrl-input fa-input-full" list="fa-car-model-list" placeholder="e.g. Model Y, RAV4">
+                      <datalist id="fa-car-model-list"></datalist>
+                    </div>
+                  </div>
+                  <div class="fa-grid-3">
+                    <div class="fa-field">
+                      <label for="fa-car-trim">Trim Tier</label>
+                      <select id="fa-car-trim" class="ctrl-select fa-input-full">
+                        <option value="base">Base</option>
+                        <option value="standard" selected>Standard</option>
+                        <option value="mid">Mid / Limited</option>
+                        <option value="performance">Sport / Perf.</option>
+                      </select>
+                    </div>
+                    <div class="fa-field">
+                      <label for="fa-car-mileage">Mileage</label>
+                      <input type="number" id="fa-car-mileage" class="ctrl-input fa-input-full mono" min="0" max="500000" step="1000" placeholder="Auto">
+                    </div>
+                    <div class="fa-field">
+                      <label for="fa-car-cond">Condition</label>
+                      <select id="fa-car-cond" class="ctrl-select fa-input-full">
+                        <option value="excellent">Excellent</option>
+                        <option value="good" selected>Good</option>
+                        <option value="fair">Fair</option>
+                        <option value="rough">Rough</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Other Asset Fields -->
+                <div class="fa-sec" id="fa-sec-other" hidden>
+                  <div class="fa-field">
+                    <label for="fa-other-cat">Category</label>
+                    <select id="fa-other-cat" class="ctrl-select fa-input-full">
+                      <option value="Property">Land / Property</option>
+                      <option value="Boat / RV">Boat / RV</option>
+                      <option value="Jewelry / Watch">Jewelry / Watch</option>
+                      <option value="Collectibles / Art">Collectibles / Art</option>
+                      <option value="Private Business">Private Business / Equity</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                </div>
+
+                <button type="button" class="btn-secondary fa-est-btn" id="fa-estimate-btn">Estimate Home Value Online</button>
+                <div class="fa-est-preview" id="fa-est-preview" hidden></div>
+
+                <div class="ret-sec-hdr">Valuation &amp; Equity Details</div>
+                <div class="fa-field">
+                  <label for="fa-name">Display Name</label>
+                  <input type="text" id="fa-name" class="ctrl-input fa-input-full" placeholder="Auto-filled from address or model">
+                </div>
+                <div class="fa-grid-2">
+                  <div class="fa-field">
+                    <label for="fa-value">Market Value ($)</label>
+                    <input type="number" id="fa-value" class="ctrl-input fa-input-full mono" min="0" step="100" placeholder="Estimated or manual">
+                  </div>
+                  <div class="fa-field">
+                    <label for="fa-loan" id="fa-loan-lbl">Linked Mortgage ($)</label>
+                    <input type="number" id="fa-loan" class="ctrl-input fa-input-full mono" min="0" step="100" value="0" title="Leave $0 if your mortgage/loan is already linked in Accounts">
+                  </div>
+                </div>
+                <div class="fa-grid-2">
+                  <div class="fa-field">
+                    <label for="fa-purchase-price">Purchase Price ($)</label>
+                    <input type="number" id="fa-purchase-price" class="ctrl-input fa-input-full mono" min="0" step="500" placeholder="Optional">
+                  </div>
+                  <div class="fa-field">
+                    <label for="fa-purchase-date">Purchase Date</label>
+                    <input type="date" id="fa-purchase-date" class="ctrl-input fa-input-full mono">
+                  </div>
+                </div>
+                <div class="fa-loan-hint">Leave Linked Loan at $0 if the mortgage/auto loan is already synced in Accounts to avoid double-counting.</div>
+                <label class="inline-chk">
+                  <input type="checkbox" id="fa-include-nw" checked>
+                  <span>Include net equity in Total Net Worth &amp; Charts</span>
+                </label>
+                <button type="submit" class="btn-primary fa-save-btn" id="fa-save-btn">Save Fixed Asset</button>
+              </form>
+            </aside>
+
+            <div class="assets-main-col">
+              <div class="canvas-panel fa-chart-panel">
+                <div class="panel-bar">
+                  <div class="panel-bar-left">
+                    <h2 class="panel-title">Fixed Asset Value History</h2>
+                    <div class="seg-group" id="assets-chart-mode" role="group" aria-label="Fixed assets chart mode">
+                      <button type="button" class="seg-btn active" data-mode="total">Total Equity</button>
+                      <button type="button" class="seg-btn" data-mode="by_asset">By Asset</button>
+                    </div>
+                  </div>
+                  <div class="panel-bar-right">
+                    <button type="button" class="btn-secondary btn-sm" id="fa-refresh-all-btn" hidden>Refresh Online Estimates</button>
+                  </div>
+                </div>
+                <div class="stage assets-stage" id="assets-stage">
+                  <canvas id="assets-canvas-base" class="cv-base" aria-label="Fixed Assets Valuation History Chart"></canvas>
+                  <canvas id="assets-canvas-overlay" class="cv-overlay"></canvas>
+                </div>
+              </div>
+
+              <div class="table-panel fa-list-panel">
+                <div class="panel-bar">
+                  <div class="panel-bar-left">
+                    <h2 class="panel-title">Tracked Houses, Vehicles &amp; Property</h2>
+                    <span class="count-pill" id="fa-list-count">0</span>
+                  </div>
+                  <div class="panel-bar-right">
+                    <span class="muted-meta">Powered by US Census Geocoder, Zillow Research ZHVI &amp; US DOT NHTSA vPIC</span>
+                  </div>
+                </div>
+                <div class="fa-cards-list" id="fa-cards-list"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- VIEW 8: RETIREMENT PLAN & NET WORTH PROJECTION -->
       <section class="view-pane" id="view-retirement" data-view="retirement">
         <div class="retirement-layout">
@@ -4012,7 +4726,7 @@
       <span id="status-last-sync">Never synced</span>
     </div>
     <div class="status-right">
-      <span class="status-kbd">1-8 Views • P Privacy • I Sync • Drag to measure Δ</span>
+      <span class="status-kbd">1-9 Views • P Privacy • I Sync • Drag to measure Δ</span>
     </div>
   </footer>
   <!-- GUIDED MULTI-INSTITUTION SYNC & IMPORT MODAL -->
@@ -4406,7 +5120,7 @@
   </div>
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 </div>
-<script type="application/json" id="nw-schema">{"version":1,"taxBuckets":["taxable","tax_deferred","tax_free","hsa","cash","real_estate","liability","other"],"moneyMarketSymbols":["CASH","CORE","FCASH","FDLXX","FDRXX","FMPXX","FRGXX","FSIXX","FTEXX","FZDXX","FZFXX","SPAXX","SPRXX","USD"],"bondSymbols":["AGG","BIL","BND","BNDX","FTBFX","FXNAX","HYG","IEF","LQD","MUB","SCHP","SGOV","SHY","TFLO","TIP","TLT","USFR","VBTLX","VCIT","VCSH","VTEB"],"intlSymbols":["EEM","EFA","EWJ","FSPSX","FTIHX","FXI","FZILX","IEFA","IEMG","INDA","IXUS","KWEB","SCHF","VEA","VWO","VXUS"],"cryptoSymbols":["ARKB","BITB","BITI","BITU","BITX","BTC","COIN","ETH","ETHA","ETHD","ETHE","ETHT","ETHU","FBTC","FETH","GBTC","IBIT","MSTR","SBIT","SOL"],"broadEtfSymbols":["DIA","FNILX","FSKAX","FTEC","FXAIX","FZROX","ITOT","IVV","IWM","ONEQ","QLD","QQQ","QQQM","RSP","SCHB","SCHD","SMH","SOXL","SOXS","SOXX","SPXL","SPY","SQQQ","TQQQ","UPRO","VB","VIG","VO","VOO","VTI","VTV","VUG","XLE","XLF","XLK","XLV"],"commodityReitSymbols":["AMT","DBC","GLD","GLDM","IAU","O","PDBC","PLD","SCHH","SLV","UNG","USO","VNQ"],"fidelityUrls":{"positions":"https://digital.fidelity.com/ftgw/digital/portfolio/positions","activity":"https://digital.fidelity.com/ftgw/digital/portfolio/activity","statements":"https://digital.fidelity.com/ftgw/digital/portfolio/documents","summary":"https://digital.fidelity.com/ftgw/digital/portfolio/summary"},"fedBenchmarks":{"version":1,"source":"bundled","scfYear":2025,"dfaQuarter":"2026:Q3","dfaBaseQuarter":"2025:Q2","lastCheckedAt":null,"lastUpdatedAt":"2026-12-22T00:00:00Z","lastError":null,"scfCohorts":{"all":{"key":"all","label":"All US Households","shortLabel":"All US","households":134950000,"householdsLabel":"135.0M","mean":1231997,"median":216100,"points":[[1,-71250],[5,-8700],[10,210],[20,13100],[25,27900],[30,55200],[50,216100],[75,813000],[80,1084300],[90,2538520],[95,4937390],[98,10064700],[99,16269700],[99.5,22878100],[99.9,63983000]]},"u35":{"key":"u35","label":"Age Under 35","shortLabel":"Age <35","households":26450000,"householdsLabel":"26.5M","mean":135718,"median":32820,"points":[[1,-112480],[10,-11700],[25,3100],[50,32820],[75,145090],[90,351200],[95,476501],[98,910200],[99,1591230],[99.9,5350490]]},"35_44":{"key":"35_44","label":"Age 35–44","shortLabel":"Age 35–44","households":23400000,"householdsLabel":"23.4M","mean":669312,"median":156000,"points":[[1,-85810],[10,-840],[25,18000],[50,156000],[75,467520],[90,1233620],[95,2382520],[98,5516800],[99,8346100],[99.9,39544000]]},"45_54":{"key":"45_54","label":"Age 45–54","shortLabel":"Age 45–54","households":21800000,"householdsLabel":"21.8M","mean":1243609,"median":254670,"points":[[1,-52300],[10,2081],[25,54730],[50,254670],[75,941970],[90,2557390],[95,5219000],[98,9931600],[99,14050600],[99.9,63013700]]},"55_64":{"key":"55_64","label":"Age 55–64","shortLabel":"Age 55–64","households":23200000,"householdsLabel":"23.2M","mean":1871019,"median":411340,"points":[[1,-93320],[10,1700],[25,71790],[50,411340],[75,1416200],[90,3457640],[95,7545000],[98,14818320],[99,20072200],[99.9,102852000]]},"65_74":{"key":"65_74","label":"Age 65–74","shortLabel":"Age 65–74","households":22000000,"householdsLabel":"22.0M","mean":1870917,"median":431900,"points":[[1,-32530],[10,6530],[25,118105],[50,431900],[75,1312100],[90,3656000],[95,7301050],[98,13992600],[99,20499000],[99.9,100807260]]},"75p":{"key":"75p","label":"Age 75+","shortLabel":"Age 75+","households":18100000,"householdsLabel":"18.1M","mean":1949715,"median":504600,"points":[[1,-13480],[10,9380],[25,144060],[50,504600],[75,1417000],[90,4188260],[95,6849500],[98,15828000],[99,20337060],[99.9,77882100]]}},"dfaCohorts":{"all":{"key":"all","label":"All US Households","shortLabel":"All US","households":134486431,"householdsLabel":"134.5M","mean":1382975,"median":236230,"points":[[1,-71250],[5,-8700],[10,235],[20,14676],[25,31256],[30,61541],[50,236230],[75,866663],[80,1169506],[90,2801847],[95,5635828],[98,11526144],[99,18652455],[99.5,26342942],[99.9,74532197]]},"u35":{"key":"u35","label":"Age Under 35","shortLabel":"Age <35","households":26428628,"householdsLabel":"26.4M","mean":146776,"median":34579,"points":[[1,-112480],[10,-11700],[25,3347],[50,34579],[75,149069],[90,373602],[95,524221],[98,1004640],[99,1758247],[99.9,6007078]]},"35_44":{"key":"35_44","label":"Age 35–44","shortLabel":"Age 35–44","households":23381093,"householdsLabel":"23.4M","mean":736600,"median":167256,"points":[[1,-85810],[10,-840],[25,19778],[50,167256],[75,488805],[90,1335430],[95,2667306],[98,6196499],[99,9384605],[99.9,45178924]]},"45_54":{"key":"45_54","label":"Age 45–54","shortLabel":"Age 45–54","households":21782386,"householdsLabel":"21.8M","mean":1392331,"median":277773,"points":[[1,-52300],[10,2326],[25,61177],[50,277773],[75,1001908],[90,2816386],[95,5944002],[98,11348376],[99,16072470],[99.9,73239543]]},"55_64":{"key":"55_64","label":"Age 55–64","shortLabel":"Age 55–64","households":23181254,"householdsLabel":"23.2M","mean":2083911,"median":446329,"points":[[1,-93320],[10,1890],[25,79831],[50,446329],[75,1498504],[90,3788064],[95,8548565],[98,16844411],[99,22841525],[99.9,118922967]]},"65_74":{"key":"65_74","label":"Age 65–74","shortLabel":"Age 65–74","households":21982224,"householdsLabel":"22.0M","mean":2081245,"median":468064,"points":[[1,-32530],[10,7252],[25,131172],[50,468064],[75,1386654],[90,4000474],[95,8262037],[98,15886312],[99,23298642],[99.9,116415985]]},"75p":{"key":"75p","label":"Age 75+","shortLabel":"Age 75+","households":18085375,"householdsLabel":"18.1M","mean":2166243,"median":546180,"points":[[1,-13480],[10,10405],[25,159803],[50,546180],[75,1495678],[90,4577266],[95,7741548],[98,17948075],[99,23086243],[99.9,89830873]]}}}}</script>
+<script type="application/json" id="nw-schema">{"version":1,"taxBuckets":["taxable","tax_deferred","tax_free","hsa","cash","real_estate","fixed_asset","liability","other"],"moneyMarketSymbols":["CASH","CORE","FCASH","FDLXX","FDRXX","FMPXX","FRGXX","FSIXX","FTEXX","FZDXX","FZFXX","SPAXX","SPRXX","USD"],"bondSymbols":["AGG","BIL","BND","BNDX","FTBFX","FXNAX","HYG","IEF","LQD","MUB","SCHP","SGOV","SHY","TFLO","TIP","TLT","USFR","VBTLX","VCIT","VCSH","VTEB"],"intlSymbols":["EEM","EFA","EWJ","FSPSX","FTIHX","FXI","FZILX","IEFA","IEMG","INDA","IXUS","KWEB","SCHF","VEA","VWO","VXUS"],"cryptoSymbols":["ARKB","BITB","BITI","BITU","BITX","BTC","COIN","ETH","ETHA","ETHD","ETHE","ETHT","ETHU","FBTC","FETH","GBTC","IBIT","MSTR","SBIT","SOL"],"broadEtfSymbols":["DIA","FNILX","FSKAX","FTEC","FXAIX","FZROX","ITOT","IVV","IWM","ONEQ","QLD","QQQ","QQQM","RSP","SCHB","SCHD","SMH","SOXL","SOXS","SOXX","SPXL","SPY","SQQQ","TQQQ","UPRO","VB","VIG","VO","VOO","VTI","VTV","VUG","XLE","XLF","XLK","XLV"],"commodityReitSymbols":["AMT","DBC","GLD","GLDM","IAU","O","PDBC","PLD","SCHH","SLV","UNG","USO","VNQ"],"fidelityUrls":{"positions":"https://digital.fidelity.com/ftgw/digital/portfolio/positions","activity":"https://digital.fidelity.com/ftgw/digital/portfolio/activity","statements":"https://digital.fidelity.com/ftgw/digital/portfolio/documents","summary":"https://digital.fidelity.com/ftgw/digital/portfolio/summary"},"fedBenchmarks":{"version":1,"source":"bundled","scfYear":2025,"dfaQuarter":"2026:Q3","dfaBaseQuarter":"2025:Q2","lastCheckedAt":null,"lastUpdatedAt":"2026-12-22T00:00:00Z","lastError":null,"scfCohorts":{"all":{"key":"all","label":"All US Households","shortLabel":"All US","households":134950000,"householdsLabel":"135.0M","mean":1231997,"median":216100,"points":[[1,-71250],[5,-8700],[10,210],[20,13100],[25,27900],[30,55200],[50,216100],[75,813000],[80,1084300],[90,2538520],[95,4937390],[98,10064700],[99,16269700],[99.5,22878100],[99.9,63983000]]},"u35":{"key":"u35","label":"Age Under 35","shortLabel":"Age <35","households":26450000,"householdsLabel":"26.5M","mean":135718,"median":32820,"points":[[1,-112480],[10,-11700],[25,3100],[50,32820],[75,145090],[90,351200],[95,476501],[98,910200],[99,1591230],[99.9,5350490]]},"35_44":{"key":"35_44","label":"Age 35–44","shortLabel":"Age 35–44","households":23400000,"householdsLabel":"23.4M","mean":669312,"median":156000,"points":[[1,-85810],[10,-840],[25,18000],[50,156000],[75,467520],[90,1233620],[95,2382520],[98,5516800],[99,8346100],[99.9,39544000]]},"45_54":{"key":"45_54","label":"Age 45–54","shortLabel":"Age 45–54","households":21800000,"householdsLabel":"21.8M","mean":1243609,"median":254670,"points":[[1,-52300],[10,2081],[25,54730],[50,254670],[75,941970],[90,2557390],[95,5219000],[98,9931600],[99,14050600],[99.9,63013700]]},"55_64":{"key":"55_64","label":"Age 55–64","shortLabel":"Age 55–64","households":23200000,"householdsLabel":"23.2M","mean":1871019,"median":411340,"points":[[1,-93320],[10,1700],[25,71790],[50,411340],[75,1416200],[90,3457640],[95,7545000],[98,14818320],[99,20072200],[99.9,102852000]]},"65_74":{"key":"65_74","label":"Age 65–74","shortLabel":"Age 65–74","households":22000000,"householdsLabel":"22.0M","mean":1870917,"median":431900,"points":[[1,-32530],[10,6530],[25,118105],[50,431900],[75,1312100],[90,3656000],[95,7301050],[98,13992600],[99,20499000],[99.9,100807260]]},"75p":{"key":"75p","label":"Age 75+","shortLabel":"Age 75+","households":18100000,"householdsLabel":"18.1M","mean":1949715,"median":504600,"points":[[1,-13480],[10,9380],[25,144060],[50,504600],[75,1417000],[90,4188260],[95,6849500],[98,15828000],[99,20337060],[99.9,77882100]]}},"dfaCohorts":{"all":{"key":"all","label":"All US Households","shortLabel":"All US","households":134486431,"householdsLabel":"134.5M","mean":1382975,"median":236230,"points":[[1,-71250],[5,-8700],[10,235],[20,14676],[25,31256],[30,61541],[50,236230],[75,866663],[80,1169506],[90,2801847],[95,5635828],[98,11526144],[99,18652455],[99.5,26342942],[99.9,74532197]]},"u35":{"key":"u35","label":"Age Under 35","shortLabel":"Age <35","households":26428628,"householdsLabel":"26.4M","mean":146776,"median":34579,"points":[[1,-112480],[10,-11700],[25,3347],[50,34579],[75,149069],[90,373602],[95,524221],[98,1004640],[99,1758247],[99.9,6007078]]},"35_44":{"key":"35_44","label":"Age 35–44","shortLabel":"Age 35–44","households":23381093,"householdsLabel":"23.4M","mean":736600,"median":167256,"points":[[1,-85810],[10,-840],[25,19778],[50,167256],[75,488805],[90,1335430],[95,2667306],[98,6196499],[99,9384605],[99.9,45178924]]},"45_54":{"key":"45_54","label":"Age 45–54","shortLabel":"Age 45–54","households":21782386,"householdsLabel":"21.8M","mean":1392331,"median":277773,"points":[[1,-52300],[10,2326],[25,61177],[50,277773],[75,1001908],[90,2816386],[95,5944002],[98,11348376],[99,16072470],[99.9,73239543]]},"55_64":{"key":"55_64","label":"Age 55–64","shortLabel":"Age 55–64","households":23181254,"householdsLabel":"23.2M","mean":2083911,"median":446329,"points":[[1,-93320],[10,1890],[25,79831],[50,446329],[75,1498504],[90,3788064],[95,8548565],[98,16844411],[99,22841525],[99.9,118922967]]},"65_74":{"key":"65_74","label":"Age 65–74","shortLabel":"Age 65–74","households":21982224,"householdsLabel":"22.0M","mean":2081245,"median":468064,"points":[[1,-32530],[10,7252],[25,131172],[50,468064],[75,1386654],[90,4000474],[95,8262037],[98,15886312],[99,23298642],[99.9,116415985]]},"75p":{"key":"75p","label":"Age 75+","shortLabel":"Age 75+","households":18085375,"householdsLabel":"18.1M","mean":2166243,"median":546180,"points":[[1,-13480],[10,10405],[25,159803],[50,546180],[75,1495678],[90,4577266],[95,7741548],[98,17948075],[99,23086243],[99.9,89830873]]}}}}</script>
 <!--__SERVER_STATE__-->
 <script>
 "use strict";
@@ -4451,7 +5165,8 @@
     tax_free:     { label: "Tax-Free (Roth/529)", short: "Tax-Free",   color: "#089981" },
     hsa:          { label: "HSA",               short: "HSA",          color: "#d97706" },
     cash:         { label: "Cash & Banking",    short: "Cash",         color: "#475569" },
-    real_estate:  { label: "Real Estate & Property", short: "Property", color: "#ea580c" },
+    real_estate:  { label: "Real Estate & Property", short: "Real Estate", color: "#ea580c" },
+    fixed_asset:  { label: "Vehicles & Fixed Assets", short: "Fixed Assets", color: "#ca8a04" },
     liability:    { label: "Credit & Loans",    short: "Liabilities",  color: "#d92d20" },
     other:        { label: "Other Accounts",    short: "Other",        color: "#64748b" },
   };
@@ -4469,6 +5184,9 @@
     "Capital One":         { short: "CapOne",   color: "#0284c7" },
     "Interactive Brokers": { short: "IBKR",     color: "#475569" },
     "Empower":             { short: "Empower",  color: "#64748b" },
+    "Real Estate":         { short: "Real Estate", color: "#ea580c" },
+    "Vehicles":            { short: "Vehicles", color: "#ca8a04" },
+    "Fixed Assets":        { short: "Assets",   color: "#0f766e" },
   };
 
   function normalizeInstitutionName(rawName, fallback = "Other") {
@@ -4530,6 +5248,8 @@
     "Cash & Core":          "#64748b",
     "Crypto & Digital":     "#d97706",
     "Real Assets":          "#ea580c",
+    "Real Estate":          "#ea580c",
+    "Vehicles & Property":  "#ca8a04",
     "Options":              "#dc2626",
   };
 
@@ -4986,6 +5706,7 @@
       orders: [],
       balanceHistory: [],
       statements: [],
+      fixedAssets: [],
       imports: [],
       settings: {
         privacyMode: false,
@@ -4998,6 +5719,7 @@
         rankAgeGroup: "all",
         rankBasis: "dfa",
         retirementPlan: null,
+        includeFixedAssetsInNetWorth: true,
         watchDownloads: false,
         watchDirs: [],
       },
@@ -5061,6 +5783,8 @@
     retirementPlan: null,
     retProjection: null,
     retProjVersion: 0,
+    fixedAssetsChartMode: "total",
+    includeFixedAssets: true,
     hideActivityOnlyRail: false,
     hoveredAllocKey: null,
   };
@@ -5103,6 +5827,7 @@
     "import",
     "server-sync",
     "quotes-refresh",
+    "fixed-assets",
     "manual-snapshot",
     "reset",
     "watcher-scan",
@@ -5189,7 +5914,7 @@
   }
 
   function setView(viewName) {
-    const valid = ["overview", "flow", "holdings", "trading", "cashflow", "spending", "retirement", "statements"];
+    const valid = ["overview", "flow", "holdings", "trading", "cashflow", "spending", "assets", "retirement", "statements"];
     if (!valid.includes(viewName)) return;
     if (APP.activeView === viewName && APP.viewRenderKeys[viewName]) return;
     APP.activeView = viewName;
@@ -5258,6 +5983,7 @@
       rankAgeGroup: APP.rankAgeGroup,
       rankBasis: APP.rankBasis,
       retirementPlan: APP.retirementPlan,
+      includeFixedAssetsInNetWorth: APP.includeFixedAssets,
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);
@@ -5573,6 +6299,145 @@
     return data.fedBenchmarks;
   }
 
+  async function estimateFixedAssetApi(payload) {
+    const resp = await fetch("/api/fixed-assets/estimate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    return data.estimate;
+  }
+
+  async function decodeVinApi(vin) {
+    const resp = await fetch("/api/fixed-assets/decode-vin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ vin }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    return data.vehicle;
+  }
+
+  async function fetchVehicleModelsApi(make, year) {
+    try {
+      const resp = await fetch(`/api/fixed-assets/models?make=${encodeURIComponent(make)}&year=${encodeURIComponent(year)}`);
+      if (!resp.ok) return [];
+      const data = await resp.json();
+      return (data && data.ok && Array.isArray(data.models)) ? data.models : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function saveFixedAssetUniversal(rawAsset) {
+    if (APP.serverMode) {
+      const resp = await fetch("/api/fixed-assets/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ asset: rawAsset }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      if (data.vault) {
+        APP.vault = data.vault;
+        APP.serverRev = data.rev || APP.serverRev;
+      }
+      notify("fixed-assets");
+      return data.asset;
+    }
+    const asset = normalizeFixedAssetClient(rawAsset);
+    if (!Array.isArray(APP.vault.fixedAssets)) APP.vault.fixedAssets = [];
+    const idx = APP.vault.fixedAssets.findIndex((a) => a && a.id === asset.id);
+    if (idx >= 0) APP.vault.fixedAssets[idx] = asset;
+    else APP.vault.fixedAssets.push(asset);
+    syncFixedAssetsIntoVaultClient(APP.vault);
+    saveLocalStorageVault(APP.vault);
+    notify("fixed-assets");
+    return asset;
+  }
+
+  async function deleteFixedAssetUniversal(assetId) {
+    if (APP.serverMode) {
+      const resp = await fetch("/api/fixed-assets/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: assetId }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      if (data.vault) {
+        APP.vault = data.vault;
+        APP.serverRev = data.rev || APP.serverRev;
+      }
+      notify("fixed-assets");
+      return true;
+    }
+    APP.vault.fixedAssets = (APP.vault.fixedAssets || []).filter((a) => a && a.id !== assetId);
+    syncFixedAssetsIntoVaultClient(APP.vault);
+    saveLocalStorageVault(APP.vault);
+    notify("fixed-assets");
+    return true;
+  }
+
+  async function refreshFixedAssetsUniversal(assetId = null) {
+    if (APP.serverMode) {
+      const resp = await fetch("/api/fixed-assets/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(assetId ? { id: assetId } : {}),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      if (data.vault) {
+        APP.vault = data.vault;
+        APP.serverRev = data.rev || APP.serverRev;
+      }
+      notify("fixed-assets");
+      return data;
+    }
+    let updated = 0;
+    const list = APP.vault.fixedAssets || [];
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (!a || (assetId && a.id !== assetId)) continue;
+      if (a.kind === "car") {
+        const est = estimateCarClient(Object.assign({}, a.valuationMeta || {}, { purchasePrice: a.purchasePrice, purchaseDate: a.purchaseDate }));
+        list[i] = normalizeFixedAssetClient(Object.assign({}, a, { estimatedValue: est.estimatedValue, asOf: est.asOf, valuationSource: est.valuationSource, valuationMeta: est.valuationMeta, history: est.history, valuationMode: "auto" }));
+        updated++;
+      } else if (a.kind === "house") {
+        const est = estimateHouseClientFallback(Object.assign({}, a.valuationMeta || {}, { purchasePrice: a.purchasePrice, purchaseDate: a.purchaseDate }));
+        list[i] = normalizeFixedAssetClient(Object.assign({}, a, { estimatedValue: est.estimatedValue, asOf: est.asOf, valuationSource: est.valuationSource, valuationMeta: est.valuationMeta, history: est.history, valuationMode: "auto" }));
+        updated++;
+      }
+    }
+    syncFixedAssetsIntoVaultClient(APP.vault);
+    saveLocalStorageVault(APP.vault);
+    notify("fixed-assets");
+    return { ok: true, updated };
+  }
+
+  async function setGlobalIncludeFixedAssets(includeOn) {
+    const on = Boolean(includeOn);
+    APP.includeFixedAssets = on;
+    APP.vault.settings = Object.assign({}, APP.vault.settings, { includeFixedAssetsInNetWorth: on });
+    // Optimistically sync client vault immediately so KPIs, charts & rail update in <15ms
+    syncFixedAssetsIntoVaultClient(APP.vault);
+    // If the currently isolated account was a fixed asset that just got hidden, return scope to All Accounts
+    if (!on && APP.scope && APP.scope.kind === "account" && String(APP.scope.value || "").startsWith("FA_")) {
+      APP.scope = { kind: "all", value: "all", label: "All Accounts" };
+    }
+    notify("fixed-assets");
+    if (APP.serverMode) {
+      await persistVault({ replaceFull: false, settingsOnly: true });
+    } else {
+      saveLocalStorageVault(APP.vault);
+    }
+    return on;
+  }
+
   let fastPollTimer = null;
   let wasSnapSyncing = false;
   let wasImporting = false;
@@ -5601,6 +6466,9 @@
       if (!data.unchanged && data.vault) {
         APP.vault = data.vault;
         APP.serverRev = data.rev;
+        if (APP.vault.settings && typeof APP.vault.settings.includeFixedAssetsInNetWorth === "boolean") {
+          APP.includeFixedAssets = APP.vault.settings.includeFixedAssetsInNetWorth;
+        }
         notify("server-sync");
         if (typeof renderSyncModalState === "function") renderSyncModalState();
         if (prevImporting && !nowImporting) {
@@ -8695,8 +9563,18 @@
       };
 
       const byClassMap = new Map();
+      const posAcctIds = new Set();
       for (const p of positions) {
+        posAcctIds.add(p.accountId);
         byClassMap.set(p.assetClass, (byClassMap.get(p.assetClass) || 0) + Math.max(0, p.currentValue));
+      }
+      for (const a of scopedAccounts) {
+        if (posAcctIds.has(a.id) || !(a.currentValue > 0)) continue;
+        if (a.taxBucket === "real_estate") {
+          byClassMap.set("Real Estate", (byClassMap.get("Real Estate") || 0) + a.currentValue);
+        } else if (a.taxBucket === "fixed_asset") {
+          byClassMap.set("Vehicles & Property", (byClassMap.get("Vehicles & Property") || 0) + a.currentValue);
+        }
       }
       const allocByClass = buildAlloc(Array.from(byClassMap.entries()).map(([k, v]) => ({
         key: k, label: k, value: +v.toFixed(2), color: assetClassColor(k),
@@ -10038,6 +10916,279 @@
         retireUsRank,
       },
     };
+  }
+
+  /* === 01-parsers/fixed-assets.js === */
+  // --- Fixed Assets Client Helpers, Offline Estimators & Vault Sync ---
+  const POPULAR_CAR_MAKES = [
+    "Acura", "Audi", "BMW", "Cadillac", "Chevrolet", "Ford", "Genesis", "GMC",
+    "Honda", "Hyundai", "Jeep", "Kia", "Land Rover", "Lexus", "Lucid", "Mazda",
+    "Mercedes-Benz", "Mini", "Nissan", "Polestar", "Porsche", "Ram", "Rivian",
+    "Subaru", "Tesla", "Toyota", "Volkswagen", "Volvo",
+  ];
+
+  // Compact client fallback MSRP/segment map for offline file:// mode (server mode uses py/fixed_assets.py + NHTSA vPIC)
+  const CLIENT_CAR_DEFAULTS = {
+    toyota: [34000, "high"], lexus: [54000, "high"], honda: [32000, "high"],
+    acura: [46000, "lux"], tesla: [48000, "ev"], rivian: [75000, "ev"],
+    lucid: [75000, "ev"], porsche: [88000, "high"], bmw: [58000, "lux"],
+    "mercedes-benz": [64000, "lux"], audi: [54000, "lux"], subaru: [31000, "high"],
+    mazda: [32000, "main"], hyundai: [32000, "main"], kia: [33000, "main"],
+    genesis: [54000, "lux"], ford: [38000, "main"], chevrolet: [38000, "main"],
+    gmc: [48000, "high"], jeep: [40000, "main"], ram: [46000, "high"],
+    volvo: [52000, "lux"], volkswagen: [33000, "main"], nissan: [31000, "main"],
+    "land rover": [78000, "lux"], cadillac: [58000, "lux"], polestar: [58000, "ev"],
+    mini: [34000, "main"],
+  };
+
+  const CLIENT_CAR_MODELS = {
+    "tesla|model 3": [41500, "ev"], "tesla|model y": [46500, "ev"], "tesla|model s": [78000, "ev"], "tesla|model x": [83000, "ev"],
+    "toyota|corolla": [23500, "high"], "toyota|camry": [30000, "high"], "toyota|rav4": [31500, "high"],
+    "toyota|highlander": [41500, "high"], "toyota|sienna": [40500, "high"], "toyota|tacoma": [35000, "high"], "toyota|4runner": [44000, "high"],
+    "honda|civic": [25500, "high"], "honda|accord": [29500, "high"], "honda|cr-v": [31500, "high"], "honda|pilot": [42000, "high"], "honda|odyssey": [42500, "high"],
+    "lexus|rx": [52500, "high"], "lexus|nx": [44000, "high"], "lexus|es": [45000, "high"], "lexus|gx": [67500, "high"],
+    "bmw|x3": [51000, "lux"], "bmw|x5": [68500, "lux"], "bmw|3 series": [47500, "lux"], "bmw|i4": [54000, "ev"],
+    "mercedes-benz|glc": [50500, "lux"], "mercedes-benz|gle": [64500, "lux"], "mercedes-benz|c-class": [49500, "lux"],
+    "porsche|macan": [65000, "high"], "porsche|cayenne": [86000, "high"], "porsche|911": [124000, "high"], "porsche|taycan": [101000, "ev"],
+    "audi|q5": [47500, "lux"], "audi|q7": [62500, "lux"], "subaru|outback": [31000, "high"], "subaru|forester": [31500, "high"],
+    "ford|f-150": [42000, "high"], "ford|mustang mach-e": [42000, "ev"], "rivian|r1s": [78000, "ev"], "rivian|r1t": [72000, "ev"],
+  };
+
+  function _interpClientCurve(knots, x) {
+    if (x <= knots[0][0]) return knots[0][1];
+    if (x >= knots[knots.length - 1][0]) return knots[knots.length - 1][1];
+    for (let i = 0; i < knots.length - 1; i++) {
+      const [x0, y0] = knots[i];
+      const [x1, y1] = knots[i + 1];
+      if (x >= x0 && x <= x1) return y0 + ((x - x0) / Math.max(1e-6, x1 - x0)) * (y1 - y0);
+    }
+    return knots[knots.length - 1][1];
+  }
+
+  function _isoMonthsAgo(monthsAgo) {
+    const d = new Date();
+    d.setDate(Math.min(d.getDate(), 28));
+    d.setMonth(d.getMonth() - monthsAgo);
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+
+  function estimateCarClient(params) {
+    const curYear = new Date().getFullYear();
+    const yr = Math.round(Number(params.year || 0));
+    const mk = String(params.make || "").trim();
+    const md = String(params.model || "").trim();
+    if (yr < 1985 || yr > curYear + 2) throw new Error(`Enter a valid model year (1985–${curYear + 2}).`);
+    if (!mk || !md) throw new Error("Enter both Make and Model.");
+
+    const mkLow = mk.toLowerCase();
+    const mdLow = md.toLowerCase();
+    const spec = CLIENT_CAR_MODELS[`${mkLow}|${mdLow}`]
+      || Object.entries(CLIENT_CAR_MODELS).find(([k]) => k.startsWith(`${mkLow}|`) && mdLow.includes(k.split("|")[1]))?.[1]
+      || CLIENT_CAR_DEFAULTS[mkLow]
+      || [36000, "main"];
+    const [base2026, seg] = spec;
+    const ageYrs = Math.max(0, curYear - yr);
+    const origMsrp = Math.round(base2026 / Math.pow(1.025, Math.max(-1, Math.min(25, 2026 - yr))));
+    const trimMult = { base: 0.94, standard: 1.0, mid: 1.11, performance: 1.28 }[params.trimTier || "standard"] || 1.0;
+    const condMult = { excellent: 1.07, good: 1.0, fair: 0.88, rough: 0.72 }[params.condition || "good"] || 1.0;
+    const effMsrp = origMsrp * trimMult;
+
+    const expMi = ageYrs > 0 ? ageYrs * 11500 : 1000;
+    const actMi = (params.mileage !== "" && params.mileage !== null && Number.isFinite(Number(params.mileage)) && Number(params.mileage) >= 0)
+      ? Number(params.mileage)
+      : expMi;
+    const miMult = Math.max(0.68, Math.min(1.12, Math.exp(-0.0000018 * (actMi - expMi))));
+
+    const curves = {
+      high: [[0, 0.94], [1, 0.85], [2, 0.78], [3, 0.72], [5, 0.60], [7, 0.49], [10, 0.36], [15, 0.22], [20, 0.14]],
+      main: [[0, 0.92], [1, 0.80], [2, 0.72], [3, 0.65], [5, 0.51], [7, 0.40], [10, 0.27], [15, 0.15], [20, 0.09]],
+      lux:  [[0, 0.90], [1, 0.75], [2, 0.65], [3, 0.56], [5, 0.41], [7, 0.30], [10, 0.19], [15, 0.11], [20, 0.07]],
+      ev:   [[0, 0.89], [1, 0.73], [2, 0.63], [3, 0.54], [5, 0.40], [7, 0.29], [10, 0.18], [15, 0.10], [20, 0.06]],
+    };
+    const curve = curves[seg] || curves.main;
+    const retNow = _interpClientCurve(curve, ageYrs);
+    const estVal = Math.round(Math.max(1200, effMsrp * retNow * miMult * condMult) / 50) * 50;
+
+    const todayStr = todayIso();
+    const monthsBack = Math.min(24, Math.max(1, ageYrs * 12 + 6));
+    const history = [];
+    for (let m = monthsBack; m > 0; m--) {
+      const vM = Math.round(Math.max(1200, effMsrp * _interpClientCurve(curve, Math.max(0, ageYrs - m / 12)) * miMult * condMult) / 50) * 50;
+      history.push({ date: _isoMonthsAgo(m), value: vM });
+    }
+    history.push({ date: todayStr, value: estVal });
+
+    const mkSlug = mkLow.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const mdSlug = mdLow.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    return {
+      kind: "car",
+      suggestedName: `${yr} ${mk} ${md}`,
+      estimatedValue: estVal,
+      valueRange: [Math.round(estVal * 0.92 / 50) * 50, Math.round(estVal * 1.08 / 50) * 50],
+      asOf: todayStr,
+      valuationSource: `US Auto Market Curve (${yr} ${mk} ${md} • ${Math.round(actMi).toLocaleString("en-US")} mi • ${String(params.condition || "good")})`,
+      history,
+      valuationMeta: {
+        year: yr, make: mk, model: md, trimTier: params.trimTier || "standard",
+        mileage: Math.round(actMi), condition: params.condition || "good",
+        vin: String(params.vin || "").trim().toUpperCase(),
+        origMsrp: Math.round(effMsrp),
+        retainedPct: +((estVal / Math.max(1, effMsrp)) * 100).toFixed(1),
+        kbbUrl: `https://www.kbb.com/${mkSlug}/${mdSlug}/${yr}/`,
+        edmundsUrl: `https://www.edmunds.com/${mkSlug}/${mdSlug}/${yr}/appraisal-value/`,
+      },
+    };
+  }
+
+  function estimateHouseClientFallback(params) {
+    const addr = String(params.address || "").trim();
+    if (!addr) throw new Error("Enter a US street address or ZIP code.");
+    const zipM = /\b(\d{5})(?:-\d{4})?\b/.exec(addr);
+    const z = zipM ? zipM[1] : "";
+    const pPrice = Number(params.purchasePrice || 0);
+    const pDate = String(params.purchaseDate || "").trim();
+    const todayStr = todayIso();
+    let estVal = 0;
+    const history = [];
+
+    if (pPrice > 0 && pDate.length >= 7) {
+      const yrs = Math.max(0, (isoToMs(todayStr) - isoToMs(pDate.length === 7 ? `${pDate}-01` : pDate)) / (365.25 * 86400000));
+      const rate = 0.042; // US long-run ~4.2%/yr appreciation fallback in offline mode
+      estVal = Math.round(pPrice * Math.pow(1 + rate, yrs));
+      const months = Math.min(60, Math.max(1, Math.round(yrs * 12)));
+      for (let m = months; m > 0; m--) {
+        const yElap = Math.max(0, yrs - m / 12);
+        history.push({ date: _isoMonthsAgo(m), value: Math.round(pPrice * Math.pow(1 + rate, yElap)) });
+      }
+      history.push({ date: todayStr, value: estVal });
+    } else {
+      const beds = Math.max(0, Math.min(5, Number(params.bedrooms || 3)));
+      const sqft = Number(params.sqft || 0);
+      const baseByBeds = { 0: 440000, 1: 270000, 2: 360000, 3: 455000, 4: 590000, 5: 760000 };
+      estVal = sqft >= 300 ? Math.round(sqft * 245) : (baseByBeds[beds] || 455000);
+      for (let m = 24; m > 0; m--) {
+        history.push({ date: _isoMonthsAgo(m), value: Math.round(estVal / Math.pow(1.04, m / 12)) });
+      }
+      history.push({ date: todayStr, value: estVal });
+    }
+
+    const streetPart = addr.split(",")[0].trim() || (z ? `Home (${z})` : "Primary Residence");
+    return {
+      kind: "house",
+      suggestedName: streetPart,
+      estimatedValue: estVal,
+      valueRange: [Math.round(estVal * 0.93), Math.round(estVal * 1.07)],
+      asOf: todayStr,
+      valuationSource: `Offline Estimate (run serve_networth.py for live Census + Zillow ZHVI ZIP ${z || "lookup"})`,
+      history,
+      valuationMeta: {
+        address: addr,
+        standardizedAddress: addr,
+        zip: z,
+        propertyType: params.propertyType || "sfr",
+        bedrooms: Number(params.bedrooms || 0),
+        sqft: Number(params.sqft || 0),
+        redfinUrl: `https://www.google.com/search?q=${encodeURIComponent(addr + " site:redfin.com")}`,
+        zillowUrl: `https://www.zillow.com/homes/${encodeURIComponent(addr.replace(/\s+/g, "-"))}_rb/`,
+      },
+    };
+  }
+
+  function normalizeFixedAssetClient(raw) {
+    const kind = ["house", "car", "other"].includes(raw.kind) ? raw.kind : "other";
+    const name = String(raw.name || "").trim() || (kind === "house" ? "Primary Residence" : (kind === "car" ? "Vehicle" : "Fixed Asset"));
+    let id = String(raw.id || "").trim();
+    if (!id || !id.startsWith("FA_")) {
+      id = `FA_${kind.toUpperCase()}_${hashString(`${kind}|${name}|${Date.now()}|${Math.random()}`).slice(0, 10).toUpperCase()}`;
+    }
+    const estimatedValue = Math.max(0, +Number(raw.estimatedValue || 0).toFixed(2));
+    const loanBalance = Math.max(0, +Number(raw.loanBalance || 0).toFixed(2));
+    const netEquity = +(estimatedValue - loanBalance).toFixed(2);
+    const asOf = String(raw.asOf || todayIso()).slice(0, 10);
+    const history = Array.isArray(raw.history) && raw.history.length
+      ? raw.history.map((pt) => ({ date: String(pt.date).slice(0, 10), value: Math.max(0, +Number(pt.value || 0).toFixed(2)) }))
+      : [{ date: asOf, value: estimatedValue }];
+    if (history[history.length - 1].date === asOf) history[history.length - 1].value = estimatedValue;
+    else if (history[history.length - 1].date < asOf) history.push({ date: asOf, value: estimatedValue });
+
+    return {
+      id,
+      kind,
+      name,
+      valuationMode: raw.valuationMode === "manual" ? "manual" : "auto",
+      estimatedValue,
+      loanBalance,
+      netEquity,
+      purchasePrice: Math.max(0, +Number(raw.purchasePrice || 0).toFixed(2)),
+      purchaseDate: String(raw.purchaseDate || "").slice(0, 10),
+      asOf,
+      valuationSource: String(raw.valuationSource || "Manual valuation"),
+      valuationMeta: (raw.valuationMeta && typeof raw.valuationMeta === "object") ? raw.valuationMeta : {},
+      history,
+      includeInNetWorth: raw.includeInNetWorth !== false,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  function syncFixedAssetsIntoVaultClient(vault) {
+    if (!vault) return;
+    if (!Array.isArray(vault.fixedAssets)) vault.fixedAssets = [];
+    if (!vault.accounts || typeof vault.accounts !== "object") vault.accounts = {};
+    if (!Array.isArray(vault.balanceHistory)) vault.balanceHistory = [];
+
+    const globalInc = !(vault.settings && vault.settings.includeFixedAssetsInNetWorth === false);
+    const activeIds = new Set(
+      globalInc
+        ? vault.fixedAssets.filter((a) => a && a.id && a.includeInNetWorth !== false).map((a) => a.id)
+        : []
+    );
+    for (const [aid, acct] of Object.entries(vault.accounts)) {
+      if ((acct && (acct.fixedAssetId || aid.startsWith("FA_"))) && !activeIds.has(aid)) {
+        delete vault.accounts[aid];
+      }
+    }
+    const kept = vault.balanceHistory.filter((pt) => !(pt && (pt.source === "fixed_asset" || String(pt.accountId || "").startsWith("FA_"))));
+
+    for (const a of vault.fixedAssets) {
+      if (!a || !activeIds.has(a.id)) continue;
+      const est = Number(a.estimatedValue || 0);
+      const loan = Number(a.loanBalance || 0);
+      const netEq = +(est - loan).toFixed(2);
+      const asOf = a.asOf || todayIso();
+      const meta = a.valuationMeta || {};
+      const isHouse = a.kind === "house";
+      const isCar = a.kind === "car";
+      vault.accounts[a.id] = {
+        id: a.id,
+        name: a.name,
+        number: a.id,
+        maskedNumber: isHouse ? `ZIP ${meta.zip || "Home"}` : (isCar ? `${meta.year || ""} Auto`.trim() : "Property"),
+        type: isHouse ? "Real Estate" : (isCar ? "Vehicle" : "Fixed Asset"),
+        taxBucket: isHouse ? "real_estate" : "fixed_asset",
+        institution: isHouse ? "Real Estate" : (isCar ? "Vehicles" : "Fixed Assets"),
+        currentValue: netEq,
+        cashValue: 0,
+        investedValue: netEq,
+        dayGain: 0,
+        asOf,
+        fixedAssetId: a.id,
+        fixedAssetKind: a.kind,
+        source: "fixed_asset",
+      };
+      const hist = Array.isArray(a.history) && a.history.length ? a.history : [{ date: asOf, value: est }];
+      for (const pt of hist) {
+        if (!pt || !pt.date) continue;
+        kept.push({
+          date: String(pt.date).slice(0, 10),
+          accountId: a.id,
+          balance: +(Number(pt.value || 0) - loan).toFixed(2),
+          cash: 0,
+          source: "fixed_asset",
+        });
+      }
+    }
+    kept.sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || String(a.accountId || "").localeCompare(String(b.accountId || "")));
+    vault.balanceHistory = kept;
   }
 
   /* === 02-canvas/canvas-kit.js === */
@@ -14053,6 +15204,293 @@
     },
   };
 
+  /* === 02-canvas/fixed-assets-canvas.js === */
+  // --- 2-Layer HTML5 Canvas Fixed Assets Valuation History Chart ---
+  const fixedAssetsChart = {
+    dc: null,
+    geom: null,
+    hoverIdx: -1,
+    lastDrawKey: "",
+
+    init() {
+      this.dc = new DualCanvas("assets-stage", "assets-canvas-base", "assets-canvas-overlay", () => this.draw(true));
+      const ov = this.dc.overlay;
+      if (!ov) return;
+
+      ov.addEventListener("mousemove", (e) => {
+        if (!this.geom || !this.geom.dates.length) return;
+        const rect = ov.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const g = this.geom;
+        if (mx < g.padL - 8 || mx > g.padL + g.plotW + 8 || my < g.padT - 8 || my > g.padT + g.plotH + 8) {
+          if (this.hoverIdx !== -1) { this.hoverIdx = -1; this.drawOverlay(); }
+          return;
+        }
+        const n = g.dates.length;
+        const frac = Math.max(0, Math.min(1, (mx - g.padL) / Math.max(1, g.plotW)));
+        const idx = Math.min(n - 1, Math.round(frac * (n - 1)));
+        if (idx !== this.hoverIdx) {
+          this.hoverIdx = idx;
+          this.drawOverlay();
+        }
+      });
+
+      ov.addEventListener("mouseleave", () => {
+        if (this.hoverIdx !== -1) {
+          this.hoverIdx = -1;
+          this.drawOverlay();
+        }
+      });
+    },
+
+    draw(force = false) {
+      if (!this.dc || APP.activeView !== "assets") return;
+      this.dc.resize();
+      if (!this.dc.w || !this.dc.h) return;
+      const assets = (APP.vault && Array.isArray(APP.vault.fixedAssets)) ? APP.vault.fixedAssets : [];
+      const mode = APP.fixedAssetsChartMode || "total";
+      const sig = assets.map((a) => `${a.id}:${a.estimatedValue}:${a.loanBalance}:${(a.history || []).length}`).join(";");
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.privacyMode ? 1 : 0}|${mode}|${sig}`;
+      if (!force && drawKey === this.lastDrawKey) return;
+      this.lastDrawKey = drawKey;
+
+      this.dc.clearBase();
+      this.dc.clearOverlay();
+      const ctx = this.dc.bctx;
+      const W = this.dc.w;
+      const H = this.dc.h;
+
+      if (!assets.length) {
+        this.geom = null;
+        ctx.fillStyle = CANVAS_COLORS.muted;
+        ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("Add a House (address) or Car (year/make/model) on the left to estimate & track value over time", W / 2, H / 2);
+        return;
+      }
+
+      // Build aligned sorted monthly date grid across all fixed assets
+      const dateSet = new Set();
+      const assetHistMaps = assets.map((a, idx) => {
+        const m = new Map();
+        const hist = Array.isArray(a.history) && a.history.length ? a.history : [{ date: a.asOf || todayIso(), value: a.estimatedValue || 0 }];
+        for (const pt of hist) {
+          if (!pt || !pt.date) continue;
+          const d = String(pt.date).slice(0, 10);
+          dateSet.add(d);
+          m.set(d, Number(pt.value || 0));
+        }
+        const col = a.kind === "house" ? "#ea580c" : (a.kind === "car" ? "#0284c7" : SERIES_PALETTE[(idx + 2) % SERIES_PALETTE.length]);
+        return { asset: a, map: m, color: col, loan: Number(a.loanBalance || 0) };
+      });
+      const dates = Array.from(dateSet).sort();
+      if (dates.length === 1) {
+        // Add a synthetic 1-month prior point so single-snapshot manual assets draw a crisp horizontal line
+        const d0 = _isoMonthsAgo(1);
+        if (d0 < dates[0]) dates.unshift(d0);
+      }
+
+      // Forward-fill each asset's valuation across unified date axis
+      const seriesList = assetHistMaps.map((entry) => {
+        let lastGross = null;
+        let firstVal = Number(entry.asset.estimatedValue || 0);
+        for (const d of dates) {
+          if (entry.map.has(d)) { firstVal = entry.map.get(d); break; }
+        }
+        const grossPts = [];
+        const eqPts = [];
+        for (const d of dates) {
+          if (entry.map.has(d)) lastGross = entry.map.get(d);
+          const g = lastGross !== null ? lastGross : firstVal;
+          grossPts.push(g);
+          eqPts.push(Math.max(0, g - entry.loan));
+        }
+        return { asset: entry.asset, color: entry.color, grossPts, eqPts };
+      });
+
+      const totalGross = dates.map((_, i) => seriesList.reduce((s, sr) => s + sr.grossPts[i], 0));
+      const totalEquity = dates.map((_, i) => seriesList.reduce((s, sr) => s + sr.eqPts[i], 0));
+
+      const padL = 16, axisR = 82, padT = 18, padB = 26;
+      const plotW = Math.max(50, W - padL - axisR);
+      const plotH = Math.max(50, H - padT - padB);
+
+      let yMin = Infinity, yMax = -Infinity;
+      if (mode === "by_asset") {
+        yMin = 0;
+        for (const sr of seriesList) {
+          for (const v of sr.grossPts) if (v > yMax) yMax = v;
+        }
+      } else {
+        for (let i = 0; i < dates.length; i++) {
+          yMin = Math.min(yMin, totalEquity[i], totalGross[i]);
+          yMax = Math.max(yMax, totalEquity[i], totalGross[i]);
+        }
+      }
+      if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) { yMin = 0; yMax = 100000; }
+      const span = Math.max(1000, yMax - yMin);
+      yMin = Math.max(0, yMin - span * 0.14);
+      yMax = yMax + span * 0.14;
+
+      const idxToX = (i) => padL + (i / Math.max(1, dates.length - 1)) * plotW;
+      const valToY = (v) => padT + plotH - ((v - yMin) / Math.max(1e-6, yMax - yMin)) * plotH;
+
+      const ticks = niceTicks(yMin, yMax, 5);
+      ctx.save();
+      ctx.strokeStyle = CANVAS_COLORS.grid;
+      ctx.beginPath();
+      for (const tv of ticks) {
+        const y = Math.round(valToY(tv)) + 0.5;
+        ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y);
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = CANVAS_COLORS.muted;
+      ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      for (const tv of ticks) ctx.fillText(fmtMoney(tv, { compact: true }), padL + plotW + 8, valToY(tv));
+      ctx.restore();
+
+      if (mode === "by_asset") {
+        for (const sr of seriesList) {
+          ctx.save();
+          ctx.beginPath();
+          for (let i = 0; i < dates.length; i++) {
+            const x = idxToX(i), y = valToY(sr.grossPts[i]);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = sr.color;
+          ctx.lineWidth = 2.2;
+          ctx.lineJoin = "round";
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else {
+        // Total Gross Value (dashed orange if loans exist) + Total Net Equity filled area
+        const hasLoans = totalGross[totalGross.length - 1] > totalEquity[totalEquity.length - 1] + 1;
+        if (hasLoans) {
+          ctx.save();
+          ctx.beginPath();
+          for (let i = 0; i < dates.length; i++) {
+            const x = idxToX(i), y = valToY(totalGross[i]);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = "#94a3b8";
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(idxToX(0), padT + plotH);
+        for (let i = 0; i < dates.length; i++) ctx.lineTo(idxToX(i), valToY(totalEquity[i]));
+        ctx.lineTo(idxToX(dates.length - 1), padT + plotH);
+        ctx.closePath();
+        const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+        grad.addColorStop(0, "rgba(234, 88, 12, 0.22)");
+        grad.addColorStop(1, "rgba(234, 88, 12, 0.02)");
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        ctx.beginPath();
+        for (let i = 0; i < dates.length; i++) {
+          const x = idxToX(i), y = valToY(totalEquity[i]);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = "#ea580c";
+        ctx.lineWidth = 2.4;
+        ctx.lineJoin = "round";
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Axis frame & date ticks
+      ctx.save();
+      ctx.strokeStyle = CANVAS_COLORS.axis;
+      ctx.beginPath();
+      ctx.moveTo(padL, padT + plotH); ctx.lineTo(padL + plotW, padT + plotH);
+      ctx.moveTo(padL + plotW, padT); ctx.lineTo(padL + plotW, padT + plotH);
+      ctx.stroke();
+
+      const maxLbl = Math.max(3, Math.floor(plotW / 80));
+      const step = Math.max(1, Math.ceil((dates.length - 1) / maxLbl));
+      ctx.fillStyle = CANVAS_COLORS.muted;
+      ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textBaseline = "top";
+      let lastX = -999;
+      const lastPos = idxToX(dates.length - 1);
+      for (let i = 0; i < dates.length; i += step) {
+        const x = idxToX(i);
+        if (x - lastX < 62) continue;
+        if (i < dates.length - 1 && lastPos - x < 68) continue;
+        ctx.textAlign = x < padL + 26 ? "left" : (x > padL + plotW - 26 ? "right" : "center");
+        ctx.fillText(fmtMonthLabel(dates[i].slice(0, 7)), x, padT + plotH + 6);
+        lastX = x;
+      }
+      if (dates.length > 1 && lastPos - lastX >= 62) {
+        ctx.textAlign = "right";
+        ctx.fillText(fmtMonthLabel(dates[dates.length - 1].slice(0, 7)), lastPos, padT + plotH + 6);
+      }
+      ctx.restore();
+
+      this.geom = { mode, padL, axisR, padT, plotW, plotH, dates, seriesList, totalGross, totalEquity, idxToX, valToY };
+      this.drawOverlay();
+    },
+
+    drawOverlay() {
+      if (!this.dc || !this.geom) return;
+      this.dc.clearOverlay();
+      if (this.hoverIdx < 0 || this.hoverIdx >= this.geom.dates.length) return;
+
+      const g = this.geom;
+      const ctx = this.dc.octx;
+      const i = this.hoverIdx;
+      const dStr = g.dates[i];
+      const x = g.idxToX(i);
+      const focusVal = g.mode === "by_asset" ? g.seriesList[0].grossPts[i] : g.totalEquity[i];
+      const y = g.valToY(focusVal);
+
+      ctx.save();
+      ctx.strokeStyle = CANVAS_COLORS.crosshair;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(x, g.padT); ctx.lineTo(x, g.padT + g.plotH);
+      ctx.moveTo(g.padL, y); ctx.lineTo(g.padL + g.plotW, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#ea580c";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+      ctx.restore();
+
+      drawRightAxisPill(ctx, g.padL + g.plotW, y, g.axisR, fmtMoney(focusVal, { compact: true }), "#0f172a");
+      drawBottomAxisPill(ctx, x, g.padT + g.plotH, this.dc.w, fmtShortDate(dStr));
+
+      const rows = g.mode === "by_asset"
+        ? g.seriesList.slice(0, 6).map((sr) => ({
+            k: sr.asset.name.length > 22 ? sr.asset.name.slice(0, 21) + "…" : sr.asset.name,
+            v: fmtMoney(sr.grossPts[i], { compact: true }),
+            color: sr.color,
+          }))
+        : [
+            { k: "Net Fixed Equity", v: fmtMoney(g.totalEquity[i], { compact: true }), color: "#ea580c" },
+            { k: "Gross Market Value", v: fmtMoney(g.totalGross[i], { compact: true }) },
+          ];
+      drawCanvasTooltip(ctx, x, y, this.dc.w, this.dc.h, fmtShortDate(dStr), rows);
+    },
+  };
+
   /* === 03-ui/header-nav.js === */
   // --- Header Navigation, Account Scope Picker, Chart Controls & Statusbar ---
   function initHeaderNav() {
@@ -14458,6 +15896,20 @@
       : `${k.accountCount} acct${k.accountCount === 1 ? "" : "s"} • ${d.positions.length} holdings`;
     setTxt("kpi-nw-sub", acctSub);
 
+    const faToggleBtn = document.getElementById("kpi-fa-toggle-btn");
+    const faToggleLbl = document.getElementById("kpi-fa-toggle-lbl");
+    const faCount = (APP.vault && Array.isArray(APP.vault.fixedAssets)) ? APP.vault.fixedAssets.length : 0;
+    if (faToggleBtn) {
+      faToggleBtn.hidden = faCount === 0;
+      const isOn = APP.includeFixedAssets !== false;
+      faToggleBtn.classList.toggle("on", isOn);
+      faToggleBtn.setAttribute("aria-pressed", String(isOn));
+      if (faToggleLbl) faToggleLbl.textContent = isOn ? "Fixed ON" : "Fixed OFF";
+      faToggleBtn.title = isOn
+        ? "Fixed Assets are included in Total Net Worth — click to exclude (liquid net worth only)"
+        : "Fixed Assets are excluded from Total Net Worth — click to include";
+    }
+
     const dayCls = k.dayGain > 0 ? "pos" : (k.dayGain < 0 ? "neg" : "");
     setTxt("kpi-day", fmtMoney(k.dayGain, { signed: true }), dayCls);
     setTxt("kpi-day-ref", k.dayPrevDate ? `vs ${fmtMonthDay(k.dayPrevDate)}` : "", null, k.dayPrevDate ? `Change vs ${fmtShortDate(k.dayPrevDate)}` : "");
@@ -14803,7 +16255,7 @@
             if (!groups.has(bk)) groups.set(bk, []);
             groups.get(bk).push(a);
           }
-          const order = ["taxable", "tax_deferred", "tax_free", "hsa", "cash", "real_estate", "liability", "other"];
+          const order = ["taxable", "tax_deferred", "tax_free", "hsa", "cash", "real_estate", "fixed_asset", "liability", "other"];
           for (const bk of order) {
             const items = groups.get(bk);
             if (!items || !items.length) continue;
@@ -16027,6 +17479,647 @@
       ]));
     }
     tbody.appendChild(frag);
+  }
+
+  /* === 03-ui/fixed-assets-view.js === */
+  // --- Fixed Assets (Houses, Cars & Property) View Controller ---
+  let faBound = false;
+  let faActiveKind = "house"; // house | car | other
+  let faEditingId = null;
+  let faLastEstimate = null;
+  let faModelTimer = null;
+
+  function _setFaFeedback(msg, kind = "info") {
+    const box = document.getElementById("fa-est-preview");
+    if (!box) return;
+    if (!msg) {
+      box.hidden = true;
+      clearEl(box);
+      return;
+    }
+    box.hidden = false;
+    box.className = `fa-est-preview ${kind}`;
+    clearEl(box);
+    box.appendChild(el("div", { class: "fa-est-msg", text: msg }));
+  }
+
+  function _renderEstimatePreview(est) {
+    const box = document.getElementById("fa-est-preview");
+    if (!box || !est) return;
+    box.hidden = false;
+    box.className = "fa-est-preview ok";
+    clearEl(box);
+    const meta = est.valuationMeta || {};
+    const rng = Array.isArray(est.valueRange) && est.valueRange.length === 2
+      ? `Range ${fmtMoney(est.valueRange[0], { compact: true })} – ${fmtMoney(est.valueRange[1], { compact: true })}`
+      : "";
+    const extra = est.kind === "house"
+      ? (meta.zhviYoYPct !== null && meta.zhviYoYPct !== undefined ? ` • 1Y ZIP ${meta.zhviYoYPct >= 0 ? "+" : ""}${meta.zhviYoYPct}%` : "")
+      : (meta.retainedPct ? ` • ${meta.retainedPct}% of ${fmtMoney(meta.origMsrp, { compact: true })} MSRP` : "");
+
+    box.appendChild(el("div", { class: "fa-est-top" }, [
+      el("span", { class: "fa-est-val", text: fmtMoney(est.estimatedValue, { decimals: 0 }) }),
+      el("span", { class: "fa-est-rng", text: `${rng}${extra}` }),
+    ]));
+    box.appendChild(el("div", { class: "fa-est-src", text: est.valuationSource || "" }));
+
+    const links = [];
+    if (meta.redfinUrl) links.push(el("a", { href: meta.redfinUrl, target: "_blank", rel: "noopener noreferrer", class: "fa-ext-link", text: "Check Redfin ↗" }));
+    if (meta.zillowUrl) links.push(el("a", { href: meta.zillowUrl, target: "_blank", rel: "noopener noreferrer", class: "fa-ext-link", text: "Check Zillow ↗" }));
+    if (meta.kbbUrl) links.push(el("a", { href: meta.kbbUrl, target: "_blank", rel: "noopener noreferrer", class: "fa-ext-link", text: "Check KBB ↗" }));
+    if (meta.edmundsUrl) links.push(el("a", { href: meta.edmundsUrl, target: "_blank", rel: "noopener noreferrer", class: "fa-ext-link", text: "Check Edmunds ↗" }));
+    if (links.length) {
+      box.appendChild(el("div", { class: "fa-est-links" }, links));
+    }
+  }
+
+  function _setFaFormKind(kind) {
+    faActiveKind = ["house", "car", "other"].includes(kind) ? kind : "house";
+    document.querySelectorAll("#fa-kind-seg .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.kind === faActiveKind);
+    });
+    const houseSec = document.getElementById("fa-sec-house");
+    const carSec = document.getElementById("fa-sec-car");
+    const otherSec = document.getElementById("fa-sec-other");
+    const estBtn = document.getElementById("fa-estimate-btn");
+    if (houseSec) houseSec.hidden = faActiveKind !== "house";
+    if (carSec) carSec.hidden = faActiveKind !== "car";
+    if (otherSec) otherSec.hidden = faActiveKind !== "other";
+    if (estBtn) {
+      estBtn.hidden = faActiveKind === "other";
+      estBtn.textContent = faActiveKind === "house" ? "Estimate Home Value Online" : "Estimate Car Value Online";
+    }
+    const loanLbl = document.getElementById("fa-loan-lbl");
+    if (loanLbl) {
+      loanLbl.textContent = faActiveKind === "house"
+        ? "Linked Mortgage ($)"
+        : (faActiveKind === "car" ? "Linked Auto Loan ($)" : "Linked Loan ($)");
+    }
+  }
+
+  function _resetFaForm() {
+    faEditingId = null;
+    faLastEstimate = null;
+    const clearVal = (id, def = "") => { const n = document.getElementById(id); if (n) n.value = def; };
+    clearVal("fa-name", "");
+    clearVal("fa-value", "");
+    clearVal("fa-loan", "0");
+    clearVal("fa-purchase-price", "");
+    clearVal("fa-purchase-date", "");
+    clearVal("fa-address", "");
+    clearVal("fa-prop-type", "sfr");
+    clearVal("fa-beds", "3");
+    clearVal("fa-sqft", "");
+    clearVal("fa-vin", "");
+    clearVal("fa-car-year", String(new Date().getFullYear() - 3));
+    clearVal("fa-car-make", "");
+    clearVal("fa-car-model", "");
+    clearVal("fa-car-trim", "standard");
+    clearVal("fa-car-mileage", "");
+    clearVal("fa-car-cond", "good");
+    clearVal("fa-other-cat", "Property");
+    const chk = document.getElementById("fa-include-nw");
+    if (chk) chk.checked = true;
+    const saveBtn = document.getElementById("fa-save-btn");
+    if (saveBtn) saveBtn.textContent = "Save Fixed Asset";
+    const cancelBtn = document.getElementById("fa-cancel-edit-btn");
+    if (cancelBtn) cancelBtn.hidden = true;
+    _setFaFeedback("");
+  }
+
+  function _loadAssetIntoForm(asset) {
+    if (!asset) return;
+    _resetFaForm();
+    faEditingId = asset.id;
+    _setFaFormKind(asset.kind || "other");
+    const setV = (id, val) => { const n = document.getElementById(id); if (n) n.value = val !== undefined && val !== null ? String(val) : ""; };
+    const meta = asset.valuationMeta || {};
+
+    setV("fa-name", asset.name || "");
+    setV("fa-value", asset.estimatedValue ? Math.round(asset.estimatedValue) : "");
+    setV("fa-loan", asset.loanBalance ? Math.round(asset.loanBalance) : "0");
+    setV("fa-purchase-price", asset.purchasePrice ? Math.round(asset.purchasePrice) : "");
+    setV("fa-purchase-date", asset.purchaseDate || "");
+    const chk = document.getElementById("fa-include-nw");
+    if (chk) chk.checked = asset.includeInNetWorth !== false;
+
+    if (asset.kind === "house") {
+      setV("fa-address", meta.address || "");
+      setV("fa-prop-type", meta.propertyType || "sfr");
+      setV("fa-beds", meta.bedrooms !== undefined ? meta.bedrooms : "3");
+      setV("fa-sqft", meta.sqft || "");
+    } else if (asset.kind === "car") {
+      setV("fa-vin", meta.vin || "");
+      setV("fa-car-year", meta.year || new Date().getFullYear() - 3);
+      setV("fa-car-make", meta.make || "");
+      setV("fa-car-model", meta.model || "");
+      setV("fa-car-trim", meta.trimTier || "standard");
+      setV("fa-car-mileage", meta.mileage !== undefined ? meta.mileage : "");
+      setV("fa-car-cond", meta.condition || "good");
+    } else {
+      setV("fa-other-cat", meta.category || "Property");
+    }
+
+    faLastEstimate = {
+      kind: asset.kind,
+      estimatedValue: asset.estimatedValue,
+      asOf: asset.asOf,
+      valuationSource: asset.valuationSource,
+      valuationMeta: meta,
+      history: asset.history,
+    };
+
+    const saveBtn = document.getElementById("fa-save-btn");
+    if (saveBtn) saveBtn.textContent = "Update Asset";
+    const cancelBtn = document.getElementById("fa-cancel-edit-btn");
+    if (cancelBtn) cancelBtn.hidden = false;
+  }
+
+  async function _populateCarModelsDatalist() {
+    const mk = (document.getElementById("fa-car-make")?.value || "").trim();
+    const yr = Number(document.getElementById("fa-car-year")?.value || 0);
+    const dl = document.getElementById("fa-car-model-list");
+    if (!dl || !mk || yr < 1985) return;
+    let models = [];
+    if (APP.serverMode) {
+      models = await fetchVehicleModelsApi(mk, yr);
+    }
+    if (!models.length) {
+      const mkLow = mk.toLowerCase();
+      models = Object.keys(CLIENT_CAR_MODELS)
+        .filter((k) => k.startsWith(`${mkLow}|`))
+        .map((k) => k.split("|")[1].replace(/\b\w/g, (c) => c.toUpperCase()));
+    }
+    clearEl(dl);
+    for (const m of models.slice(0, 80)) {
+      dl.appendChild(el("option", { value: m }));
+    }
+  }
+
+  async function _runOnlineEstimate() {
+    const btn = document.getElementById("fa-estimate-btn");
+    const origTxt = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Estimating online…"; }
+    _setFaFeedback(
+      faActiveKind === "house"
+        ? "Querying US Census Geocoder & Zillow Research ZHVI…"
+        : "Querying US DOT NHTSA vPIC & US Auto Market Curve…",
+      "info"
+    );
+
+    try {
+      const payload = faActiveKind === "house"
+        ? {
+            kind: "house",
+            address: (document.getElementById("fa-address")?.value || "").trim(),
+            propertyType: document.getElementById("fa-prop-type")?.value || "sfr",
+            bedrooms: Number(document.getElementById("fa-beds")?.value || 0),
+            sqft: Number(document.getElementById("fa-sqft")?.value || 0),
+            purchasePrice: Number(document.getElementById("fa-purchase-price")?.value || 0),
+            purchaseDate: (document.getElementById("fa-purchase-date")?.value || "").trim(),
+          }
+        : {
+            kind: "car",
+            year: Number(document.getElementById("fa-car-year")?.value || 0),
+            make: (document.getElementById("fa-car-make")?.value || "").trim(),
+            model: (document.getElementById("fa-car-model")?.value || "").trim(),
+            trimTier: document.getElementById("fa-car-trim")?.value || "standard",
+            mileage: (document.getElementById("fa-car-mileage")?.value || "").trim(),
+            condition: document.getElementById("fa-car-cond")?.value || "good",
+            vin: (document.getElementById("fa-vin")?.value || "").trim(),
+            purchasePrice: Number(document.getElementById("fa-purchase-price")?.value || 0),
+            purchaseDate: (document.getElementById("fa-purchase-date")?.value || "").trim(),
+          };
+
+      const est = APP.serverMode
+        ? await estimateFixedAssetApi(payload)
+        : (faActiveKind === "house" ? estimateHouseClientFallback(payload) : estimateCarClient(payload));
+
+      faLastEstimate = est;
+      const valEl = document.getElementById("fa-value");
+      if (valEl) valEl.value = String(Math.round(est.estimatedValue));
+      const nameEl = document.getElementById("fa-name");
+      if (nameEl && !nameEl.value.trim() && est.suggestedName) {
+        nameEl.value = est.suggestedName;
+      }
+      _renderEstimatePreview(est);
+    } catch (err) {
+      _setFaFeedback(err.message || String(err), "err");
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = origTxt; }
+    }
+  }
+
+  async function _saveFixedAssetForm(e) {
+    if (e) e.preventDefault();
+    const valNum = Number(document.getElementById("fa-value")?.value || 0);
+    if (!(valNum > 0)) {
+      if (faActiveKind !== "other") {
+        // Automatically run online estimate if user clicked Save before Estimate!
+        await _runOnlineEstimate();
+      }
+      if (!(Number(document.getElementById("fa-value")?.value || 0) > 0)) {
+        _setFaFeedback("Enter a positive Estimated Market Value or click Estimate Online first.", "err");
+        return;
+      }
+    }
+
+    const finalVal = Math.max(0, Number(document.getElementById("fa-value")?.value || 0));
+    const loanVal = Math.max(0, Number(document.getElementById("fa-loan")?.value || 0));
+    const pPrice = Math.max(0, Number(document.getElementById("fa-purchase-price")?.value || 0));
+    const pDate = (document.getElementById("fa-purchase-date")?.value || "").trim();
+    const includeNw = Boolean(document.getElementById("fa-include-nw")?.checked);
+
+    let meta = {};
+    let defaultName = "Fixed Asset";
+    if (faActiveKind === "house") {
+      const addr = (document.getElementById("fa-address")?.value || "").trim();
+      defaultName = addr.split(",")[0].trim() || "Primary Residence";
+      meta = Object.assign({}, (faLastEstimate && faLastEstimate.kind === "house" ? faLastEstimate.valuationMeta : {}), {
+        address: addr,
+        propertyType: document.getElementById("fa-prop-type")?.value || "sfr",
+        bedrooms: Number(document.getElementById("fa-beds")?.value || 0),
+        sqft: Number(document.getElementById("fa-sqft")?.value || 0),
+      });
+    } else if (faActiveKind === "car") {
+      const yr = Number(document.getElementById("fa-car-year")?.value || 0);
+      const mk = (document.getElementById("fa-car-make")?.value || "").trim();
+      const md = (document.getElementById("fa-car-model")?.value || "").trim();
+      defaultName = `${yr} ${mk} ${md}`.trim() || "Vehicle";
+      meta = Object.assign({}, (faLastEstimate && faLastEstimate.kind === "car" ? faLastEstimate.valuationMeta : {}), {
+        year: yr,
+        make: mk,
+        model: md,
+        trimTier: document.getElementById("fa-car-trim")?.value || "standard",
+        mileage: Number(document.getElementById("fa-car-mileage")?.value || 0),
+        condition: document.getElementById("fa-car-cond")?.value || "good",
+        vin: (document.getElementById("fa-vin")?.value || "").trim().toUpperCase(),
+      });
+    } else {
+      meta = { category: (document.getElementById("fa-other-cat")?.value || "Property").trim() };
+    }
+
+    const matchedEst = faLastEstimate && faLastEstimate.kind === faActiveKind && Math.abs(Number(faLastEstimate.estimatedValue || 0) - finalVal) < 2;
+    const rawAsset = {
+      id: faEditingId || undefined,
+      kind: faActiveKind,
+      name: (document.getElementById("fa-name")?.value || "").trim() || defaultName,
+      valuationMode: matchedEst ? "auto" : "manual",
+      estimatedValue: finalVal,
+      loanBalance: loanVal,
+      purchasePrice: pPrice,
+      purchaseDate: pDate,
+      asOf: (matchedEst && faLastEstimate.asOf) ? faLastEstimate.asOf : todayIso(),
+      valuationSource: matchedEst ? faLastEstimate.valuationSource : "Manual valuation",
+      valuationMeta: meta,
+      history: (faLastEstimate && faLastEstimate.kind === faActiveKind && Array.isArray(faLastEstimate.history))
+        ? faLastEstimate.history.map((pt, idx, arr) => idx === arr.length - 1 ? { date: pt.date, value: finalVal } : pt)
+        : [{ date: todayIso(), value: finalVal }],
+      includeInNetWorth: includeNw,
+    };
+
+    try {
+      const saved = await saveFixedAssetUniversal(rawAsset);
+      showToast(`${faEditingId ? "Updated" : "Added"} ${saved.name} (${fmtMoney(saved.netEquity, { compact: true })} equity)`, "ok", 3400);
+      _resetFaForm();
+      renderFixedAssetsView();
+      fixedAssetsChart.draw(true);
+    } catch (err) {
+      _setFaFeedback(err.message || String(err), "err");
+    }
+  }
+
+  function initFixedAssetsView() {
+    if (faBound) return;
+    faBound = true;
+
+    // Populate car make datalist
+    const mkDl = document.getElementById("fa-car-make-list");
+    if (mkDl) {
+      clearEl(mkDl);
+      for (const mk of POPULAR_CAR_MAKES) mkDl.appendChild(el("option", { value: mk }));
+    }
+
+    document.querySelectorAll("#fa-kind-seg .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        _setFaFormKind(btn.dataset.kind);
+        _setFaFeedback("");
+      });
+    });
+
+    const estBtn = document.getElementById("fa-estimate-btn");
+    if (estBtn) estBtn.addEventListener("click", _runOnlineEstimate);
+
+    const form = document.getElementById("fa-form");
+    if (form) form.addEventListener("submit", _saveFixedAssetForm);
+
+    const cancelBtn = document.getElementById("fa-cancel-edit-btn");
+    if (cancelBtn) cancelBtn.addEventListener("click", _resetFaForm);
+
+    const vinBtn = document.getElementById("fa-decode-vin-btn");
+    if (vinBtn) {
+      vinBtn.addEventListener("click", async () => {
+        const vin = (document.getElementById("fa-vin")?.value || "").trim();
+        if (vin.length !== 17) {
+          _setFaFeedback("Enter a 17-character VIN to decode via NHTSA.", "err");
+          return;
+        }
+        if (!APP.serverMode) {
+          _setFaFeedback("VIN decoding via NHTSA requires local server mode (python3 serve_networth.py).", "err");
+          return;
+        }
+        vinBtn.disabled = true;
+        vinBtn.textContent = "Decoding…";
+        try {
+          const v = await decodeVinApi(vin);
+          if (v) {
+            const setV = (id, val) => { const n = document.getElementById(id); if (n && val) n.value = String(val); };
+            setV("fa-car-year", v.year);
+            setV("fa-car-make", v.make);
+            setV("fa-car-model", v.model);
+            showToast(`Decoded VIN: ${v.year} ${v.make} ${v.model}`, "ok", 3000);
+            await _runOnlineEstimate();
+          }
+        } catch (err) {
+          _setFaFeedback(err.message || String(err), "err");
+        } finally {
+          vinBtn.disabled = false;
+          vinBtn.textContent = "Decode VIN";
+        }
+      });
+    }
+
+    const scheduleModelFetch = () => {
+      if (faModelTimer) clearTimeout(faModelTimer);
+      faModelTimer = setTimeout(_populateCarModelsDatalist, 280);
+    };
+    const mkInp = document.getElementById("fa-car-make");
+    const yrInp = document.getElementById("fa-car-year");
+    if (mkInp) mkInp.addEventListener("change", scheduleModelFetch);
+    if (yrInp) yrInp.addEventListener("change", scheduleModelFetch);
+
+    document.querySelectorAll("#assets-chart-mode .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.fixedAssetsChartMode = btn.dataset.mode === "by_asset" ? "by_asset" : "total";
+        document.querySelectorAll("#assets-chart-mode .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        fixedAssetsChart.draw(true);
+      });
+    });
+
+    const refAllBtn = document.getElementById("fa-refresh-all-btn");
+    if (refAllBtn) {
+      refAllBtn.addEventListener("click", async () => {
+        if (refAllBtn.disabled) return;
+        refAllBtn.disabled = true;
+        const orig = refAllBtn.textContent;
+        refAllBtn.textContent = "Refreshing…";
+        try {
+          const res = await refreshFixedAssetsUniversal(null);
+          showToast(`Refreshed ${res.updated || 0} fixed asset valuation(s)`, "ok", 3600);
+          renderFixedAssetsView();
+          fixedAssetsChart.draw(true);
+        } catch (err) {
+          showToast(`Refresh failed: ${err.message || err}`, "err", 4200);
+        } finally {
+          refAllBtn.disabled = false;
+          refAllBtn.textContent = orig;
+        }
+      });
+    }
+
+    const globalIncChk = document.getElementById("fa-global-include-chk");
+    if (globalIncChk) {
+      globalIncChk.addEventListener("change", async () => {
+        const on = await setGlobalIncludeFixedAssets(globalIncChk.checked);
+        showToast(
+          on ? "Fixed Assets included in Total Net Worth" : "Fixed Assets excluded — showing liquid Net Worth only",
+          "info",
+          2600
+        );
+      });
+    }
+
+    const kpiFaBtn = document.getElementById("kpi-fa-toggle-btn");
+    if (kpiFaBtn) {
+      kpiFaBtn.addEventListener("click", async () => {
+        const on = await setGlobalIncludeFixedAssets(APP.includeFixedAssets === false);
+        showToast(
+          on ? "Fixed Assets included in Total Net Worth" : "Fixed Assets excluded — showing liquid Net Worth only",
+          "info",
+          2600
+        );
+      });
+    }
+
+    _setFaFormKind("house");
+  }
+
+  function renderFixedAssetsView() {
+    const assets = (APP.vault && Array.isArray(APP.vault.fixedAssets)) ? APP.vault.fixedAssets : [];
+    const totalNw = (APP.derived && APP.derived.kpis) ? APP.derived.kpis.totalNetWorth : 0;
+
+    let grossSum = 0, loanSum = 0, equitySum = 0, includedEquitySum = 0, purchaseSum = 0, purchaseCoveredGross = 0;
+    let houseCnt = 0, carCnt = 0, otherCnt = 0;
+    const globalOn = APP.includeFixedAssets !== false;
+    for (const a of assets) {
+      const g = Number(a.estimatedValue || 0);
+      const l = Number(a.loanBalance || 0);
+      grossSum += g;
+      loanSum += l;
+      equitySum += (g - l);
+      if (globalOn && a.includeInNetWorth !== false) includedEquitySum += (g - l);
+      if (Number(a.purchasePrice || 0) > 0) {
+        purchaseSum += Number(a.purchasePrice);
+        purchaseCoveredGross += g;
+      }
+      if (a.kind === "house") houseCnt++;
+      else if (a.kind === "car") carCnt++;
+      else otherCnt++;
+    }
+
+    const globalChk = document.getElementById("fa-global-include-chk");
+    if (globalChk) globalChk.checked = globalOn;
+    const masterStat = document.getElementById("fa-master-status");
+    if (masterStat) {
+      masterStat.classList.toggle("off", !globalOn);
+      masterStat.textContent = globalOn
+        ? (assets.length ? `Included: ${fmtMoney(includedEquitySum, { signed: true, compact: true })}` : "Included in Total Net Worth")
+        : "Excluded from Total Net Worth";
+    }
+
+    const setTxt = (id, text, cls = null) => {
+      const n = document.getElementById(id);
+      if (!n) return;
+      n.textContent = text;
+      if (cls !== null) {
+        n.classList.remove("pos", "neg");
+        if (cls) n.classList.add(cls);
+      }
+    };
+
+    const parts = [];
+    if (houseCnt) parts.push(`${houseCnt} house${houseCnt === 1 ? "" : "s"}`);
+    if (carCnt) parts.push(`${carCnt} vehicle${carCnt === 1 ? "" : "s"}`);
+    if (otherCnt) parts.push(`${otherCnt} other`);
+    setTxt("fa-kpi-gross", fmtMoney(grossSum, { compact: true }));
+    setTxt("fa-kpi-gross-sub", parts.length ? parts.join(" • ") : "No fixed assets yet");
+
+    setTxt("fa-kpi-loans", fmtMoney(loanSum, { compact: true }));
+    setTxt("fa-kpi-loans-sub", loanSum > 0 ? "Deducted from net equity" : "$0 linked (or tracked in Accounts)");
+
+    setTxt("fa-kpi-equity", fmtMoney(equitySum, { compact: true }));
+    const sharePct = (globalOn && totalNw > 0) ? (includedEquitySum / totalNw) * 100 : 0;
+    setTxt(
+      "fa-kpi-equity-sub",
+      globalOn ? `${sharePct.toFixed(1)}% of total net worth` : "Excluded from Total Net Worth"
+    );
+
+    if (purchaseSum > 0) {
+      const gain = purchaseCoveredGross - purchaseSum;
+      const gainPct = (gain / purchaseSum) * 100;
+      setTxt("fa-kpi-gain", fmtMoney(gain, { signed: true, compact: true }), gain >= 0 ? "pos" : "neg");
+      setTxt("fa-kpi-gain-sub", `${fmtPct(gainPct, { decimals: 1 })} vs ${fmtMoney(purchaseSum, { compact: true })} cost`);
+    } else {
+      setTxt("fa-kpi-gain", "--", "");
+      setTxt("fa-kpi-gain-sub", "Add purchase price to track gain");
+    }
+
+    const refAllBtn = document.getElementById("fa-refresh-all-btn");
+    if (refAllBtn) {
+      refAllBtn.hidden = assets.filter((a) => a.kind === "house" || a.kind === "car").length === 0;
+    }
+
+    const pill = document.getElementById("fa-list-count");
+    if (pill) pill.textContent = String(assets.length);
+
+    const host = document.getElementById("fa-cards-list");
+    if (!host) return;
+    clearEl(host);
+
+    if (!assets.length) {
+      host.appendChild(el("div", { class: "fa-empty-state" }, [
+        el("div", { class: "fa-empty-title", text: "Track Your House, Cars & Physical Property" }),
+        el("div", { class: "fa-empty-sub", text: "Enter a US street address to pull live Zillow Research ZIP home estimates (with Redfin/Zillow cross-check links), or enter Year/Make/Model or VIN to value your car via NHTSA vPIC & market curves." }),
+      ]));
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const a of assets) {
+      const meta = a.valuationMeta || {};
+      const badgeTxt = a.kind === "house" ? "House" : (a.kind === "car" ? "Vehicle" : (meta.category || "Asset"));
+      const badgeCls = a.kind === "house" ? "cat-badge sell" : (a.kind === "car" ? "cat-badge buy" : "cat-badge");
+
+      const subParts = [];
+      if (a.kind === "house") {
+        if (meta.standardizedAddress || meta.address) subParts.push(meta.standardizedAddress || meta.address);
+        if (meta.bedrooms) subParts.push(`${meta.bedrooms}bd`);
+        if (meta.sqft) subParts.push(`${Number(meta.sqft).toLocaleString("en-US")} sqft`);
+      } else if (a.kind === "car") {
+        if (meta.mileage) subParts.push(`${Number(meta.mileage).toLocaleString("en-US")} mi`);
+        if (meta.condition) subParts.push(String(meta.condition).replace(/^./, (c) => c.toUpperCase()));
+        if (meta.retainedPct) subParts.push(`${meta.retainedPct}% of MSRP`);
+      }
+      if (a.includeInNetWorth === false) subParts.push("Excluded individually");
+      else if (!globalOn) subParts.push("Excluded by global switch");
+
+      const gainNode = Number(a.purchasePrice || 0) > 0
+        ? (() => {
+            const g = Number(a.estimatedValue || 0) - Number(a.purchasePrice);
+            const gp = (g / Number(a.purchasePrice)) * 100;
+            return el("span", { class: `mono ${g >= 0 ? "pos" : "neg"}`, text: `${fmtMoney(g, { signed: true, compact: true })} (${fmtPct(gp, { decimals: 1 })})` });
+          })()
+        : null;
+
+      const actions = [];
+      const perAssetInp = el("input", {
+        type: "checkbox",
+        checked: a.includeInNetWorth !== false,
+        onChange: async (ev) => {
+          const checked = Boolean(ev.currentTarget.checked);
+          await saveFixedAssetUniversal(Object.assign({}, a, { includeInNetWorth: checked }));
+          showToast(`${a.name} ${checked ? "included in" : "excluded from"} Net Worth`, "info", 2200);
+        },
+      });
+      actions.push(el("label", {
+        class: "nw-switch nw-switch-sm",
+        title: "Include or exclude this individual asset from Net Worth",
+      }, [
+        perAssetInp,
+        el("span", { class: "nw-switch-track", "aria-hidden": "true" }),
+        el("span", { class: "nw-switch-label", text: "In NW" }),
+      ]));
+      if (a.kind === "house" || a.kind === "car") {
+        actions.push(el("button", {
+          type: "button",
+          class: "btn-ghost btn-sm fa-act-btn",
+          text: "Refresh",
+          title: "Pull latest online market estimate",
+          onClick: async (ev) => {
+            const b = ev.currentTarget;
+            b.disabled = true;
+            b.textContent = "…";
+            try {
+              await refreshFixedAssetsUniversal(a.id);
+              showToast(`Updated ${a.name}`, "ok", 2600);
+            } catch (err) {
+              showToast(`Refresh failed: ${err.message || err}`, "err", 3600);
+            } finally {
+              b.disabled = false;
+              b.textContent = "Refresh";
+            }
+          },
+        }));
+      }
+      if (meta.redfinUrl) {
+        actions.push(el("a", { href: meta.redfinUrl, target: "_blank", rel: "noopener noreferrer", class: "btn-ghost btn-sm fa-act-btn", text: "Redfin ↗" }));
+      } else if (meta.kbbUrl) {
+        actions.push(el("a", { href: meta.kbbUrl, target: "_blank", rel: "noopener noreferrer", class: "btn-ghost btn-sm fa-act-btn", text: "KBB ↗" }));
+      }
+      actions.push(el("button", {
+        type: "button",
+        class: "btn-ghost btn-sm fa-act-btn",
+        text: "Edit",
+        onClick: () => _loadAssetIntoForm(a),
+      }));
+      actions.push(el("button", {
+        type: "button",
+        class: "btn-ghost btn-sm fa-act-btn neg",
+        text: "Delete",
+        onClick: async () => {
+          await deleteFixedAssetUniversal(a.id);
+          if (faEditingId === a.id) _resetFaForm();
+          showToast(`Removed ${a.name}`, "info", 2400);
+        },
+      }));
+
+      const isExcluded = !globalOn || a.includeInNetWorth === false;
+      const card = el("div", { class: `fa-item-card${isExcluded ? " excluded" : ""}` }, [
+        el("div", { class: "fa-item-main" }, [
+          el("div", { class: "fa-item-head" }, [
+            el("span", { class: badgeCls, text: badgeTxt }),
+            el("span", { class: "fa-item-name", text: a.name }),
+          ]),
+          subParts.length ? el("div", { class: "fa-item-sub", text: subParts.join(" • ") }) : null,
+          el("div", { class: "fa-item-meta" }, [
+            el("span", { text: a.valuationSource || "Manual valuation" }),
+            gainNode ? el("span", { text: " • " }) : null,
+            gainNode,
+          ]),
+        ]),
+        el("div", { class: "fa-item-right" }, [
+          el("div", { class: "fa-item-vals" }, [
+            el("div", { class: "fa-item-eq", text: fmtMoney(a.netEquity, { decimals: 0 }) }),
+            Number(a.loanBalance || 0) > 0
+              ? el("div", { class: "fa-item-loan", text: `Gross ${fmtMoney(a.estimatedValue, { compact: true })} − Loan ${fmtMoney(a.loanBalance, { compact: true })}` })
+              : el("div", { class: "fa-item-loan", text: `As of ${fmtShortDate(a.asOf)}` }),
+          ]),
+          el("div", { class: "fa-item-actions" }, actions),
+        ]),
+      ]);
+      frag.appendChild(card);
+    }
+    host.appendChild(frag);
   }
 
   /* === 03-ui/retirement-view.js === */
@@ -17325,6 +19418,8 @@
     } else if (APP.activeView === "spending") {
       spendingChart.draw();
       spendDonutChart.draw();
+    } else if (APP.activeView === "assets") {
+      fixedAssetsChart.draw();
     } else if (APP.activeView === "retirement") {
       retirementChart.draw();
     }
@@ -17364,6 +19459,8 @@
       renderCashflowView();
     } else if (v === "spending") {
       renderSpendingView();
+    } else if (v === "assets") {
+      renderFixedAssetsView();
     } else if (v === "retirement") {
       renderRetirementView();
     } else if (v === "statements") {
@@ -17405,7 +19502,7 @@
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
 
-      const viewMap = { "1": "overview", "2": "flow", "3": "holdings", "4": "trading", "5": "cashflow", "6": "statements", "7": "spending", "8": "retirement" };
+      const viewMap = { "1": "overview", "2": "flow", "3": "holdings", "4": "trading", "5": "cashflow", "6": "statements", "7": "spending", "8": "retirement", "9": "assets" };
       if (viewMap[e.key]) {
         setView(viewMap[e.key]);
       } else if (e.key === "p" || e.key === "P") {
@@ -17428,12 +19525,14 @@
     cashflowChart.init();
     spendingChart.init();
     spendDonutChart.init();
+    fixedAssetsChart.init();
     retirementChart.init();
 
     initHeaderNav();
     initHoldingsView();
     initTradingAndCashflowViews();
     initSpendingView();
+    initFixedAssetsView();
     initRetirementView();
     initStatementsView();
     initSyncModal();
@@ -17515,6 +19614,9 @@
     }
     APP.retirementPlan = sanitizeRetirementPlan(s.retirementPlan);
     syncRetirementInputsFromPlan();
+    APP.includeFixedAssets = s.includeFixedAssetsInNetWorth !== false;
+    const gfaChk = document.getElementById("fa-global-include-chk");
+    if (gfaChk) gfaChk.checked = APP.includeFixedAssets;
 
     // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
     window.__MYNETWORTH__ = {
@@ -17530,6 +19632,8 @@
         txCount: (APP.vault.transactions || []).length,
         orderCount: (APP.vault.orders || []).length,
         stmtCount: (APP.vault.statements || []).length,
+        fixedAssetCount: (APP.vault.fixedAssets || []).length,
+        includeFixedAssets: APP.includeFixedAssets,
         snaptrade: APP.snaptrade,
         importStatus: APP.importStatus,
         analyticsStats: AnalyticsEngine.getStats(),

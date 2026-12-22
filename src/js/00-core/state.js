@@ -11,6 +11,7 @@
       orders: [],
       balanceHistory: [],
       statements: [],
+      fixedAssets: [],
       imports: [],
       settings: {
         privacyMode: false,
@@ -23,6 +24,7 @@
         rankAgeGroup: "all",
         rankBasis: "dfa",
         retirementPlan: null,
+        includeFixedAssetsInNetWorth: true,
         watchDownloads: false,
         watchDirs: [],
       },
@@ -86,6 +88,8 @@
     retirementPlan: null,
     retProjection: null,
     retProjVersion: 0,
+    fixedAssetsChartMode: "total",
+    includeFixedAssets: true,
     hideActivityOnlyRail: false,
     hoveredAllocKey: null,
   };
@@ -128,6 +132,7 @@
     "import",
     "server-sync",
     "quotes-refresh",
+    "fixed-assets",
     "manual-snapshot",
     "reset",
     "watcher-scan",
@@ -214,7 +219,7 @@
   }
 
   function setView(viewName) {
-    const valid = ["overview", "flow", "holdings", "trading", "cashflow", "spending", "retirement", "statements"];
+    const valid = ["overview", "flow", "holdings", "trading", "cashflow", "spending", "assets", "retirement", "statements"];
     if (!valid.includes(viewName)) return;
     if (APP.activeView === viewName && APP.viewRenderKeys[viewName]) return;
     APP.activeView = viewName;

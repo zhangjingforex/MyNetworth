@@ -90,6 +90,49 @@
     text-overflow: ellipsis;
   }
 
+  .kpi-foot-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .kpi-fa-pill {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 17px;
+    padding: 0 6px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--muted);
+    font-family: var(--sans);
+    font-size: 9.5px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+    white-space: nowrap;
+    transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  }
+  .kpi-fa-pill:hover {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  .kpi-fa-pill.on {
+    border-color: rgba(8, 153, 129, 0.45);
+    background: var(--up-soft);
+    color: var(--up);
+  }
+  .kpi-fa-dot {
+    width: 5.5px;
+    height: 5.5px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
   /* Views Host */
   .views-host {
     flex: 1 1 auto;

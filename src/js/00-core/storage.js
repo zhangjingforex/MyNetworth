@@ -50,6 +50,7 @@
       rankAgeGroup: APP.rankAgeGroup,
       rankBasis: APP.rankBasis,
       retirementPlan: APP.retirementPlan,
+      includeFixedAssetsInNetWorth: APP.includeFixedAssets,
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);
@@ -365,6 +366,145 @@
     return data.fedBenchmarks;
   }
 
+  async function estimateFixedAssetApi(payload) {
+    const resp = await fetch("/api/fixed-assets/estimate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    return data.estimate;
+  }
+
+  async function decodeVinApi(vin) {
+    const resp = await fetch("/api/fixed-assets/decode-vin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ vin }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    return data.vehicle;
+  }
+
+  async function fetchVehicleModelsApi(make, year) {
+    try {
+      const resp = await fetch(`/api/fixed-assets/models?make=${encodeURIComponent(make)}&year=${encodeURIComponent(year)}`);
+      if (!resp.ok) return [];
+      const data = await resp.json();
+      return (data && data.ok && Array.isArray(data.models)) ? data.models : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function saveFixedAssetUniversal(rawAsset) {
+    if (APP.serverMode) {
+      const resp = await fetch("/api/fixed-assets/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ asset: rawAsset }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      if (data.vault) {
+        APP.vault = data.vault;
+        APP.serverRev = data.rev || APP.serverRev;
+      }
+      notify("fixed-assets");
+      return data.asset;
+    }
+    const asset = normalizeFixedAssetClient(rawAsset);
+    if (!Array.isArray(APP.vault.fixedAssets)) APP.vault.fixedAssets = [];
+    const idx = APP.vault.fixedAssets.findIndex((a) => a && a.id === asset.id);
+    if (idx >= 0) APP.vault.fixedAssets[idx] = asset;
+    else APP.vault.fixedAssets.push(asset);
+    syncFixedAssetsIntoVaultClient(APP.vault);
+    saveLocalStorageVault(APP.vault);
+    notify("fixed-assets");
+    return asset;
+  }
+
+  async function deleteFixedAssetUniversal(assetId) {
+    if (APP.serverMode) {
+      const resp = await fetch("/api/fixed-assets/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: assetId }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      if (data.vault) {
+        APP.vault = data.vault;
+        APP.serverRev = data.rev || APP.serverRev;
+      }
+      notify("fixed-assets");
+      return true;
+    }
+    APP.vault.fixedAssets = (APP.vault.fixedAssets || []).filter((a) => a && a.id !== assetId);
+    syncFixedAssetsIntoVaultClient(APP.vault);
+    saveLocalStorageVault(APP.vault);
+    notify("fixed-assets");
+    return true;
+  }
+
+  async function refreshFixedAssetsUniversal(assetId = null) {
+    if (APP.serverMode) {
+      const resp = await fetch("/api/fixed-assets/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(assetId ? { id: assetId } : {}),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      if (data.vault) {
+        APP.vault = data.vault;
+        APP.serverRev = data.rev || APP.serverRev;
+      }
+      notify("fixed-assets");
+      return data;
+    }
+    let updated = 0;
+    const list = APP.vault.fixedAssets || [];
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (!a || (assetId && a.id !== assetId)) continue;
+      if (a.kind === "car") {
+        const est = estimateCarClient(Object.assign({}, a.valuationMeta || {}, { purchasePrice: a.purchasePrice, purchaseDate: a.purchaseDate }));
+        list[i] = normalizeFixedAssetClient(Object.assign({}, a, { estimatedValue: est.estimatedValue, asOf: est.asOf, valuationSource: est.valuationSource, valuationMeta: est.valuationMeta, history: est.history, valuationMode: "auto" }));
+        updated++;
+      } else if (a.kind === "house") {
+        const est = estimateHouseClientFallback(Object.assign({}, a.valuationMeta || {}, { purchasePrice: a.purchasePrice, purchaseDate: a.purchaseDate }));
+        list[i] = normalizeFixedAssetClient(Object.assign({}, a, { estimatedValue: est.estimatedValue, asOf: est.asOf, valuationSource: est.valuationSource, valuationMeta: est.valuationMeta, history: est.history, valuationMode: "auto" }));
+        updated++;
+      }
+    }
+    syncFixedAssetsIntoVaultClient(APP.vault);
+    saveLocalStorageVault(APP.vault);
+    notify("fixed-assets");
+    return { ok: true, updated };
+  }
+
+  async function setGlobalIncludeFixedAssets(includeOn) {
+    const on = Boolean(includeOn);
+    APP.includeFixedAssets = on;
+    APP.vault.settings = Object.assign({}, APP.vault.settings, { includeFixedAssetsInNetWorth: on });
+    // Optimistically sync client vault immediately so KPIs, charts & rail update in <15ms
+    syncFixedAssetsIntoVaultClient(APP.vault);
+    // If the currently isolated account was a fixed asset that just got hidden, return scope to All Accounts
+    if (!on && APP.scope && APP.scope.kind === "account" && String(APP.scope.value || "").startsWith("FA_")) {
+      APP.scope = { kind: "all", value: "all", label: "All Accounts" };
+    }
+    notify("fixed-assets");
+    if (APP.serverMode) {
+      await persistVault({ replaceFull: false, settingsOnly: true });
+    } else {
+      saveLocalStorageVault(APP.vault);
+    }
+    return on;
+  }
+
   let fastPollTimer = null;
   let wasSnapSyncing = false;
   let wasImporting = false;
@@ -393,6 +533,9 @@
       if (!data.unchanged && data.vault) {
         APP.vault = data.vault;
         APP.serverRev = data.rev;
+        if (APP.vault.settings && typeof APP.vault.settings.includeFixedAssetsInNetWorth === "boolean") {
+          APP.includeFixedAssets = APP.vault.settings.includeFixedAssetsInNetWorth;
+        }
         notify("server-sync");
         if (typeof renderSyncModalState === "function") renderSyncModalState();
         if (prevImporting && !nowImporting) {
