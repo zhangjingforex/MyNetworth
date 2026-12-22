@@ -67,3 +67,12 @@
     color: #0f172a;
     color-scheme: light;
   }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .us-rank-headline:not(.pos) {
+      color: var(--accent-hover);
+    }
+  }
+  :root[data-theme="dark"] .us-rank-headline:not(.pos) {
+    color: var(--accent-hover);
+  }

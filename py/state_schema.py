@@ -320,6 +320,7 @@ def empty_vault() -> dict[str, object]:
           "chartMode": "total",
           "chartScale": "linear",
           "flowMode": "sankey",
+          "rankAgeGroup": "all",
           "watchDownloads": False,
           "watchDirs": [],
       },

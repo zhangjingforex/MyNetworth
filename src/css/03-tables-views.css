@@ -346,9 +346,6 @@
   }
 
   @media (max-width: 1100px) {
-    .overview-grid {
-      overflow-y: auto;
-    }
     .overview-bottom-row,
     .spend-mid-grid {
       grid-template-columns: 1fr;
@@ -358,6 +355,19 @@
     .overview-bottom-row > *,
     .spend-mid-grid > * {
       min-height: 225px;
+    }
+    .us-rank-panel {
+      flex: 0 0 auto;
+    }
+    .us-rank-body {
+      grid-template-columns: 1fr;
+    }
+    .us-rank-summary {
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .us-rank-stage {
+      min-height: 190px;
     }
   }
 

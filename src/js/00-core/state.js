@@ -20,6 +20,7 @@
         chartScale: "linear",
         flowMode: "sankey",
         railGroupBy: "tax",
+        rankAgeGroup: "all",
         watchDownloads: false,
         watchDirs: [],
       },
@@ -76,6 +77,7 @@
     theme: "system",       // system | light | dark
     railVisible: true,
     railGroupBy: "tax",    // tax | institution
+    rankAgeGroup: "all",   // all | u35 | 35_44 | 45_54 | 55_64 | 65_74 | 75p
     hideActivityOnlyRail: false,
     hoveredAllocKey: null,
   };

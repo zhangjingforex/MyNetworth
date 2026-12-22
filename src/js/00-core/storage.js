@@ -47,6 +47,7 @@
       chartScale: APP.nwScale,
       flowMode: APP.flowMode,
       railGroupBy: APP.railGroupBy,
+      rankAgeGroup: APP.rankAgeGroup,
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);

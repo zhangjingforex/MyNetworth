@@ -123,6 +123,17 @@
       });
     });
 
+    // US Nationwide Net Worth Rank cohort selector
+    const rankAgeSel = document.getElementById("us-rank-age-sel");
+    if (rankAgeSel) {
+      rankAgeSel.addEventListener("change", () => {
+        APP.rankAgeGroup = getUsRankCohort(rankAgeSel.value).key;
+        scheduleSettingsSave();
+        renderUsNetWorthRank();
+        usRankChart.draw(true);
+      });
+    }
+
     // Right rail grouping toggle (By Type | By Inst)
     document.querySelectorAll("#rail-group-seg .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {

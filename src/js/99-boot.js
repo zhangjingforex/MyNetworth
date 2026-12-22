@@ -3,6 +3,7 @@
     if (APP.activeView === "overview") {
       nwChart.draw();
       donutChart.draw();
+      usRankChart.draw();
     } else if (APP.activeView === "flow") {
       flowCanvas.draw();
     } else if (APP.activeView === "holdings") {
@@ -42,6 +43,7 @@
     if (v === "overview") {
       renderAllocationLegend();
       renderTopHoldings();
+      renderUsNetWorthRank();
     } else if (v === "holdings") {
       renderHoldingsTable();
     } else if (v === "trading") {
@@ -106,6 +108,7 @@
     nwChart.init();
     flowCanvas.init();
     donutChart.init();
+    usRankChart.init();
     treemapChart.init();
     tradingChart.init();
     cashflowChart.init();
@@ -182,6 +185,11 @@
       APP.railGroupBy = s.railGroupBy === "institution" ? "institution" : "tax";
       document.querySelectorAll("#rail-group-seg .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.railGrp === APP.railGroupBy));
     }
+    if (s.rankAgeGroup) {
+      APP.rankAgeGroup = getUsRankCohort(s.rankAgeGroup).key;
+      const rSel = document.getElementById("us-rank-age-sel");
+      if (rSel) rSel.value = APP.rankAgeGroup;
+    }
 
     // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
     window.__MYNETWORTH__ = {
@@ -203,6 +211,7 @@
         analyticsPending: APP.analyticsPending,
         totalNetWorth: APP.derived ? APP.derived.kpis.totalNetWorth : 0,
         realizedPnl: APP.derived ? APP.derived.kpis.realizedPnl : 0,
+        usRank: APP.derived ? computeUsNetWorthRank(APP.derived.kpis.totalNetWorth, APP.rankAgeGroup) : null,
       }),
       importCsvText: (filename, text) => {
         const parsed = parseFidelityCsvClient(filename, text);

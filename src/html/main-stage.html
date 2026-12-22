@@ -138,6 +138,71 @@
               <div class="movers-list" id="top-holdings-list"></div>
             </div>
           </div>
+
+          <div class="canvas-panel us-rank-panel" id="us-rank-panel">
+            <div class="panel-bar">
+              <div class="panel-bar-left">
+                <h2 class="panel-title">US Nationwide Net Worth Rank</h2>
+                <span class="us-rank-scope-pill" id="us-rank-scope-pill" hidden></span>
+                <span class="muted-meta" id="us-rank-source-meta">Fed SCF 2022 • 131.3M US Households</span>
+              </div>
+              <div class="panel-bar-right">
+                <label class="us-rank-cohort-lbl" for="us-rank-age-sel">Compare</label>
+                <select id="us-rank-age-sel" class="ctrl-select us-rank-select" aria-label="US Net Worth comparison cohort">
+                  <option value="all">All US Households</option>
+                  <option value="u35">Age Under 35</option>
+                  <option value="35_44">Age 35–44</option>
+                  <option value="45_54">Age 45–54</option>
+                  <option value="55_64">Age 55–64</option>
+                  <option value="65_74">Age 65–74</option>
+                  <option value="75p">Age 75+</option>
+                </select>
+              </div>
+            </div>
+            <div class="us-rank-body">
+              <div class="us-rank-summary">
+                <div class="us-rank-hero">
+                  <div class="us-rank-hero-top">
+                    <span class="us-rank-headline" id="us-rank-headline">Top --%</span>
+                    <span class="us-rank-pct-pill" id="us-rank-pct-pill">-- Percentile</span>
+                  </div>
+                  <div class="us-rank-household-line" id="us-rank-household-line">Est. rank -- of 131.3M US households</div>
+                </div>
+
+                <div class="us-rank-stats">
+                  <div class="us-rank-stat-box">
+                    <span class="us-rank-stat-k" id="us-rank-med-lbl">vs US Median</span>
+                    <span class="us-rank-stat-v" id="us-rank-med-val">--</span>
+                    <span class="us-rank-stat-sub" id="us-rank-med-sub">$192K cutoff</span>
+                  </div>
+                  <div class="us-rank-stat-box">
+                    <span class="us-rank-stat-k" id="us-rank-mean-lbl">vs US Mean</span>
+                    <span class="us-rank-stat-v" id="us-rank-mean-val">--</span>
+                    <span class="us-rank-stat-sub" id="us-rank-mean-sub">$1.06M average</span>
+                  </div>
+                </div>
+
+                <div class="us-rank-milestone">
+                  <div class="us-rank-ms-head">
+                    <span class="us-rank-ms-title" id="us-rank-ms-title">Next Tier: --</span>
+                    <span class="us-rank-ms-target" id="us-rank-ms-target">--</span>
+                  </div>
+                  <div class="us-rank-ms-track" role="progressbar" aria-label="Progress to next US wealth tier" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="us-rank-ms-track">
+                    <div class="us-rank-ms-fill" id="us-rank-ms-fill"></div>
+                  </div>
+                  <div class="us-rank-ms-foot">
+                    <span id="us-rank-ms-prog">--</span>
+                    <span class="mono" id="us-rank-ms-gap">--</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="stage us-rank-stage" id="us-rank-stage">
+                <canvas id="us-rank-canvas-base" class="cv-base" aria-label="US Nationwide Net Worth Percentile Distribution"></canvas>
+                <canvas id="us-rank-canvas-overlay" class="cv-overlay"></canvas>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 

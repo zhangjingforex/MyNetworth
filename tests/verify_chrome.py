@@ -248,9 +248,49 @@ def main() -> int:
 
     nw_px = count_non_white_pixels(cdp, "nw-canvas-base")
     donut_px = count_non_white_pixels(cdp, "donut-canvas-base")
+    us_rank_px = count_non_white_pixels(cdp, "us-rank-canvas-base")
     assert nw_px > 250, f"Net Worth canvas looks blank ({nw_px})"
     assert donut_px > 120, f"Donut canvas looks blank ({donut_px})"
-    print(f"[PASS] 1. file:// boot OK — Net Worth={state['totalNetWorth']:.2f}, nw_px={nw_px}, donut_px={donut_px}")
+    assert us_rank_px > 150, f"US Net Worth Rank canvas looks blank ({us_rank_px})"
+    print(f"[PASS] 1. file:// boot OK — Net Worth={state['totalNetWorth']:.2f}, nw_px={nw_px}, donut_px={donut_px}, us_rank_px={us_rank_px}")
+
+    # === 1b. US Nationwide Net Worth Rank Panel, Age Cohorts & Hover Crosshair ===
+    rank_all = cdp.eval("""(() => ({
+      headline: document.getElementById('us-rank-headline')?.textContent || '',
+      pctPill: document.getElementById('us-rank-pct-pill')?.textContent || '',
+      hhLine: document.getElementById('us-rank-household-line')?.textContent || '',
+      medVal: document.getElementById('us-rank-med-val')?.textContent || '',
+      msTitle: document.getElementById('us-rank-ms-title')?.textContent || '',
+      msGap: document.getElementById('us-rank-ms-gap')?.textContent || '',
+      pct: window.__MYNETWORTH__.getState().usRank?.percentile || 0,
+    }))()""")
+    assert rank_all["headline"].startswith("Top "), rank_all
+    assert "Percentile" in rank_all["pctPill"], rank_all
+    assert "131.3M" in rank_all["hhLine"], rank_all
+    assert "×" in rank_all["medVal"], rank_all
+    assert 60.0 < rank_all["pct"] < 99.0, rank_all
+
+    # Hover US Net Worth Rank canvas to verify interactive crosshair + tooltip overlay
+    rbox = cdp.eval("(() => { const r = document.getElementById('us-rank-canvas-overlay').getBoundingClientRect(); return {x: r.left + r.width*0.62, y: r.top + r.height*0.48}; })()")
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": rbox["x"], "y": rbox["y"]})
+    wait_ms(120)
+    rank_ov_px = count_non_white_pixels(cdp, "us-rank-canvas-overlay")
+    assert rank_ov_px > 20, f"US Rank hover overlay did not draw ({rank_ov_px})"
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "01a_us_rank_hover.png")
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 5, "y": 5})
+
+    # Switch age cohorts: Age Under 35 vs Age 55-64 should shift percentile cleanly
+    cdp.eval("(() => { const s = document.getElementById('us-rank-age-sel'); s.value = 'u35'; s.dispatchEvent(new Event('change')); })()")
+    wait_ms(120)
+    pct_u35 = cdp.eval("window.__MYNETWORTH__.getState().usRank.percentile")
+    cdp.eval("(() => { const s = document.getElementById('us-rank-age-sel'); s.value = '55_64'; s.dispatchEvent(new Event('change')); })()")
+    wait_ms(120)
+    pct_55 = cdp.eval("window.__MYNETWORTH__.getState().usRank.percentile")
+    assert pct_u35 > rank_all["pct"] > pct_55, f"Expected Age <35 ({pct_u35}) > All US ({rank_all['pct']}) > Age 55-64 ({pct_55})"
+    cdp.eval("(() => { const s = document.getElementById('us-rank-age-sel'); s.value = 'all'; s.dispatchEvent(new Event('change')); })()")
+    wait_ms(120)
+    print(f"[PASS] 1b. US Nationwide Net Worth Rank OK (All US={rank_all['headline']} / {rank_all['pct']:.1f}th, <35={pct_u35:.1f}th, 55-64={pct_55:.1f}th, ov_px={rank_ov_px})")
 
     # Hover crosshair on Net Worth canvas
     box = cdp.eval("(() => { const r = document.getElementById('nw-canvas-overlay').getBoundingClientRect(); return {x: r.left + r.width*0.62, y: r.top + r.height*0.35}; })()")
@@ -398,6 +438,8 @@ def main() -> int:
     wait_ms(150)
     nw_masked = cdp.eval("document.getElementById('kpi-networth').textContent")
     assert nw_masked == "$••••", f"Privacy mode failed to mask Net Worth: {nw_masked!r}"
+    rank_priv = cdp.eval("({ med: document.getElementById('us-rank-med-val')?.textContent, gap: document.getElementById('us-rank-ms-gap')?.textContent })")
+    assert rank_priv["med"] == "••×" and "$••••" in (rank_priv["gap"] or ""), f"Privacy mode failed to mask US Rank details: {rank_priv}"
     cdp.eval("document.getElementById('privacy-btn').click()")
     wait_ms(120)
 

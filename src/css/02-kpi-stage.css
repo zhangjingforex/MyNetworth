@@ -318,21 +318,220 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    flex: 1 1 auto;
-    min-height: 0;
+    flex: 1 0 auto;
+    min-height: 100%;
   }
 
   .nw-main-panel {
-    flex: 1.55 1 320px;
-    min-height: 290px;
+    flex: 1.4 1 285px;
+    min-height: 280px;
   }
 
   .overview-bottom-row {
     display: grid;
     grid-template-columns: 1.05fr 1fr;
     gap: 8px;
-    flex: 1 1 220px;
-    min-height: 215px;
+    flex: 0.95 1 206px;
+    min-height: 206px;
+  }
+
+  /* US Nationwide Net Worth Rank Panel */
+  .us-rank-panel {
+    flex: 0 0 222px;
+    min-height: 222px;
+  }
+
+  .us-rank-scope-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 19px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--warn-soft);
+    border: 1px solid rgba(217, 119, 6, 0.35);
+    color: var(--warn);
+    font-size: 10.5px;
+    font-weight: 700;
+  }
+
+  .us-rank-cohort-lbl {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .us-rank-select {
+    height: 24px;
+    font-size: 11.5px;
+    padding: 0 7px;
+  }
+
+  .us-rank-body {
+    display: grid;
+    grid-template-columns: minmax(275px, 0.92fr) minmax(0, 1.48fr);
+    flex: 1 1 auto;
+    min-height: 0;
+    background: var(--bg);
+  }
+
+  .us-rank-summary {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 5px;
+    padding: 8px 11px;
+    border-right: 1px solid var(--border);
+    background: var(--bg);
+    min-width: 0;
+  }
+
+  .us-rank-hero {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .us-rank-hero-top {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .us-rank-headline {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: var(--accent);
+    line-height: 1.1;
+  }
+  .us-rank-headline.pos {
+    color: var(--up);
+  }
+
+  .us-rank-pct-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent-hover);
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 10.5px;
+    font-weight: 700;
+  }
+
+  .us-rank-household-line {
+    font-size: 11.5px;
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .us-rank-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .us-rank-stat-box {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 4px 7px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    min-width: 0;
+  }
+
+  .us-rank-stat-k {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .us-rank-stat-v {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .us-rank-stat-sub {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .us-rank-milestone {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .us-rank-ms-head,
+  .us-rank-ms-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11px;
+  }
+
+  .us-rank-ms-title {
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .us-rank-ms-target {
+    font-family: var(--mono);
+    font-weight: 700;
+    color: var(--text-2);
+    flex-shrink: 0;
+  }
+
+  .us-rank-ms-track {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    overflow: hidden;
+  }
+
+  .us-rank-ms-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent) 0%, var(--up) 100%);
+    transition: width 0.22s ease;
+  }
+
+  .us-rank-ms-foot {
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+
+  .us-rank-stage {
+    min-height: 158px;
   }
 
   .alloc-body {
@@ -353,8 +552,8 @@
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    gap: 5px;
+    justify-content: safe center;
+    gap: 4px;
     color: #0f172a;
   }
 

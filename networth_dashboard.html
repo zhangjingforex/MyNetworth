@@ -952,21 +952,220 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    flex: 1 1 auto;
-    min-height: 0;
+    flex: 1 0 auto;
+    min-height: 100%;
   }
 
   .nw-main-panel {
-    flex: 1.55 1 320px;
-    min-height: 290px;
+    flex: 1.4 1 285px;
+    min-height: 280px;
   }
 
   .overview-bottom-row {
     display: grid;
     grid-template-columns: 1.05fr 1fr;
     gap: 8px;
-    flex: 1 1 220px;
-    min-height: 215px;
+    flex: 0.95 1 206px;
+    min-height: 206px;
+  }
+
+  /* US Nationwide Net Worth Rank Panel */
+  .us-rank-panel {
+    flex: 0 0 222px;
+    min-height: 222px;
+  }
+
+  .us-rank-scope-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 19px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--warn-soft);
+    border: 1px solid rgba(217, 119, 6, 0.35);
+    color: var(--warn);
+    font-size: 10.5px;
+    font-weight: 700;
+  }
+
+  .us-rank-cohort-lbl {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .us-rank-select {
+    height: 24px;
+    font-size: 11.5px;
+    padding: 0 7px;
+  }
+
+  .us-rank-body {
+    display: grid;
+    grid-template-columns: minmax(275px, 0.92fr) minmax(0, 1.48fr);
+    flex: 1 1 auto;
+    min-height: 0;
+    background: var(--bg);
+  }
+
+  .us-rank-summary {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 5px;
+    padding: 8px 11px;
+    border-right: 1px solid var(--border);
+    background: var(--bg);
+    min-width: 0;
+  }
+
+  .us-rank-hero {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .us-rank-hero-top {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .us-rank-headline {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: var(--accent);
+    line-height: 1.1;
+  }
+  .us-rank-headline.pos {
+    color: var(--up);
+  }
+
+  .us-rank-pct-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent-hover);
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 10.5px;
+    font-weight: 700;
+  }
+
+  .us-rank-household-line {
+    font-size: 11.5px;
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .us-rank-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .us-rank-stat-box {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 4px 7px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    min-width: 0;
+  }
+
+  .us-rank-stat-k {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .us-rank-stat-v {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .us-rank-stat-sub {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .us-rank-milestone {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .us-rank-ms-head,
+  .us-rank-ms-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11px;
+  }
+
+  .us-rank-ms-title {
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .us-rank-ms-target {
+    font-family: var(--mono);
+    font-weight: 700;
+    color: var(--text-2);
+    flex-shrink: 0;
+  }
+
+  .us-rank-ms-track {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    overflow: hidden;
+  }
+
+  .us-rank-ms-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent) 0%, var(--up) 100%);
+    transition: width 0.22s ease;
+  }
+
+  .us-rank-ms-foot {
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+
+  .us-rank-stage {
+    min-height: 158px;
   }
 
   .alloc-body {
@@ -987,8 +1186,8 @@
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    gap: 5px;
+    justify-content: safe center;
+    gap: 4px;
     color: #0f172a;
   }
 
@@ -1783,9 +1982,6 @@
   }
 
   @media (max-width: 1100px) {
-    .overview-grid {
-      overflow-y: auto;
-    }
     .overview-bottom-row,
     .spend-mid-grid {
       grid-template-columns: 1fr;
@@ -1795,6 +1991,19 @@
     .overview-bottom-row > *,
     .spend-mid-grid > * {
       min-height: 225px;
+    }
+    .us-rank-panel {
+      flex: 0 0 auto;
+    }
+    .us-rank-body {
+      grid-template-columns: 1fr;
+    }
+    .us-rank-summary {
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .us-rank-stage {
+      min-height: 190px;
     }
   }
 
@@ -2506,6 +2715,15 @@
     color: #0f172a;
     color-scheme: light;
   }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .us-rank-headline:not(.pos) {
+      color: var(--accent-hover);
+    }
+  }
+  :root[data-theme="dark"] .us-rank-headline:not(.pos) {
+    color: var(--accent-hover);
+  }
 </style>
 </head>
 <body>
@@ -2735,6 +2953,71 @@
                 </div>
               </div>
               <div class="movers-list" id="top-holdings-list"></div>
+            </div>
+          </div>
+
+          <div class="canvas-panel us-rank-panel" id="us-rank-panel">
+            <div class="panel-bar">
+              <div class="panel-bar-left">
+                <h2 class="panel-title">US Nationwide Net Worth Rank</h2>
+                <span class="us-rank-scope-pill" id="us-rank-scope-pill" hidden></span>
+                <span class="muted-meta" id="us-rank-source-meta">Fed SCF 2022 • 131.3M US Households</span>
+              </div>
+              <div class="panel-bar-right">
+                <label class="us-rank-cohort-lbl" for="us-rank-age-sel">Compare</label>
+                <select id="us-rank-age-sel" class="ctrl-select us-rank-select" aria-label="US Net Worth comparison cohort">
+                  <option value="all">All US Households</option>
+                  <option value="u35">Age Under 35</option>
+                  <option value="35_44">Age 35–44</option>
+                  <option value="45_54">Age 45–54</option>
+                  <option value="55_64">Age 55–64</option>
+                  <option value="65_74">Age 65–74</option>
+                  <option value="75p">Age 75+</option>
+                </select>
+              </div>
+            </div>
+            <div class="us-rank-body">
+              <div class="us-rank-summary">
+                <div class="us-rank-hero">
+                  <div class="us-rank-hero-top">
+                    <span class="us-rank-headline" id="us-rank-headline">Top --%</span>
+                    <span class="us-rank-pct-pill" id="us-rank-pct-pill">-- Percentile</span>
+                  </div>
+                  <div class="us-rank-household-line" id="us-rank-household-line">Est. rank -- of 131.3M US households</div>
+                </div>
+
+                <div class="us-rank-stats">
+                  <div class="us-rank-stat-box">
+                    <span class="us-rank-stat-k" id="us-rank-med-lbl">vs US Median</span>
+                    <span class="us-rank-stat-v" id="us-rank-med-val">--</span>
+                    <span class="us-rank-stat-sub" id="us-rank-med-sub">$192K cutoff</span>
+                  </div>
+                  <div class="us-rank-stat-box">
+                    <span class="us-rank-stat-k" id="us-rank-mean-lbl">vs US Mean</span>
+                    <span class="us-rank-stat-v" id="us-rank-mean-val">--</span>
+                    <span class="us-rank-stat-sub" id="us-rank-mean-sub">$1.06M average</span>
+                  </div>
+                </div>
+
+                <div class="us-rank-milestone">
+                  <div class="us-rank-ms-head">
+                    <span class="us-rank-ms-title" id="us-rank-ms-title">Next Tier: --</span>
+                    <span class="us-rank-ms-target" id="us-rank-ms-target">--</span>
+                  </div>
+                  <div class="us-rank-ms-track" role="progressbar" aria-label="Progress to next US wealth tier" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="us-rank-ms-track">
+                    <div class="us-rank-ms-fill" id="us-rank-ms-fill"></div>
+                  </div>
+                  <div class="us-rank-ms-foot">
+                    <span id="us-rank-ms-prog">--</span>
+                    <span class="mono" id="us-rank-ms-gap">--</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="stage us-rank-stage" id="us-rank-stage">
+                <canvas id="us-rank-canvas-base" class="cv-base" aria-label="US Nationwide Net Worth Percentile Distribution"></canvas>
+                <canvas id="us-rank-canvas-overlay" class="cv-overlay"></canvas>
+              </div>
             </div>
           </div>
         </div>
@@ -4094,6 +4377,7 @@
         chartScale: "linear",
         flowMode: "sankey",
         railGroupBy: "tax",
+        rankAgeGroup: "all",
         watchDownloads: false,
         watchDirs: [],
       },
@@ -4150,6 +4434,7 @@
     theme: "system",       // system | light | dark
     railVisible: true,
     railGroupBy: "tax",    // tax | institution
+    rankAgeGroup: "all",   // all | u35 | 35_44 | 45_54 | 55_64 | 65_74 | 75p
     hideActivityOnlyRail: false,
     hoveredAllocKey: null,
   };
@@ -4344,6 +4629,7 @@
       chartScale: APP.nwScale,
       flowMode: APP.flowMode,
       railGroupBy: APP.railGroupBy,
+      rankAgeGroup: APP.rankAgeGroup,
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);
@@ -8198,6 +8484,382 @@
     return attachLazyTransactions(MAIN_KERNEL.computeAnalyticsWithIndex(vault, idx, scope, timeframe), vault);
   }
 
+  /* === 01-parsers/us-rank.js === */
+  // --- US Nationwide Net Worth Rank (Federal Reserve 2022 Survey of Consumer Finances) ---
+  // Source: Federal Reserve 2022 SCF microdata (published late 2023; ~131.3M US households / primary economic units).
+  const US_NW_COHORT_ORDER = ["all", "u35", "35_44", "45_54", "55_64", "65_74", "75p"];
+
+  const US_NW_COHORTS = {
+    all: {
+      key: "all",
+      label: "All US Households",
+      shortLabel: "All US",
+      households: 131300000,
+      householdsLabel: "131.3M",
+      mean: 1059470,
+      median: 192084,
+      points: [
+        [1, -76472],
+        [5, -9878],
+        [10, 440],
+        [20, 13528],
+        [25, 27016],
+        [30, 51366],
+        [50, 192084],
+        [75, 658340],
+        [80, 891750],
+        [90, 1920758],
+        [95, 3779600],
+        [98, 8464740],
+        [99, 13666778],
+        [99.5, 20149352],
+        [99.9, 61827166],
+      ],
+    },
+    u35: {
+      key: "u35",
+      label: "Age Under 35",
+      shortLabel: "Age <35",
+      households: 26500000,
+      householdsLabel: "26.5M",
+      mean: 183376,
+      median: 39040,
+      points: [
+        [1, -76000],
+        [10, -10000],
+        [25, 4000],
+        [50, 39040],
+        [75, 147000],
+        [90, 350000],
+        [95, 476000],
+        [99, 1605000],
+        [99.9, 9500000],
+      ],
+    },
+    "35_44": {
+      key: "35_44",
+      label: "Age 35–44",
+      shortLabel: "Age 35–44",
+      households: 22800000,
+      householdsLabel: "22.8M",
+      mean: 548072,
+      median: 135300,
+      points: [
+        [1, -70000],
+        [10, -2500],
+        [25, 16000],
+        [50, 135300],
+        [75, 468000],
+        [90, 1230000],
+        [95, 2385000],
+        [99, 8340000],
+        [99.9, 36000000],
+      ],
+    },
+    "45_54": {
+      key: "45_54",
+      label: "Age 45–54",
+      shortLabel: "Age 45–54",
+      households: 21400000,
+      householdsLabel: "21.4M",
+      mean: 971274,
+      median: 246700,
+      points: [
+        [1, -55000],
+        [10, 500],
+        [25, 35000],
+        [50, 246700],
+        [75, 940000],
+        [90, 2570000],
+        [95, 5240000],
+        [99, 14300000],
+        [99.9, 64000000],
+      ],
+    },
+    "55_64": {
+      key: "55_64",
+      label: "Age 55–64",
+      shortLabel: "Age 55–64",
+      households: 23100000,
+      householdsLabel: "23.1M",
+      mean: 1564072,
+      median: 364270,
+      points: [
+        [1, -35000],
+        [10, 2000],
+        [25, 58000],
+        [50, 364270],
+        [75, 1405000],
+        [90, 3430000],
+        [95, 7510000],
+        [99, 20280000],
+        [99.9, 88000000],
+      ],
+    },
+    "65_74": {
+      key: "65_74",
+      label: "Age 65–74",
+      shortLabel: "Age 65–74",
+      households: 21900000,
+      householdsLabel: "21.9M",
+      mean: 1780715,
+      median: 410000,
+      points: [
+        [1, -20000],
+        [10, 4000],
+        [25, 74500],
+        [50, 410000],
+        [75, 1315000],
+        [90, 3625000],
+        [95, 7200000],
+        [99, 20510000],
+        [99.9, 90000000],
+      ],
+    },
+    "75p": {
+      key: "75p",
+      label: "Age 75+",
+      shortLabel: "Age 75+",
+      households: 15600000,
+      householdsLabel: "15.6M",
+      mean: 1620104,
+      median: 334700,
+      points: [
+        [1, -10000],
+        [10, 4500],
+        [25, 62000],
+        [50, 334700],
+        [75, 1415000],
+        [90, 4160000],
+        [95, 6870000],
+        [99, 20350000],
+        [99.9, 86000000],
+      ],
+    },
+  };
+
+  const US_RANK_TIERS = [
+    { pct: 25, label: "Top 75%", short: "25th" },
+    { pct: 50, label: "Median (Top 50%)", short: "Median" },
+    { pct: 75, label: "Top 25%", short: "Top 25%" },
+    { pct: 90, label: "Top 10%", short: "Top 10%" },
+    { pct: 95, label: "Top 5%", short: "Top 5%" },
+    { pct: 98, label: "Top 2%", short: "Top 2%" },
+    { pct: 99, label: "Top 1%", short: "Top 1%" },
+    { pct: 99.5, label: "Top 0.5%", short: "Top 0.5%" },
+    { pct: 99.9, label: "Top 0.1%", short: "Top 0.1%" },
+  ];
+
+  function getUsRankCohort(cohortKey) {
+    return US_NW_COHORTS[cohortKey] || US_NW_COHORTS.all;
+  }
+
+  function _tailParetoAlpha(pts) {
+    const n = pts.length;
+    if (n < 2) return 1.5;
+    const [pA, vA] = pts[n - 2];
+    const [pB, vB] = pts[n - 1];
+    if (!(vA > 0 && vB > vA)) return 1.5;
+    const raw = (Math.log(100 - pA) - Math.log(100 - pB)) / (Math.log(vB) - Math.log(vA));
+    return Math.max(1.0, Math.min(2.5, Number.isFinite(raw) ? raw : 1.5));
+  }
+
+  function usRankThresholdAt(cohort, pct) {
+    const c = typeof cohort === "string" ? getUsRankCohort(cohort) : (cohort || US_NW_COHORTS.all);
+    const pts = c.points;
+    const p = Math.max(0.1, Math.min(99.99, Number(pct) || 0));
+    if (p <= pts[0][0]) {
+      const slope = (pts[1][1] - pts[0][1]) / Math.max(1e-6, pts[1][0] - pts[0][0]);
+      return pts[0][1] - (pts[0][0] - p) * slope * 0.5;
+    }
+    const last = pts[pts.length - 1];
+    if (p >= last[0]) {
+      const alpha = _tailParetoAlpha(pts);
+      const ratio = (100 - last[0]) / Math.max(0.01, 100 - p);
+      return last[1] * Math.pow(ratio, 1 / alpha);
+    }
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [p0, v0] = pts[i];
+      const [p1, v1] = pts[i + 1];
+      if (p >= p0 && p <= p1) {
+        if (p0 >= 90 && v0 > 0 && v1 > 0) {
+          // Pareto power-law tail interpolation: ln(100 - p) linear in ln(v)
+          const s0 = Math.log(100 - p0);
+          const s1 = Math.log(100 - p1);
+          const t = (Math.log(100 - p) - s0) / (s1 - s0);
+          return Math.exp(Math.log(v0) + t * (Math.log(v1) - Math.log(v0)));
+        }
+        if (v0 > 0 && v1 > 0) {
+          // Log-linear wealth interpolation across positive middle quantiles
+          const t = (p - p0) / (p1 - p0);
+          return Math.exp(Math.log(v0) + t * (Math.log(v1) - Math.log(v0)));
+        }
+        const t = (p - p0) / (p1 - p0);
+        return v0 + t * (v1 - v0);
+      }
+    }
+    return last[1];
+  }
+
+  function usRankPercentileFor(cohort, netWorth) {
+    const c = typeof cohort === "string" ? getUsRankCohort(cohort) : (cohort || US_NW_COHORTS.all);
+    const pts = c.points;
+    const val = Number.isFinite(netWorth) ? netWorth : 0;
+    if (val <= pts[0][1]) {
+      const slope = (pts[1][1] - pts[0][1]) / Math.max(1e-6, pts[1][0] - pts[0][0]);
+      const p = pts[0][0] - (pts[0][1] - val) / Math.max(1, slope * 0.5);
+      return Math.max(0.1, Math.min(pts[0][0], p));
+    }
+    const last = pts[pts.length - 1];
+    if (val >= last[1]) {
+      const alpha = _tailParetoAlpha(pts);
+      const topPct = Math.max(0.01, (100 - last[0]) * Math.pow(last[1] / Math.max(last[1], val), alpha));
+      return Math.min(99.99, 100 - topPct);
+    }
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [p0, v0] = pts[i];
+      const [p1, v1] = pts[i + 1];
+      if (val >= v0 && val <= v1) {
+        if (v1 === v0) return p0;
+        if (p0 >= 90 && v0 > 0 && v1 > 0) {
+          const t = (Math.log(val) - Math.log(v0)) / (Math.log(v1) - Math.log(v0));
+          const s0 = Math.log(100 - p0);
+          const s1 = Math.log(100 - p1);
+          return Math.max(p0, Math.min(p1, 100 - Math.exp(s0 + t * (s1 - s0))));
+        }
+        if (v0 > 0 && v1 > 0) {
+          const t = (Math.log(val) - Math.log(v0)) / (Math.log(v1) - Math.log(v0));
+          return p0 + t * (p1 - p0);
+        }
+        const t = (val - v0) / (v1 - v0);
+        return p0 + t * (p1 - p0);
+      }
+    }
+    return last[0];
+  }
+
+  function fmtPublicUsdCompact(val) {
+    if (!Number.isFinite(val)) return "--";
+    const abs = Math.abs(val);
+    const sign = val < 0 ? "-" : "";
+    if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
+    if (abs >= 1e7) return `${sign}$${(abs / 1e6).toFixed(1)}M`;
+    if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
+    if (abs >= 1e4) return `${sign}$${(abs / 1e3).toFixed(0)}K`;
+    if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(1)}K`;
+    return `${sign}$${Math.round(abs).toLocaleString("en-US")}`;
+  }
+
+  function fmtPercentileOrdinal(pct) {
+    const decimals = pct >= 99 ? 2 : 1;
+    const rounded = Number(pct.toFixed(decimals));
+    if (!Number.isInteger(rounded)) {
+      return `${rounded.toFixed(decimals)}th`;
+    }
+    const intPart = Math.round(rounded);
+    const mod100 = intPart % 100;
+    let suf = "th";
+    if (mod100 < 11 || mod100 > 13) {
+      if (intPart % 10 === 1) suf = "st";
+      else if (intPart % 10 === 2) suf = "nd";
+      else if (intPart % 10 === 3) suf = "rd";
+    }
+    return `${intPart}${suf}`;
+  }
+
+  function fmtTopPctLabel(topPct) {
+    if (topPct < 0.1) return `Top ${topPct.toFixed(2)}%`;
+    if (topPct < 1) return `Top ${topPct.toFixed(2)}%`;
+    if (topPct < 10) return `Top ${topPct.toFixed(1)}%`;
+    return `Top ${topPct.toFixed(1)}%`;
+  }
+
+  function fmtHouseholdRank(rankNum) {
+    const r = Math.max(1, Math.round(rankNum));
+    if (r >= 1e6) return `~#${(r / 1e6).toFixed(r >= 1e7 ? 1 : 2)}M`;
+    if (r >= 1e5) return `~#${(r / 1e3).toFixed(0)}K`;
+    return `~#${r.toLocaleString("en-US")}`;
+  }
+
+  function computeUsNetWorthRank(netWorth, cohortKey = "all") {
+    const cohort = getUsRankCohort(cohortKey);
+    const nw = Number.isFinite(netWorth) ? netWorth : 0;
+    const percentile = usRankPercentileFor(cohort, nw);
+    const topPct = Math.max(0.01, 100 - percentile);
+    const approxRank = Math.max(1, Math.round(cohort.households * (topPct / 100)));
+
+    const tiers = US_RANK_TIERS.map((t) => ({
+      pct: t.pct,
+      label: t.label,
+      short: t.short,
+      threshold: usRankThresholdAt(cohort, t.pct),
+    }));
+
+    let currentTier = null;
+    let nextTier = null;
+    for (let i = 0; i < tiers.length; i++) {
+      if (nw >= tiers[i].threshold) {
+        currentTier = tiers[i];
+      } else {
+        nextTier = tiers[i];
+        break;
+      }
+    }
+
+    let milestone = null;
+    if (nextTier) {
+      const floorVal = currentTier ? currentTier.threshold : Math.min(0, nw);
+      const span = Math.max(1, nextTier.threshold - floorVal);
+      const prog = Math.max(0, Math.min(100, ((nw - floorVal) / span) * 100));
+      milestone = {
+        achievedTop: false,
+        nextLabel: nextTier.label,
+        nextShort: nextTier.short,
+        nextPct: nextTier.pct,
+        targetThreshold: nextTier.threshold,
+        prevLabel: currentTier ? currentTier.short : "Start",
+        prevThreshold: floorVal,
+        remaining: Math.max(0, nextTier.threshold - nw),
+        progressPct: prog,
+      };
+    } else {
+      const topTier = tiers[tiers.length - 1];
+      milestone = {
+        achievedTop: true,
+        nextLabel: topTier.label,
+        nextShort: topTier.short,
+        nextPct: topTier.pct,
+        targetThreshold: topTier.threshold,
+        prevLabel: topTier.short,
+        prevThreshold: topTier.threshold,
+        remaining: 0,
+        progressPct: 100,
+      };
+    }
+
+    const headline = percentile >= 50
+      ? fmtTopPctLabel(topPct)
+      : `${fmtPercentileOrdinal(percentile)} Pct`;
+
+    return {
+      cohort,
+      netWorth: nw,
+      percentile,
+      topPct,
+      headline,
+      topLabel: fmtTopPctLabel(topPct),
+      pctOrdinal: fmtPercentileOrdinal(percentile),
+      approxRank,
+      rankLabel: fmtHouseholdRank(approxRank),
+      medianMultiple: cohort.median > 0 ? nw / cohort.median : null,
+      meanMultiple: cohort.mean > 0 ? nw / cohort.mean : null,
+      tiers,
+      currentTier,
+      nextTier,
+      milestone,
+    };
+  }
+
   /* === 02-canvas/canvas-kit.js === */
   // --- High-DPI 2-Layer HTML5 Canvas Engine Utilities (MyTradingGears standard) ---
   class DualCanvas {
@@ -11202,6 +11864,448 @@
     },
   };
 
+  /* === 02-canvas/us-rank-canvas.js === */
+  // --- 2-Layer HTML5 Canvas US Nationwide Net Worth Percentile Distribution Curve ---
+  const usRankChart = {
+    dc: null,
+    plot: null,
+    rank: null,
+    symlogScale: 25000,
+    yMinT: 0,
+    yMaxT: 1,
+    hoverPct: null,
+    hoverX: 0,
+    hoverY: 0,
+    lastDrawKey: "",
+
+    // Piecewise quantile ladder X-axis giving balanced visual room to median AND upper deciles (90/95/98/99%)
+    X_STOPS: [
+      [0, 0.00],
+      [25, 0.14],
+      [50, 0.30],
+      [75, 0.46],
+      [90, 0.62],
+      [95, 0.74],
+      [98, 0.85],
+      [99, 0.93],
+      [99.9, 1.00],
+    ],
+
+    pctToNormX(pct) {
+      const p = Math.max(0, Math.min(99.9, Number(pct) || 0));
+      const st = this.X_STOPS;
+      for (let i = 0; i < st.length - 1; i++) {
+        const [p0, x0] = st[i];
+        const [p1, x1] = st[i + 1];
+        if (p >= p0 && p <= p1) {
+          return x0 + ((p - p0) / (p1 - p0)) * (x1 - x0);
+        }
+      }
+      return 1;
+    },
+
+    normXToPct(nx) {
+      const x = Math.max(0, Math.min(1, Number(nx) || 0));
+      const st = this.X_STOPS;
+      for (let i = 0; i < st.length - 1; i++) {
+        const [p0, x0] = st[i];
+        const [p1, x1] = st[i + 1];
+        if (x >= x0 && x <= x1) {
+          return p0 + ((x - x0) / (x1 - x0)) * (p1 - p0);
+        }
+      }
+      return 99.9;
+    },
+
+    _valToSym(v) {
+      const s = this.symlogScale;
+      return Math.sign(v) * Math.log10(1 + Math.abs(v) / s);
+    },
+
+    valToY(v) {
+      const p = this.plot;
+      if (!p) return 0;
+      const tv = this._valToSym(v);
+      const frac = (tv - this.yMinT) / Math.max(1e-6, this.yMaxT - this.yMinT);
+      return p.top + (1 - Math.max(0, Math.min(1, frac))) * p.h;
+    },
+
+    pctToX(pct) {
+      const p = this.plot;
+      if (!p) return 0;
+      return p.left + this.pctToNormX(pct) * p.w;
+    },
+
+    init() {
+      this.dc = new DualCanvas("us-rank-stage", "us-rank-canvas-base", "us-rank-canvas-overlay", () => this.draw(true));
+      const ov = this.dc.overlay;
+      if (!ov) return;
+
+      ov.addEventListener("mousemove", (e) => {
+        if (!this.plot || !this.rank) return;
+        const rect = ov.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const p = this.plot;
+        if (mx < p.left - 8 || mx > p.right + 8 || my < p.top - 10 || my > p.bottom + 10) {
+          if (this.hoverPct !== null) {
+            this.hoverPct = null;
+            this.drawOverlay();
+          }
+          return;
+        }
+        const nx = Math.max(0, Math.min(1, (mx - p.left) / Math.max(1, p.w)));
+        this.hoverPct = Math.max(1, Math.min(99.9, this.normXToPct(nx)));
+        this.hoverX = mx;
+        this.hoverY = my;
+        this.drawOverlay();
+      });
+
+      ov.addEventListener("mouseleave", () => {
+        if (this.hoverPct !== null) {
+          this.hoverPct = null;
+          this.drawOverlay();
+        }
+      });
+    },
+
+    draw(force = false) {
+      if (!this.dc || APP.activeView !== "overview") return;
+      this.dc.resize();
+      if (!this.dc.w || !this.dc.h) return;
+      const d = APP.derived;
+      const nw = d && d.kpis ? d.kpis.totalNetWorth : 0;
+      const cohortKey = APP.rankAgeGroup || "all";
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${cohortKey}`;
+      if (!force && drawKey === this.lastDrawKey) return;
+      this.lastDrawKey = drawKey;
+
+      this.dc.clearBase();
+      this.dc.clearOverlay();
+
+      const ctx = this.dc.bctx;
+      const W = this.dc.w;
+      const H = this.dc.h;
+      const rank = computeUsNetWorthRank(nw, cohortKey);
+      this.rank = rank;
+
+      const padL = 14;
+      const padR = 66;
+      const padT = 22;
+      const padB = 26;
+      const plot = {
+        left: padL,
+        right: W - padR,
+        top: padT,
+        bottom: H - padB,
+        w: Math.max(40, W - padL - padR),
+        h: Math.max(40, H - padT - padB),
+      };
+      this.plot = plot;
+
+      // Determine Y-range in symlog space spanning cohort curve & user's net worth
+      const cohort = rank.cohort;
+      const minDataV = Math.min(0, cohort.points[0][1], nw);
+      const maxDataV = Math.max(cohort.points[cohort.points.length - 1][1], nw * 1.15);
+      const rawMinT = this._valToSym(minDataV);
+      const rawMaxT = this._valToSym(maxDataV);
+      const spanT = Math.max(0.5, rawMaxT - rawMinT);
+      this.yMinT = rawMinT - spanT * 0.04;
+      this.yMaxT = rawMaxT + spanT * 0.08;
+
+      // 1. Horizontal gridlines & right-axis dollar labels (public SCF scale)
+      const yCandidates = [-50000, 0, 50000, 100000, 250000, 500000, 1000000, 2500000, 5000000, 15000000, 50000000, 100000000];
+      const drawnY = [];
+      ctx.save();
+      ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      for (const yv of yCandidates) {
+        const tv = this._valToSym(yv);
+        if (tv < this.yMinT + spanT * 0.02 || tv > this.yMaxT - spanT * 0.02) continue;
+        const y = this.valToY(yv);
+        if (drawnY.some((py) => Math.abs(py - y) < 20)) continue;
+        drawnY.push(y);
+        ctx.beginPath();
+        ctx.moveTo(plot.left, y);
+        ctx.lineTo(plot.right, y);
+        ctx.strokeStyle = yv === 0 ? "#cbd5e1" : CANVAS_COLORS.grid;
+        ctx.lineWidth = yv === 0 ? 1 : 0.8;
+        ctx.stroke();
+
+        ctx.fillStyle = CANVAS_COLORS.muted;
+        ctx.fillText(yv === 0 ? "$0" : fmtPublicUsdCompact(yv), plot.right + 6, y);
+      }
+      ctx.restore();
+
+      // 2. Vertical milestone guides & bottom percentile ticks
+      const xTicks = [
+        { pct: 25, lbl: "25%" },
+        { pct: 50, lbl: "50%", top: "Median" },
+        { pct: 75, lbl: "75%" },
+        { pct: 90, lbl: "90%", top: "Top 10%" },
+        { pct: 95, lbl: "95%", top: "Top 5%" },
+        { pct: 98, lbl: "98%" },
+        { pct: 99, lbl: "99%", top: "Top 1%" },
+        { pct: 99.9, lbl: "99.9%" },
+      ];
+      ctx.save();
+      let lastBottomX = -999;
+      let lastTopX = -999;
+      for (const tk of xTicks) {
+        const x = this.pctToX(tk.pct);
+        if (tk.top) {
+          ctx.beginPath();
+          ctx.setLineDash([2, 3]);
+          ctx.moveTo(x, plot.top);
+          ctx.lineTo(x, plot.bottom);
+          ctx.strokeStyle = "#e2e8f0";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          if (x - lastTopX >= 48) {
+            ctx.fillStyle = "#64748b";
+            ctx.font = "600 9.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "bottom";
+            ctx.fillText(tk.top, x, plot.top - 5);
+            lastTopX = x;
+          }
+        }
+        if (x - lastBottomX >= 32) {
+          ctx.fillStyle = CANVAS_COLORS.muted;
+          ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "top";
+          ctx.fillText(tk.lbl, x, plot.bottom + 6);
+          lastBottomX = x;
+        }
+      }
+      ctx.restore();
+
+      // 3. Cohort Mean reference line
+      if (cohort.mean > 0) {
+        const meanY = this.valToY(cohort.mean);
+        if (meanY > plot.top + 8 && meanY < plot.bottom - 8) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.setLineDash([4, 3]);
+          ctx.moveTo(plot.left, meanY);
+          ctx.lineTo(plot.right, meanY);
+          ctx.strokeStyle = "rgba(217, 119, 6, 0.55)";
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          const meanLbl = `Mean ${fmtPublicUsdCompact(cohort.mean)}`;
+          ctx.font = "600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          const lw = ctx.measureText(meanLbl).width + 8;
+          drawRoundRect(ctx, plot.left + 4, meanY - 14, lw, 13, 3);
+          ctx.fillStyle = "rgba(255, 251, 235, 0.94)";
+          ctx.fill();
+          ctx.fillStyle = "#b45309";
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(meanLbl, plot.left + 8, meanY - 7.5);
+          ctx.restore();
+        }
+      }
+
+      // 4. Sample smooth curve points across [1% .. 99.9%]
+      const sampleCount = Math.min(200, Math.max(90, Math.round(plot.w / 3)));
+      const curvePts = [];
+      for (let i = 0; i <= sampleCount; i++) {
+        const nx = i / sampleCount;
+        const p = Math.max(1, Math.min(99.9, this.normXToPct(nx)));
+        const v = usRankThresholdAt(cohort, p);
+        curvePts.push({ p, v, x: this.pctToX(p), y: this.valToY(v) });
+      }
+
+      const userPctClamped = Math.max(1, Math.min(99.9, rank.percentile));
+      const userX = this.pctToX(userPctClamped);
+      const userY = this.valToY(nw);
+      const zeroY = Math.min(plot.bottom, Math.max(plot.top, this.valToY(0)));
+
+      // 5. Shaded region left of user (achieved) vs right of user (ahead)
+      const drawClippedFill = (clipX0, clipX1, topCol, botCol, strokeCol, lineW) => {
+        if (clipX1 <= clipX0 + 0.5) return;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(clipX0, plot.top - 2, clipX1 - clipX0, plot.h + 4);
+        ctx.clip();
+
+        ctx.beginPath();
+        ctx.moveTo(curvePts[0].x, plot.bottom);
+        for (let i = 0; i < curvePts.length; i++) ctx.lineTo(curvePts[i].x, curvePts[i].y);
+        ctx.lineTo(curvePts[curvePts.length - 1].x, plot.bottom);
+        ctx.closePath();
+        const grad = ctx.createLinearGradient(0, plot.top, 0, plot.bottom);
+        grad.addColorStop(0, topCol);
+        grad.addColorStop(1, botCol);
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        ctx.beginPath();
+        for (let i = 0; i < curvePts.length; i++) {
+          if (i === 0) ctx.moveTo(curvePts[i].x, curvePts[i].y);
+          else ctx.lineTo(curvePts[i].x, curvePts[i].y);
+        }
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = lineW;
+        ctx.lineJoin = "round";
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      drawClippedFill(plot.left, userX, "rgba(2, 132, 199, 0.25)", "rgba(2, 132, 199, 0.02)", "#0284c7", 2.3);
+      drawClippedFill(userX, plot.right + 1, "rgba(148, 163, 184, 0.14)", "rgba(148, 163, 184, 0.01)", "#94a3b8", 1.7);
+
+      // 6. Plot axes frame lines
+      ctx.save();
+      ctx.strokeStyle = CANVAS_COLORS.axis;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(plot.left, plot.bottom);
+      ctx.lineTo(plot.right, plot.bottom);
+      ctx.moveTo(plot.right, plot.top);
+      ctx.lineTo(plot.right, plot.bottom);
+      ctx.stroke();
+      ctx.restore();
+
+      // 7. Key milestone anchor dots along curve
+      for (const mp of [50, 90, 95, 99]) {
+        const mv = usRankThresholdAt(cohort, mp);
+        const mx = this.pctToX(mp);
+        const my = this.valToY(mv);
+        const achieved = rank.percentile >= mp;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(mx, my, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = achieved ? "#0284c7" : "#94a3b8";
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 8. User's Live Marker ("You") + vertical drop-line + smart callout badge
+      ctx.save();
+      ctx.beginPath();
+      ctx.setLineDash([3, 3]);
+      ctx.moveTo(userX, userY);
+      ctx.lineTo(userX, plot.bottom);
+      ctx.strokeStyle = "#0284c7";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Glow ring + crisp marker dot
+      ctx.beginPath();
+      ctx.arc(userX, userY, 9.5, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(2, 132, 199, 0.18)";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(userX, userY, 5.2, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = "#0284c7";
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(userX, userY, 2.3, 0, Math.PI * 2);
+      ctx.fillStyle = "#0284c7";
+      ctx.fill();
+
+      // Callout pill: "You • Top X.X%"
+      const pillTxt = `You • ${rank.headline}`;
+      ctx.font = "700 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+      const tw = ctx.measureText(pillTxt).width;
+      const pw = tw + 14;
+      const ph = 20;
+      let px = userX - pw - 10;
+      if (px < plot.left + 4) px = userX + 10;
+      if (px + pw > plot.right - 4) px = plot.right - pw - 4;
+      let py = userY - ph / 2;
+      if (py < plot.top + 3) py = plot.top + 3;
+      if (py + ph > plot.bottom - 3) py = plot.bottom - ph - 3;
+
+      drawRoundRect(ctx, px, py, pw, ph, 5);
+      ctx.fillStyle = "#0284c7";
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(pillTxt, px + pw / 2, py + ph / 2 + 0.5);
+      ctx.restore();
+
+      // Silence unused variable lint
+      void zeroY;
+      this.drawOverlay();
+    },
+
+    drawOverlay() {
+      if (!this.dc || !this.plot || !this.rank) return;
+      this.dc.clearOverlay();
+      if (this.hoverPct === null) return;
+
+      const ctx = this.dc.octx;
+      const p = this.plot;
+      const cohort = this.rank.cohort;
+      const hPct = this.hoverPct;
+      const hVal = usRankThresholdAt(cohort, hPct);
+      const x = this.pctToX(hPct);
+      const y = this.valToY(hVal);
+
+      // Crosshair lines
+      ctx.save();
+      ctx.strokeStyle = CANVAS_COLORS.crosshair;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(x, p.top);
+      ctx.lineTo(x, p.bottom);
+      ctx.moveTo(p.left, y);
+      ctx.lineTo(p.right, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Active dot on curve
+      ctx.beginPath();
+      ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#0f172a";
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+      ctx.restore();
+
+      // Right-axis & bottom-axis crosshair pills
+      drawRightAxisPill(ctx, p.right, y, this.dc.w - p.right, fmtPublicUsdCompact(hVal), "#0f172a");
+      drawBottomAxisPill(ctx, x, p.bottom, this.dc.w, `${hPct >= 99 ? hPct.toFixed(2) : hPct.toFixed(1)}%`);
+
+      const topPct = Math.max(0.01, 100 - hPct);
+      const hRankNum = Math.max(1, Math.round(cohort.households * (topPct / 100)));
+      const diff = this.rank.netWorth - hVal;
+      const diffColor = diff >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
+      const rows = [
+        { k: "Cutoff Net Worth", v: fmtPublicUsdCompact(hVal) },
+        { k: "Est. Rank", v: `${fmtHouseholdRank(hRankNum)} of ${cohort.householdsLabel}` },
+        { k: "vs Your Portfolio", v: fmtMoney(diff, { signed: true, compact: true }), vColor: diffColor },
+      ];
+      drawCanvasTooltip(
+        ctx,
+        x,
+        y,
+        this.dc.w,
+        this.dc.h,
+        `${fmtTopPctLabel(topPct)} (${fmtPercentileOrdinal(hPct)} Pct)`,
+        rows
+      );
+    },
+  };
+
   /* === 03-ui/header-nav.js === */
   // --- Header Navigation, Account Scope Picker, Chart Controls & Statusbar ---
   function initHeaderNav() {
@@ -11327,6 +12431,17 @@
         donutChart.draw();
       });
     });
+
+    // US Nationwide Net Worth Rank cohort selector
+    const rankAgeSel = document.getElementById("us-rank-age-sel");
+    if (rankAgeSel) {
+      rankAgeSel.addEventListener("change", () => {
+        APP.rankAgeGroup = getUsRankCohort(rankAgeSel.value).key;
+        scheduleSettingsSave();
+        renderUsNetWorthRank();
+        usRankChart.draw(true);
+      });
+    }
 
     // Right rail grouping toggle (By Type | By Inst)
     document.querySelectorAll("#rail-group-seg .seg-btn").forEach((btn) => {
@@ -11662,6 +12777,89 @@
         el("div", { class: `mover-pct ${h.totalGainPct >= 0 ? "pos" : "neg"}`, text: fmtPct(h.totalGainPct, { decimals: 1 }) }),
       ]);
       host.appendChild(row);
+    }
+  }
+
+  function renderUsNetWorthRank() {
+    if (!APP.derived) return;
+    const nw = APP.derived.kpis ? APP.derived.kpis.totalNetWorth : 0;
+    const cohortKey = APP.rankAgeGroup || "all";
+    const r = computeUsNetWorthRank(nw, cohortKey);
+    const c = r.cohort;
+
+    const setTxt = (id, text, title = null) => {
+      const n = document.getElementById(id);
+      if (!n) return;
+      n.textContent = text;
+      if (title !== null) n.title = title;
+    };
+
+    const scopePill = document.getElementById("us-rank-scope-pill");
+    if (scopePill) {
+      const isScoped = APP.scope && APP.scope.kind !== "all";
+      scopePill.hidden = !isScoped;
+      if (isScoped) scopePill.textContent = `Scoped: ${APP.scope.label}`;
+    }
+
+    const sel = document.getElementById("us-rank-age-sel");
+    if (sel && sel.value !== c.key) sel.value = c.key;
+
+    setTxt(
+      "us-rank-source-meta",
+      c.key === "all"
+        ? `Fed SCF 2022 • ${c.householdsLabel} US Households`
+        : `Fed SCF 2022 • ${c.label} (~${c.householdsLabel} households)`
+    );
+
+    const headEl = document.getElementById("us-rank-headline");
+    if (headEl) {
+      headEl.textContent = r.headline;
+      headEl.classList.toggle("pos", r.percentile >= 90);
+    }
+    setTxt("us-rank-pct-pill", `${r.pctOrdinal} Percentile`);
+
+    const rankContext = c.key === "all" ? "US households" : `${c.label} households`;
+    const rankFull = `Est. rank #${r.approxRank.toLocaleString("en-US")} of ${c.households.toLocaleString("en-US")} ${rankContext}`;
+    setTxt(
+      "us-rank-household-line",
+      `Est. ${r.rankLabel} of ${c.householdsLabel} ${rankContext}`,
+      rankFull
+    );
+
+    const fmtMult = (m) => {
+      if (isPrivacyOn()) return "••×";
+      if (!Number.isFinite(m)) return "--";
+      if (m < 0) return `${m.toFixed(1)}×`;
+      if (m >= 100) return `${Math.round(m).toLocaleString("en-US")}×`;
+      if (m >= 10) return `${m.toFixed(1)}×`;
+      return `${m.toFixed(2)}×`;
+    };
+
+    setTxt("us-rank-med-lbl", c.key === "all" ? "vs US Median" : `vs ${c.shortLabel} Med.`);
+    setTxt("us-rank-med-val", fmtMult(r.medianMultiple));
+    setTxt("us-rank-med-sub", `${fmtPublicUsdCompact(c.median)} median`);
+
+    setTxt("us-rank-mean-lbl", c.key === "all" ? "vs US Mean" : `vs ${c.shortLabel} Mean`);
+    setTxt("us-rank-mean-val", fmtMult(r.meanMultiple));
+    setTxt("us-rank-mean-sub", `${fmtPublicUsdCompact(c.mean)} mean`);
+
+    const ms = r.milestone;
+    const fillEl = document.getElementById("us-rank-ms-fill");
+    const trackEl = document.getElementById("us-rank-ms-track");
+    if (ms.achievedTop) {
+      setTxt("us-rank-ms-title", `${ms.nextLabel} Achieved`);
+      setTxt("us-rank-ms-target", `${fmtPublicUsdCompact(ms.targetThreshold)}+`);
+      setTxt("us-rank-ms-prog", "100% — Highest US wealth bracket");
+      setTxt("us-rank-ms-gap", "Top 0.1%");
+      if (fillEl) fillEl.style.width = "100%";
+      if (trackEl) trackEl.setAttribute("aria-valuenow", "100");
+    } else {
+      setTxt("us-rank-ms-title", `Next Tier: ${ms.nextLabel}`);
+      setTxt("us-rank-ms-target", fmtPublicUsdCompact(ms.targetThreshold));
+      setTxt("us-rank-ms-prog", `${ms.progressPct.toFixed(0)}% from ${ms.prevLabel}`);
+      setTxt("us-rank-ms-gap", `${fmtMoney(ms.remaining, { compact: true })} to go`);
+      if (fillEl) fillEl.style.width = `${Math.max(2, Math.min(100, ms.progressPct)).toFixed(1)}%`;
+      if (trackEl) trackEl.setAttribute("aria-valuenow", String(Math.round(ms.progressPct)));
     }
   }
 
@@ -13945,6 +15143,7 @@
     if (APP.activeView === "overview") {
       nwChart.draw();
       donutChart.draw();
+      usRankChart.draw();
     } else if (APP.activeView === "flow") {
       flowCanvas.draw();
     } else if (APP.activeView === "holdings") {
@@ -13984,6 +15183,7 @@
     if (v === "overview") {
       renderAllocationLegend();
       renderTopHoldings();
+      renderUsNetWorthRank();
     } else if (v === "holdings") {
       renderHoldingsTable();
     } else if (v === "trading") {
@@ -14048,6 +15248,7 @@
     nwChart.init();
     flowCanvas.init();
     donutChart.init();
+    usRankChart.init();
     treemapChart.init();
     tradingChart.init();
     cashflowChart.init();
@@ -14124,6 +15325,11 @@
       APP.railGroupBy = s.railGroupBy === "institution" ? "institution" : "tax";
       document.querySelectorAll("#rail-group-seg .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.railGrp === APP.railGroupBy));
     }
+    if (s.rankAgeGroup) {
+      APP.rankAgeGroup = getUsRankCohort(s.rankAgeGroup).key;
+      const rSel = document.getElementById("us-rank-age-sel");
+      if (rSel) rSel.value = APP.rankAgeGroup;
+    }
 
     // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
     window.__MYNETWORTH__ = {
@@ -14145,6 +15351,7 @@
         analyticsPending: APP.analyticsPending,
         totalNetWorth: APP.derived ? APP.derived.kpis.totalNetWorth : 0,
         realizedPnl: APP.derived ? APP.derived.kpis.realizedPnl : 0,
+        usRank: APP.derived ? computeUsNetWorthRank(APP.derived.kpis.totalNetWorth, APP.rankAgeGroup) : null,
       }),
       importCsvText: (filename, text) => {
         const parsed = parseFidelityCsvClient(filename, text);

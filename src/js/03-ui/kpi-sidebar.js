@@ -121,6 +121,89 @@
     }
   }
 
+  function renderUsNetWorthRank() {
+    if (!APP.derived) return;
+    const nw = APP.derived.kpis ? APP.derived.kpis.totalNetWorth : 0;
+    const cohortKey = APP.rankAgeGroup || "all";
+    const r = computeUsNetWorthRank(nw, cohortKey);
+    const c = r.cohort;
+
+    const setTxt = (id, text, title = null) => {
+      const n = document.getElementById(id);
+      if (!n) return;
+      n.textContent = text;
+      if (title !== null) n.title = title;
+    };
+
+    const scopePill = document.getElementById("us-rank-scope-pill");
+    if (scopePill) {
+      const isScoped = APP.scope && APP.scope.kind !== "all";
+      scopePill.hidden = !isScoped;
+      if (isScoped) scopePill.textContent = `Scoped: ${APP.scope.label}`;
+    }
+
+    const sel = document.getElementById("us-rank-age-sel");
+    if (sel && sel.value !== c.key) sel.value = c.key;
+
+    setTxt(
+      "us-rank-source-meta",
+      c.key === "all"
+        ? `Fed SCF 2022 • ${c.householdsLabel} US Households`
+        : `Fed SCF 2022 • ${c.label} (~${c.householdsLabel} households)`
+    );
+
+    const headEl = document.getElementById("us-rank-headline");
+    if (headEl) {
+      headEl.textContent = r.headline;
+      headEl.classList.toggle("pos", r.percentile >= 90);
+    }
+    setTxt("us-rank-pct-pill", `${r.pctOrdinal} Percentile`);
+
+    const rankContext = c.key === "all" ? "US households" : `${c.label} households`;
+    const rankFull = `Est. rank #${r.approxRank.toLocaleString("en-US")} of ${c.households.toLocaleString("en-US")} ${rankContext}`;
+    setTxt(
+      "us-rank-household-line",
+      `Est. ${r.rankLabel} of ${c.householdsLabel} ${rankContext}`,
+      rankFull
+    );
+
+    const fmtMult = (m) => {
+      if (isPrivacyOn()) return "••×";
+      if (!Number.isFinite(m)) return "--";
+      if (m < 0) return `${m.toFixed(1)}×`;
+      if (m >= 100) return `${Math.round(m).toLocaleString("en-US")}×`;
+      if (m >= 10) return `${m.toFixed(1)}×`;
+      return `${m.toFixed(2)}×`;
+    };
+
+    setTxt("us-rank-med-lbl", c.key === "all" ? "vs US Median" : `vs ${c.shortLabel} Med.`);
+    setTxt("us-rank-med-val", fmtMult(r.medianMultiple));
+    setTxt("us-rank-med-sub", `${fmtPublicUsdCompact(c.median)} median`);
+
+    setTxt("us-rank-mean-lbl", c.key === "all" ? "vs US Mean" : `vs ${c.shortLabel} Mean`);
+    setTxt("us-rank-mean-val", fmtMult(r.meanMultiple));
+    setTxt("us-rank-mean-sub", `${fmtPublicUsdCompact(c.mean)} mean`);
+
+    const ms = r.milestone;
+    const fillEl = document.getElementById("us-rank-ms-fill");
+    const trackEl = document.getElementById("us-rank-ms-track");
+    if (ms.achievedTop) {
+      setTxt("us-rank-ms-title", `${ms.nextLabel} Achieved`);
+      setTxt("us-rank-ms-target", `${fmtPublicUsdCompact(ms.targetThreshold)}+`);
+      setTxt("us-rank-ms-prog", "100% — Highest US wealth bracket");
+      setTxt("us-rank-ms-gap", "Top 0.1%");
+      if (fillEl) fillEl.style.width = "100%";
+      if (trackEl) trackEl.setAttribute("aria-valuenow", "100");
+    } else {
+      setTxt("us-rank-ms-title", `Next Tier: ${ms.nextLabel}`);
+      setTxt("us-rank-ms-target", fmtPublicUsdCompact(ms.targetThreshold));
+      setTxt("us-rank-ms-prog", `${ms.progressPct.toFixed(0)}% from ${ms.prevLabel}`);
+      setTxt("us-rank-ms-gap", `${fmtMoney(ms.remaining, { compact: true })} to go`);
+      if (fillEl) fillEl.style.width = `${Math.max(2, Math.min(100, ms.progressPct)).toFixed(1)}%`;
+      if (trackEl) trackEl.setAttribute("aria-valuenow", String(Math.round(ms.progressPct)));
+    }
+  }
+
   let lastRailRenderSig = "";
   let railSparkJobSeq = 0;
 
