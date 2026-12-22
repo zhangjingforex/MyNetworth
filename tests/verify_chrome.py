@@ -363,6 +363,26 @@ def main() -> int:
     if args.screenshots_dir:
       cdp.screenshot(args.screenshots_dir / "06_cashflow.png")
 
+    # === 6b. Spending & Income View (Monthly / Category / Institution + Donut + Ledger) ===
+    cdp.eval("window.__MYNETWORTH__.setView('spending')")
+    wait_ms(250)
+    sp_px = count_non_white_pixels(cdp, "spend-canvas-base")
+    sp_donut_px = count_non_white_pixels(cdp, "spend-donut-base")
+    sp_rows = cdp.eval("document.querySelectorAll('#spend-tbody tr').length")
+    assert sp_px > 180, f"Spending monthly canvas blank ({sp_px})"
+    assert sp_donut_px > 100, f"Spending donut canvas blank ({sp_donut_px})"
+    assert sp_rows >= 10, f"Expected >=10 spending/income rows in sample data, got {sp_rows}"
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "06b_spending.png")
+    cdp.eval("document.querySelector('#spend-mode-group [data-mode=\"category\"]').click()")
+    wait_ms(120)
+    assert count_non_white_pixels(cdp, "spend-canvas-base") > 150
+    cdp.eval("document.querySelector('#spend-mode-group [data-mode=\"institution\"]').click()")
+    wait_ms(120)
+    assert count_non_white_pixels(cdp, "spend-canvas-base") > 150
+    cdp.eval("document.querySelector('#spend-mode-group [data-mode=\"monthly\"]').click()")
+    print(f"[PASS] 6b. Spending & Income Canvases & Ledger OK (sp_px={sp_px}, donut={sp_donut_px}, rows={sp_rows})")
+
     cdp.eval("window.__MYNETWORTH__.setView('statements')")
     wait_ms(200)
     st_cnt = cdp.eval("document.querySelectorAll('#stmt-tbody tr').length")
@@ -443,7 +463,22 @@ def main() -> int:
     st_after_emp = cdp.eval("window.__MYNETWORTH__.getState()")
     # 5000 (from earlier VOO) + 625000 (Empower Cash+Inv-Credit-Mortgage) = 630000
     assert abs(st_after_emp["totalNetWorth"] - 630000) < 0.01, st_after_emp
-    print("[PASS] 8. XSS Hardening, Fidelity CSV & Empower 2018-2026 CSV Import OK")
+
+    # Also verify client-side native Bank of America Credit Card CSV & Citi CSV imports!
+    bofa_cc = (
+        "Posted Date,Reference Number,Payee,Address,Amount\n"
+        "01/10/2026,111,STARBUCKS COFFEE,SEATTLE WA,-7.50\n"
+        "01/20/2026,222,PAYMENT - THANK YOU,,200.00\n"
+    )
+    citi_cc = (
+        "Status,Date,Description,Debit,Credit,Member Name\n"
+        "Cleared,01/15/2026,TRADER JOES #42,84.25,,TEST USER\n"
+    )
+    s_bofa = cdp.eval(f"window.__MYNETWORTH__.importCsvText('BofA_6618.csv', {json.dumps(bofa_cc)})")
+    s_citi = cdp.eval(f"window.__MYNETWORTH__.importCsvText('Citi_0830.csv', {json.dumps(citi_cc)})")
+    assert s_bofa["kind"] == "bofa_card_csv" and s_bofa["added"] == 2, s_bofa
+    assert s_citi["kind"] == "citi_csv" and s_citi["added"] == 1, s_citi
+    print("[PASS] 8. XSS Hardening, Fidelity, Empower, BofA & Citi CSV Import OK")
 
     # === 9. Local HTTP Server + Auto-Ingest Watcher + SnapTrade Direct Sync UI E2E ===
     with tempfile.TemporaryDirectory() as td:

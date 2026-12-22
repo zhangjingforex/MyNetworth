@@ -25,10 +25,332 @@
       institutionShort,
       assetClassColor,
       accountColor,
+      spendingCategoryColor,
       isoToMs,
       pad2,
       todayIso,
     } = deps;
+
+    const SPEND_XFER_RE = /(?:ONLINE\s+TRANSFER|TRANSFER\s+(?:TO|FROM)\s+|INTERNAL\s+TRANSFER|INTEREST\s+XFR|AUTOPAY|PAYMENT\s*[-–]?\s*THANK\s+YOU|ONLINE\s+PAYMENT|MOBILE\s+PAYMENT|CARD\s+PAYMENT|CREDIT\s+CARD\s+PAY|DISCOVER\s+E-?P|CHASE\s+CREDIT|AMEX\s+EPAY|CITI\s+CARD.*PAY|BANK\s+OF\s+AMERICA.*CARD|JOURNAL\s+FR|MONEY\s+MARKET\s+TRANSFER|AUTOMATIC\s+PAYMENT|ONLINE\s+BANKING\s+PAYMENT\s+TO\s+CRD|ELECTRONIC\s+FUNDS\s+TRANSFER)/i;
+    const PAYROLL_RE = /(?:PAYROLL|DIRECT\s+DEP|DIR\s+DEP|SALARY|PAYCHECK|GUSTO|ADP\s+PAY|WORKDAY|PAY\s+ROLL|\bPAY\b)/i;
+
+    function isBankOrCardAcct(acct) {
+      if (!acct) return false;
+      const bk = acct.taxBucket || "";
+      const sk = String(acct.snapKind || "").toLowerCase();
+      if (bk === "cash" || bk === "liability") return true;
+      if (sk === "deposit" || sk === "line_of_credit" || sk === "credit") return true;
+      const typ = String(acct.type || "").toLowerCase();
+      return typ.includes("checking") || typ.includes("saving") || typ.includes("credit card") || typ.includes("cash");
+    }
+
+    function cleanMerchantName(tx) {
+      let s = String(tx.action || tx.description || "").trim();
+      s = s.replace(/^(?:CREDIT_TRANSACTION|WITHDRAWAL|DEPOSIT|CONTRIBUTION|DIVIDEND_AND_INTEREST|OTHER|ADJUSTMENTS?|TRANSFER)\s*:\s*/i, "");
+      s = s.replace(/^ACH\s+Electronic\s+(?:Debit|Credit)\s*(?:-|and)?\s*/i, "");
+      s = s.replace(/^Debit\s+Card\s+Purchase\s*(?:Adjustment\s+and\s*)?/i, "");
+      s = s.replace(/\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/g, "");
+      s = s.replace(/\s+#?\d{4,}\b.*$/g, "");
+      s = s.replace(/\s+(?:US\s+)?\d{3}-[A-Z0-9]+.*$/i, "");
+      s = s.replace(/\s+(?:WA|CA|NY|TX|OR|FL|IL|NJ|MA|VA|CO|AZ|NV|UT|NC|GA|OH|PA|MI|MN|MD|CT|DC)\s*$/i, "");
+      s = s.replace(/\s{2,}/g, " ").trim();
+      if (!s) return "Unknown Merchant";
+      if (s.length > 36) s = s.slice(0, 35).trim() + "…";
+      return s;
+    }
+
+    function inferSpendingCategory(tx) {
+      const emp = String(tx.empowerCategory || "").trim().toLowerCase();
+      if (emp) {
+        if (emp.includes("restaurant") || emp.includes("dining") || emp.includes("coffee") || emp.includes("fast food") || emp.includes("bar")) return "Dining & Restaurants";
+        if (emp.includes("grocer")) return "Groceries";
+        if (emp.includes("travel") || emp.includes("air") || emp.includes("hotel") || emp.includes("transit") || emp.includes("parking")) return "Travel & Transit";
+        if (emp.includes("gas") || emp.includes("fuel") || emp.includes("auto")) return "Gas & Auto";
+        if (emp.includes("mortgage") || emp.includes("rent") || emp.includes("home")) return "Housing & HOA";
+        if (emp.includes("utilit") || emp.includes("cable") || emp.includes("internet") || emp.includes("phone") || emp.includes("insurance")) return "Bills & Utilities";
+        if (emp.includes("health") || emp.includes("medical") || emp.includes("dental") || emp.includes("pharm")) return "Healthcare & Medical";
+        if (emp.includes("educat") || emp.includes("child") || emp.includes("school")) return "Education & Family";
+        if (emp.includes("entertain") || emp.includes("hobb") || emp.includes("recreation") || emp.includes("fitness")) return "Entertainment & Media";
+        if (emp.includes("tax") || emp.includes("fee") || emp.includes("service charge")) return "Fees & Taxes";
+        if (emp.includes("merchandise") || emp.includes("cloth") || emp.includes("shop") || emp.includes("online service") || emp.includes("electronics") || emp.includes("gift") || emp.includes("personal care")) return "Shopping & Retail";
+      }
+      const txt = `${tx.action || ""} ${tx.description || ""}`.toUpperCase();
+      if (/(GROCER|SUPERMARKET|SAFEWAY|COSTCO(?!\.COM)|TRADER JOE|WHOLE FOODS|KROGER|QFC|FRED MEYER|H MART|99 RANCH|T&T|UWAJIMAYA|SPROUTS|ALDI|INSTACART|MARKET\b)/.test(txt)) return "Groceries";
+      if (/(RESTAURANT|CAFE|COFFEE|STARBUCKS|MCDONALD|CHIPOTLE|DOORDASH|UBER\s*EATS|GRUBHUB|SUSHI|NOODLE|RICE|BAKERY|PIZZA|GRILL|BOBA|TEA\b|KITCHEN|DINER|BURGER|TACO|PHO\b|RAMEN|BISTRO|DUMPLING|BBQ|CHICKEN|HOTPOT|DIN TAI)/.test(txt)) return "Dining & Restaurants";
+      if (/(AIRLINE|ALASKA AIR|DELTA AIR|UNITED AIR|AMERICAN AIR|SOUTHWEST|HOTEL|MARRIOTT|HILTON|HYATT|AIRBNB|EXPEDIA|CRUISE|UBER(?!\s*EATS)|LYFT|PARKING|TOLL|TRANSIT|AVIS|HERTZ|BOOKING\.COM|AMTRAK|FLIGHT)/.test(txt)) return "Travel & Transit";
+      if (/(SHELL|CHEVRON|EXXON|MOBIL|ARCO|SUPERCHARGER|GAS\b|FUEL|CAR WASH|AUTOZONE|JIFFY LUBE|DMV|TIRE|GEICO|PROGRESSIVE|AAA\b)/.test(txt)) return "Gas & Auto";
+      if (/(MORTGAGE|RENT\b|HOA\b|DUES|PROPERTY TAX|HOME DEPOT|LOWES|LOWE'S|PLUMB|ROOF|LAWN|LANDSCAP|APARTMENT)/.test(txt)) return "Housing & HOA";
+      if (/(ELECTRIC|WATER\b|SEWER|COMCAST|XFINITY|VERIZON|T-MOBILE|AT&T|INTERNET|WIRELESS|UTILITY|PSE\b|PG&E|INSURANCE|STATE FARM|ALLSTATE)/.test(txt)) return "Bills & Utilities";
+      if (/(PHARMACY|CVS|WALGREENS|RITE AID|MEDICAL|CLINIC|HOSPITAL|DENTAL|DENTIST|OPTOMET|VISION|DOCTOR|KAISER|LABCORP|HEALTHCARE)/.test(txt)) return "Healthcare & Medical";
+      if (/(SCHOOL|TUITION|COLLEGE|UNIVERSIT|DAYCARE|CHILDCARE|PRESCHOOL|ACADEMY|KUMON|SWIM|PIANO|TUTOR|SCHOLASTIC)/.test(txt)) return "Education & Family";
+      if (/(NETFLIX|SPOTIFY|DISNEY|HULU|YOUTUBE|HBO|CINEMA|THEATER|AMC\b|TICKETMASTER|STEAM|PLAYSTATION|NINTENDO|GYM\b|FITNESS|MUSEUM|ZOO\b)/.test(txt)) return "Entertainment & Media";
+      if (tx.category === "fee" || tx.category === "tax" || /(MEMBERSHIP FEE|ANNUAL FEE|IRS\b|TAX\b|INTEREST CHARGE|FOREIGN TRANS)/.test(txt)) return "Fees & Taxes";
+      if (/(AMAZON|AMZN|TARGET|WALMART|BEST BUY|APPLE\.COM|APPLE STORE|IKEA|NORDSTROM|MACY|UNIQLO|NIKE|ETSY|EBAY|SEPHORA|COSTCO\.COM|OLD NAVY|GAP\b|ZARA|REI\b|HOMEGOODS|TJMAXX|ROSS\b)/.test(txt)) return "Shopping & Retail";
+      return "Other Spending";
+    }
+
+    function classifySpendRole(tx, acct) {
+      if (!tx || tx.isSweep) return { role: "ignore", category: "", merchant: "" };
+      const amt = Number(tx.amount || 0);
+      if (Math.abs(amt) < 0.005) return { role: "ignore", category: "", merchant: "" };
+      const cat = tx.category || "other";
+      if (cat === "trade_buy" || cat === "trade_sell" || cat === "trade_short" || cat === "trade_cover" || cat === "reinvestment" || cat === "corporate_action") {
+        return { role: "ignore", category: "", merchant: "" };
+      }
+
+      const empLow = String(tx.empowerCategory || "").trim().toLowerCase();
+      const txt = `${tx.action || ""} ${tx.description || ""}`;
+      if (
+        cat === "transfer_in" || cat === "transfer_out"
+        || empLow.includes("transfer") || empLow.includes("credit card payment")
+        || empLow.includes("securities trade") || empLow === "savings"
+        || SPEND_XFER_RE.test(txt)
+      ) {
+        return { role: "transfer", category: "Transfers & Card Payments", merchant: cleanMerchantName(tx) };
+      }
+
+      if (cat === "refund" || empLow.includes("refund") || empLow.includes("reimbursement")) {
+        return { role: "refund", category: inferSpendingCategory(tx), merchant: cleanMerchantName(tx) };
+      }
+      if (cat === "interest" || empLow === "interest") {
+        return { role: "income", category: "Interest & Yield", merchant: cleanMerchantName(tx) };
+      }
+      if (cat === "dividend" || cat === "cap_gain" || empLow.includes("dividend")) {
+        return { role: "income", category: "Dividends & Yield", merchant: cleanMerchantName(tx) };
+      }
+      if (cat === "spending" || cat === "withdrawal" || cat === "fee" || cat === "tax") {
+        return { role: "spending", category: inferSpendingCategory(tx), merchant: cleanMerchantName(tx) };
+      }
+      if (cat === "contribution" || amt > 0) {
+        // Credit card positive non-payment rows are merchant refunds/credits!
+        if (acct && acct.taxBucket === "liability") {
+          return { role: "refund", category: inferSpendingCategory(tx), merchant: cleanMerchantName(tx) };
+        }
+        if (empLow.includes("paycheck") || empLow.includes("salary") || PAYROLL_RE.test(txt)) {
+          return { role: "income", category: "Salary & Payroll", merchant: cleanMerchantName(tx) };
+        }
+        if (empLow.includes("reward") || /(CASH\s*BACK|REWARD)/i.test(txt)) {
+          return { role: "income", category: "Rewards & Cashback", merchant: cleanMerchantName(tx) };
+        }
+        if (/INTEREST/i.test(txt)) {
+          return { role: "income", category: "Interest & Yield", merchant: cleanMerchantName(tx) };
+        }
+        return { role: "income", category: "Deposits & Other Income", merchant: cleanMerchantName(tx) };
+      }
+      // Negative "other" on a bank or credit-card account is spending
+      if (amt < 0 && isBankOrCardAcct(acct)) {
+        return { role: "spending", category: inferSpendingCategory(tx), merchant: cleanMerchantName(tx) };
+      }
+      return { role: "ignore", category: "", merchant: "" };
+    }
+
+    function computeSpendingIncome(txs, txIndices, accountById, scopedAccounts) {
+      const bankCardIds = new Set();
+      const bankCardInstitutions = new Map(); // instName -> { name, short, color, acctCount, txCount, pendingSync }
+      for (let i = 0; i < scopedAccounts.length; i++) {
+        const a = scopedAccounts[i];
+        if (isBankOrCardAcct(a)) {
+          bankCardIds.add(a.id);
+          const inst = a.institution || "Other";
+          let rec = bankCardInstitutions.get(inst);
+          if (!rec) {
+            rec = { name: inst, short: institutionShort(inst), color: institutionColor(inst), acctCount: 0, txCount: 0, pendingSync: false };
+            bankCardInstitutions.set(inst, rec);
+          }
+          rec.acctCount++;
+          if (a.txSyncPending) rec.pendingSync = true;
+        }
+      }
+
+      const hasBankCardScope = bankCardIds.size > 0;
+      const monthlyMap = new Map();
+      const catMap = new Map(); // cat -> { amount, count }
+      const incCatMap = new Map();
+      const instMap = new Map(); // inst -> { institution, color, income, spending, refunds, count }
+      const merchMap = new Map(); // merchant -> { merchant, category, amount, count }
+      const spendRowIndices = [];
+      const transferRowIndices = [];
+      let totalIncome = 0;
+      let grossSpending = 0;
+      let totalRefunds = 0;
+
+      const ensureMo = (ym) => {
+        let m = monthlyMap.get(ym);
+        if (!m) {
+          m = { month: ym, income: 0, spending: 0, refunds: 0, netSpending: 0, netSavings: 0, byCategory: {}, byInstitution: {} };
+          monthlyMap.set(ym, m);
+        }
+        return m;
+      };
+
+      for (let i = 0; i < txIndices.length; i++) {
+        const ti = txIndices[i];
+        const tx = txs[ti];
+        if (!tx) continue;
+        const acct = accountById[tx.accountId];
+        // Focus on banking & credit-card accounts whenever any exist in current scope
+        if (hasBankCardScope && !bankCardIds.has(tx.accountId)) continue;
+
+        const cls = classifySpendRole(tx, acct);
+        if (cls.role === "ignore") continue;
+        if (cls.role === "transfer") {
+          transferRowIndices.push(ti);
+          continue;
+        }
+
+        const inst = (acct && acct.institution) || "Other";
+        const bci = bankCardInstitutions.get(inst);
+        if (bci) bci.txCount++;
+
+        const ym = (tx.date || "").slice(0, 7);
+        if (!ym) continue;
+        const mo = ensureMo(ym);
+        const absAmt = Math.abs(Number(tx.amount || 0));
+
+        let instRec = instMap.get(inst);
+        if (!instRec) {
+          instRec = { institution: inst, short: institutionShort(inst), color: institutionColor(inst), income: 0, spending: 0, refunds: 0, netSpending: 0, netSavings: 0, count: 0 };
+          instMap.set(inst, instRec);
+        }
+        instRec.count++;
+        spendRowIndices.push(ti);
+
+        if (cls.role === "income") {
+          totalIncome += absAmt;
+          mo.income += absAmt;
+          instRec.income += absAmt;
+          const cur = incCatMap.get(cls.category) || { category: cls.category, amount: 0, count: 0 };
+          cur.amount += absAmt;
+          cur.count++;
+          incCatMap.set(cls.category, cur);
+        } else if (cls.role === "spending") {
+          grossSpending += absAmt;
+          mo.spending += absAmt;
+          mo.byCategory[cls.category] = (mo.byCategory[cls.category] || 0) + absAmt;
+          mo.byInstitution[inst] = (mo.byInstitution[inst] || 0) + absAmt;
+          instRec.spending += absAmt;
+          const cur = catMap.get(cls.category) || { category: cls.category, amount: 0, count: 0 };
+          cur.amount += absAmt;
+          cur.count++;
+          catMap.set(cls.category, cur);
+
+          const mk = cls.merchant.toLowerCase();
+          let mr = merchMap.get(mk);
+          if (!mr) {
+            mr = { merchant: cls.merchant, category: cls.category, amount: 0, count: 0 };
+            merchMap.set(mk, mr);
+          }
+          mr.amount += absAmt;
+          mr.count++;
+        } else if (cls.role === "refund") {
+          totalRefunds += absAmt;
+          mo.refunds += absAmt;
+          instRec.refunds += absAmt;
+          const cur = catMap.get(cls.category);
+          if (cur) cur.amount = Math.max(0, cur.amount - absAmt);
+          if (mo.byCategory[cls.category]) {
+            mo.byCategory[cls.category] = Math.max(0, mo.byCategory[cls.category] - absAmt);
+          }
+        }
+      }
+
+      const netSpending = Math.max(0, grossSpending - totalRefunds);
+      const netSavings = totalIncome - netSpending;
+      const savingsRate = totalIncome > 0 ? (netSavings / totalIncome) * 100 : null;
+
+      const monthly = Array.from(monthlyMap.values())
+        .sort((a, b) => a.month.localeCompare(b.month))
+        .map((m) => {
+          const ns = Math.max(0, m.spending - m.refunds);
+          const sv = m.income - ns;
+          const byCat = {};
+          for (const [k, v] of Object.entries(m.byCategory)) byCat[k] = +v.toFixed(2);
+          const byInst = {};
+          for (const [k, v] of Object.entries(m.byInstitution)) byInst[k] = +v.toFixed(2);
+          return {
+            month: m.month,
+            income: +m.income.toFixed(2),
+            spending: +ns.toFixed(2),
+            grossSpending: +m.spending.toFixed(2),
+            refunds: +m.refunds.toFixed(2),
+            netSavings: +sv.toFixed(2),
+            savingsRate: m.income > 0 ? +((sv / m.income) * 100).toFixed(1) : null,
+            byCategory: byCat,
+            byInstitution: byInst,
+          };
+        });
+
+      const catTot = Array.from(catMap.values()).reduce((s, c) => s + Math.max(0, c.amount), 0) || 1;
+      const byCategory = Array.from(catMap.values())
+        .filter((c) => c.amount > 0.01)
+        .sort((a, b) => b.amount - a.amount)
+        .map((c) => ({
+          key: c.category,
+          label: c.category,
+          value: +c.amount.toFixed(2),
+          count: c.count,
+          pct: +((c.amount / catTot) * 100).toFixed(1),
+          color: spendingCategoryColor(c.category),
+        }));
+
+      const incomeByCategory = Array.from(incCatMap.values())
+        .sort((a, b) => b.amount - a.amount)
+        .map((c) => ({ category: c.category, amount: +c.amount.toFixed(2), count: c.count }));
+
+      const byInstitution = Array.from(instMap.values())
+        .map((r) => {
+          const ns = Math.max(0, r.spending - r.refunds);
+          return {
+            institution: r.institution,
+            short: r.short,
+            color: r.color,
+            income: +r.income.toFixed(2),
+            spending: +ns.toFixed(2),
+            netSavings: +(r.income - ns).toFixed(2),
+            count: r.count,
+          };
+        })
+        .sort((a, b) => (b.spending + b.income) - (a.spending + a.income));
+
+      const topMerchants = Array.from(merchMap.values())
+        .filter((m) => m.amount > 0.01)
+        .sort((a, b) => b.amount - a.amount)
+        .slice(0, 12)
+        .map((m) => ({
+          merchant: m.merchant,
+          category: m.category,
+          color: spendingCategoryColor(m.category),
+          amount: +m.amount.toFixed(2),
+          count: m.count,
+          avgAmount: +(m.amount / Math.max(1, m.count)).toFixed(2),
+        }));
+
+      const activeMonths = Math.max(1, monthly.length);
+      return {
+        summary: {
+          totalIncome: +totalIncome.toFixed(2),
+          totalSpending: +netSpending.toFixed(2),
+          grossSpending: +grossSpending.toFixed(2),
+          totalRefunds: +totalRefunds.toFixed(2),
+          netSavings: +netSavings.toFixed(2),
+          savingsRate: savingsRate !== null ? +savingsRate.toFixed(1) : null,
+          avgMonthlySpend: +(netSpending / activeMonths).toFixed(2),
+          avgMonthlyIncome: +(totalIncome / activeMonths).toFixed(2),
+          txCount: spendRowIndices.length,
+          excludedTransfersCount: transferRowIndices.length,
+          activeMonths: monthly.length,
+        },
+        bankInstitutions: Array.from(bankCardInstitutions.values())
+          .sort((a, b) => b.txCount - a.txCount || b.acctCount - a.acctCount),
+        monthly,
+        byCategory,
+        incomeByCategory,
+        byInstitution,
+        topMerchants,
+        spendRowIndices: Int32Array.from(spendRowIndices),
+        transferRowIndices: Int32Array.from(transferRowIndices),
+      };
+    }
 
     function cutoffDateForTimeframe(lastDateIso, tf) {
       if (!lastDateIso || tf === "ALL") return "";
@@ -962,6 +1284,7 @@
 
       const tfMonthlyCf = cutoff ? monthlyCashFlowAll.filter((m) => `${m.month}-31` >= cutoff) : monthlyCashFlowAll;
       const trading = computeFifoTradingFromIndices(txs, idx.tradeIndices, scopedIds, cutoff);
+      const spendingIncome = computeSpendingIncome(txs, txIndices, accountById, scopedAccounts);
 
       const totalDividends = +tfMonthlyCf.reduce((s, m) => s + m.dividends + m.capGains, 0).toFixed(2);
       const totalInterest = +tfMonthlyCf.reduce((s, m) => s + m.interest, 0).toFixed(2);
@@ -1081,6 +1404,7 @@
           account: allocByAccount,
         },
         trading,
+        spendingIncome,
         txIndices,
         txCount: txIndices.length,
         empowerCategories,
@@ -1090,7 +1414,7 @@
       };
     }
 
-    return { buildVaultIndex, computeAnalyticsWithIndex };
+    return { buildVaultIndex, computeAnalyticsWithIndex, classifySpendRole };
   }
 
   // Instantiate main-thread kernel
@@ -1102,6 +1426,7 @@
     institutionShort,
     assetClassColor,
     accountColor,
+    spendingCategoryColor,
     isoToMs,
     pad2,
     todayIso,
@@ -1197,6 +1522,7 @@
           const TAX_BUCKET_META = ${JSON.stringify(TAX_BUCKET_META)};
           const INSTITUTION_META = ${JSON.stringify(INSTITUTION_META)};
           const ASSET_CLASS_COLORS = ${JSON.stringify(ASSET_CLASS_COLORS)};
+          const SPENDING_CATEGORY_COLORS = ${JSON.stringify(SPENDING_CATEGORY_COLORS)};
           const SERIES_PALETTE = ${JSON.stringify(SERIES_PALETTE)};
           const MONEY_MARKET_SET = new Set(${JSON.stringify(Array.from(MONEY_MARKET_SET))});
           ${normalizeInstitutionName.toString()}
@@ -1204,6 +1530,7 @@
           ${institutionShort.toString()}
           ${assetClassColor.toString()}
           ${accountColor.toString()}
+          ${spendingCategoryColor.toString()}
           ${pad2.toString()}
           ${todayIso.toString()}
           ${isoToMs.toString()}
@@ -1211,7 +1538,7 @@
           const KERNEL = createAnalyticsKernel({
             TAX_BUCKET_META, MONEY_MARKET_SET, normalizeInstitutionName,
             institutionColor, institutionShort, assetClassColor, accountColor,
-            isoToMs, pad2, todayIso,
+            spendingCategoryColor, isoToMs, pad2, todayIso,
           });
           let curVaultSeq = -1;
           let curVault = null;
@@ -1235,7 +1562,14 @@
                 const derived = KERNEL.computeAnalyticsWithIndex(curVault, curIndex, msg.scope, msg.timeframe);
                 const computeMs = +(performance.now() - t0).toFixed(2);
                 const txIndices = derived.txIndices;
-                const transfer = (txIndices && txIndices.buffer) ? [txIndices.buffer] : [];
+                const transfer = [];
+                if (txIndices && txIndices.buffer) transfer.push(txIndices.buffer);
+                if (derived.spendingIncome && derived.spendingIncome.spendRowIndices && derived.spendingIncome.spendRowIndices.buffer) {
+                  transfer.push(derived.spendingIncome.spendRowIndices.buffer);
+                }
+                if (derived.spendingIncome && derived.spendingIncome.transferRowIndices && derived.spendingIncome.transferRowIndices.buffer) {
+                  transfer.push(derived.spendingIncome.transferRowIndices.buffer);
+                }
                 self.postMessage({
                   type: "result",
                   reqId: msg.reqId,

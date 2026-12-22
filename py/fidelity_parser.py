@@ -251,6 +251,12 @@ def _col_index(headers: list[str], *candidates: str) -> int:
   return -1
 
 
+def _cell(row: list[str], idx: int) -> str:
+  if idx < 0 or idx >= len(row):
+    return ""
+  return (row[idx] or "").strip()
+
+
 def _is_wide_balances_table(table: list[list[str]]) -> int:
   """Return header row index if CSV is a wide pivot table (Date, Acct1, Acct2, ..., Net Worth)."""
   for idx in range(min(len(table), 25)):
@@ -293,6 +299,15 @@ def detect_file_kind(filename: str, raw_bytes: bytes) -> str:
   # Empower Personal Dashboard Transactions CSV: Date, Account, Description, Category, Tags, Amount
   if _find_header_row(table, [("date",), ("account", "account name"), ("amount",), ("category", "description", "tags")]) >= 0:
     return "empower_transactions_csv"
+  # Native Bank of America Credit Card CSV: Posted Date, Reference Number, Payee, Address, Amount
+  if _find_header_row(table, [("posted date",), ("payee",), ("amount",)]) >= 0:
+    return "bofa_card_csv"
+  # Native Bank of America Checking/Savings CSV: Date, Description, Amount, Running Bal.
+  if _find_header_row(table, [("date",), ("description",), ("amount",), ("running bal.", "running bal", "running balance")]) >= 0:
+    return "bofa_bank_csv"
+  # Native Citi Bank / Credit Card CSV: Status, Date, Description, Debit, Credit
+  if _find_header_row(table, [("date",), ("description",), ("debit",), ("credit",)]) >= 0:
+    return "citi_csv"
   # Wide multi-column Net Worth / Account Balances history CSV (e.g., Empower Net Worth export)
   if _is_wide_balances_table(table) >= 0:
     return "empower_balances_wide_csv"
@@ -1206,6 +1221,319 @@ def _extract_pdf_text_and_pages(pdf_bytes: bytes) -> tuple[str, int]:
       pass
 
 
+_NATIVE_BANK_TRANSFER_RE = re.compile(
+    r"(?:"
+    r"ONLINE\s+TRANSFER|TRANSFER\s+(?:TO|FROM)\s+|INTERNAL\s+TRANSFER|INTEREST\s+XFR"
+    r"|AUTOPAY|PAYMENT\s*[-–]?\s*THANK\s+YOU|ONLINE\s+PAYMENT|MOBILE\s+PAYMENT|CARD\s+PAYMENT"
+    r"|CREDIT\s+CARD\s+PAY|DISCOVER\s+E-?P|CHASE\s+CREDIT|AMEX\s+EPAY"
+    r"|CITI\s+CARD.*PAY|BANK\s+OF\s+AMERICA.*CARD|JOURNAL\s+FR"
+    r"|AUTOMATIC\s+PAYMENT|ONLINE\s+BANKING\s+PAYMENT\s+TO\s+CRD"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _extract_filename_last4(filename: str) -> str:
+  """Extract a non-year 4-digit account hint from a bank CSV filename (e.g. stmt_5753.csv -> 5753)."""
+  stem = Path(filename or "").stem
+  matches = re.findall(r"(?<!\d)(\d{4})(?!\d)", stem)
+  for m in reversed(matches):
+    yr = int(m)
+    if not (1990 <= yr <= 2039):
+      return m
+  return ""
+
+
+def _classify_native_bank_tx(desc: str, amount: float, *, is_card: bool) -> str:
+  d_up = (desc or "").upper()
+  if _NATIVE_BANK_TRANSFER_RE.search(d_up):
+    return "transfer_in" if amount >= 0 else "transfer_out"
+  if "INTEREST" in d_up and amount > 0:
+    return "interest"
+  if "DIVIDEND" in d_up and amount > 0:
+    return "dividend"
+  if any(k in d_up for k in ("ANNUAL FEE", "MONTHLY MAINTENANCE FEE", "OVERDRAFT FEE", "WIRE FEE", "FOREIGN TRANSACTION FEE")):
+    return "fee"
+  if is_card:
+    return "refund" if amount > 0 else "spending"
+  return "contribution" if amount >= 0 else "withdrawal"
+
+
+def parse_bofa_bank_csv(text: str, filename: str = "") -> dict[str, Any]:
+  """Parse Bank of America Checking/Savings CSV export (Date, Description, Amount, Running Bal.)."""
+  table = _read_csv_table(text)
+  hdr_idx = _find_header_row(table, [("date",), ("description",), ("amount",), ("running bal.", "running bal", "running balance")])
+  if hdr_idx < 0:
+    raise ValueError("Not a valid Bank of America Checking/Savings CSV.")
+  hdr = [c.strip().lower() for c in table[hdr_idx]]
+  i_date = _col_index(hdr, "date")
+  i_desc = _col_index(hdr, "description")
+  i_amt = _col_index(hdr, "amount")
+  i_bal = _col_index(hdr, "running bal.", "running bal", "running balance")
+
+  last4 = _extract_filename_last4(filename)
+  is_sav = "saving" in (filename or "").lower()
+  acct_name = f"Bank of America {'Savings' if is_sav else 'Checking'}" + (f" - {last4}" if last4 else "")
+  acct_id = normalize_account_id(last4, acct_name)
+  acct_obj: dict[str, Any] = {
+      "id": acct_id,
+      "number": last4 or acct_id,
+      "last4": last4,
+      "maskedNumber": f"•••{last4}" if last4 else mask_account_number(acct_id),
+      "name": acct_name,
+      "type": "Cash & Banking",
+      "taxBucket": "cash",
+      "institution": "Bank of America",
+      "currentValue": 0.0,
+      "cashValue": 0.0,
+      "investedValue": 0.0,
+      "costBasis": 0.0,
+      "dayGain": 0.0,
+      "totalGain": 0.0,
+      "asOf": None,
+  }
+
+  transactions: list[dict[str, Any]] = []
+  bal_by_date: dict[str, float] = {}
+  occ: dict[str, int] = defaultdict(int)
+  latest_dt = ""
+  latest_bal: float | None = None
+
+  for row in table[hdr_idx + 1:]:
+    d = parse_date_iso(_cell(row, i_date))
+    if not d:
+      continue
+    desc = _cell(row, i_desc)
+    if desc.lower().startswith("beginning balance"):
+      rb0 = parse_number(_cell(row, i_bal))
+      if rb0 is not None:
+        bal_by_date[d] = round(rb0, 2)
+      continue
+    amt = parse_number(_cell(row, i_amt))
+    if amt is None:
+      continue
+    rb = parse_number(_cell(row, i_bal))
+    if rb is not None:
+      bal_by_date[d] = round(rb, 2)
+      if d >= latest_dt:
+        latest_dt = d
+        latest_bal = round(rb, 2)
+
+    cat = _classify_native_bank_tx(desc, amt, is_card=False)
+    base_sig = f"bofa_b|{acct_id}|{d}|{amt:.2f}|{desc[:48]}"
+    occ[base_sig] += 1
+    tid = "bofa_" + hashlib.sha1(f"{base_sig}|{occ[base_sig]}".encode("utf-8")).hexdigest()[:14]
+    transactions.append({
+        "id": tid,
+        "date": d,
+        "settlementDate": d,
+        "accountId": acct_id,
+        "accountName": acct_name,
+        "action": desc or ("DEPOSIT" if amt >= 0 else "WITHDRAWAL"),
+        "category": cat,
+        "isSweep": False,
+        "isOption": False,
+        "symbol": "",
+        "description": desc,
+        "quantity": 0.0,
+        "price": 0.0,
+        "commission": 0.0,
+        "fees": 0.0,
+        "accruedInterest": 0.0,
+        "amount": round(amt, 2),
+        "cashBalance": round(rb, 2) if rb is not None else None,
+        "accountTypeFlag": "BofA",
+    })
+
+  if latest_bal is not None:
+    acct_obj["currentValue"] = latest_bal
+    acct_obj["cashValue"] = latest_bal
+    acct_obj["asOf"] = latest_dt
+  bal_hist = [
+      {"date": d, "accountId": acct_id, "balance": b, "source": "balances_csv"}
+      for d, b in sorted(bal_by_date.items())
+  ]
+  transactions.sort(key=lambda t: (t["date"], t["id"]))
+  return {
+      "kind": "bofa_bank_csv",
+      "accounts": {acct_id: acct_obj},
+      "transactions": transactions,
+      "balanceHistory": bal_hist,
+      "rowCount": len(transactions),
+  }
+
+
+def parse_bofa_card_csv(text: str, filename: str = "") -> dict[str, Any]:
+  """Parse Bank of America Credit Card CSV export (Posted Date, Reference Number, Payee, Address, Amount)."""
+  table = _read_csv_table(text)
+  hdr_idx = _find_header_row(table, [("posted date",), ("payee",), ("amount",)])
+  if hdr_idx < 0:
+    raise ValueError("Not a valid Bank of America Credit Card CSV.")
+  hdr = [c.strip().lower() for c in table[hdr_idx]]
+  i_date = _col_index(hdr, "posted date")
+  i_ref = _col_index(hdr, "reference number")
+  i_payee = _col_index(hdr, "payee")
+  i_addr = _col_index(hdr, "address")
+  i_amt = _col_index(hdr, "amount")
+
+  last4 = _extract_filename_last4(filename)
+  acct_name = "Bank of America Credit Card" + (f" - {last4}" if last4 else "")
+  acct_id = normalize_account_id(last4, acct_name)
+  acct_obj: dict[str, Any] = {
+      "id": acct_id,
+      "number": last4 or acct_id,
+      "last4": last4,
+      "maskedNumber": f"•••{last4}" if last4 else mask_account_number(acct_id),
+      "name": acct_name,
+      "type": "Credit Card",
+      "taxBucket": "liability",
+      "institution": "Bank of America",
+      "currentValue": 0.0,
+      "cashValue": 0.0,
+      "investedValue": 0.0,
+      "costBasis": 0.0,
+      "dayGain": 0.0,
+      "totalGain": 0.0,
+      "asOf": None,
+  }
+
+  transactions: list[dict[str, Any]] = []
+  occ: dict[str, int] = defaultdict(int)
+  for row in table[hdr_idx + 1:]:
+    d = parse_date_iso(_cell(row, i_date))
+    if not d:
+      continue
+    payee = _cell(row, i_payee)
+    addr = _cell(row, i_addr)
+    ref = _cell(row, i_ref)
+    amt = parse_number(_cell(row, i_amt))
+    if amt is None:
+      continue
+    desc = f"{payee} {addr}".strip() if addr and addr not in payee else payee
+    cat = _classify_native_bank_tx(desc, amt, is_card=True)
+    base_sig = f"bofa_c|{acct_id}|{d}|{amt:.2f}|{ref or payee[:48]}"
+    occ[base_sig] += 1
+    tid = "bofa_" + hashlib.sha1(f"{base_sig}|{occ[base_sig]}".encode("utf-8")).hexdigest()[:14]
+    transactions.append({
+        "id": tid,
+        "date": d,
+        "settlementDate": d,
+        "accountId": acct_id,
+        "accountName": acct_name,
+        "action": payee or desc,
+        "category": cat,
+        "isSweep": False,
+        "isOption": False,
+        "symbol": "",
+        "description": desc,
+        "quantity": 0.0,
+        "price": 0.0,
+        "commission": 0.0,
+        "fees": 0.0,
+        "accruedInterest": 0.0,
+        "amount": round(amt, 2),
+        "cashBalance": None,
+        "accountTypeFlag": "BofA",
+    })
+
+  transactions.sort(key=lambda t: (t["date"], t["id"]))
+  return {
+      "kind": "bofa_card_csv",
+      "accounts": {acct_id: acct_obj},
+      "transactions": transactions,
+      "balanceHistory": [],
+      "rowCount": len(transactions),
+  }
+
+
+def parse_citi_csv(text: str, filename: str = "") -> dict[str, Any]:
+  """Parse Citi Credit Card or Bank CSV export (Status, Date, Description, Debit, Credit)."""
+  table = _read_csv_table(text)
+  hdr_idx = _find_header_row(table, [("date",), ("description",), ("debit",), ("credit",)])
+  if hdr_idx < 0:
+    raise ValueError("Not a valid Citi CSV export.")
+  hdr = [c.strip().lower() for c in table[hdr_idx]]
+  i_date = _col_index(hdr, "date")
+  i_desc = _col_index(hdr, "description")
+  i_debit = _col_index(hdr, "debit")
+  i_credit = _col_index(hdr, "credit")
+  i_member = _col_index(hdr, "member name")
+
+  fname_low = (filename or "").lower()
+  is_bank = any(k in fname_low for k in ("checking", "saving", "deposit", "bank")) and i_member < 0
+  is_card = not is_bank
+  last4 = _extract_filename_last4(filename)
+  acct_name = ("Citi Bank Account" if is_bank else "Citi Credit Card") + (f" - {last4}" if last4 else "")
+  acct_id = normalize_account_id(last4, acct_name)
+  acct_obj: dict[str, Any] = {
+      "id": acct_id,
+      "number": last4 or acct_id,
+      "last4": last4,
+      "maskedNumber": f"•••{last4}" if last4 else mask_account_number(acct_id),
+      "name": acct_name,
+      "type": "Cash & Banking" if is_bank else "Credit Card",
+      "taxBucket": "cash" if is_bank else "liability",
+      "institution": "Citi",
+      "currentValue": 0.0,
+      "cashValue": 0.0,
+      "investedValue": 0.0,
+      "costBasis": 0.0,
+      "dayGain": 0.0,
+      "totalGain": 0.0,
+      "asOf": None,
+  }
+
+  transactions: list[dict[str, Any]] = []
+  occ: dict[str, int] = defaultdict(int)
+  for row in table[hdr_idx + 1:]:
+    d = parse_date_iso(_cell(row, i_date))
+    if not d:
+      continue
+    desc = _cell(row, i_desc)
+    deb = parse_number(_cell(row, i_debit))
+    cred = parse_number(_cell(row, i_credit))
+    if deb is None and cred is None:
+      continue
+    # Normalize Citi sign conventions: debits are outflows (-), credits are inflows (+)
+    amt = (abs(cred) if cred is not None else 0.0) - (abs(deb) if deb is not None else 0.0)
+    if abs(amt) < 1e-6:
+      continue
+    cat = _classify_native_bank_tx(desc, amt, is_card=is_card)
+    base_sig = f"citi|{acct_id}|{d}|{amt:.2f}|{desc[:48]}"
+    occ[base_sig] += 1
+    tid = "citi_" + hashlib.sha1(f"{base_sig}|{occ[base_sig]}".encode("utf-8")).hexdigest()[:14]
+    transactions.append({
+        "id": tid,
+        "date": d,
+        "settlementDate": d,
+        "accountId": acct_id,
+        "accountName": acct_name,
+        "action": desc,
+        "category": cat,
+        "isSweep": False,
+        "isOption": False,
+        "symbol": "",
+        "description": desc,
+        "quantity": 0.0,
+        "price": 0.0,
+        "commission": 0.0,
+        "fees": 0.0,
+        "accruedInterest": 0.0,
+        "amount": round(amt, 2),
+        "cashBalance": None,
+        "accountTypeFlag": "Citi",
+    })
+
+  transactions.sort(key=lambda t: (t["date"], t["id"]))
+  return {
+      "kind": "citi_csv",
+      "accounts": {acct_id: acct_obj},
+      "transactions": transactions,
+      "balanceHistory": [],
+      "rowCount": len(transactions),
+  }
+
+
 def parse_statement_text(text: str, filename: str = "", page_count: int = 0) -> dict[str, Any]:
   """Parse Fidelity Monthly Statement extracted text into structured statement + balances.
 
@@ -1466,6 +1794,18 @@ def parse_fidelity_file(
     if on_progress:
       on_progress(f"Parsing Empower Net Worth / Balances CSV ({filename})...", 0, 0, 35)
     parsed = parse_empower_wide_balances_csv(raw_bytes.decode("utf-8-sig", errors="replace"), filename=filename)
+  elif kind == "bofa_bank_csv":
+    if on_progress:
+      on_progress(f"Parsing Bank of America Checking/Savings CSV ({filename})...", 0, 0, 35)
+    parsed = parse_bofa_bank_csv(raw_bytes.decode("utf-8-sig", errors="replace"), filename=filename)
+  elif kind == "bofa_card_csv":
+    if on_progress:
+      on_progress(f"Parsing Bank of America Credit Card CSV ({filename})...", 0, 0, 35)
+    parsed = parse_bofa_card_csv(raw_bytes.decode("utf-8-sig", errors="replace"), filename=filename)
+  elif kind == "citi_csv":
+    if on_progress:
+      on_progress(f"Parsing Citi Bank/Card CSV ({filename})...", 0, 0, 35)
+    parsed = parse_citi_csv(raw_bytes.decode("utf-8-sig", errors="replace"), filename=filename)
   elif kind == "balances_csv":
     if on_progress:
       on_progress(f"Parsing Balances CSV ({filename})...", 0, 0, 35)
@@ -1473,7 +1813,7 @@ def parse_fidelity_file(
   else:
     raise ValueError(
         f"Unrecognized CSV/PDF format for '{filename}'. "
-        "Supported: Fidelity Positions/Activity/Balances CSVs, Fidelity Statement PDFs, and Empower Personal Dashboard CSVs."
+        "Supported: Fidelity Positions/Activity/Balances CSVs, Statement PDFs, Bank of America CSVs, Citi CSVs, and Empower CSVs."
     )
 
   parsed["filename"] = filename
@@ -1722,11 +2062,25 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
         parsed.get("transactions") or [],
     )
     accounts_linked = len(acct_map)
-  elif kind in ("statement_pdf", "positions_csv", "activity_csv", "balances_csv"):
+  elif kind in ("statement_pdf", "positions_csv", "activity_csv", "balances_csv", "bofa_bank_csv", "bofa_card_csv", "citi_csv"):
     existing_ids = set((vault.get("accounts") or {}).keys())
     unseen_accts = {aid: a for aid, a in (parsed.get("accounts") or {}).items() if aid not in existing_ids}
     if unseen_accts:
-      acct_map = _match_empower_accounts(vault, unseen_accts, [])
+      acct_map = _match_empower_accounts(vault, unseen_accts, parsed.get("transactions") or [])
+      # For native single-account BofA / Citi CSVs without last-4 in filename, link cleanly if a unique
+      # existing account matches the same institution & taxBucket (e.g., user's sole BofA Credit Card).
+      if kind in ("bofa_bank_csv", "bofa_card_csv", "citi_csv"):
+        for orig_aid, acct in unseen_accts.items():
+          if orig_aid in acct_map:
+            continue
+          want_inst = str(acct.get("institution") or "").lower()
+          want_bk = acct.get("taxBucket")
+          cands = [
+              ea_id for ea_id, ea in (vault.get("accounts") or {}).items()
+              if str(ea.get("institution") or "").lower() == want_inst and ea.get("taxBucket") == want_bk
+          ]
+          if len(cands) == 1:
+            acct_map[orig_aid] = cands[0]
       accounts_linked = len(acct_map)
   emp_acct_map = acct_map
 
@@ -1819,7 +2173,7 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
     vault["positionSnapshots"] = snaps
 
   # 4. Transactions merge with deterministic ID + cross-source deduplication
-  if kind in ("activity_csv", "snaptrade_api", "empower_transactions_csv"):
+  if kind in ("activity_csv", "snaptrade_api", "empower_transactions_csv", "bofa_bank_csv", "bofa_card_csv", "citi_csv"):
     txs = list(vault.get("transactions") or [])
     seen_ids = {t.get("id") for t in txs if t.get("id")}
 

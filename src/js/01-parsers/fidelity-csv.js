@@ -32,6 +32,10 @@
     return -1;
   }
 
+  function cell(row, idx) {
+    return (idx < 0 || !row || idx >= row.length) ? "" : String(row[idx] || "").trim();
+  }
+
   function extractSnapshotDate(table, filename) {
     const start = Math.max(0, table.length - 25);
     for (let i = table.length - 1; i >= start; i--) {
@@ -111,13 +115,22 @@
     const empTxHdr = findCsvHeader(table, [["date"], ["account", "account name"], ["amount"], ["category", "description", "tags"]]);
     if (empTxHdr >= 0) return parseEmpowerTransactionsCsvClient(table, empTxHdr, filename, text);
 
+    const bofaCardHdr = findCsvHeader(table, [["posted date"], ["payee"], ["amount"]]);
+    if (bofaCardHdr >= 0) return parseBofaCardCsvClient(table, bofaCardHdr, filename, text);
+
+    const bofaBankHdr = findCsvHeader(table, [["date"], ["description"], ["amount"], ["running bal.", "running bal", "running balance"]]);
+    if (bofaBankHdr >= 0) return parseBofaBankCsvClient(table, bofaBankHdr, filename, text);
+
+    const citiHdr = findCsvHeader(table, [["date"], ["description"], ["debit"], ["credit"]]);
+    if (citiHdr >= 0) return parseCitiCsvClient(table, citiHdr, filename, text);
+
     const wideHdr = isWideBalancesTableClient(table);
     if (wideHdr >= 0) return parseEmpowerWideBalancesCsvClient(table, wideHdr, filename, text);
 
     const balHdr = findCsvHeader(table, [["date", "as of date", "month"], ["balance", "ending value", "ending balance", "account value", "net worth", "total value", "value"]]);
     if (balHdr >= 0) return parseBalancesCsvClient(table, balHdr, filename, text);
 
-    throw new Error(`Unrecognized CSV format for "${filename}". Expected Fidelity Positions/Activity/Balances CSV or Empower Personal Dashboard CSV.`);
+    throw new Error(`Unrecognized CSV format for "${filename}". Expected Fidelity, Bank of America, Citi, or Empower CSV.`);
   }
 
   function parsePositionsCsvClient(table, hdrIdx, filename, rawText) {
@@ -901,6 +914,175 @@
     return mapping;
   }
 
+  const NATIVE_BANK_XFER_RE = /(?:ONLINE\s+TRANSFER|TRANSFER\s+(?:TO|FROM)\s+|INTERNAL\s+TRANSFER|INTEREST\s+XFR|AUTOPAY|PAYMENT\s*[-–]?\s*THANK\s+YOU|ONLINE\s+PAYMENT|MOBILE\s+PAYMENT|CARD\s+PAYMENT|CREDIT\s+CARD\s+PAY|DISCOVER\s+E-?P|CHASE\s+CREDIT|AMEX\s+EPAY|CITI\s+CARD.*PAY|BANK\s+OF\s+AMERICA.*CARD|JOURNAL\s+FR|AUTOMATIC\s+PAYMENT|ONLINE\s+BANKING\s+PAYMENT\s+TO\s+CRD)/i;
+
+  function extractFilenameLast4Client(filename) {
+    const stem = String(filename || "").replace(/\.[^.]+$/, "");
+    const m = stem.match(/(?<!\d)(\d{4})(?!\d)/g) || [];
+    for (let i = m.length - 1; i >= 0; i--) {
+      const yr = Number(m[i]);
+      if (!(yr >= 1990 && yr <= 2039)) return m[i];
+    }
+    return "";
+  }
+
+  function classifyNativeBankTxClient(desc, amount, isCard) {
+    const up = String(desc || "").toUpperCase();
+    if (NATIVE_BANK_XFER_RE.test(up)) return amount >= 0 ? "transfer_in" : "transfer_out";
+    if (up.includes("INTEREST") && amount > 0) return "interest";
+    if (up.includes("DIVIDEND") && amount > 0) return "dividend";
+    if (/(ANNUAL FEE|MONTHLY MAINTENANCE FEE|OVERDRAFT FEE|WIRE FEE|FOREIGN TRANSACTION FEE)/.test(up)) return "fee";
+    if (isCard) return amount > 0 ? "refund" : "spending";
+    return amount >= 0 ? "contribution" : "withdrawal";
+  }
+
+  function parseBofaBankCsvClient(table, hdrIdx, filename, rawText) {
+    const hdr = table[hdrIdx].map((c) => String(c || "").trim().toLowerCase());
+    const iDate = findCsvCol(hdr, "date");
+    const iDesc = findCsvCol(hdr, "description");
+    const iAmt = findCsvCol(hdr, "amount");
+    const iBal = findCsvCol(hdr, "running bal.", "running bal", "running balance");
+    const last4 = extractFilenameLast4Client(filename);
+    const isSav = String(filename || "").toLowerCase().includes("saving");
+    const acctName = `Bank of America ${isSav ? "Savings" : "Checking"}${last4 ? " - " + last4 : ""}`;
+    const acctId = normalizeAccountId(last4, acctName);
+    const acctObj = {
+      id: acctId, number: last4 || acctId, last4, maskedNumber: last4 ? `•••${last4}` : maskAccountNumber(acctId),
+      name: acctName, type: "Cash & Banking", taxBucket: "cash", institution: "Bank of America",
+      currentValue: 0, cashValue: 0, investedValue: 0, costBasis: 0, dayGain: 0, totalGain: 0, asOf: null,
+    };
+    const transactions = [];
+    const balByDate = new Map();
+    const occ = new Map();
+    let latestDt = "", latestBal = null;
+    for (let r = hdrIdx + 1; r < table.length; r++) {
+      const row = table[r];
+      const d = parseDateIso(cell(row, iDate));
+      if (!d) continue;
+      const desc = cell(row, iDesc);
+      if (desc.toLowerCase().startsWith("beginning balance")) {
+        const rb0 = parseNumber(cell(row, iBal));
+        if (Number.isFinite(rb0)) balByDate.set(d, +rb0.toFixed(2));
+        continue;
+      }
+      const amt = parseNumber(cell(row, iAmt));
+      if (!Number.isFinite(amt)) continue;
+      const rb = parseNumber(cell(row, iBal));
+      if (Number.isFinite(rb)) {
+        balByDate.set(d, +rb.toFixed(2));
+        if (d >= latestDt) { latestDt = d; latestBal = +rb.toFixed(2); }
+      }
+      const cat = classifyNativeBankTxClient(desc, amt, false);
+      const baseSig = `bofa_b|${acctId}|${d}|${amt.toFixed(2)}|${desc.slice(0, 48)}`;
+      const c = (occ.get(baseSig) || 0) + 1; occ.set(baseSig, c);
+      transactions.push({
+        id: `bofa_${hashString(baseSig + "|" + c)}`,
+        date: d, settlementDate: d, accountId: acctId, accountName: acctName,
+        action: desc || (amt >= 0 ? "DEPOSIT" : "WITHDRAWAL"), category: cat, isSweep: false, isOption: false,
+        symbol: "", description: desc, quantity: 0, price: 0, commission: 0, fees: 0, accruedInterest: 0,
+        amount: +amt.toFixed(2), cashBalance: Number.isFinite(rb) ? +rb.toFixed(2) : null, accountTypeFlag: "BofA",
+      });
+    }
+    if (latestBal !== null) { acctObj.currentValue = latestBal; acctObj.cashValue = latestBal; acctObj.asOf = latestDt; }
+    const balanceHistory = Array.from(balByDate.entries()).sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([date, balance]) => ({ date, accountId: acctId, balance, source: "balances_csv" }));
+    return {
+      kind: "bofa_bank_csv", filename, sha256: hashString(rawText), sizeBytes: rawText.length,
+      accounts: { [acctId]: acctObj }, transactions, balanceHistory, rowCount: transactions.length,
+    };
+  }
+
+  function parseBofaCardCsvClient(table, hdrIdx, filename, rawText) {
+    const hdr = table[hdrIdx].map((c) => String(c || "").trim().toLowerCase());
+    const iDate = findCsvCol(hdr, "posted date");
+    const iRef = findCsvCol(hdr, "reference number");
+    const iPayee = findCsvCol(hdr, "payee");
+    const iAddr = findCsvCol(hdr, "address");
+    const iAmt = findCsvCol(hdr, "amount");
+    const last4 = extractFilenameLast4Client(filename);
+    const acctName = `Bank of America Credit Card${last4 ? " - " + last4 : ""}`;
+    const acctId = normalizeAccountId(last4, acctName);
+    const acctObj = {
+      id: acctId, number: last4 || acctId, last4, maskedNumber: last4 ? `•••${last4}` : maskAccountNumber(acctId),
+      name: acctName, type: "Credit Card", taxBucket: "liability", institution: "Bank of America",
+      currentValue: 0, cashValue: 0, investedValue: 0, costBasis: 0, dayGain: 0, totalGain: 0, asOf: null,
+    };
+    const transactions = [];
+    const occ = new Map();
+    for (let r = hdrIdx + 1; r < table.length; r++) {
+      const row = table[r];
+      const d = parseDateIso(cell(row, iDate));
+      if (!d) continue;
+      const payee = cell(row, iPayee);
+      const addr = cell(row, iAddr);
+      const ref = cell(row, iRef);
+      const amt = parseNumber(cell(row, iAmt));
+      if (!Number.isFinite(amt)) continue;
+      const desc = addr && !payee.includes(addr) ? `${payee} ${addr}`.trim() : payee;
+      const cat = classifyNativeBankTxClient(desc, amt, true);
+      const baseSig = `bofa_c|${acctId}|${d}|${amt.toFixed(2)}|${ref || payee.slice(0, 48)}`;
+      const c = (occ.get(baseSig) || 0) + 1; occ.set(baseSig, c);
+      transactions.push({
+        id: `bofa_${hashString(baseSig + "|" + c)}`,
+        date: d, settlementDate: d, accountId: acctId, accountName: acctName,
+        action: payee || desc, category: cat, isSweep: false, isOption: false,
+        symbol: "", description: desc, quantity: 0, price: 0, commission: 0, fees: 0, accruedInterest: 0,
+        amount: +amt.toFixed(2), cashBalance: null, accountTypeFlag: "BofA",
+      });
+    }
+    return {
+      kind: "bofa_card_csv", filename, sha256: hashString(rawText), sizeBytes: rawText.length,
+      accounts: { [acctId]: acctObj }, transactions, balanceHistory: [], rowCount: transactions.length,
+    };
+  }
+
+  function parseCitiCsvClient(table, hdrIdx, filename, rawText) {
+    const hdr = table[hdrIdx].map((c) => String(c || "").trim().toLowerCase());
+    const iDate = findCsvCol(hdr, "date");
+    const iDesc = findCsvCol(hdr, "description");
+    const iDeb = findCsvCol(hdr, "debit");
+    const iCred = findCsvCol(hdr, "credit");
+    const iMem = findCsvCol(hdr, "member name");
+    const fl = String(filename || "").toLowerCase();
+    const isBank = /(checking|saving|deposit|bank)/.test(fl) && iMem < 0;
+    const isCard = !isBank;
+    const last4 = extractFilenameLast4Client(filename);
+    const acctName = `${isBank ? "Citi Bank Account" : "Citi Credit Card"}${last4 ? " - " + last4 : ""}`;
+    const acctId = normalizeAccountId(last4, acctName);
+    const acctObj = {
+      id: acctId, number: last4 || acctId, last4, maskedNumber: last4 ? `•••${last4}` : maskAccountNumber(acctId),
+      name: acctName, type: isBank ? "Cash & Banking" : "Credit Card", taxBucket: isBank ? "cash" : "liability", institution: "Citi",
+      currentValue: 0, cashValue: 0, investedValue: 0, costBasis: 0, dayGain: 0, totalGain: 0, asOf: null,
+    };
+    const transactions = [];
+    const occ = new Map();
+    for (let r = hdrIdx + 1; r < table.length; r++) {
+      const row = table[r];
+      const d = parseDateIso(cell(row, iDate));
+      if (!d) continue;
+      const desc = cell(row, iDesc);
+      const deb = parseNumber(cell(row, iDeb));
+      const cred = parseNumber(cell(row, iCred));
+      if (!Number.isFinite(deb) && !Number.isFinite(cred)) continue;
+      const amt = (Number.isFinite(cred) ? Math.abs(cred) : 0) - (Number.isFinite(deb) ? Math.abs(deb) : 0);
+      if (Math.abs(amt) < 1e-6) continue;
+      const cat = classifyNativeBankTxClient(desc, amt, isCard);
+      const baseSig = `citi|${acctId}|${d}|${amt.toFixed(2)}|${desc.slice(0, 48)}`;
+      const c = (occ.get(baseSig) || 0) + 1; occ.set(baseSig, c);
+      transactions.push({
+        id: `citi_${hashString(baseSig + "|" + c)}`,
+        date: d, settlementDate: d, accountId: acctId, accountName: acctName,
+        action: desc, category: cat, isSweep: false, isOption: false,
+        symbol: "", description: desc, quantity: 0, price: 0, commission: 0, fees: 0, accruedInterest: 0,
+        amount: +amt.toFixed(2), cashBalance: null, accountTypeFlag: "Citi",
+      });
+    }
+    return {
+      kind: "citi_csv", filename, sha256: hashString(rawText), sizeBytes: rawText.length,
+      accounts: { [acctId]: acctObj }, transactions, balanceHistory: [], rowCount: transactions.length,
+    };
+  }
+
   function mergeParsedIntoVaultClient(vault, parsed) {
     let clearedDemo = false;
     if (vault.isDemo) {
@@ -933,9 +1115,21 @@
       }
     }
 
-    const empAcctMap = parsed.kind === "empower_transactions_csv"
+    const isBankCsv = parsed.kind === "bofa_bank_csv" || parsed.kind === "bofa_card_csv" || parsed.kind === "citi_csv";
+    const empAcctMap = (parsed.kind === "empower_transactions_csv" || isBankCsv)
       ? matchEmpowerAccountsClient(vault, parsed.accounts || {}, parsed.transactions || [])
       : {};
+    if (isBankCsv) {
+      for (const [origAid, acct] of Object.entries(parsed.accounts || {})) {
+        if (empAcctMap[origAid]) continue;
+        const wantInst = String(acct.institution || "").toLowerCase();
+        const wantBk = acct.taxBucket;
+        const cands = Object.entries(vault.accounts || {})
+          .filter(([, ea]) => String(ea.institution || "").toLowerCase() === wantInst && ea.taxBucket === wantBk)
+          .map(([id]) => id);
+        if (cands.length === 1) empAcctMap[origAid] = cands[0];
+      }
+    }
     accountsLinked = Object.keys(empAcctMap).length;
     const linkedTargets = new Set(Object.values(empAcctMap));
 
@@ -990,9 +1184,9 @@
       vault.positions = kept;
     }
 
-    if (parsed.kind === "activity_csv" || parsed.kind === "empower_transactions_csv") {
+    if (parsed.kind === "activity_csv" || parsed.kind === "empower_transactions_csv" || isBankCsv) {
       const seen = new Set((vault.transactions || []).map((t) => t.id));
-      if (parsed.kind === "empower_transactions_csv") {
+      if (parsed.kind === "empower_transactions_csv" || isBankCsv) {
         const nonEmpQ = new Map();
         for (const et of vault.transactions || []) {
           if (!isEmpowerTxClient(et)) {
@@ -1038,7 +1232,8 @@
       const isBalImport = parsed.kind === "balances_csv" || parsed.kind === "empower_balances_wide_csv";
       const byKey = new Map();
       for (const pt of vault.balanceHistory || []) byKey.set(`${pt.date}|${pt.accountId}`, pt);
-      for (const pt of parsed.balanceHistory) {
+      for (const rawPt of parsed.balanceHistory) {
+        const pt = empAcctMap[rawPt.accountId] ? Object.assign({}, rawPt, { accountId: empAcctMap[rawPt.accountId] }) : rawPt;
         const k = `${pt.date}|${pt.accountId}`;
         const prev = byKey.get(k);
         if (!prev) {

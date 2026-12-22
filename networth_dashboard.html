@@ -437,12 +437,12 @@
   .view-tab {
     appearance: none;
     height: 28px;
-    padding: 0 10px;
+    padding: 0 8px;
     border: 1px solid transparent;
     border-radius: 4px;
     background: transparent;
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
@@ -471,7 +471,7 @@
   .tf-btn {
     appearance: none;
     height: 30px;
-    padding: 0 7px;
+    padding: 0 6px;
     border: 0;
     border-right: 1px solid var(--border);
     background: transparent;
@@ -911,6 +911,7 @@
   }
 
   .donut-stage {
+    position: relative;
     min-height: 170px;
   }
 
@@ -1569,11 +1570,126 @@
     white-space: normal !important;
   }
 
+  /* Spending & Income View */
+  .spending-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .spend-top-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+
+  .spend-inst-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .spend-inst-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .spend-inst-pill:hover {
+    border-color: var(--accent);
+    background: var(--surface);
+  }
+  .spend-inst-pill.active {
+    border-color: var(--accent);
+    background: rgba(2, 132, 199, 0.1);
+    color: var(--accent-hover);
+  }
+  .spend-pill-cnt {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--muted);
+    background: var(--surface);
+    padding: 1px 6px;
+    border-radius: 999px;
+  }
+  .spend-inst-pill.active .spend-pill-cnt {
+    color: var(--accent-hover);
+    background: rgba(2, 132, 199, 0.14);
+  }
+
+  .spend-sync-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 11px;
+    border: 1px solid rgba(217, 119, 6, 0.35);
+    border-radius: var(--radius-md);
+    background: rgba(217, 119, 6, 0.08);
+    color: var(--text);
+    font-size: 12px;
+    flex-wrap: wrap;
+  }
+
+  .spend-chart-panel {
+    flex: 0 0 225px;
+    min-height: 210px;
+  }
+
+  .spend-mid-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    flex: 0 0 225px;
+    min-height: 210px;
+  }
+
+  .spend-donut-card,
+  .spend-merch-card {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .spend-merch-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .spend-merch-row:hover {
+    border-color: var(--accent);
+  }
+
+  .spend-table-panel {
+    flex: 1 1 260px;
+    min-height: 230px;
+  }
+
   @media (max-width: 1280px) {
     .kpi-strip {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
-    .overview-bottom-row {
+    .overview-bottom-row,
+    .spend-mid-grid {
       grid-template-columns: 1fr;
     }
   }
@@ -2280,6 +2396,7 @@
         <button type="button" class="view-tab" data-view="holdings" role="tab" aria-selected="false" title="Positions &amp; Allocation Treemap (Shortcut: 3)">Holdings</button>
         <button type="button" class="view-tab" data-view="trading" role="tab" aria-selected="false" title="Trading P&amp;L &amp; Order History (Shortcut: 4)">Trading &amp; Orders</button>
         <button type="button" class="view-tab" data-view="cashflow" role="tab" aria-selected="false" title="Contributions, Withdrawals &amp; Dividends (Shortcut: 5)">Cash Flow</button>
+        <button type="button" class="view-tab" data-view="spending" role="tab" aria-selected="false" title="Spending &amp; Income — Bank of America, Citi &amp; Card Analytics (Shortcut: 7)">Spending</button>
         <button type="button" class="view-tab" data-view="statements" role="tab" aria-selected="false" title="Monthly Statements &amp; Balance Reconciliation (Shortcut: 6)">Statements</button>
       </nav>
     </div>
@@ -2675,6 +2792,97 @@
         </div>
       </section>
 
+      <!-- VIEW 7: SPENDING & INCOME (BofA, Citi, Bank & Card Accounts) -->
+      <section class="view-pane" id="view-spending" data-view="spending">
+        <div class="spending-layout">
+          <div class="spend-top-controls">
+            <div class="spend-inst-bar" id="spend-inst-bar" role="group" aria-label="Filter by Bank or Card Institution"></div>
+            <div class="spend-sync-notice" id="spend-sync-notice" hidden></div>
+          </div>
+
+          <div class="canvas-panel spend-chart-panel">
+            <div class="panel-bar">
+              <div class="panel-bar-left">
+                <h2 class="panel-title">Spending &amp; Income</h2>
+                <div class="seg-group" id="spend-mode-group">
+                  <button type="button" class="seg-btn active" data-mode="monthly">Income vs Spending</button>
+                  <button type="button" class="seg-btn" data-mode="category">By Category</button>
+                  <button type="button" class="seg-btn" data-mode="institution">By Institution</button>
+                </div>
+              </div>
+              <div class="panel-bar-right cf-summary-strip" id="spend-summary-strip"></div>
+            </div>
+            <div class="stage spend-stage" id="spend-stage">
+              <canvas id="spend-canvas-base" class="cv-base" aria-label="Monthly Spending and Income Chart"></canvas>
+              <canvas id="spend-canvas-overlay" class="cv-overlay"></canvas>
+            </div>
+          </div>
+
+          <div class="spend-mid-grid">
+            <div class="card-panel spend-donut-card">
+              <div class="panel-bar">
+                <div class="panel-bar-left">
+                  <h3 class="panel-title">Spending by Category</h3>
+                </div>
+                <span class="muted-meta">Click category to filter</span>
+              </div>
+              <div class="alloc-body">
+                <div class="stage donut-stage" id="spend-donut-stage">
+                  <canvas id="spend-donut-base" class="cv-base" aria-label="Spending Category Donut"></canvas>
+                  <canvas id="spend-donut-overlay" class="cv-overlay"></canvas>
+                </div>
+                <div class="alloc-legend" id="spend-cat-legend"></div>
+              </div>
+            </div>
+
+            <div class="card-panel spend-merch-card">
+              <div class="panel-bar">
+                <div class="panel-bar-left">
+                  <h3 class="panel-title">Top Merchants &amp; Payees</h3>
+                </div>
+                <span class="muted-meta" id="spend-merch-meta">0 payees</span>
+              </div>
+              <div class="movers-list" id="spend-merchants-list"></div>
+            </div>
+          </div>
+
+          <div class="table-panel spend-table-panel">
+            <div class="panel-bar">
+              <div class="panel-bar-left">
+                <div class="seg-group" id="spend-type-tabs">
+                  <button type="button" class="seg-btn active" data-stype="all">All</button>
+                  <button type="button" class="seg-btn" data-stype="spending">Spending</button>
+                  <button type="button" class="seg-btn" data-stype="income">Income</button>
+                  <button type="button" class="seg-btn" data-stype="transfers">Excluded Transfers</button>
+                </div>
+                <span class="count-pill" id="spend-count-pill">0</span>
+              </div>
+              <div class="panel-bar-right table-filters">
+                <input type="search" id="spend-search" class="ctrl-input" placeholder="Search merchant, bank, category...">
+                <select id="spend-cat-sel" class="ctrl-select">
+                  <option value="">All Categories</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="spend-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Account</th>
+                    <th>Merchant / Description</th>
+                    <th>Category</th>
+                    <th>Type</th>
+                    <th class="num">Amount</th>
+                  </tr>
+                </thead>
+                <tbody id="spend-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- VIEW 6: STATEMENTS -->
       <section class="view-pane" id="view-statements" data-view="statements">
         <div class="statements-layout">
@@ -2754,7 +2962,7 @@
       <span id="status-last-sync">Never synced</span>
     </div>
     <div class="status-right">
-      <span class="status-kbd">1-6 Views • P Privacy • I Sync • Drag chart to measure Δ</span>
+      <span class="status-kbd">1-7 Views • P Privacy • I Sync • Drag chart to measure Δ</span>
     </div>
   </footer>
   <!-- GUIDED MULTI-INSTITUTION SYNC & IMPORT MODAL -->
@@ -2997,7 +3205,7 @@
                 <line x1="12" y1="3" x2="12" y2="15"/>
               </svg>
               <div class="dropzone-title">Drop Brokerage, Empower CSVs &amp; Statement PDFs here</div>
-              <div class="dropzone-sub">Supports Fidelity Positions/Activity/Balances CSVs, Consolidated Statement PDFs, and Empower Personal Dashboard CSVs (Transactions &amp; 2018–present Net Worth / Balances history)</div>
+              <div class="dropzone-sub">Supports Fidelity Positions/Activity/Balances CSVs, Consolidated Statement PDFs, native Bank of America &amp; Citi CSVs, and Empower Personal Dashboard CSVs (2018–present)</div>
               <button type="button" class="btn-primary btn-sm" id="btn-choose-files">Choose Files</button>
               <input type="file" id="file-input" multiple accept=".csv,.pdf,text/csv,application/pdf" hidden>
             </div>
@@ -3224,6 +3432,25 @@
   function institutionShort(instName) {
     const norm = normalizeInstitutionName(instName, "Other");
     return (INSTITUTION_META[norm] && INSTITUTION_META[norm].short) || norm;
+  }
+
+  const SPENDING_CATEGORY_COLORS = {
+    "Dining & Restaurants": "#ea580c",
+    "Groceries":            "#089981",
+    "Travel & Transit":     "#0284c7",
+    "Shopping & Retail":    "#2563eb",
+    "Housing & HOA":        "#0f766e",
+    "Bills & Utilities":    "#0369a1",
+    "Gas & Auto":           "#d97706",
+    "Healthcare & Medical": "#dc2626",
+    "Education & Family":   "#0e7490",
+    "Entertainment & Media":"#ca8a04",
+    "Fees & Taxes":         "#b91c1c",
+    "Other Spending":       "#64748b",
+  };
+
+  function spendingCategoryColor(cat) {
+    return SPENDING_CATEGORY_COLORS[cat] || "#64748b";
   }
 
   const ASSET_CLASS_COLORS = {
@@ -3702,6 +3929,12 @@
     trOrdLimit: 150,
     trLimit: 150,
     cfMode: "monthly",     // monthly | income | cumulative
+    spendMode: "monthly",  // monthly | category | institution
+    spendInstFilter: "",
+    spendTypeFilter: "all", // all | spending | income | transfers
+    spendCategory: "",
+    spendSearch: "",
+    spendLimit: 150,
     privacyMode: false,
     theme: "system",       // system | light | dark
     railVisible: true,
@@ -3771,6 +4004,7 @@
     APP.trRtLimit = 150;
     APP.trOrdLimit = 150;
     APP.trLimit = 150;
+    APP.spendLimit = 150;
   }
 
   function commitDerived(derived, reason) {
@@ -3832,7 +4066,7 @@
   }
 
   function setView(viewName) {
-    const valid = ["overview", "flow", "holdings", "trading", "cashflow", "statements"];
+    const valid = ["overview", "flow", "holdings", "trading", "cashflow", "spending", "statements"];
     if (!valid.includes(viewName)) return;
     if (APP.activeView === viewName && APP.viewRenderKeys[viewName]) return;
     APP.activeView = viewName;
@@ -4306,6 +4540,10 @@
     return -1;
   }
 
+  function cell(row, idx) {
+    return (idx < 0 || !row || idx >= row.length) ? "" : String(row[idx] || "").trim();
+  }
+
   function extractSnapshotDate(table, filename) {
     const start = Math.max(0, table.length - 25);
     for (let i = table.length - 1; i >= start; i--) {
@@ -4385,13 +4623,22 @@
     const empTxHdr = findCsvHeader(table, [["date"], ["account", "account name"], ["amount"], ["category", "description", "tags"]]);
     if (empTxHdr >= 0) return parseEmpowerTransactionsCsvClient(table, empTxHdr, filename, text);
 
+    const bofaCardHdr = findCsvHeader(table, [["posted date"], ["payee"], ["amount"]]);
+    if (bofaCardHdr >= 0) return parseBofaCardCsvClient(table, bofaCardHdr, filename, text);
+
+    const bofaBankHdr = findCsvHeader(table, [["date"], ["description"], ["amount"], ["running bal.", "running bal", "running balance"]]);
+    if (bofaBankHdr >= 0) return parseBofaBankCsvClient(table, bofaBankHdr, filename, text);
+
+    const citiHdr = findCsvHeader(table, [["date"], ["description"], ["debit"], ["credit"]]);
+    if (citiHdr >= 0) return parseCitiCsvClient(table, citiHdr, filename, text);
+
     const wideHdr = isWideBalancesTableClient(table);
     if (wideHdr >= 0) return parseEmpowerWideBalancesCsvClient(table, wideHdr, filename, text);
 
     const balHdr = findCsvHeader(table, [["date", "as of date", "month"], ["balance", "ending value", "ending balance", "account value", "net worth", "total value", "value"]]);
     if (balHdr >= 0) return parseBalancesCsvClient(table, balHdr, filename, text);
 
-    throw new Error(`Unrecognized CSV format for "${filename}". Expected Fidelity Positions/Activity/Balances CSV or Empower Personal Dashboard CSV.`);
+    throw new Error(`Unrecognized CSV format for "${filename}". Expected Fidelity, Bank of America, Citi, or Empower CSV.`);
   }
 
   function parsePositionsCsvClient(table, hdrIdx, filename, rawText) {
@@ -5175,6 +5422,175 @@
     return mapping;
   }
 
+  const NATIVE_BANK_XFER_RE = /(?:ONLINE\s+TRANSFER|TRANSFER\s+(?:TO|FROM)\s+|INTERNAL\s+TRANSFER|INTEREST\s+XFR|AUTOPAY|PAYMENT\s*[-–]?\s*THANK\s+YOU|ONLINE\s+PAYMENT|MOBILE\s+PAYMENT|CARD\s+PAYMENT|CREDIT\s+CARD\s+PAY|DISCOVER\s+E-?P|CHASE\s+CREDIT|AMEX\s+EPAY|CITI\s+CARD.*PAY|BANK\s+OF\s+AMERICA.*CARD|JOURNAL\s+FR|AUTOMATIC\s+PAYMENT|ONLINE\s+BANKING\s+PAYMENT\s+TO\s+CRD)/i;
+
+  function extractFilenameLast4Client(filename) {
+    const stem = String(filename || "").replace(/\.[^.]+$/, "");
+    const m = stem.match(/(?<!\d)(\d{4})(?!\d)/g) || [];
+    for (let i = m.length - 1; i >= 0; i--) {
+      const yr = Number(m[i]);
+      if (!(yr >= 1990 && yr <= 2039)) return m[i];
+    }
+    return "";
+  }
+
+  function classifyNativeBankTxClient(desc, amount, isCard) {
+    const up = String(desc || "").toUpperCase();
+    if (NATIVE_BANK_XFER_RE.test(up)) return amount >= 0 ? "transfer_in" : "transfer_out";
+    if (up.includes("INTEREST") && amount > 0) return "interest";
+    if (up.includes("DIVIDEND") && amount > 0) return "dividend";
+    if (/(ANNUAL FEE|MONTHLY MAINTENANCE FEE|OVERDRAFT FEE|WIRE FEE|FOREIGN TRANSACTION FEE)/.test(up)) return "fee";
+    if (isCard) return amount > 0 ? "refund" : "spending";
+    return amount >= 0 ? "contribution" : "withdrawal";
+  }
+
+  function parseBofaBankCsvClient(table, hdrIdx, filename, rawText) {
+    const hdr = table[hdrIdx].map((c) => String(c || "").trim().toLowerCase());
+    const iDate = findCsvCol(hdr, "date");
+    const iDesc = findCsvCol(hdr, "description");
+    const iAmt = findCsvCol(hdr, "amount");
+    const iBal = findCsvCol(hdr, "running bal.", "running bal", "running balance");
+    const last4 = extractFilenameLast4Client(filename);
+    const isSav = String(filename || "").toLowerCase().includes("saving");
+    const acctName = `Bank of America ${isSav ? "Savings" : "Checking"}${last4 ? " - " + last4 : ""}`;
+    const acctId = normalizeAccountId(last4, acctName);
+    const acctObj = {
+      id: acctId, number: last4 || acctId, last4, maskedNumber: last4 ? `•••${last4}` : maskAccountNumber(acctId),
+      name: acctName, type: "Cash & Banking", taxBucket: "cash", institution: "Bank of America",
+      currentValue: 0, cashValue: 0, investedValue: 0, costBasis: 0, dayGain: 0, totalGain: 0, asOf: null,
+    };
+    const transactions = [];
+    const balByDate = new Map();
+    const occ = new Map();
+    let latestDt = "", latestBal = null;
+    for (let r = hdrIdx + 1; r < table.length; r++) {
+      const row = table[r];
+      const d = parseDateIso(cell(row, iDate));
+      if (!d) continue;
+      const desc = cell(row, iDesc);
+      if (desc.toLowerCase().startsWith("beginning balance")) {
+        const rb0 = parseNumber(cell(row, iBal));
+        if (Number.isFinite(rb0)) balByDate.set(d, +rb0.toFixed(2));
+        continue;
+      }
+      const amt = parseNumber(cell(row, iAmt));
+      if (!Number.isFinite(amt)) continue;
+      const rb = parseNumber(cell(row, iBal));
+      if (Number.isFinite(rb)) {
+        balByDate.set(d, +rb.toFixed(2));
+        if (d >= latestDt) { latestDt = d; latestBal = +rb.toFixed(2); }
+      }
+      const cat = classifyNativeBankTxClient(desc, amt, false);
+      const baseSig = `bofa_b|${acctId}|${d}|${amt.toFixed(2)}|${desc.slice(0, 48)}`;
+      const c = (occ.get(baseSig) || 0) + 1; occ.set(baseSig, c);
+      transactions.push({
+        id: `bofa_${hashString(baseSig + "|" + c)}`,
+        date: d, settlementDate: d, accountId: acctId, accountName: acctName,
+        action: desc || (amt >= 0 ? "DEPOSIT" : "WITHDRAWAL"), category: cat, isSweep: false, isOption: false,
+        symbol: "", description: desc, quantity: 0, price: 0, commission: 0, fees: 0, accruedInterest: 0,
+        amount: +amt.toFixed(2), cashBalance: Number.isFinite(rb) ? +rb.toFixed(2) : null, accountTypeFlag: "BofA",
+      });
+    }
+    if (latestBal !== null) { acctObj.currentValue = latestBal; acctObj.cashValue = latestBal; acctObj.asOf = latestDt; }
+    const balanceHistory = Array.from(balByDate.entries()).sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([date, balance]) => ({ date, accountId: acctId, balance, source: "balances_csv" }));
+    return {
+      kind: "bofa_bank_csv", filename, sha256: hashString(rawText), sizeBytes: rawText.length,
+      accounts: { [acctId]: acctObj }, transactions, balanceHistory, rowCount: transactions.length,
+    };
+  }
+
+  function parseBofaCardCsvClient(table, hdrIdx, filename, rawText) {
+    const hdr = table[hdrIdx].map((c) => String(c || "").trim().toLowerCase());
+    const iDate = findCsvCol(hdr, "posted date");
+    const iRef = findCsvCol(hdr, "reference number");
+    const iPayee = findCsvCol(hdr, "payee");
+    const iAddr = findCsvCol(hdr, "address");
+    const iAmt = findCsvCol(hdr, "amount");
+    const last4 = extractFilenameLast4Client(filename);
+    const acctName = `Bank of America Credit Card${last4 ? " - " + last4 : ""}`;
+    const acctId = normalizeAccountId(last4, acctName);
+    const acctObj = {
+      id: acctId, number: last4 || acctId, last4, maskedNumber: last4 ? `•••${last4}` : maskAccountNumber(acctId),
+      name: acctName, type: "Credit Card", taxBucket: "liability", institution: "Bank of America",
+      currentValue: 0, cashValue: 0, investedValue: 0, costBasis: 0, dayGain: 0, totalGain: 0, asOf: null,
+    };
+    const transactions = [];
+    const occ = new Map();
+    for (let r = hdrIdx + 1; r < table.length; r++) {
+      const row = table[r];
+      const d = parseDateIso(cell(row, iDate));
+      if (!d) continue;
+      const payee = cell(row, iPayee);
+      const addr = cell(row, iAddr);
+      const ref = cell(row, iRef);
+      const amt = parseNumber(cell(row, iAmt));
+      if (!Number.isFinite(amt)) continue;
+      const desc = addr && !payee.includes(addr) ? `${payee} ${addr}`.trim() : payee;
+      const cat = classifyNativeBankTxClient(desc, amt, true);
+      const baseSig = `bofa_c|${acctId}|${d}|${amt.toFixed(2)}|${ref || payee.slice(0, 48)}`;
+      const c = (occ.get(baseSig) || 0) + 1; occ.set(baseSig, c);
+      transactions.push({
+        id: `bofa_${hashString(baseSig + "|" + c)}`,
+        date: d, settlementDate: d, accountId: acctId, accountName: acctName,
+        action: payee || desc, category: cat, isSweep: false, isOption: false,
+        symbol: "", description: desc, quantity: 0, price: 0, commission: 0, fees: 0, accruedInterest: 0,
+        amount: +amt.toFixed(2), cashBalance: null, accountTypeFlag: "BofA",
+      });
+    }
+    return {
+      kind: "bofa_card_csv", filename, sha256: hashString(rawText), sizeBytes: rawText.length,
+      accounts: { [acctId]: acctObj }, transactions, balanceHistory: [], rowCount: transactions.length,
+    };
+  }
+
+  function parseCitiCsvClient(table, hdrIdx, filename, rawText) {
+    const hdr = table[hdrIdx].map((c) => String(c || "").trim().toLowerCase());
+    const iDate = findCsvCol(hdr, "date");
+    const iDesc = findCsvCol(hdr, "description");
+    const iDeb = findCsvCol(hdr, "debit");
+    const iCred = findCsvCol(hdr, "credit");
+    const iMem = findCsvCol(hdr, "member name");
+    const fl = String(filename || "").toLowerCase();
+    const isBank = /(checking|saving|deposit|bank)/.test(fl) && iMem < 0;
+    const isCard = !isBank;
+    const last4 = extractFilenameLast4Client(filename);
+    const acctName = `${isBank ? "Citi Bank Account" : "Citi Credit Card"}${last4 ? " - " + last4 : ""}`;
+    const acctId = normalizeAccountId(last4, acctName);
+    const acctObj = {
+      id: acctId, number: last4 || acctId, last4, maskedNumber: last4 ? `•••${last4}` : maskAccountNumber(acctId),
+      name: acctName, type: isBank ? "Cash & Banking" : "Credit Card", taxBucket: isBank ? "cash" : "liability", institution: "Citi",
+      currentValue: 0, cashValue: 0, investedValue: 0, costBasis: 0, dayGain: 0, totalGain: 0, asOf: null,
+    };
+    const transactions = [];
+    const occ = new Map();
+    for (let r = hdrIdx + 1; r < table.length; r++) {
+      const row = table[r];
+      const d = parseDateIso(cell(row, iDate));
+      if (!d) continue;
+      const desc = cell(row, iDesc);
+      const deb = parseNumber(cell(row, iDeb));
+      const cred = parseNumber(cell(row, iCred));
+      if (!Number.isFinite(deb) && !Number.isFinite(cred)) continue;
+      const amt = (Number.isFinite(cred) ? Math.abs(cred) : 0) - (Number.isFinite(deb) ? Math.abs(deb) : 0);
+      if (Math.abs(amt) < 1e-6) continue;
+      const cat = classifyNativeBankTxClient(desc, amt, isCard);
+      const baseSig = `citi|${acctId}|${d}|${amt.toFixed(2)}|${desc.slice(0, 48)}`;
+      const c = (occ.get(baseSig) || 0) + 1; occ.set(baseSig, c);
+      transactions.push({
+        id: `citi_${hashString(baseSig + "|" + c)}`,
+        date: d, settlementDate: d, accountId: acctId, accountName: acctName,
+        action: desc, category: cat, isSweep: false, isOption: false,
+        symbol: "", description: desc, quantity: 0, price: 0, commission: 0, fees: 0, accruedInterest: 0,
+        amount: +amt.toFixed(2), cashBalance: null, accountTypeFlag: "Citi",
+      });
+    }
+    return {
+      kind: "citi_csv", filename, sha256: hashString(rawText), sizeBytes: rawText.length,
+      accounts: { [acctId]: acctObj }, transactions, balanceHistory: [], rowCount: transactions.length,
+    };
+  }
+
   function mergeParsedIntoVaultClient(vault, parsed) {
     let clearedDemo = false;
     if (vault.isDemo) {
@@ -5207,9 +5623,21 @@
       }
     }
 
-    const empAcctMap = parsed.kind === "empower_transactions_csv"
+    const isBankCsv = parsed.kind === "bofa_bank_csv" || parsed.kind === "bofa_card_csv" || parsed.kind === "citi_csv";
+    const empAcctMap = (parsed.kind === "empower_transactions_csv" || isBankCsv)
       ? matchEmpowerAccountsClient(vault, parsed.accounts || {}, parsed.transactions || [])
       : {};
+    if (isBankCsv) {
+      for (const [origAid, acct] of Object.entries(parsed.accounts || {})) {
+        if (empAcctMap[origAid]) continue;
+        const wantInst = String(acct.institution || "").toLowerCase();
+        const wantBk = acct.taxBucket;
+        const cands = Object.entries(vault.accounts || {})
+          .filter(([, ea]) => String(ea.institution || "").toLowerCase() === wantInst && ea.taxBucket === wantBk)
+          .map(([id]) => id);
+        if (cands.length === 1) empAcctMap[origAid] = cands[0];
+      }
+    }
     accountsLinked = Object.keys(empAcctMap).length;
     const linkedTargets = new Set(Object.values(empAcctMap));
 
@@ -5264,9 +5692,9 @@
       vault.positions = kept;
     }
 
-    if (parsed.kind === "activity_csv" || parsed.kind === "empower_transactions_csv") {
+    if (parsed.kind === "activity_csv" || parsed.kind === "empower_transactions_csv" || isBankCsv) {
       const seen = new Set((vault.transactions || []).map((t) => t.id));
-      if (parsed.kind === "empower_transactions_csv") {
+      if (parsed.kind === "empower_transactions_csv" || isBankCsv) {
         const nonEmpQ = new Map();
         for (const et of vault.transactions || []) {
           if (!isEmpowerTxClient(et)) {
@@ -5312,7 +5740,8 @@
       const isBalImport = parsed.kind === "balances_csv" || parsed.kind === "empower_balances_wide_csv";
       const byKey = new Map();
       for (const pt of vault.balanceHistory || []) byKey.set(`${pt.date}|${pt.accountId}`, pt);
-      for (const pt of parsed.balanceHistory) {
+      for (const rawPt of parsed.balanceHistory) {
+        const pt = empAcctMap[rawPt.accountId] ? Object.assign({}, rawPt, { accountId: empAcctMap[rawPt.accountId] }) : rawPt;
         const k = `${pt.date}|${pt.accountId}`;
         const prev = byKey.get(k);
         if (!prev) {
@@ -5472,24 +5901,37 @@
             date: mo.midIso,
             accountId: a.id,
             accountName: a.name,
-            action: a.type === "401(k)" ? "EMPLOYER & PAYROLL CONTRIBUTION" : "ELECTRONIC FUNDS TRANSFER RECEIVED",
+            action: a.type === "401(k)"
+              ? "EMPLOYER & PAYROLL CONTRIBUTION"
+              : (a.taxBucket === "cash" ? "DEPOSIT: PAYROLL DIRECT DEPOSIT" : "ELECTRONIC FUNDS TRANSFER RECEIVED"),
             category: "contribution",
             symbol: "",
-            description: "ACH Contribution",
+            description: a.taxBucket === "cash" ? "Payroll Direct Deposit" : "ACH Contribution",
             quantity: 0,
             price: 0,
             amount: addAmt,
           });
         }
         if (wdrAmt > 0) {
+          const demoMerchants = [
+            "TRADER JOES GROCERY",
+            "STARBUCKS COFFEE & DINING",
+            "TARGET STORE",
+            "XFINITY INTERNET UTILITY",
+            "DELTA AIRLINES TRAVEL",
+            "SHELL OIL GAS",
+          ];
+          const mDesc = a.id === "Z18429104"
+            ? "ELECTRONIC FUNDS TRANSFER PAID (ESTIMATED TAX)"
+            : demoMerchants[Math.floor(idx / 3) % demoMerchants.length];
           addTx({
             date: `${mo.ym}-22`,
             accountId: a.id,
             accountName: a.name,
-            action: a.id === "Z18429104" ? "ELECTRONIC FUNDS TRANSFER PAID (ESTIMATED TAX)" : "BILL PAY / CHECKING WITHDRAWAL",
-            category: "withdrawal",
+            action: mDesc,
+            category: a.taxBucket === "cash" ? "spending" : "withdrawal",
             symbol: "",
-            description: "Cash Outflow",
+            description: mDesc,
             quantity: 0,
             price: 0,
             amount: -wdrAmt,
@@ -5746,10 +6188,332 @@
       institutionShort,
       assetClassColor,
       accountColor,
+      spendingCategoryColor,
       isoToMs,
       pad2,
       todayIso,
     } = deps;
+
+    const SPEND_XFER_RE = /(?:ONLINE\s+TRANSFER|TRANSFER\s+(?:TO|FROM)\s+|INTERNAL\s+TRANSFER|INTEREST\s+XFR|AUTOPAY|PAYMENT\s*[-–]?\s*THANK\s+YOU|ONLINE\s+PAYMENT|MOBILE\s+PAYMENT|CARD\s+PAYMENT|CREDIT\s+CARD\s+PAY|DISCOVER\s+E-?P|CHASE\s+CREDIT|AMEX\s+EPAY|CITI\s+CARD.*PAY|BANK\s+OF\s+AMERICA.*CARD|JOURNAL\s+FR|MONEY\s+MARKET\s+TRANSFER|AUTOMATIC\s+PAYMENT|ONLINE\s+BANKING\s+PAYMENT\s+TO\s+CRD|ELECTRONIC\s+FUNDS\s+TRANSFER)/i;
+    const PAYROLL_RE = /(?:PAYROLL|DIRECT\s+DEP|DIR\s+DEP|SALARY|PAYCHECK|GUSTO|ADP\s+PAY|WORKDAY|PAY\s+ROLL|\bPAY\b)/i;
+
+    function isBankOrCardAcct(acct) {
+      if (!acct) return false;
+      const bk = acct.taxBucket || "";
+      const sk = String(acct.snapKind || "").toLowerCase();
+      if (bk === "cash" || bk === "liability") return true;
+      if (sk === "deposit" || sk === "line_of_credit" || sk === "credit") return true;
+      const typ = String(acct.type || "").toLowerCase();
+      return typ.includes("checking") || typ.includes("saving") || typ.includes("credit card") || typ.includes("cash");
+    }
+
+    function cleanMerchantName(tx) {
+      let s = String(tx.action || tx.description || "").trim();
+      s = s.replace(/^(?:CREDIT_TRANSACTION|WITHDRAWAL|DEPOSIT|CONTRIBUTION|DIVIDEND_AND_INTEREST|OTHER|ADJUSTMENTS?|TRANSFER)\s*:\s*/i, "");
+      s = s.replace(/^ACH\s+Electronic\s+(?:Debit|Credit)\s*(?:-|and)?\s*/i, "");
+      s = s.replace(/^Debit\s+Card\s+Purchase\s*(?:Adjustment\s+and\s*)?/i, "");
+      s = s.replace(/\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/g, "");
+      s = s.replace(/\s+#?\d{4,}\b.*$/g, "");
+      s = s.replace(/\s+(?:US\s+)?\d{3}-[A-Z0-9]+.*$/i, "");
+      s = s.replace(/\s+(?:WA|CA|NY|TX|OR|FL|IL|NJ|MA|VA|CO|AZ|NV|UT|NC|GA|OH|PA|MI|MN|MD|CT|DC)\s*$/i, "");
+      s = s.replace(/\s{2,}/g, " ").trim();
+      if (!s) return "Unknown Merchant";
+      if (s.length > 36) s = s.slice(0, 35).trim() + "…";
+      return s;
+    }
+
+    function inferSpendingCategory(tx) {
+      const emp = String(tx.empowerCategory || "").trim().toLowerCase();
+      if (emp) {
+        if (emp.includes("restaurant") || emp.includes("dining") || emp.includes("coffee") || emp.includes("fast food") || emp.includes("bar")) return "Dining & Restaurants";
+        if (emp.includes("grocer")) return "Groceries";
+        if (emp.includes("travel") || emp.includes("air") || emp.includes("hotel") || emp.includes("transit") || emp.includes("parking")) return "Travel & Transit";
+        if (emp.includes("gas") || emp.includes("fuel") || emp.includes("auto")) return "Gas & Auto";
+        if (emp.includes("mortgage") || emp.includes("rent") || emp.includes("home")) return "Housing & HOA";
+        if (emp.includes("utilit") || emp.includes("cable") || emp.includes("internet") || emp.includes("phone") || emp.includes("insurance")) return "Bills & Utilities";
+        if (emp.includes("health") || emp.includes("medical") || emp.includes("dental") || emp.includes("pharm")) return "Healthcare & Medical";
+        if (emp.includes("educat") || emp.includes("child") || emp.includes("school")) return "Education & Family";
+        if (emp.includes("entertain") || emp.includes("hobb") || emp.includes("recreation") || emp.includes("fitness")) return "Entertainment & Media";
+        if (emp.includes("tax") || emp.includes("fee") || emp.includes("service charge")) return "Fees & Taxes";
+        if (emp.includes("merchandise") || emp.includes("cloth") || emp.includes("shop") || emp.includes("online service") || emp.includes("electronics") || emp.includes("gift") || emp.includes("personal care")) return "Shopping & Retail";
+      }
+      const txt = `${tx.action || ""} ${tx.description || ""}`.toUpperCase();
+      if (/(GROCER|SUPERMARKET|SAFEWAY|COSTCO(?!\.COM)|TRADER JOE|WHOLE FOODS|KROGER|QFC|FRED MEYER|H MART|99 RANCH|T&T|UWAJIMAYA|SPROUTS|ALDI|INSTACART|MARKET\b)/.test(txt)) return "Groceries";
+      if (/(RESTAURANT|CAFE|COFFEE|STARBUCKS|MCDONALD|CHIPOTLE|DOORDASH|UBER\s*EATS|GRUBHUB|SUSHI|NOODLE|RICE|BAKERY|PIZZA|GRILL|BOBA|TEA\b|KITCHEN|DINER|BURGER|TACO|PHO\b|RAMEN|BISTRO|DUMPLING|BBQ|CHICKEN|HOTPOT|DIN TAI)/.test(txt)) return "Dining & Restaurants";
+      if (/(AIRLINE|ALASKA AIR|DELTA AIR|UNITED AIR|AMERICAN AIR|SOUTHWEST|HOTEL|MARRIOTT|HILTON|HYATT|AIRBNB|EXPEDIA|CRUISE|UBER(?!\s*EATS)|LYFT|PARKING|TOLL|TRANSIT|AVIS|HERTZ|BOOKING\.COM|AMTRAK|FLIGHT)/.test(txt)) return "Travel & Transit";
+      if (/(SHELL|CHEVRON|EXXON|MOBIL|ARCO|SUPERCHARGER|GAS\b|FUEL|CAR WASH|AUTOZONE|JIFFY LUBE|DMV|TIRE|GEICO|PROGRESSIVE|AAA\b)/.test(txt)) return "Gas & Auto";
+      if (/(MORTGAGE|RENT\b|HOA\b|DUES|PROPERTY TAX|HOME DEPOT|LOWES|LOWE'S|PLUMB|ROOF|LAWN|LANDSCAP|APARTMENT)/.test(txt)) return "Housing & HOA";
+      if (/(ELECTRIC|WATER\b|SEWER|COMCAST|XFINITY|VERIZON|T-MOBILE|AT&T|INTERNET|WIRELESS|UTILITY|PSE\b|PG&E|INSURANCE|STATE FARM|ALLSTATE)/.test(txt)) return "Bills & Utilities";
+      if (/(PHARMACY|CVS|WALGREENS|RITE AID|MEDICAL|CLINIC|HOSPITAL|DENTAL|DENTIST|OPTOMET|VISION|DOCTOR|KAISER|LABCORP|HEALTHCARE)/.test(txt)) return "Healthcare & Medical";
+      if (/(SCHOOL|TUITION|COLLEGE|UNIVERSIT|DAYCARE|CHILDCARE|PRESCHOOL|ACADEMY|KUMON|SWIM|PIANO|TUTOR|SCHOLASTIC)/.test(txt)) return "Education & Family";
+      if (/(NETFLIX|SPOTIFY|DISNEY|HULU|YOUTUBE|HBO|CINEMA|THEATER|AMC\b|TICKETMASTER|STEAM|PLAYSTATION|NINTENDO|GYM\b|FITNESS|MUSEUM|ZOO\b)/.test(txt)) return "Entertainment & Media";
+      if (tx.category === "fee" || tx.category === "tax" || /(MEMBERSHIP FEE|ANNUAL FEE|IRS\b|TAX\b|INTEREST CHARGE|FOREIGN TRANS)/.test(txt)) return "Fees & Taxes";
+      if (/(AMAZON|AMZN|TARGET|WALMART|BEST BUY|APPLE\.COM|APPLE STORE|IKEA|NORDSTROM|MACY|UNIQLO|NIKE|ETSY|EBAY|SEPHORA|COSTCO\.COM|OLD NAVY|GAP\b|ZARA|REI\b|HOMEGOODS|TJMAXX|ROSS\b)/.test(txt)) return "Shopping & Retail";
+      return "Other Spending";
+    }
+
+    function classifySpendRole(tx, acct) {
+      if (!tx || tx.isSweep) return { role: "ignore", category: "", merchant: "" };
+      const amt = Number(tx.amount || 0);
+      if (Math.abs(amt) < 0.005) return { role: "ignore", category: "", merchant: "" };
+      const cat = tx.category || "other";
+      if (cat === "trade_buy" || cat === "trade_sell" || cat === "trade_short" || cat === "trade_cover" || cat === "reinvestment" || cat === "corporate_action") {
+        return { role: "ignore", category: "", merchant: "" };
+      }
+
+      const empLow = String(tx.empowerCategory || "").trim().toLowerCase();
+      const txt = `${tx.action || ""} ${tx.description || ""}`;
+      if (
+        cat === "transfer_in" || cat === "transfer_out"
+        || empLow.includes("transfer") || empLow.includes("credit card payment")
+        || empLow.includes("securities trade") || empLow === "savings"
+        || SPEND_XFER_RE.test(txt)
+      ) {
+        return { role: "transfer", category: "Transfers & Card Payments", merchant: cleanMerchantName(tx) };
+      }
+
+      if (cat === "refund" || empLow.includes("refund") || empLow.includes("reimbursement")) {
+        return { role: "refund", category: inferSpendingCategory(tx), merchant: cleanMerchantName(tx) };
+      }
+      if (cat === "interest" || empLow === "interest") {
+        return { role: "income", category: "Interest & Yield", merchant: cleanMerchantName(tx) };
+      }
+      if (cat === "dividend" || cat === "cap_gain" || empLow.includes("dividend")) {
+        return { role: "income", category: "Dividends & Yield", merchant: cleanMerchantName(tx) };
+      }
+      if (cat === "spending" || cat === "withdrawal" || cat === "fee" || cat === "tax") {
+        return { role: "spending", category: inferSpendingCategory(tx), merchant: cleanMerchantName(tx) };
+      }
+      if (cat === "contribution" || amt > 0) {
+        // Credit card positive non-payment rows are merchant refunds/credits!
+        if (acct && acct.taxBucket === "liability") {
+          return { role: "refund", category: inferSpendingCategory(tx), merchant: cleanMerchantName(tx) };
+        }
+        if (empLow.includes("paycheck") || empLow.includes("salary") || PAYROLL_RE.test(txt)) {
+          return { role: "income", category: "Salary & Payroll", merchant: cleanMerchantName(tx) };
+        }
+        if (empLow.includes("reward") || /(CASH\s*BACK|REWARD)/i.test(txt)) {
+          return { role: "income", category: "Rewards & Cashback", merchant: cleanMerchantName(tx) };
+        }
+        if (/INTEREST/i.test(txt)) {
+          return { role: "income", category: "Interest & Yield", merchant: cleanMerchantName(tx) };
+        }
+        return { role: "income", category: "Deposits & Other Income", merchant: cleanMerchantName(tx) };
+      }
+      // Negative "other" on a bank or credit-card account is spending
+      if (amt < 0 && isBankOrCardAcct(acct)) {
+        return { role: "spending", category: inferSpendingCategory(tx), merchant: cleanMerchantName(tx) };
+      }
+      return { role: "ignore", category: "", merchant: "" };
+    }
+
+    function computeSpendingIncome(txs, txIndices, accountById, scopedAccounts) {
+      const bankCardIds = new Set();
+      const bankCardInstitutions = new Map(); // instName -> { name, short, color, acctCount, txCount, pendingSync }
+      for (let i = 0; i < scopedAccounts.length; i++) {
+        const a = scopedAccounts[i];
+        if (isBankOrCardAcct(a)) {
+          bankCardIds.add(a.id);
+          const inst = a.institution || "Other";
+          let rec = bankCardInstitutions.get(inst);
+          if (!rec) {
+            rec = { name: inst, short: institutionShort(inst), color: institutionColor(inst), acctCount: 0, txCount: 0, pendingSync: false };
+            bankCardInstitutions.set(inst, rec);
+          }
+          rec.acctCount++;
+          if (a.txSyncPending) rec.pendingSync = true;
+        }
+      }
+
+      const hasBankCardScope = bankCardIds.size > 0;
+      const monthlyMap = new Map();
+      const catMap = new Map(); // cat -> { amount, count }
+      const incCatMap = new Map();
+      const instMap = new Map(); // inst -> { institution, color, income, spending, refunds, count }
+      const merchMap = new Map(); // merchant -> { merchant, category, amount, count }
+      const spendRowIndices = [];
+      const transferRowIndices = [];
+      let totalIncome = 0;
+      let grossSpending = 0;
+      let totalRefunds = 0;
+
+      const ensureMo = (ym) => {
+        let m = monthlyMap.get(ym);
+        if (!m) {
+          m = { month: ym, income: 0, spending: 0, refunds: 0, netSpending: 0, netSavings: 0, byCategory: {}, byInstitution: {} };
+          monthlyMap.set(ym, m);
+        }
+        return m;
+      };
+
+      for (let i = 0; i < txIndices.length; i++) {
+        const ti = txIndices[i];
+        const tx = txs[ti];
+        if (!tx) continue;
+        const acct = accountById[tx.accountId];
+        // Focus on banking & credit-card accounts whenever any exist in current scope
+        if (hasBankCardScope && !bankCardIds.has(tx.accountId)) continue;
+
+        const cls = classifySpendRole(tx, acct);
+        if (cls.role === "ignore") continue;
+        if (cls.role === "transfer") {
+          transferRowIndices.push(ti);
+          continue;
+        }
+
+        const inst = (acct && acct.institution) || "Other";
+        const bci = bankCardInstitutions.get(inst);
+        if (bci) bci.txCount++;
+
+        const ym = (tx.date || "").slice(0, 7);
+        if (!ym) continue;
+        const mo = ensureMo(ym);
+        const absAmt = Math.abs(Number(tx.amount || 0));
+
+        let instRec = instMap.get(inst);
+        if (!instRec) {
+          instRec = { institution: inst, short: institutionShort(inst), color: institutionColor(inst), income: 0, spending: 0, refunds: 0, netSpending: 0, netSavings: 0, count: 0 };
+          instMap.set(inst, instRec);
+        }
+        instRec.count++;
+        spendRowIndices.push(ti);
+
+        if (cls.role === "income") {
+          totalIncome += absAmt;
+          mo.income += absAmt;
+          instRec.income += absAmt;
+          const cur = incCatMap.get(cls.category) || { category: cls.category, amount: 0, count: 0 };
+          cur.amount += absAmt;
+          cur.count++;
+          incCatMap.set(cls.category, cur);
+        } else if (cls.role === "spending") {
+          grossSpending += absAmt;
+          mo.spending += absAmt;
+          mo.byCategory[cls.category] = (mo.byCategory[cls.category] || 0) + absAmt;
+          mo.byInstitution[inst] = (mo.byInstitution[inst] || 0) + absAmt;
+          instRec.spending += absAmt;
+          const cur = catMap.get(cls.category) || { category: cls.category, amount: 0, count: 0 };
+          cur.amount += absAmt;
+          cur.count++;
+          catMap.set(cls.category, cur);
+
+          const mk = cls.merchant.toLowerCase();
+          let mr = merchMap.get(mk);
+          if (!mr) {
+            mr = { merchant: cls.merchant, category: cls.category, amount: 0, count: 0 };
+            merchMap.set(mk, mr);
+          }
+          mr.amount += absAmt;
+          mr.count++;
+        } else if (cls.role === "refund") {
+          totalRefunds += absAmt;
+          mo.refunds += absAmt;
+          instRec.refunds += absAmt;
+          const cur = catMap.get(cls.category);
+          if (cur) cur.amount = Math.max(0, cur.amount - absAmt);
+          if (mo.byCategory[cls.category]) {
+            mo.byCategory[cls.category] = Math.max(0, mo.byCategory[cls.category] - absAmt);
+          }
+        }
+      }
+
+      const netSpending = Math.max(0, grossSpending - totalRefunds);
+      const netSavings = totalIncome - netSpending;
+      const savingsRate = totalIncome > 0 ? (netSavings / totalIncome) * 100 : null;
+
+      const monthly = Array.from(monthlyMap.values())
+        .sort((a, b) => a.month.localeCompare(b.month))
+        .map((m) => {
+          const ns = Math.max(0, m.spending - m.refunds);
+          const sv = m.income - ns;
+          const byCat = {};
+          for (const [k, v] of Object.entries(m.byCategory)) byCat[k] = +v.toFixed(2);
+          const byInst = {};
+          for (const [k, v] of Object.entries(m.byInstitution)) byInst[k] = +v.toFixed(2);
+          return {
+            month: m.month,
+            income: +m.income.toFixed(2),
+            spending: +ns.toFixed(2),
+            grossSpending: +m.spending.toFixed(2),
+            refunds: +m.refunds.toFixed(2),
+            netSavings: +sv.toFixed(2),
+            savingsRate: m.income > 0 ? +((sv / m.income) * 100).toFixed(1) : null,
+            byCategory: byCat,
+            byInstitution: byInst,
+          };
+        });
+
+      const catTot = Array.from(catMap.values()).reduce((s, c) => s + Math.max(0, c.amount), 0) || 1;
+      const byCategory = Array.from(catMap.values())
+        .filter((c) => c.amount > 0.01)
+        .sort((a, b) => b.amount - a.amount)
+        .map((c) => ({
+          key: c.category,
+          label: c.category,
+          value: +c.amount.toFixed(2),
+          count: c.count,
+          pct: +((c.amount / catTot) * 100).toFixed(1),
+          color: spendingCategoryColor(c.category),
+        }));
+
+      const incomeByCategory = Array.from(incCatMap.values())
+        .sort((a, b) => b.amount - a.amount)
+        .map((c) => ({ category: c.category, amount: +c.amount.toFixed(2), count: c.count }));
+
+      const byInstitution = Array.from(instMap.values())
+        .map((r) => {
+          const ns = Math.max(0, r.spending - r.refunds);
+          return {
+            institution: r.institution,
+            short: r.short,
+            color: r.color,
+            income: +r.income.toFixed(2),
+            spending: +ns.toFixed(2),
+            netSavings: +(r.income - ns).toFixed(2),
+            count: r.count,
+          };
+        })
+        .sort((a, b) => (b.spending + b.income) - (a.spending + a.income));
+
+      const topMerchants = Array.from(merchMap.values())
+        .filter((m) => m.amount > 0.01)
+        .sort((a, b) => b.amount - a.amount)
+        .slice(0, 12)
+        .map((m) => ({
+          merchant: m.merchant,
+          category: m.category,
+          color: spendingCategoryColor(m.category),
+          amount: +m.amount.toFixed(2),
+          count: m.count,
+          avgAmount: +(m.amount / Math.max(1, m.count)).toFixed(2),
+        }));
+
+      const activeMonths = Math.max(1, monthly.length);
+      return {
+        summary: {
+          totalIncome: +totalIncome.toFixed(2),
+          totalSpending: +netSpending.toFixed(2),
+          grossSpending: +grossSpending.toFixed(2),
+          totalRefunds: +totalRefunds.toFixed(2),
+          netSavings: +netSavings.toFixed(2),
+          savingsRate: savingsRate !== null ? +savingsRate.toFixed(1) : null,
+          avgMonthlySpend: +(netSpending / activeMonths).toFixed(2),
+          avgMonthlyIncome: +(totalIncome / activeMonths).toFixed(2),
+          txCount: spendRowIndices.length,
+          excludedTransfersCount: transferRowIndices.length,
+          activeMonths: monthly.length,
+        },
+        bankInstitutions: Array.from(bankCardInstitutions.values())
+          .sort((a, b) => b.txCount - a.txCount || b.acctCount - a.acctCount),
+        monthly,
+        byCategory,
+        incomeByCategory,
+        byInstitution,
+        topMerchants,
+        spendRowIndices: Int32Array.from(spendRowIndices),
+        transferRowIndices: Int32Array.from(transferRowIndices),
+      };
+    }
 
     function cutoffDateForTimeframe(lastDateIso, tf) {
       if (!lastDateIso || tf === "ALL") return "";
@@ -6683,6 +7447,7 @@
 
       const tfMonthlyCf = cutoff ? monthlyCashFlowAll.filter((m) => `${m.month}-31` >= cutoff) : monthlyCashFlowAll;
       const trading = computeFifoTradingFromIndices(txs, idx.tradeIndices, scopedIds, cutoff);
+      const spendingIncome = computeSpendingIncome(txs, txIndices, accountById, scopedAccounts);
 
       const totalDividends = +tfMonthlyCf.reduce((s, m) => s + m.dividends + m.capGains, 0).toFixed(2);
       const totalInterest = +tfMonthlyCf.reduce((s, m) => s + m.interest, 0).toFixed(2);
@@ -6802,6 +7567,7 @@
           account: allocByAccount,
         },
         trading,
+        spendingIncome,
         txIndices,
         txCount: txIndices.length,
         empowerCategories,
@@ -6811,7 +7577,7 @@
       };
     }
 
-    return { buildVaultIndex, computeAnalyticsWithIndex };
+    return { buildVaultIndex, computeAnalyticsWithIndex, classifySpendRole };
   }
 
   // Instantiate main-thread kernel
@@ -6823,6 +7589,7 @@
     institutionShort,
     assetClassColor,
     accountColor,
+    spendingCategoryColor,
     isoToMs,
     pad2,
     todayIso,
@@ -6918,6 +7685,7 @@
           const TAX_BUCKET_META = ${JSON.stringify(TAX_BUCKET_META)};
           const INSTITUTION_META = ${JSON.stringify(INSTITUTION_META)};
           const ASSET_CLASS_COLORS = ${JSON.stringify(ASSET_CLASS_COLORS)};
+          const SPENDING_CATEGORY_COLORS = ${JSON.stringify(SPENDING_CATEGORY_COLORS)};
           const SERIES_PALETTE = ${JSON.stringify(SERIES_PALETTE)};
           const MONEY_MARKET_SET = new Set(${JSON.stringify(Array.from(MONEY_MARKET_SET))});
           ${normalizeInstitutionName.toString()}
@@ -6925,6 +7693,7 @@
           ${institutionShort.toString()}
           ${assetClassColor.toString()}
           ${accountColor.toString()}
+          ${spendingCategoryColor.toString()}
           ${pad2.toString()}
           ${todayIso.toString()}
           ${isoToMs.toString()}
@@ -6932,7 +7701,7 @@
           const KERNEL = createAnalyticsKernel({
             TAX_BUCKET_META, MONEY_MARKET_SET, normalizeInstitutionName,
             institutionColor, institutionShort, assetClassColor, accountColor,
-            isoToMs, pad2, todayIso,
+            spendingCategoryColor, isoToMs, pad2, todayIso,
           });
           let curVaultSeq = -1;
           let curVault = null;
@@ -6956,7 +7725,14 @@
                 const derived = KERNEL.computeAnalyticsWithIndex(curVault, curIndex, msg.scope, msg.timeframe);
                 const computeMs = +(performance.now() - t0).toFixed(2);
                 const txIndices = derived.txIndices;
-                const transfer = (txIndices && txIndices.buffer) ? [txIndices.buffer] : [];
+                const transfer = [];
+                if (txIndices && txIndices.buffer) transfer.push(txIndices.buffer);
+                if (derived.spendingIncome && derived.spendingIncome.spendRowIndices && derived.spendingIncome.spendRowIndices.buffer) {
+                  transfer.push(derived.spendingIncome.spendRowIndices.buffer);
+                }
+                if (derived.spendingIncome && derived.spendingIncome.transferRowIndices && derived.spendingIncome.transferRowIndices.buffer) {
+                  transfer.push(derived.spendingIncome.transferRowIndices.buffer);
+                }
                 self.postMessage({
                   type: "result",
                   reqId: msg.reqId,
@@ -9676,6 +10452,450 @@
     },
   };
 
+  /* === 02-canvas/spending-canvas.js === */
+  // --- 2-Layer Interactive HTML5 Canvas Spending & Income Charts (Monthly / Category / Institution + Category Donut) ---
+  const spendingChart = {
+    dc: null,
+    geom: null,
+    lastDrawKey: "",
+    hoverIdx: -1,
+
+    init() {
+      this.dc = new DualCanvas("spend-stage", "spend-canvas-base", "spend-canvas-overlay", () => this.draw());
+      const ov = this.dc.overlay;
+      if (!ov) return;
+
+      ov.addEventListener("mousemove", (e) => {
+        if (!this.geom || !this.geom.items.length) return;
+        const rect = ov.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const frac = Math.max(0, Math.min(1, (mx - this.geom.padL) / Math.max(1, this.geom.plotW)));
+        this.hoverIdx = Math.min(this.geom.items.length - 1, Math.round(frac * (this.geom.items.length - 1)));
+        this.drawOverlay();
+      });
+
+      ov.addEventListener("mouseleave", () => {
+        this.hoverIdx = -1;
+        this.drawOverlay();
+      });
+    },
+
+    draw() {
+      if (!this.dc || APP.activeView !== "spending") return;
+      this.dc.resize();
+      if (!this.dc.w || !this.dc.h) return;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.spendMode}|${APP.spendInstFilter || ""}`;
+      if (drawKey === this.lastDrawKey) return;
+      this.lastDrawKey = drawKey;
+      this.dc.clearBase();
+      this.dc.clearOverlay();
+
+      const ctx = this.dc.bctx;
+      const W = this.dc.w;
+      const H = this.dc.h;
+      const si = getFilteredSpendingData();
+      const items = (si && si.monthly) || [];
+
+      if (!items.length) {
+        this.geom = null;
+        ctx.fillStyle = CANVAS_COLORS.muted;
+        ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Sync Citi / Bank of America accounts or import BofA, Citi, or Empower CSVs to view Spending & Income", W / 2, H / 2);
+        return;
+      }
+
+      if (APP.spendMode === "category") {
+        this._drawCategoryStacked(ctx, W, H, items, si.byCategory || []);
+      } else if (APP.spendMode === "institution") {
+        this._drawInstitutionStacked(ctx, W, H, items, si.byInstitution || []);
+      } else {
+        this._drawIncomeVsSpending(ctx, W, H, items);
+      }
+      this.drawOverlay();
+    },
+
+    _drawIncomeVsSpending(ctx, W, H, items) {
+      const padL = 16, axisR = 82, padT = 16, padB = 26;
+      const plotW = Math.max(40, W - padL - axisR);
+      const plotH = Math.max(40, H - padT - padB);
+      let yMax = 100;
+      for (const m of items) {
+        yMax = Math.max(yMax, m.income || 0, m.spending || 0);
+      }
+      yMax *= 1.14;
+      const yMin = 0;
+
+      const slotW = plotW / Math.max(1, items.length);
+      const pairGap = slotW > 12 ? 2 : 0.5;
+      const barW = Math.max(1.5, Math.min(20, (slotW * 0.72 - pairGap) / 2));
+      const idxToX = (i) => padL + slotW * (i + 0.5);
+      const valToY = (v) => padT + plotH - ((Math.max(0, v) - yMin) / Math.max(1e-6, yMax - yMin)) * plotH;
+      const baseY = valToY(0);
+
+      const ticks = niceTicks(yMin, yMax, 5);
+      ctx.save();
+      ctx.strokeStyle = CANVAS_COLORS.grid;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (const tv of ticks) {
+        const y = Math.round(valToY(tv)) + 0.5;
+        ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y);
+      }
+      ctx.stroke();
+
+      for (let i = 0; i < items.length; i++) {
+        const m = items[i];
+        const cx = idxToX(i);
+        if (m.income > 0) {
+          const y = valToY(m.income);
+          ctx.fillStyle = CANVAS_COLORS.up;
+          ctx.fillRect(cx - barW - pairGap / 2, y, barW, Math.max(1.5, baseY - y));
+        }
+        if (m.spending > 0) {
+          const y = valToY(m.spending);
+          ctx.fillStyle = CANVAS_COLORS.down;
+          ctx.fillRect(cx + pairGap / 2, y, barW, Math.max(1.5, baseY - y));
+        }
+      }
+
+      // Overlay crisp sky-blue net savings trend line (clamped to >=0 on main axis, tooltip shows exact signed net!)
+      if (items.length >= 2) {
+        ctx.beginPath();
+        for (let i = 0; i < items.length; i++) {
+          const x = idxToX(i);
+          const y = valToY(Math.max(0, items[i].netSavings));
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = CANVAS_COLORS.accent;
+        ctx.lineWidth = 2;
+        ctx.lineJoin = "round";
+        ctx.stroke();
+      }
+
+      this._drawAxes(ctx, padL, plotW, padT, plotH, ticks, valToY, items, idxToX);
+      ctx.restore();
+      this.geom = { kind: "monthly", padL, axisR, padT, plotW, plotH, items, idxToX, valToY };
+    },
+
+    _drawCategoryStacked(ctx, W, H, items, byCategory) {
+      const padL = 16, axisR = 82, padT = 16, padB = 26;
+      const plotW = Math.max(40, W - padL - axisR);
+      const plotH = Math.max(40, H - padT - padB);
+      const topCats = byCategory.slice(0, 6).map((c) => c.key);
+      let yMax = 100;
+      for (const m of items) yMax = Math.max(yMax, m.spending || 0);
+      yMax *= 1.14;
+
+      const slotW = plotW / Math.max(1, items.length);
+      const barW = Math.max(2, Math.min(28, slotW * 0.68));
+      const idxToX = (i) => padL + slotW * (i + 0.5);
+      const valToY = (v) => padT + plotH - (Math.max(0, v) / Math.max(1e-6, yMax)) * plotH;
+
+      const ticks = niceTicks(0, yMax, 5);
+      ctx.save();
+      ctx.strokeStyle = CANVAS_COLORS.grid;
+      ctx.beginPath();
+      for (const tv of ticks) {
+        const y = Math.round(valToY(tv)) + 0.5;
+        ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y);
+      }
+      ctx.stroke();
+
+      for (let i = 0; i < items.length; i++) {
+        const m = items[i];
+        const x = idxToX(i) - barW / 2;
+        let cum = 0;
+        let topSum = 0;
+        for (const cat of topCats) {
+          const val = (m.byCategory && m.byCategory[cat]) || 0;
+          if (val <= 0) continue;
+          topSum += val;
+          const y0 = valToY(cum + val);
+          const y1 = valToY(cum);
+          ctx.fillStyle = spendingCategoryColor(cat);
+          ctx.fillRect(x, y0, barW, Math.max(1, y1 - y0));
+          cum += val;
+        }
+        const rem = Math.max(0, (m.spending || 0) - topSum);
+        if (rem > 0.5) {
+          const y0 = valToY(cum + rem);
+          const y1 = valToY(cum);
+          ctx.fillStyle = "#94a3b8";
+          ctx.fillRect(x, y0, barW, Math.max(1, y1 - y0));
+        }
+      }
+
+      this._drawAxes(ctx, padL, plotW, padT, plotH, ticks, valToY, items, idxToX);
+      ctx.restore();
+      this.geom = { kind: "category", padL, axisR, padT, plotW, plotH, items, topCats, idxToX, valToY };
+    },
+
+    _drawInstitutionStacked(ctx, W, H, items, byInstitution) {
+      const padL = 16, axisR = 82, padT = 16, padB = 26;
+      const plotW = Math.max(40, W - padL - axisR);
+      const plotH = Math.max(40, H - padT - padB);
+      const insts = byInstitution.map((r) => r.institution);
+      let yMax = 100;
+      for (const m of items) yMax = Math.max(yMax, m.spending || 0);
+      yMax *= 1.14;
+
+      const slotW = plotW / Math.max(1, items.length);
+      const barW = Math.max(2, Math.min(28, slotW * 0.68));
+      const idxToX = (i) => padL + slotW * (i + 0.5);
+      const valToY = (v) => padT + plotH - (Math.max(0, v) / Math.max(1e-6, yMax)) * plotH;
+
+      const ticks = niceTicks(0, yMax, 5);
+      ctx.save();
+      ctx.strokeStyle = CANVAS_COLORS.grid;
+      ctx.beginPath();
+      for (const tv of ticks) {
+        const y = Math.round(valToY(tv)) + 0.5;
+        ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y);
+      }
+      ctx.stroke();
+
+      for (let i = 0; i < items.length; i++) {
+        const m = items[i];
+        const x = idxToX(i) - barW / 2;
+        let cum = 0;
+        for (const inst of insts) {
+          const val = (m.byInstitution && m.byInstitution[inst]) || 0;
+          if (val <= 0) continue;
+          const y0 = valToY(cum + val);
+          const y1 = valToY(cum);
+          ctx.fillStyle = institutionColor(inst);
+          ctx.fillRect(x, y0, barW, Math.max(1, y1 - y0));
+          cum += val;
+        }
+      }
+
+      this._drawAxes(ctx, padL, plotW, padT, plotH, ticks, valToY, items, idxToX);
+      ctx.restore();
+      this.geom = { kind: "institution", padL, axisR, padT, plotW, plotH, items, insts, idxToX, valToY };
+    },
+
+    _drawAxes(ctx, padL, plotW, padT, plotH, ticks, valToY, items, idxToX) {
+      ctx.fillStyle = CANVAS_COLORS.muted;
+      ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      for (const tv of ticks) ctx.fillText(fmtMoney(tv, { compact: true }), padL + plotW + 8, valToY(tv));
+
+      const xStep = Math.max(1, Math.ceil(items.length / Math.max(3, Math.floor(plotW / 76))));
+      ctx.textBaseline = "top";
+      for (let i = 0; i < items.length; i += xStep) {
+        const x = idxToX(i);
+        ctx.textAlign = x < padL + 26 ? "left" : (x > padL + plotW - 26 ? "right" : "center");
+        ctx.fillText(fmtMonthLabel(items[i].month), x, padT + plotH + 6);
+      }
+    },
+
+    drawOverlay() {
+      if (!this.dc) return;
+      this.dc.clearOverlay();
+      const g = this.geom;
+      if (!g || this.hoverIdx < 0 || !g.items[this.hoverIdx]) return;
+      const m = g.items[this.hoverIdx];
+      const ctx = this.dc.octx;
+      const x = g.idxToX(this.hoverIdx);
+
+      ctx.save();
+      ctx.strokeStyle = CANVAS_COLORS.crosshair;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(Math.round(x) + 0.5, g.padT);
+      ctx.lineTo(Math.round(x) + 0.5, g.padT + g.plotH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      drawBottomAxisPill(ctx, x, g.padT + g.plotH, this.dc.w, fmtMonthLabel(m.month));
+
+      let rows;
+      if (g.kind === "category") {
+        rows = [{ k: "Total Spending", v: fmtMoney(m.spending), color: CANVAS_COLORS.down }];
+        for (const cat of g.topCats || []) {
+          const val = (m.byCategory && m.byCategory[cat]) || 0;
+          if (val > 0.5) rows.push({ k: cat, v: fmtMoney(val), color: spendingCategoryColor(cat) });
+        }
+      } else if (g.kind === "institution") {
+        rows = [{ k: "Total Spending", v: fmtMoney(m.spending), color: CANVAS_COLORS.down }];
+        for (const inst of g.insts || []) {
+          const val = (m.byInstitution && m.byInstitution[inst]) || 0;
+          if (val > 0.5) rows.push({ k: inst, v: fmtMoney(val), color: institutionColor(inst) });
+        }
+      } else {
+        rows = [
+          { k: "Income", v: fmtMoney(m.income), color: CANVAS_COLORS.up, vColor: CANVAS_COLORS.up },
+          { k: "Spending", v: fmtMoney(m.spending), color: CANVAS_COLORS.down, vColor: CANVAS_COLORS.down },
+          { k: "Net Savings", v: fmtMoney(m.netSavings, { signed: true }), color: CANVAS_COLORS.accent, vColor: m.netSavings >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
+        ];
+        if (m.savingsRate !== null && m.savingsRate !== undefined) {
+          rows.push({ k: "Savings Rate", v: `${m.savingsRate.toFixed(1)}%` });
+        }
+      }
+      drawCanvasTooltip(ctx, x, g.padT + 26, this.dc.w, this.dc.h, fmtMonthLabel(m.month), rows);
+    },
+  };
+
+  const spendDonutChart = {
+    dc: null,
+    slices: [],
+    cx: 0,
+    cy: 0,
+    outerR: 0,
+    innerR: 0,
+    hoveredIdx: -1,
+    lastDrawKey: "",
+
+    init() {
+      this.dc = new DualCanvas("spend-donut-stage", "spend-donut-base", "spend-donut-overlay", () => this.draw());
+      const ov = this.dc.overlay;
+      if (!ov) return;
+
+      ov.addEventListener("mousemove", (e) => {
+        const rect = ov.getBoundingClientRect();
+        const mx = e.clientX - rect.left - this.cx;
+        const my = e.clientY - rect.top - this.cy;
+        const dist = Math.hypot(mx, my);
+        let hit = -1;
+        if (dist >= this.innerR * 0.9 && dist <= this.outerR + 8) {
+          let ang = Math.atan2(my, mx);
+          if (ang < -Math.PI / 2) ang += Math.PI * 2;
+          for (let i = 0; i < this.slices.length; i++) {
+            const s = this.slices[i];
+            if (ang >= s.a0 && ang <= s.a1) { hit = i; break; }
+          }
+        }
+        if (hit !== this.hoveredIdx) {
+          this.hoveredIdx = hit;
+          ov.style.cursor = hit >= 0 ? "pointer" : "default";
+          this.drawOverlay();
+          document.querySelectorAll("#spend-cat-legend .alloc-row").forEach((r) => {
+            r.classList.toggle("hovered", hit >= 0 && r.dataset.key === this.slices[hit].key);
+          });
+        }
+      });
+
+      ov.addEventListener("click", () => {
+        if (this.hoveredIdx >= 0 && this.slices[this.hoveredIdx]) {
+          const cat = this.slices[this.hoveredIdx].key;
+          APP.spendCategory = APP.spendCategory === cat ? "" : cat;
+          APP.spendLimit = 150;
+          const sel = document.getElementById("spend-cat-sel");
+          if (sel) sel.value = APP.spendCategory;
+          renderSpendingLedger();
+        }
+      });
+
+      ov.addEventListener("mouseleave", () => {
+        this.hoveredIdx = -1;
+        this.drawOverlay();
+        document.querySelectorAll("#spend-cat-legend .alloc-row").forEach((r) => r.classList.remove("hovered"));
+      });
+    },
+
+    setExternalHover(key) {
+      this.hoveredIdx = this.slices.findIndex((s) => s.key === key);
+      this.drawOverlay();
+    },
+
+    draw() {
+      if (!this.dc || APP.activeView !== "spending") return;
+      this.dc.resize();
+      if (!this.dc.w || !this.dc.h) return;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.spendInstFilter || ""}`;
+      if (drawKey === this.lastDrawKey) return;
+      this.lastDrawKey = drawKey;
+      this.dc.clearBase();
+      this.dc.clearOverlay();
+
+      const si = getFilteredSpendingData();
+      const items = (si && si.byCategory) || [];
+      const ctx = this.dc.bctx;
+      this.cx = this.dc.w / 2;
+      this.cy = this.dc.h / 2;
+      this.outerR = Math.max(28, Math.min(this.dc.w, this.dc.h) * 0.41);
+      this.innerR = this.outerR * 0.62;
+      this.slices = [];
+
+      if (!items.length) {
+        ctx.fillStyle = CANVAS_COLORS.muted;
+        ctx.font = "600 12px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("No spending", this.cx, this.cy);
+        return;
+      }
+
+      const tot = items.reduce((s, it) => s + it.value, 0) || 1;
+      let curA = -Math.PI / 2;
+      for (const it of items) {
+        const span = (it.value / tot) * Math.PI * 2;
+        const a0 = curA;
+        const a1 = curA + span;
+        this.slices.push(Object.assign({}, it, { a0, a1 }));
+
+        ctx.beginPath();
+        ctx.arc(this.cx, this.cy, this.outerR, a0, a1);
+        ctx.arc(this.cx, this.cy, this.innerR, a1, a0, true);
+        ctx.closePath();
+        ctx.fillStyle = it.color;
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+        curA = a1;
+      }
+      this.drawOverlay();
+    },
+
+    drawOverlay() {
+      if (!this.dc || !this.slices.length) return;
+      this.dc.clearOverlay();
+      const ctx = this.dc.octx;
+      const tot = this.slices.reduce((s, x) => s + x.value, 0);
+
+      let centerTop = "Spending";
+      let centerMain = fmtMoney(tot, { compact: true });
+      let centerSub = `${this.slices.length} categories`;
+
+      if (this.hoveredIdx >= 0 && this.hoveredIdx < this.slices.length) {
+        const s = this.slices[this.hoveredIdx];
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(this.cx, this.cy, this.outerR + 5, s.a0, s.a1);
+        ctx.arc(this.cx, this.cy, this.innerR - 1, s.a1, s.a0, true);
+        ctx.closePath();
+        ctx.fillStyle = s.color;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+        ctx.restore();
+
+        centerTop = s.label.length > 14 ? s.label.slice(0, 13) + "…" : s.label;
+        centerMain = `${s.pct.toFixed(1)}%`;
+        centerSub = fmtMoney(s.value, { compact: true });
+      }
+
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#64748b";
+      ctx.font = "600 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+      ctx.fillText(centerTop, this.cx, this.cy - 15);
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "700 15px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillText(centerMain, this.cx, this.cy + 1);
+      ctx.fillStyle = "#475569";
+      ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillText(centerSub, this.cx, this.cy + 17);
+      ctx.restore();
+    },
+  };
+
   /* === 03-ui/header-nav.js === */
   // --- Header Navigation, Account Scope Picker, Chart Controls & Statusbar ---
   function initHeaderNav() {
@@ -10410,7 +11630,7 @@
     }
 
     const tbl = document.getElementById("holdings-table");
-    const scroller = tbl && tbl.closest(".table-scroll");
+    const scroller = tbl && tbl.closest(".table-wrap");
     if (scroller && !holdingsScrollBound) {
       holdingsScrollBound = true;
       scroller.addEventListener("scroll", () => {
@@ -10604,7 +11824,7 @@
 
     // Progressive infinite-scroll loader for Trading ledger tables
     const tbl = document.getElementById("trading-table");
-    const scroller = tbl && tbl.closest(".table-scroll");
+    const scroller = tbl && tbl.closest(".table-wrap");
     if (scroller && !trScrollBound) {
       trScrollBound = true;
       scroller.addEventListener("scroll", () => {
@@ -10692,8 +11912,24 @@
       if (pill) pill.textContent = rows.length.toLocaleString("en-US");
 
       if (!rows.length) {
+        const hasActivity = (d.txCount || 0) > 0;
         tbody.appendChild(el("tr", {}, [
-          el("td", { colspan: 11, class: "table-empty-cell", text: "No closed FIFO round-trips in this filter. Switch to 'All Orders & Activity' to inspect every raw transaction." }),
+          el("td", { colspan: 11, class: "table-empty-cell" }, [
+            el("span", { text: "No closed stock/ETF round-trips in this filter. " }),
+            hasActivity
+              ? el("button", {
+                  type: "button",
+                  class: "btn-secondary btn-sm",
+                  style: { marginLeft: "6px" },
+                  text: `View ${d.txCount.toLocaleString("en-US")} activity rows →`,
+                  onClick: () => {
+                    APP.trTab = "orders";
+                    document.querySelectorAll("#tr-ledger-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === "orders"));
+                    renderTradingView();
+                  },
+                })
+              : el("span", { text: "Switch to 'All Orders & Activity' to inspect raw transactions." }),
+          ]),
         ]));
         return;
       }
@@ -10981,6 +12217,473 @@
         el("td", { class: "num pos", text: fmtMoney(m.interest) }),
         el("td", { class: `num ${m.feesTax > 0 ? "neg" : "muted"}`, text: m.feesTax > 0 ? fmtMoney(-m.feesTax, { signed: true }) : "$0.00" }),
         el("td", { class: `num ${m.netCashFlow >= 0 ? "pos" : "neg"}`, style: { fontWeight: "700" }, text: fmtMoney(m.netCashFlow, { signed: true }) }),
+      ]));
+    }
+    tbody.appendChild(frag);
+  }
+
+  /* === 03-ui/spending-view.js === */
+  // --- Spending & Income View Controller (Bank of America, Citi, Cards & Bank Accounts) ---
+  let spendSearchTimer = null;
+  let spendScrollBound = false;
+  let spendCurrentTotal = 0;
+  let spendInstCacheKey = "";
+  let spendInstCacheData = null;
+
+  // Return spendingIncome filtered to APP.spendInstFilter (if active) using cached kernel data
+  function getFilteredSpendingData() {
+    const d = APP.derived;
+    if (!d || !d.spendingIncome) return null;
+    const base = d.spendingIncome;
+    const instFilter = APP.spendInstFilter || "";
+    if (!instFilter) return base;
+
+    const ck = `${APP.derivedVersion}|${instFilter}`;
+    if (ck === spendInstCacheKey && spendInstCacheData) return spendInstCacheData;
+
+    // Fast re-aggregation over only the already-filtered bank/card indices for this institution
+    const txs = APP.vault.transactions || [];
+    const acctMap = d.accountById || {};
+    const target = normalizeInstitutionName(instFilter, instFilter);
+    const monthlyMap = new Map();
+    const catMap = new Map();
+    const merchMap = new Map();
+    const spendRows = [];
+    const xferRows = [];
+    let totalIncome = 0, grossSpend = 0, totalRefunds = 0;
+
+    const ensureMo = (ym) => {
+      let m = monthlyMap.get(ym);
+      if (!m) {
+        m = { month: ym, income: 0, spending: 0, refunds: 0, byCategory: {}, byInstitution: {} };
+        monthlyMap.set(ym, m);
+      }
+      return m;
+    };
+
+    const sIdx = base.spendRowIndices || [];
+    for (let i = 0; i < sIdx.length; i++) {
+      const ti = sIdx[i];
+      const tx = txs[ti];
+      if (!tx) continue;
+      const acct = acctMap[tx.accountId];
+      if (!acct || acct.institution !== target) continue;
+      const cls = MAIN_KERNEL.classifySpendRole(tx, acct);
+      const ym = (tx.date || "").slice(0, 7);
+      if (!ym) continue;
+      const mo = ensureMo(ym);
+      const absAmt = Math.abs(Number(tx.amount || 0));
+      spendRows.push(ti);
+
+      if (cls.role === "income") {
+        totalIncome += absAmt;
+        mo.income += absAmt;
+      } else if (cls.role === "spending") {
+        grossSpend += absAmt;
+        mo.spending += absAmt;
+        mo.byCategory[cls.category] = (mo.byCategory[cls.category] || 0) + absAmt;
+        mo.byInstitution[target] = (mo.byInstitution[target] || 0) + absAmt;
+        const c = catMap.get(cls.category) || { category: cls.category, amount: 0, count: 0 };
+        c.amount += absAmt; c.count++;
+        catMap.set(cls.category, c);
+        const mk = cls.merchant.toLowerCase();
+        const mr = merchMap.get(mk) || { merchant: cls.merchant, category: cls.category, amount: 0, count: 0 };
+        mr.amount += absAmt; mr.count++;
+        merchMap.set(mk, mr);
+      } else if (cls.role === "refund") {
+        totalRefunds += absAmt;
+        mo.refunds += absAmt;
+        const c = catMap.get(cls.category);
+        if (c) c.amount = Math.max(0, c.amount - absAmt);
+        if (mo.byCategory[cls.category]) mo.byCategory[cls.category] = Math.max(0, mo.byCategory[cls.category] - absAmt);
+      }
+    }
+
+    const tIdx = base.transferRowIndices || [];
+    for (let i = 0; i < tIdx.length; i++) {
+      const ti = tIdx[i];
+      const tx = txs[ti];
+      const acct = tx && acctMap[tx.accountId];
+      if (acct && acct.institution === target) xferRows.push(ti);
+    }
+
+    const netSpend = Math.max(0, grossSpend - totalRefunds);
+    const netSav = totalIncome - netSpend;
+    const monthly = Array.from(monthlyMap.values())
+      .sort((a, b) => a.month.localeCompare(b.month))
+      .map((m) => {
+        const ns = Math.max(0, m.spending - m.refunds);
+        const sv = m.income - ns;
+        return {
+          month: m.month,
+          income: +m.income.toFixed(2),
+          spending: +ns.toFixed(2),
+          refunds: +m.refunds.toFixed(2),
+          netSavings: +sv.toFixed(2),
+          savingsRate: m.income > 0 ? +((sv / m.income) * 100).toFixed(1) : null,
+          byCategory: m.byCategory,
+          byInstitution: m.byInstitution,
+        };
+      });
+
+    const catTot = Array.from(catMap.values()).reduce((s, c) => s + Math.max(0, c.amount), 0) || 1;
+    const byCategory = Array.from(catMap.values())
+      .filter((c) => c.amount > 0.01)
+      .sort((a, b) => b.amount - a.amount)
+      .map((c) => ({
+        key: c.category, label: c.category, value: +c.amount.toFixed(2), count: c.count,
+        pct: +((c.amount / catTot) * 100).toFixed(1), color: spendingCategoryColor(c.category),
+      }));
+
+    const topMerchants = Array.from(merchMap.values())
+      .filter((m) => m.amount > 0.01)
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 12)
+      .map((m) => ({
+        merchant: m.merchant, category: m.category, color: spendingCategoryColor(m.category),
+        amount: +m.amount.toFixed(2), count: m.count, avgAmount: +(m.amount / Math.max(1, m.count)).toFixed(2),
+      }));
+
+    const activeMonths = Math.max(1, monthly.length);
+    spendInstCacheKey = ck;
+    spendInstCacheData = {
+      summary: {
+        totalIncome: +totalIncome.toFixed(2),
+        totalSpending: +netSpend.toFixed(2),
+        grossSpending: +grossSpend.toFixed(2),
+        totalRefunds: +totalRefunds.toFixed(2),
+        netSavings: +netSav.toFixed(2),
+        savingsRate: totalIncome > 0 ? +((netSav / totalIncome) * 100).toFixed(1) : null,
+        avgMonthlySpend: +(netSpend / activeMonths).toFixed(2),
+        avgMonthlyIncome: +(totalIncome / activeMonths).toFixed(2),
+        txCount: spendRows.length,
+        excludedTransfersCount: xferRows.length,
+        activeMonths: monthly.length,
+      },
+      bankInstitutions: base.bankInstitutions,
+      monthly,
+      byCategory,
+      byInstitution: base.byInstitution.filter((r) => r.institution === target),
+      topMerchants,
+      spendRowIndices: Int32Array.from(spendRows),
+      transferRowIndices: Int32Array.from(xferRows),
+    };
+    return spendInstCacheData;
+  }
+
+  function initSpendingView() {
+    document.querySelectorAll("#spend-mode-group .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.spendMode = btn.dataset.mode;
+        document.querySelectorAll("#spend-mode-group .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        spendingChart.draw();
+      });
+    });
+
+    document.querySelectorAll("#spend-type-tabs .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.spendTypeFilter = btn.dataset.stype;
+        APP.spendLimit = 150;
+        document.querySelectorAll("#spend-type-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        renderSpendingLedger();
+      });
+    });
+
+    const catSel = document.getElementById("spend-cat-sel");
+    if (catSel) {
+      catSel.addEventListener("change", () => {
+        APP.spendCategory = catSel.value;
+        APP.spendLimit = 150;
+        renderSpendingLedger();
+      });
+    }
+
+    const searchIn = document.getElementById("spend-search");
+    if (searchIn) {
+      searchIn.addEventListener("input", () => {
+        if (spendSearchTimer) clearTimeout(spendSearchTimer);
+        spendSearchTimer = setTimeout(() => {
+          spendSearchTimer = null;
+          APP.spendSearch = searchIn.value.trim().toLowerCase();
+          APP.spendLimit = 150;
+          renderSpendingLedger();
+        }, 120);
+      });
+    }
+
+    const tbl = document.getElementById("spend-table");
+    const scroller = tbl && tbl.closest(".table-wrap");
+    if (scroller && !spendScrollBound) {
+      spendScrollBound = true;
+      scroller.addEventListener("scroll", () => {
+        if (APP.activeView !== "spending") return;
+        if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 180) {
+          if ((APP.spendLimit || 150) < spendCurrentTotal) {
+            APP.spendLimit = (APP.spendLimit || 150) + 200;
+            renderSpendingLedger();
+          }
+        }
+      }, { passive: true });
+    }
+  }
+
+  function renderSpendingView() {
+    const d = APP.derived;
+    if (!d || !d.spendingIncome) return;
+
+    // Reset stale institution sub-filter if no longer in scope
+    const instList = d.spendingIncome.bankInstitutions || [];
+    if (APP.spendInstFilter && !instList.some((b) => b.name === APP.spendInstFilter)) {
+      APP.spendInstFilter = "";
+    }
+
+    // 1. Institution quick-filter pills + pending-sync notice for institutions like Bank of America
+    const instBar = document.getElementById("spend-inst-bar");
+    const noticeBar = document.getElementById("spend-sync-notice");
+    if (instBar) {
+      clearEl(instBar);
+      const mkPill = (val, label, dotColor, subCount) => el("button", {
+        type: "button",
+        class: `spend-inst-pill${(APP.spendInstFilter || "") === val ? " active" : ""}`,
+        onClick: () => {
+          APP.spendInstFilter = val;
+          APP.spendLimit = 150;
+          spendingChart.lastDrawKey = "";
+          spendDonutChart.lastDrawKey = "";
+          renderSpendingView();
+          requestAnimationFrame(() => {
+            spendingChart.draw();
+            spendDonutChart.draw();
+          });
+        },
+      }, [
+        dotColor ? el("span", { class: "rail-inst-dot", style: { background: dotColor } }) : null,
+        el("span", { text: label }),
+        subCount !== null ? el("span", { class: "spend-pill-cnt", text: subCount }) : null,
+      ]);
+
+      instBar.appendChild(mkPill("", "All Banks & Cards", null, String(d.spendingIncome.summary.txCount)));
+      for (const b of instList) {
+        instBar.appendChild(mkPill(b.name, b.name, b.color, String(b.txCount)));
+      }
+    }
+
+    if (noticeBar) {
+      const zeroTxInsts = instList.filter((b) => b.txCount === 0);
+      if (zeroTxInsts.length) {
+        clearEl(noticeBar);
+        const names = zeroTxInsts.map((b) => b.name).join(", ");
+        noticeBar.hidden = false;
+        noticeBar.appendChild(el("span", {
+          text: `${names}: balances synced, 0 transactions returned by SnapTrade yet. Drop a native Bank of America / Citi CSV or Empower CSV to populate spending & income.`,
+        }));
+        noticeBar.appendChild(el("button", {
+          type: "button",
+          class: "btn-secondary btn-sm",
+          text: "Import Bank / Empower CSV",
+          onClick: () => {
+            APP.syncModalTab = "files";
+            openModal("sync-modal");
+          },
+        }));
+      } else {
+        noticeBar.hidden = true;
+      }
+    }
+
+    const si = getFilteredSpendingData();
+    if (!si) return;
+    const s = si.summary;
+
+    // 2. Summary stats strip
+    const strip = document.getElementById("spend-summary-strip");
+    if (strip) {
+      clearEl(strip);
+      const addStat = (k, v, cls = "") => {
+        strip.appendChild(el("span", { class: "mini-stat" }, [
+          el("span", { class: "mini-stat-k", text: k }),
+          el("span", { class: `mini-stat-v ${cls}`, text: v }),
+        ]));
+      };
+      addStat("Income", fmtMoney(s.totalIncome, { compact: true }), "pos");
+      addStat("Spending", fmtMoney(s.totalSpending, { compact: true }), "neg");
+      addStat("Net Savings", fmtMoney(s.netSavings, { compact: true, signed: true }), s.netSavings >= 0 ? "pos" : "neg");
+      addStat("Savings Rate", s.savingsRate !== null ? `${s.savingsRate.toFixed(1)}%` : "--", s.savingsRate !== null && s.savingsRate >= 0 ? "pos" : "neg");
+      addStat("Avg/Mo Spend", fmtMoney(s.avgMonthlySpend, { compact: true }));
+    }
+
+    // 3. Spending by Category interactive legend
+    const catLegend = document.getElementById("spend-cat-legend");
+    if (catLegend) {
+      clearEl(catLegend);
+      const cats = si.byCategory || [];
+      if (!cats.length) {
+        catLegend.appendChild(el("div", { class: "muted", text: "No categorized spending transactions in this filter." }));
+      } else {
+        for (const it of cats) {
+          const isAct = APP.spendCategory === it.key;
+          const row = el("div", {
+            class: `alloc-row${isAct ? " hovered" : ""}`,
+            dataset: { key: it.key },
+            onMouseenter: () => { row.classList.add("hovered"); spendDonutChart.setExternalHover(it.key); },
+            onMouseleave: () => { if (APP.spendCategory !== it.key) row.classList.remove("hovered"); spendDonutChart.setExternalHover(null); },
+            onClick: () => {
+              APP.spendCategory = APP.spendCategory === it.key ? "" : it.key;
+              APP.spendLimit = 150;
+              const sel = document.getElementById("spend-cat-sel");
+              if (sel) sel.value = APP.spendCategory;
+              renderSpendingView();
+            },
+          }, [
+            el("span", { class: "alloc-dot", style: { background: it.color } }),
+            el("span", { class: "alloc-name", text: it.label }),
+            el("span", { class: "alloc-val", text: fmtMoney(it.value, { compact: true }) }),
+            el("span", { class: "alloc-pct", text: `${it.pct.toFixed(1)}%` }),
+          ]);
+          catLegend.appendChild(row);
+        }
+      }
+    }
+
+    // 4. Top Merchants & Payees breakdown
+    const merchHost = document.getElementById("spend-merchants-list");
+    const merchMeta = document.getElementById("spend-merch-meta");
+    if (merchHost) {
+      clearEl(merchHost);
+      const list = si.topMerchants || [];
+      if (merchMeta) merchMeta.textContent = s.excludedTransfersCount > 0
+        ? `${s.excludedTransfersCount.toLocaleString("en-US")} transfers/card payments excluded`
+        : `${list.length} payees`;
+      if (!list.length) {
+        merchHost.appendChild(el("div", { class: "muted", text: "No merchant spending rows yet." }));
+      } else {
+        const maxAmt = Math.max(1, list[0].amount || 1);
+        for (const m of list.slice(0, 8)) {
+          const row = el("div", {
+            class: "spend-merch-row clickable-row",
+            title: `Click to filter transactions for ${m.merchant}`,
+            onClick: () => {
+              const inp = document.getElementById("spend-search");
+              APP.spendSearch = m.merchant.toLowerCase().replace(/…$/, "");
+              if (inp) inp.value = m.merchant.replace(/…$/, "");
+              APP.spendLimit = 150;
+              renderSpendingLedger();
+            },
+          }, [
+            el("div", { class: "mover-bar-wrap" }, [
+              el("div", { class: "mover-desc", text: `${m.merchant} • ${m.category} (${m.count}×)` }),
+              el("div", { class: "mover-bar-track" }, [
+                el("div", { class: "mover-bar-fill", style: { width: `${Math.min(100, (m.amount / maxAmt) * 100)}%`, background: m.color } }),
+              ]),
+            ]),
+            el("div", { class: "mover-val neg", text: fmtMoney(m.amount, { compact: true }) }),
+          ]);
+          merchHost.appendChild(row);
+        }
+      }
+    }
+
+    // 5. Populate category filter dropdown & render paginated ledger
+    const catSel = document.getElementById("spend-cat-sel");
+    if (catSel) {
+      const cats = (si.byCategory || []).map((c) => c.key);
+      const prev = APP.spendCategory;
+      clearEl(catSel);
+      catSel.appendChild(el("option", { value: "", text: "All Categories" }));
+      for (const c of cats) catSel.appendChild(el("option", { value: c, text: c }));
+      catSel.value = cats.includes(prev) ? prev : "";
+      APP.spendCategory = catSel.value;
+    }
+
+    renderSpendingLedger();
+  }
+
+  function renderSpendingLedger() {
+    const tbody = document.getElementById("spend-tbody");
+    const pill = document.getElementById("spend-count-pill");
+    const si = getFilteredSpendingData();
+    if (!tbody || !si || !APP.derived) return;
+
+    const allTxs = APP.vault.transactions || [];
+    const acctMap = APP.derived.accountById || {};
+    const typeFilter = APP.spendTypeFilter || "all";
+    const srcIndices = typeFilter === "transfers" ? (si.transferRowIndices || []) : (si.spendRowIndices || []);
+    const q = APP.spendSearch || "";
+    const catFilter = APP.spendCategory || "";
+    const limit = APP.spendLimit || 150;
+
+    const pageRows = [];
+    let totalMatches = 0;
+
+    for (let i = 0; i < srcIndices.length; i++) {
+      const tx = allTxs[srcIndices[i]];
+      if (!tx) continue;
+      const acct = acctMap[tx.accountId];
+      const cls = MAIN_KERNEL.classifySpendRole(tx, acct);
+      if (typeFilter === "spending" && cls.role !== "spending" && cls.role !== "refund") continue;
+      if (typeFilter === "income" && cls.role !== "income") continue;
+      if (catFilter && cls.category !== catFilter) continue;
+      if (q) {
+        const hay = `${cls.merchant} ${cls.category} ${tx.action || ""} ${tx.accountName || ""} ${(acct && acct.institution) || ""}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      totalMatches++;
+      if (pageRows.length < limit) pageRows.push({ tx, acct, cls });
+    }
+
+    spendCurrentTotal = totalMatches;
+    if (pill) pill.textContent = totalMatches.toLocaleString("en-US");
+    clearEl(tbody);
+
+    if (!totalMatches) {
+      tbody.appendChild(el("tr", {}, [
+        el("td", { colspan: 6, class: "table-empty-cell", text: "No spending or income rows match your current filter." }),
+      ]));
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const { tx, acct, cls } of pageRows) {
+      const instName = (acct && acct.institution) || "Bank";
+      const roleCls = cls.role === "income" ? "income" : (cls.role === "refund" ? "buy" : (cls.role === "transfer" ? "" : "outflow"));
+      const roleLbl = cls.role === "income" ? "Income" : (cls.role === "refund" ? "Refund" : (cls.role === "transfer" ? "Transfer" : "Spending"));
+      const amtNum = Number(tx.amount || 0);
+      const amtCls = cls.role === "income" || cls.role === "refund" ? "pos" : (cls.role === "transfer" ? "muted" : "neg");
+
+      frag.appendChild(el("tr", {}, [
+        el("td", { class: "mono", text: tx.date }),
+        el("td", { title: `${instName} — ${tx.accountName}` }, [
+          el("span", { class: "rail-inst-dot", style: { background: institutionColor(instName), marginRight: "5px" } }),
+          document.createTextNode(`${institutionShort(instName)} • ${tx.accountName}`),
+        ]),
+        el("td", { text: cls.merchant, title: tx.description || tx.action }),
+        el("td", {}, [
+          el("span", {
+            class: "cat-badge",
+            style: { borderColor: (cls.role === "spending" ? spendingCategoryColor(cls.category) : "#089981") + "66" },
+            text: cls.category,
+          }),
+        ]),
+        el("td", {}, [el("span", { class: `cat-badge ${roleCls}`, text: roleLbl })]),
+        el("td", { class: `num ${amtCls}`, style: { fontWeight: "700" }, text: fmtMoney(amtNum, { signed: true }) }),
+      ]));
+    }
+
+    if (totalMatches > limit) {
+      const rem = totalMatches - limit;
+      frag.appendChild(el("tr", {}, [
+        el("td", { colspan: 6, style: { textAlign: "center", padding: "10px" } }, [
+          el("span", { class: "muted", style: { marginRight: "10px" }, text: `Showing ${limit.toLocaleString("en-US")} of ${totalMatches.toLocaleString("en-US")} rows (scroll down to load more)` }),
+          el("button", {
+            type: "button",
+            class: "btn-secondary btn-sm",
+            text: `Load ${Math.min(250, rem).toLocaleString("en-US")} More`,
+            onClick: () => {
+              APP.spendLimit = limit + 250;
+              renderSpendingLedger();
+            },
+          }),
+        ]),
       ]));
     }
     tbody.appendChild(frag);
@@ -11857,6 +13560,9 @@
       tradingChart.draw();
     } else if (APP.activeView === "cashflow") {
       cashflowChart.draw();
+    } else if (APP.activeView === "spending") {
+      spendingChart.draw();
+      spendDonutChart.draw();
     }
   }
 
@@ -11891,6 +13597,8 @@
       renderTradingView();
     } else if (v === "cashflow") {
       renderCashflowView();
+    } else if (v === "spending") {
+      renderSpendingView();
     } else if (v === "statements") {
       renderStatementsView();
     }
@@ -11930,7 +13638,7 @@
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
 
-      const viewMap = { "1": "overview", "2": "flow", "3": "holdings", "4": "trading", "5": "cashflow", "6": "statements" };
+      const viewMap = { "1": "overview", "2": "flow", "3": "holdings", "4": "trading", "5": "cashflow", "6": "statements", "7": "spending" };
       if (viewMap[e.key]) {
         setView(viewMap[e.key]);
       } else if (e.key === "p" || e.key === "P") {
@@ -11950,10 +13658,13 @@
     treemapChart.init();
     tradingChart.init();
     cashflowChart.init();
+    spendingChart.init();
+    spendDonutChart.init();
 
     initHeaderNav();
     initHoldingsView();
     initTradingAndCashflowViews();
+    initSpendingView();
     initStatementsView();
     initSyncModal();
     bindKeyboardShortcuts();

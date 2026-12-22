@@ -11,6 +11,9 @@
       tradingChart.draw();
     } else if (APP.activeView === "cashflow") {
       cashflowChart.draw();
+    } else if (APP.activeView === "spending") {
+      spendingChart.draw();
+      spendDonutChart.draw();
     }
   }
 
@@ -45,6 +48,8 @@
       renderTradingView();
     } else if (v === "cashflow") {
       renderCashflowView();
+    } else if (v === "spending") {
+      renderSpendingView();
     } else if (v === "statements") {
       renderStatementsView();
     }
@@ -84,7 +89,7 @@
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
 
-      const viewMap = { "1": "overview", "2": "flow", "3": "holdings", "4": "trading", "5": "cashflow", "6": "statements" };
+      const viewMap = { "1": "overview", "2": "flow", "3": "holdings", "4": "trading", "5": "cashflow", "6": "statements", "7": "spending" };
       if (viewMap[e.key]) {
         setView(viewMap[e.key]);
       } else if (e.key === "p" || e.key === "P") {
@@ -104,10 +109,13 @@
     treemapChart.init();
     tradingChart.init();
     cashflowChart.init();
+    spendingChart.init();
+    spendDonutChart.init();
 
     initHeaderNav();
     initHoldingsView();
     initTradingAndCashflowViews();
+    initSpendingView();
     initStatementsView();
     initSyncModal();
     bindKeyboardShortcuts();

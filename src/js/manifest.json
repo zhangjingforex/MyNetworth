@@ -12,10 +12,12 @@
   "02-canvas/holdings-canvas.js",
   "02-canvas/trading-canvas.js",
   "02-canvas/cashflow-canvas.js",
+  "02-canvas/spending-canvas.js",
   "03-ui/header-nav.js",
   "03-ui/kpi-sidebar.js",
   "03-ui/holdings-view.js",
   "03-ui/trading-view.js",
+  "03-ui/spending-view.js",
   "03-ui/statements-view.js",
   "03-ui/sync-modal.js",
   "99-boot.js"

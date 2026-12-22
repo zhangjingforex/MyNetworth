@@ -339,6 +339,7 @@
   }
 
   .donut-stage {
+    position: relative;
     min-height: 170px;
   }
 

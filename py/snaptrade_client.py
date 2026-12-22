@@ -405,10 +405,28 @@ def _is_core_sweep_symbol_or_desc(symbol: str, description: str = "") -> bool:
   ))
 
 
+_BANK_TRANSFER_OR_CARD_PAY_RE = re.compile(
+    r"(?:"
+    r"ONLINE\s+TRANSFER|TRANSFER\s+(?:TO|FROM)\s+|INTERNAL\s+TRANSFER|INTEREST\s+XFR"
+    r"|AUTOPAY|PAYMENT\s+THANK\s+YOU|ONLINE\s+PAYMENT|MOBILE\s+PAYMENT|CARD\s+PAYMENT"
+    r"|CREDIT\s+CARD\s+PAY|DISCOVER\s+E-?P|CHASE\s+CREDIT|AMEX\s+EPAY"
+    r"|CITI\s+CARD.*PAY|BANK\s+OF\s+AMERICA.*CARD|JOURNAL\s+FR"
+    r"|MONEY\s+MARKET\s+TRANSFER|AUTOMATIC\s+PAYMENT|ELECTRONIC\s+PAYMENT.*CARD"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _is_bank_transfer_or_card_payment(description: str) -> bool:
+  return bool(_BANK_TRANSFER_OR_CARD_PAY_RE.search(description or ""))
+
+
 def _map_snaptrade_activity_type(raw_type: str, symbol: str, amount: float, description: str = "") -> tuple[str, bool]:
   t = (raw_type or "").upper().strip()
   sym = (symbol or "").upper().strip()
-  is_mm = _is_core_sweep_symbol_or_desc(sym, description)
+  desc = (description or "").strip()
+  desc_up = desc.upper()
+  is_mm = _is_core_sweep_symbol_or_desc(sym, desc)
 
   if t in ("BUY", "PURCHASE", "BUY_TO_OPEN"):
     return ("sweep_buy" if is_mm else "trade_buy", is_mm)
@@ -420,13 +438,27 @@ def _map_snaptrade_activity_type(raw_type: str, symbol: str, amount: float, desc
     return ("trade_cover", False)
   if t in ("DIVIDEND", "DIV", "QUALIFIED_DIVIDEND", "SUBSTITUTE_DIVIDEND"):
     return ("dividend", False)
+  if t == "DIVIDEND_AND_INTEREST":
+    if "INTEREST" in desc_up or not sym:
+      return ("interest", False)
+    return ("dividend", False)
   if t in ("REI", "REINVESTMENT", "DRIP"):
     return ("sweep_buy" if is_mm else "reinvestment", is_mm)
   if t in ("INTEREST", "INT"):
     return ("interest", False)
+  if t == "CREDIT_TRANSACTION":
+    if _is_bank_transfer_or_card_payment(desc):
+      return ("transfer_in" if amount >= 0 else "transfer_out", False)
+    if amount > 0:
+      return ("refund", False)
+    return ("spending", False)
   if t in ("CONTRIBUTION", "DEPOSIT", "ACH_IN", "WIRE_IN", "GOV_GRANT"):
+    if _is_bank_transfer_or_card_payment(desc):
+      return ("transfer_in", False)
     return ("contribution", False)
   if t in ("WITHDRAWAL", "DISTRIBUTION", "ACH_OUT", "WIRE_OUT"):
+    if _is_bank_transfer_or_card_payment(desc):
+      return ("transfer_out", False)
     return ("withdrawal", False)
   if t in ("FEE", "COMMISSION", "ADVISORY_FEE", "MARGIN_INTEREST"):
     return ("fee", False)
@@ -440,6 +472,13 @@ def _map_snaptrade_activity_type(raw_type: str, symbol: str, amount: float, desc
     return ("corporate_action", False)
   if t in ("REBATE", "CAP_GAIN", "CAPITAL_GAIN", "CAPITAL_GAINS_LONG", "CAPITAL_GAINS_SHORT"):
     return ("cap_gain", False)
+  if t in ("OTHER", "ADJUSTMENTS", "ADJUSTMENT"):
+    if "INTEREST XFR" in desc_up or _is_bank_transfer_or_card_payment(desc):
+      return ("transfer_out" if amount < 0 else "transfer_in", False)
+    if "INTEREST PAYMENT" in desc_up or "BANK INT" in desc_up:
+      return ("interest", False)
+    if t.startswith("ADJUST") and amount > 0:
+      return ("refund", False)
   return ("other", is_mm)
 
 
@@ -927,11 +966,46 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
         a["institution"] = norm_inst
         inst_fixed += 1
 
+  # 4. Upgrade banking/credit-card SnapTrade transactions & masked credit-card accounts idempotently
+  banking_fixed = 0
+  cc_aids: set[str] = set()
+  for t in txs:
+    if t.get("accountTypeFlag") != "SnapTrade":
+      continue
+    act = str(t.get("action") or "")
+    if ":" in act:
+      raw_prefix, raw_desc = act.split(":", 1)
+    else:
+      raw_prefix, raw_desc = act, str(t.get("description") or "")
+    rp = raw_prefix.strip().upper()
+    if rp == "CREDIT_TRANSACTION":
+      cc_aids.add(str(t.get("accountId") or ""))
+    if rp in (
+        "CREDIT_TRANSACTION", "DIVIDEND_AND_INTEREST", "OTHER", "ADJUSTMENTS",
+        "ADJUSTMENT", "CONTRIBUTION", "DEPOSIT", "WITHDRAWAL",
+    ):
+      new_cat, new_sweep = _map_snaptrade_activity_type(
+          rp, str(t.get("symbol") or ""), float(t.get("amount") or 0.0), raw_desc.strip()
+      )
+      if new_cat != t.get("category") and new_cat != "other":
+        t["category"] = new_cat
+        if new_sweep:
+          t["isSweep"] = True
+        banking_fixed += 1
+
+  for aid in cc_aids:
+    a = accts.get(aid)
+    if isinstance(a, dict) and a.get("taxBucket") == "other":
+      a["type"] = "Credit Card"
+      a["taxBucket"] = "liability"
+      banking_fixed += 1
+
   return {
       "balancePointsFixed": bh_fixed,
       "parTxPricesFixed": par_tx_fixed,
       "fdicSweepsFixed": fdic_sweeps_fixed,
       "institutionsFixed": inst_fixed,
+      "bankingFixed": banking_fixed,
   }
 
 
@@ -1004,7 +1078,7 @@ def fetch_and_normalize_snaptrade(
     _prog(f"Syncing {acct_idx}/{total_accts}: {acct_name} (balances & positions)...", acct_idx - 1, total_accts)
     raw_type = str(raw_acct.get("raw_type") or (raw_acct.get("meta") or {}).get("type") or acct_kind).strip()
     acct_type, tax_bucket = classify_account_type(f"{acct_name} {raw_type}")
-    if acct_kind == "credit" and tax_bucket != "liability":
+    if acct_kind in ("credit", "line_of_credit") and tax_bucket != "liability":
       acct_type, tax_bucket = ("Credit Card", "liability")
     elif acct_kind == "mortgage" and tax_bucket != "liability":
       acct_type, tax_bucket = ("Mortgage", "liability")
@@ -1012,6 +1086,10 @@ def fetch_and_normalize_snaptrade(
       acct_type, tax_bucket = ("Loan", "liability")
     elif acct_kind == "deposit" and tax_bucket in ("taxable", "other"):
       acct_type, tax_bucket = ("Cash & Banking", "cash")
+
+    sync_st = raw_acct.get("sync_status") if isinstance(raw_acct.get("sync_status"), dict) else {}
+    tx_sync_st = sync_st.get("transactions") if isinstance(sync_st.get("transactions"), dict) else {}
+    tx_sync_pending = bool(tx_sync_st) and (tx_sync_st.get("initial_sync_completed") is False)
 
     # Account-level net_value from /accounts/all
     reported_total: float | None = None
@@ -1192,6 +1270,8 @@ def fetch_and_normalize_snaptrade(
     accounts[acct_id] = {
         "id": acct_id,
         "snapTradeId": st_acct_id,
+        "snapKind": acct_kind,
+        "txSyncPending": tx_sync_pending,
         "number": raw_num,
         "maskedNumber": masked_num,
         "name": acct_name,

@@ -52,7 +52,7 @@
     }
 
     const tbl = document.getElementById("holdings-table");
-    const scroller = tbl && tbl.closest(".table-scroll");
+    const scroller = tbl && tbl.closest(".table-wrap");
     if (scroller && !holdingsScrollBound) {
       holdingsScrollBound = true;
       scroller.addEventListener("scroll", () => {

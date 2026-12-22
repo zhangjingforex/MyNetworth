@@ -340,6 +340,97 @@
         </div>
       </section>
 
+      <!-- VIEW 7: SPENDING & INCOME (BofA, Citi, Bank & Card Accounts) -->
+      <section class="view-pane" id="view-spending" data-view="spending">
+        <div class="spending-layout">
+          <div class="spend-top-controls">
+            <div class="spend-inst-bar" id="spend-inst-bar" role="group" aria-label="Filter by Bank or Card Institution"></div>
+            <div class="spend-sync-notice" id="spend-sync-notice" hidden></div>
+          </div>
+
+          <div class="canvas-panel spend-chart-panel">
+            <div class="panel-bar">
+              <div class="panel-bar-left">
+                <h2 class="panel-title">Spending &amp; Income</h2>
+                <div class="seg-group" id="spend-mode-group">
+                  <button type="button" class="seg-btn active" data-mode="monthly">Income vs Spending</button>
+                  <button type="button" class="seg-btn" data-mode="category">By Category</button>
+                  <button type="button" class="seg-btn" data-mode="institution">By Institution</button>
+                </div>
+              </div>
+              <div class="panel-bar-right cf-summary-strip" id="spend-summary-strip"></div>
+            </div>
+            <div class="stage spend-stage" id="spend-stage">
+              <canvas id="spend-canvas-base" class="cv-base" aria-label="Monthly Spending and Income Chart"></canvas>
+              <canvas id="spend-canvas-overlay" class="cv-overlay"></canvas>
+            </div>
+          </div>
+
+          <div class="spend-mid-grid">
+            <div class="card-panel spend-donut-card">
+              <div class="panel-bar">
+                <div class="panel-bar-left">
+                  <h3 class="panel-title">Spending by Category</h3>
+                </div>
+                <span class="muted-meta">Click category to filter</span>
+              </div>
+              <div class="alloc-body">
+                <div class="stage donut-stage" id="spend-donut-stage">
+                  <canvas id="spend-donut-base" class="cv-base" aria-label="Spending Category Donut"></canvas>
+                  <canvas id="spend-donut-overlay" class="cv-overlay"></canvas>
+                </div>
+                <div class="alloc-legend" id="spend-cat-legend"></div>
+              </div>
+            </div>
+
+            <div class="card-panel spend-merch-card">
+              <div class="panel-bar">
+                <div class="panel-bar-left">
+                  <h3 class="panel-title">Top Merchants &amp; Payees</h3>
+                </div>
+                <span class="muted-meta" id="spend-merch-meta">0 payees</span>
+              </div>
+              <div class="movers-list" id="spend-merchants-list"></div>
+            </div>
+          </div>
+
+          <div class="table-panel spend-table-panel">
+            <div class="panel-bar">
+              <div class="panel-bar-left">
+                <div class="seg-group" id="spend-type-tabs">
+                  <button type="button" class="seg-btn active" data-stype="all">All</button>
+                  <button type="button" class="seg-btn" data-stype="spending">Spending</button>
+                  <button type="button" class="seg-btn" data-stype="income">Income</button>
+                  <button type="button" class="seg-btn" data-stype="transfers">Excluded Transfers</button>
+                </div>
+                <span class="count-pill" id="spend-count-pill">0</span>
+              </div>
+              <div class="panel-bar-right table-filters">
+                <input type="search" id="spend-search" class="ctrl-input" placeholder="Search merchant, bank, category...">
+                <select id="spend-cat-sel" class="ctrl-select">
+                  <option value="">All Categories</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="spend-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Account</th>
+                    <th>Merchant / Description</th>
+                    <th>Category</th>
+                    <th>Type</th>
+                    <th class="num">Amount</th>
+                  </tr>
+                </thead>
+                <tbody id="spend-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- VIEW 6: STATEMENTS -->
       <section class="view-pane" id="view-statements" data-view="statements">
         <div class="statements-layout">

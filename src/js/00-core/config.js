@@ -88,6 +88,25 @@
     return (INSTITUTION_META[norm] && INSTITUTION_META[norm].short) || norm;
   }
 
+  const SPENDING_CATEGORY_COLORS = {
+    "Dining & Restaurants": "#ea580c",
+    "Groceries":            "#089981",
+    "Travel & Transit":     "#0284c7",
+    "Shopping & Retail":    "#2563eb",
+    "Housing & HOA":        "#0f766e",
+    "Bills & Utilities":    "#0369a1",
+    "Gas & Auto":           "#d97706",
+    "Healthcare & Medical": "#dc2626",
+    "Education & Family":   "#0e7490",
+    "Entertainment & Media":"#ca8a04",
+    "Fees & Taxes":         "#b91c1c",
+    "Other Spending":       "#64748b",
+  };
+
+  function spendingCategoryColor(cat) {
+    return SPENDING_CATEGORY_COLORS[cat] || "#64748b";
+  }
+
   const ASSET_CLASS_COLORS = {
     "US Index & ETFs":      "#0284c7",
     "US Equities":          "#089981",

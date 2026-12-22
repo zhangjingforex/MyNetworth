@@ -66,6 +66,12 @@
     trOrdLimit: 150,
     trLimit: 150,
     cfMode: "monthly",     // monthly | income | cumulative
+    spendMode: "monthly",  // monthly | category | institution
+    spendInstFilter: "",
+    spendTypeFilter: "all", // all | spending | income | transfers
+    spendCategory: "",
+    spendSearch: "",
+    spendLimit: 150,
     privacyMode: false,
     theme: "system",       // system | light | dark
     railVisible: true,
@@ -135,6 +141,7 @@
     APP.trRtLimit = 150;
     APP.trOrdLimit = 150;
     APP.trLimit = 150;
+    APP.spendLimit = 150;
   }
 
   function commitDerived(derived, reason) {
@@ -196,7 +203,7 @@
   }
 
   function setView(viewName) {
-    const valid = ["overview", "flow", "holdings", "trading", "cashflow", "statements"];
+    const valid = ["overview", "flow", "holdings", "trading", "cashflow", "spending", "statements"];
     if (!valid.includes(viewName)) return;
     if (APP.activeView === viewName && APP.viewRenderKeys[viewName]) return;
     APP.activeView = viewName;

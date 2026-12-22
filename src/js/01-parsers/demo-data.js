@@ -111,24 +111,37 @@
             date: mo.midIso,
             accountId: a.id,
             accountName: a.name,
-            action: a.type === "401(k)" ? "EMPLOYER & PAYROLL CONTRIBUTION" : "ELECTRONIC FUNDS TRANSFER RECEIVED",
+            action: a.type === "401(k)"
+              ? "EMPLOYER & PAYROLL CONTRIBUTION"
+              : (a.taxBucket === "cash" ? "DEPOSIT: PAYROLL DIRECT DEPOSIT" : "ELECTRONIC FUNDS TRANSFER RECEIVED"),
             category: "contribution",
             symbol: "",
-            description: "ACH Contribution",
+            description: a.taxBucket === "cash" ? "Payroll Direct Deposit" : "ACH Contribution",
             quantity: 0,
             price: 0,
             amount: addAmt,
           });
         }
         if (wdrAmt > 0) {
+          const demoMerchants = [
+            "TRADER JOES GROCERY",
+            "STARBUCKS COFFEE & DINING",
+            "TARGET STORE",
+            "XFINITY INTERNET UTILITY",
+            "DELTA AIRLINES TRAVEL",
+            "SHELL OIL GAS",
+          ];
+          const mDesc = a.id === "Z18429104"
+            ? "ELECTRONIC FUNDS TRANSFER PAID (ESTIMATED TAX)"
+            : demoMerchants[Math.floor(idx / 3) % demoMerchants.length];
           addTx({
             date: `${mo.ym}-22`,
             accountId: a.id,
             accountName: a.name,
-            action: a.id === "Z18429104" ? "ELECTRONIC FUNDS TRANSFER PAID (ESTIMATED TAX)" : "BILL PAY / CHECKING WITHDRAWAL",
-            category: "withdrawal",
+            action: mDesc,
+            category: a.taxBucket === "cash" ? "spending" : "withdrawal",
             symbol: "",
-            description: "Cash Outflow",
+            description: mDesc,
             quantity: 0,
             price: 0,
             amount: -wdrAmt,

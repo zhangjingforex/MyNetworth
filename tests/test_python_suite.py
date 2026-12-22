@@ -883,7 +883,7 @@ class WatcherBuilderServerTests(unittest.TestCase):
 
     # Running repair a second time must be 100% idempotent (zero changes)!
     rep2 = repair_snaptrade_vault_anomalies(vault)
-    self.assertEqual(rep2, {"balancePointsFixed": 0, "parTxPricesFixed": 0, "fdicSweepsFixed": 0, "institutionsFixed": 0})
+    self.assertEqual(rep2, {"balancePointsFixed": 0, "parTxPricesFixed": 0, "fdicSweepsFixed": 0, "institutionsFixed": 0, "bankingFixed": 0})
 
   def test_multi_institution_normalization_and_repair(self) -> None:
     self.assertEqual(normalize_institution_name("Schwab"), "Charles Schwab")
@@ -957,6 +957,104 @@ class WatcherBuilderServerTests(unittest.TestCase):
     # Second pass must be 100% idempotent
     rep2 = repair_snaptrade_vault_anomalies(vault)
     self.assertEqual(rep2["balancePointsFixed"], 0)
+
+  def test_bofa_citi_csv_parsers_and_snaptrade_banking_repair(self) -> None:
+    # 1. Native Bank of America Checking CSV (with BofA summary header + Running Bal.)
+    bofa_bank_csv = (
+        "Description,,Summary Amt.\n"
+        "Beginning balance as of 01/01/2026,,\"10,000.00\"\n"
+        "Total credits,,\"4,500.00\"\n"
+        "\n"
+        "Date,Description,Amount,Running Bal.\n"
+        "01/01/2026,Beginning balance as of 01/01/2026,,\"10,000.00\"\n"
+        "01/15/2026,ACME CORP DES:PAYROLL DIRECT DEP,\"4,500.00\",\"14,500.00\"\n"
+        "01/18/2026,TRADER JOES #142,\"-142.50\",\"14,357.50\"\n"
+        "01/20/2026,ONLINE BANKING PAYMENT TO CRD 6618,\"-800.00\",\"13,557.50\"\n"
+        "01/31/2026,INTEREST EARNED,\"12.30\",\"13,569.80\"\n"
+    ).encode("utf-8")
+
+    # 2. Native Bank of America Credit Card CSV
+    bofa_card_csv = (
+        "Posted Date,Reference Number,Payee,Address,Amount\n"
+        "01/10/2026,111111,STARBUCKS STORE 123,SEATTLE WA,-6.75\n"
+        "01/12/2026,222222,DELTA AIRLINES,ATLANTA GA,250.00\n"
+        "01/20/2026,333333,PAYMENT - THANK YOU,,800.00\n"
+    ).encode("utf-8")
+
+    # 3. Native Citi Credit Card CSV
+    citi_csv = (
+        "Status,Date,Description,Debit,Credit,Member Name\n"
+        "Cleared,01/14/2026,WHOLE FOODS MARKET,95.40,,JANE DOE\n"
+        "Cleared,01/16/2026,ONLINE PAYMENT THANK YOU,,-500.00,JANE DOE\n"
+        "Cleared,01/19/2026,AIRLINE REFUND,,-120.00,JANE DOE\n"
+    ).encode("utf-8")
+
+    vault = empty_vault()
+    vault["accounts"] = {
+        "ST_BOFA_CHK": {
+            "id": "ST_BOFA_CHK", "snapTradeId": "u1", "name": "Adv Plus Banking- 5753",
+            "last4": "5753", "maskedNumber": "•••5753", "type": "Cash & Banking",
+            "taxBucket": "cash", "institution": "Bank of America", "currentValue": 13569.80,
+        },
+        "ST_BOFA_CC": {
+            "id": "ST_BOFA_CC", "snapTradeId": "u2", "name": "Customized Cash Rewards Visa - 6618",
+            "last4": "6618", "maskedNumber": "•••6618", "type": "Credit Card",
+            "taxBucket": "liability", "institution": "Bank of America", "currentValue": -400.0,
+        },
+        "ST_CITI_CC": {
+            "id": "ST_CITI_CC", "snapTradeId": "u3", "name": "XXXXXXXXXXXX0830",
+            "last4": "0830", "maskedNumber": "•••0830", "type": "Account",
+            "taxBucket": "other", "institution": "Citi", "currentValue": -250.0,
+        },
+    }
+    # Legacy SnapTrade Citi rows that should auto-repair cleanly
+    vault["transactions"] = [
+        {"id": "st_c1", "date": "2026-01-05", "accountId": "ST_CITI_CC", "action": "CREDIT_TRANSACTION: TARGET STORE", "category": "other", "isSweep": False, "symbol": "", "quantity": 0.0, "price": 0.0, "amount": -54.20, "accountTypeFlag": "SnapTrade"},
+        {"id": "st_c2", "date": "2026-01-06", "accountId": "ST_CITI_CC", "action": "CREDIT_TRANSACTION: AIRLINE CREDIT", "category": "other", "isSweep": False, "symbol": "", "quantity": 0.0, "price": 0.0, "amount": 85.00, "accountTypeFlag": "SnapTrade"},
+        {"id": "st_c3", "date": "2026-01-07", "accountId": "ST_BOFA_CHK", "action": "DIVIDEND_AND_INTEREST: Interest Payment", "category": "other", "isSweep": False, "symbol": "", "quantity": 0.0, "price": 0.0, "amount": 42.10, "accountTypeFlag": "SnapTrade"},
+    ]
+
+    rep = repair_snaptrade_vault_anomalies(vault)
+    self.assertGreaterEqual(rep["bankingFixed"], 4)
+    self.assertEqual(vault["accounts"]["ST_CITI_CC"]["taxBucket"], "liability")
+    self.assertEqual(vault["accounts"]["ST_CITI_CC"]["type"], "Credit Card")
+    by_id = {t["id"]: t for t in vault["transactions"]}
+    self.assertEqual(by_id["st_c1"]["category"], "spending")
+    self.assertEqual(by_id["st_c2"]["category"], "refund")
+    self.assertEqual(by_id["st_c3"]["category"], "interest")
+    self.assertEqual(repair_snaptrade_vault_anomalies(vault)["bankingFixed"], 0)
+
+    # Import all 3 native CSVs & verify linking + classification
+    p1 = parse_fidelity_file("stmt_5753.csv", bofa_bank_csv)
+    self.assertEqual(p1["kind"], "bofa_bank_csv")
+    s1 = merge_parsed_into_vault(vault, p1)
+    self.assertEqual(s1["accountsLinked"], 1)
+    self.assertEqual(s1["added"], 4)
+    self.assertTrue(any(pt["accountId"] == "ST_BOFA_CHK" and pt["date"] == "2026-01-31" for pt in vault["balanceHistory"]))
+
+    p2 = parse_fidelity_file("currentTransaction.csv", bofa_card_csv)
+    self.assertEqual(p2["kind"], "bofa_card_csv")
+    s2 = merge_parsed_into_vault(vault, p2)
+    self.assertEqual(s2["accountsLinked"], 1)
+    self.assertEqual(s2["added"], 3)
+
+    p3 = parse_fidelity_file("Citi_0830.csv", citi_csv)
+    self.assertEqual(p3["kind"], "citi_csv")
+    s3 = merge_parsed_into_vault(vault, p3)
+    self.assertEqual(s3["accountsLinked"], 1)
+    self.assertEqual(s3["added"], 3)
+
+    # Verify normalized categories on imported rows
+    bofa_cats = {t["action"]: t["category"] for t in vault["transactions"] if t["accountId"] in ("ST_BOFA_CHK", "ST_BOFA_CC")}
+    self.assertEqual(bofa_cats["ONLINE BANKING PAYMENT TO CRD 6618"], "transfer_out")
+    self.assertEqual(bofa_cats["PAYMENT - THANK YOU"], "transfer_in")
+    self.assertEqual(bofa_cats["STARBUCKS STORE 123"], "spending")
+    self.assertEqual(bofa_cats["DELTA AIRLINES"], "refund")
+    self.assertEqual(bofa_cats["INTEREST EARNED"], "interest")
+    citi_cats = {t["action"]: (t["category"], t["amount"]) for t in vault["transactions"] if t["accountId"] == "ST_CITI_CC"}
+    self.assertEqual(citi_cats["WHOLE FOODS MARKET"], ("spending", -95.4))
+    self.assertEqual(citi_cats["ONLINE PAYMENT THANK YOU"], ("transfer_in", 500.0))
+    self.assertEqual(citi_cats["AIRLINE REFUND"], ("refund", 120.0))
 
 
 if __name__ == "__main__":

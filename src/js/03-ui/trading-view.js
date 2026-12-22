@@ -55,7 +55,7 @@
 
     // Progressive infinite-scroll loader for Trading ledger tables
     const tbl = document.getElementById("trading-table");
-    const scroller = tbl && tbl.closest(".table-scroll");
+    const scroller = tbl && tbl.closest(".table-wrap");
     if (scroller && !trScrollBound) {
       trScrollBound = true;
       scroller.addEventListener("scroll", () => {
@@ -143,8 +143,24 @@
       if (pill) pill.textContent = rows.length.toLocaleString("en-US");
 
       if (!rows.length) {
+        const hasActivity = (d.txCount || 0) > 0;
         tbody.appendChild(el("tr", {}, [
-          el("td", { colspan: 11, class: "table-empty-cell", text: "No closed FIFO round-trips in this filter. Switch to 'All Orders & Activity' to inspect every raw transaction." }),
+          el("td", { colspan: 11, class: "table-empty-cell" }, [
+            el("span", { text: "No closed stock/ETF round-trips in this filter. " }),
+            hasActivity
+              ? el("button", {
+                  type: "button",
+                  class: "btn-secondary btn-sm",
+                  style: { marginLeft: "6px" },
+                  text: `View ${d.txCount.toLocaleString("en-US")} activity rows →`,
+                  onClick: () => {
+                    APP.trTab = "orders";
+                    document.querySelectorAll("#tr-ledger-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === "orders"));
+                    renderTradingView();
+                  },
+                })
+              : el("span", { text: "Switch to 'All Orders & Activity' to inspect raw transactions." }),
+          ]),
         ]));
         return;
       }
