@@ -225,6 +225,7 @@
           investedValue: 0,
           costBasis: 0,
           dayGain: 0,
+          dayGainSource: "broker",
           totalGain: 0,
           asOf: snapDate,
         };
@@ -1158,7 +1159,7 @@
           }
         }
         if (parsed.kind === "positions_csv" && (acct.asOf || "") >= (cur.asOf || "")) {
-          for (const k of ["currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "totalGain", "asOf"]) {
+          for (const k of ["currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "dayGainSource", "dayPrevDate", "totalGain", "asOf"]) {
             if (acct[k] !== undefined) cur[k] = acct[k];
           }
         }

@@ -98,7 +98,7 @@ class VaultStore:
           base["settings"] = merged_settings
         self._vault = base
         rep = repair_snaptrade_vault_anomalies(self._vault)
-        if rep["balancePointsFixed"] or rep["parTxPricesFixed"] or rep["fdicSweepsFixed"] or rep.get("institutionsFixed") or rep.get("bankingFixed"):
+        if any(rep.values()):
           self._save_locked()
           return
     except Exception:

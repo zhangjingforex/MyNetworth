@@ -354,6 +354,7 @@
         investedValue: +sumInv.toFixed(2),
         costBasis: +sumCost.toFixed(2),
         dayGain: +sumDay.toFixed(2),
+        dayGainSource: "broker",
         totalGain: +sumTot.toFixed(2),
         asOf,
       };

@@ -883,7 +883,7 @@ class WatcherBuilderServerTests(unittest.TestCase):
 
     # Running repair a second time must be 100% idempotent (zero changes)!
     rep2 = repair_snaptrade_vault_anomalies(vault)
-    self.assertEqual(rep2, {"balancePointsFixed": 0, "parTxPricesFixed": 0, "fdicSweepsFixed": 0, "institutionsFixed": 0, "bankingFixed": 0})
+    self.assertEqual(rep2, {"balancePointsFixed": 0, "parTxPricesFixed": 0, "fdicSweepsFixed": 0, "institutionsFixed": 0, "bankingFixed": 0, "dayGainsFixed": 0})
 
   def test_multi_institution_normalization_and_repair(self) -> None:
     self.assertEqual(normalize_institution_name("Schwab"), "Charles Schwab")
@@ -1116,6 +1116,82 @@ class WatcherBuilderServerTests(unittest.TestCase):
     self.assertAlmostEqual(acct["cashValue"], 26112.63, places=2)
     spaxx_pos = next(p for p in synced["positions"] if p["symbol"] == "SPAXX")
     self.assertAlmostEqual(spaxx_pos["currentValue"], 26112.63, places=2)
+
+  def test_snaptrade_todays_change_eod_backfill_and_price_snapshots(self) -> None:
+    import datetime as dt
+    from py.snaptrade_client import fetch_and_normalize_snaptrade
+
+    today = dt.date.today()
+    yesterday = (today - dt.timedelta(days=1)).isoformat()
+    two_days_ago = (today - dt.timedelta(days=2)).isoformat()
+
+    # 1. Nightly EOD sync_status.balances (previous local day) preserves prior close even when
+    #    /balanceHistory skipped yesterday, giving exact account dayGain!
+    class FakeEodClient:
+      def list_authorizations(self, uid, usec):
+        return [{"id": "c1", "brokerage": {"name": "Fidelity"}}]
+      def list_accounts(self, uid, usec):
+        return [{
+            "id": "a1",
+            "connection_id": "c1",
+            "kind": "investment",
+            "display_name": "Core IRA",
+            "institution_account_id": "Z66666666",
+            "net_value": {"amount": "100000.00"},
+            "sync_status": {"balances": f"{yesterday}T18:00:00"},
+        }]
+      def get_account_balances(self, aid, uid, usec):
+        return {"net_value": {"amount": "101250.50"}, "cash": [{"currency": "USD", "amount": "1250.50"}]}
+      def get_account_positions(self, aid, uid, usec):
+        return [
+            {"instrument": {"kind": "etf", "symbol": "VOO", "description": "VANGUARD S&P 500"}, "units": "200", "price": "500.00", "cost_basis": "450.00", "cash_equivalent": False},
+        ]
+      def get_account_balance_history(self, aid, uid, usec):
+        return [
+            {"date": today.isoformat(), "total_value": "100000.00"},
+            {"date": two_days_ago, "total_value": "99000.00"},
+        ]
+      def get_account_orders(self, aid, uid, usec):
+        return []
+      def get_account_transactions(self, aid, uid, usec):
+        return []
+
+    synced = fetch_and_normalize_snaptrade(FakeEodClient())
+    acct = synced["accounts"]["Z66666666"]
+    self.assertAlmostEqual(acct["dayGain"], 1250.50, places=2)
+    self.assertEqual(acct["dayPrevDate"], yesterday)
+    self.assertEqual(acct["dayGainSource"], "balance_history")
+
+    # 2. repair_snaptrade_vault_anomalies idempotently backfills dayGain on legacy 0.0 vaults
+    legacy_vault = empty_vault()
+    legacy_vault["accounts"]["ACC1"] = {
+        "id": "ACC1", "snapTradeId": "st1", "name": "Legacy IRA", "type": "Traditional IRA",
+        "taxBucket": "tax_deferred", "institution": "Fidelity",
+        "currentValue": 52000.0, "dayGain": 0.0, "asOf": today.isoformat(),
+    }
+    legacy_vault["balanceHistory"] = [
+        {"date": yesterday, "accountId": "ACC1", "balance": 50000.0, "source": "snaptrade_api"},
+        {"date": today.isoformat(), "accountId": "ACC1", "balance": 52000.0, "source": "snaptrade_api"},
+    ]
+    rep1 = repair_snaptrade_vault_anomalies(legacy_vault)
+    self.assertEqual(rep1["dayGainsFixed"], 1)
+    self.assertAlmostEqual(legacy_vault["accounts"]["ACC1"]["dayGain"], 2000.0, places=2)
+    self.assertEqual(legacy_vault["accounts"]["ACC1"]["dayPrevDate"], yesterday)
+    # 2nd pass is strictly idempotent
+    self.assertEqual(repair_snaptrade_vault_anomalies(legacy_vault)["dayGainsFixed"], 0)
+
+    # 3. Cross-day priceSnapshots populate per-position dayGain & dayGainPct on next-day sync
+    v = empty_vault()
+    v["positions"] = [{
+        "accountId": "Z66666666", "accountName": "Core IRA", "symbol": "VOO",
+        "quantity": 200.0, "lastPrice": 495.0, "currentValue": 99000.0,
+        "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": yesterday,
+    }]
+    merge_parsed_into_vault(v, synced)
+    voo = next(p for p in v["positions"] if p["symbol"] == "VOO")
+    self.assertAlmostEqual(voo["lastPriceChange"], 5.0, places=4)
+    self.assertAlmostEqual(voo["dayGain"], 1000.0, places=2)
+    self.assertAlmostEqual(voo["dayGainPct"], 1.01, places=2)
 
 
 if __name__ == "__main__":

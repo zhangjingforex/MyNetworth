@@ -457,6 +457,7 @@ def parse_positions_csv(text: str, filename: str = "") -> dict[str, Any]:
           "investedValue": 0.0,
           "costBasis": 0.0,
           "dayGain": 0.0,
+          "dayGainSource": "broker",
           "totalGain": 0.0,
           "asOf": snap_date,
       }
@@ -2123,7 +2124,7 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
         cur_asof = cur.get("asOf") or ""
         new_asof = acct.get("asOf") or ""
         if new_asof >= cur_asof:
-          for k in ("currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "totalGain", "asOf", "snapTradeId"):
+          for k in ("currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "dayGainSource", "dayPrevDate", "totalGain", "asOf", "snapTradeId"):
             if k in acct:
               cur[k] = acct[k]
 
@@ -2131,6 +2132,41 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
   if kind in ("positions_csv", "snaptrade_api"):
     snap_date = parsed.get("asOf") or _today_iso()
     new_positions = parsed.get("positions") or []
+
+    # Persist per-symbol daily closing price snapshots (last 10 distinct dates) so
+    # SnapTrade positions (which lack previous_close) get exact Day P&L across sync days.
+    price_snaps = dict(vault.get("priceSnapshots") or {})
+    for old_p in vault.get("positions") or []:
+      old_d = str(old_p.get("asOf") or "")
+      old_sym = str(old_p.get("symbol") or "").strip().upper()
+      old_px = float(old_p.get("lastPrice") or 0.0)
+      if old_d and old_sym and old_px > 0.0 and not old_p.get("isCoreCash"):
+        day_map = dict(price_snaps.get(old_d) or {})
+        day_map[old_sym] = round(old_px, 4)
+        price_snaps[old_d] = day_map
+
+    prev_snap_dates = sorted([d for d in price_snaps.keys() if d < snap_date], reverse=True)
+    snap_cur_dt: dt.date | None = None
+    try:
+      snap_cur_dt = dt.date.fromisoformat(snap_date)
+    except ValueError:
+      snap_cur_dt = None
+
+    def _lookup_prev_price(sym_up: str) -> float | None:
+      if not sym_up or snap_cur_dt is None:
+        return None
+      for pd in prev_snap_dates:
+        try:
+          gap = (snap_cur_dt - dt.date.fromisoformat(pd)).days
+        except ValueError:
+          continue
+        if gap < 1 or gap > 7:
+          continue
+        px_val = (price_snaps.get(pd) or {}).get(sym_up)
+        if px_val is not None and float(px_val) > 0.0:
+          return float(px_val)
+      return None
+
     touched_set = {acct_map.get(aid, aid) for aid in parsed.get("accounts", {}).keys()}
     existing_pos = [
         p for p in (vault.get("positions") or [])
@@ -2143,6 +2179,7 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
       if aid:
         latest_existing_by_acct[aid] = max(latest_existing_by_acct.get(aid, ""), p.get("asOf") or "")
 
+    cur_day_px = dict(price_snaps.get(snap_date) or {})
     for p in new_positions:
       aid = acct_map.get(p["accountId"], p["accountId"])
       if snap_date >= latest_existing_by_acct.get(aid, ""):
@@ -2150,11 +2187,27 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
         p_copy["accountId"] = aid
         if aid in existing_accts and existing_accts[aid].get("name"):
           p_copy["accountName"] = existing_accts[aid]["name"]
+        sym_up = str(p_copy.get("symbol") or "").strip().upper()
+        last_px = float(p_copy.get("lastPrice") or 0.0)
+        if sym_up and last_px > 0.0 and not p_copy.get("isCoreCash"):
+          cur_day_px[sym_up] = round(last_px, 4)
+          if kind == "snaptrade_api" and abs(float(p_copy.get("dayGain") or 0.0)) < 1e-6:
+            prev_px = _lookup_prev_price(sym_up)
+            if prev_px is not None and prev_px > 0.0:
+              qty = float(p_copy.get("quantity") or 0.0)
+              delta_px = last_px - prev_px
+              p_copy["lastPriceChange"] = round(delta_px, 4)
+              p_copy["dayGain"] = round(qty * delta_px, 2)
+              p_copy["dayGainPct"] = round((delta_px / prev_px) * 100.0, 2)
         existing_pos.append(p_copy)
         added += 1
       else:
         skipped_dup += 1
     vault["positions"] = existing_pos
+    if cur_day_px:
+      price_snaps[snap_date] = cur_day_px
+    keep_dates = sorted(price_snaps.keys())[-10:]
+    vault["priceSnapshots"] = {d: price_snaps[d] for d in keep_dates}
 
     # Record snapshot summary for historical tracking
     snaps = list(vault.get("positionSnapshots") or [])
@@ -2296,6 +2349,43 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
         elif is_bal_import:
           skipped_dup += 1
     vault["balanceHistory"] = sorted(by_key.values(), key=lambda p: (p["date"], p["accountId"]))
+
+    # Recompute balance_history-derived dayGain against the full merged history (covers
+    # same-day re-syncs where yesterday's point already lives in vault.json).
+    merged_bh_by_aid: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for pt in vault["balanceHistory"]:
+      aid = pt.get("accountId")
+      if aid:
+        merged_bh_by_aid[aid].append(pt)
+    for orig_aid in (parsed.get("accounts") or {}).keys():
+      mapped_aid = acct_map.get(orig_aid, orig_aid)
+      acct_obj = existing_accts.get(mapped_aid)
+      if not acct_obj or acct_obj.get("dayGainSource") == "broker":
+        continue
+      if kind != "snaptrade_api" and acct_obj.get("dayGainSource") != "balance_history" and abs(float(acct_obj.get("dayGain") or 0.0)) > 1e-6:
+        continue
+      as_of = str(acct_obj.get("asOf") or "")
+      pts = merged_bh_by_aid.get(mapped_aid, [])
+      if not as_of or not pts:
+        continue
+      try:
+        cur_d = dt.date.fromisoformat(as_of)
+      except ValueError:
+        continue
+      prev_pt = None
+      for pt in reversed(pts):
+        if pt["date"] < as_of and pt.get("balance") is not None:
+          prev_pt = pt
+          break
+      if prev_pt is not None:
+        try:
+          gap = (cur_d - dt.date.fromisoformat(prev_pt["date"])).days
+        except ValueError:
+          gap = 99
+        if 1 <= gap <= 7:
+          acct_obj["dayGain"] = round(float(acct_obj.get("currentValue") or 0.0) - float(prev_pt["balance"]), 2)
+          acct_obj["dayPrevDate"] = prev_pt["date"]
+          acct_obj["dayGainSource"] = "balance_history"
 
   # 6. Statements merge (deduplicated by statement id)
   if kind == "statement_pdf" and parsed.get("statement"):

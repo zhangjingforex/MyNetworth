@@ -555,7 +555,9 @@ def main() -> int:
         elif self.path.startswith("/accounts/acct-1/orders/all"):
           payload = {"results": []}
         elif self.path.startswith("/accounts/acct-1/balanceHistory"):
-          payload = {"history": [], "currency": "USD"}
+          import datetime as _dt
+          yday = (_dt.date.today() - _dt.timedelta(days=1)).isoformat()
+          payload = {"history": [{"date": yday, "total_value": "40000.00"}], "currency": "USD"}
         elif self.path.startswith("/authorizations"):
           payload = [{"id": "c1", "brokerage": {"name": "Fidelity"}}]
         else:
@@ -610,7 +612,9 @@ def main() -> int:
             break
           wait_ms(200)
         assert final_nw == 42000, f"Background sync did not update UI Net Worth (got {final_nw})"
-        print("[PASS] 10. Non-blocking Background Sync Thread E2E OK (UI interactive during sync, auto-updated to $42,000)")
+        day_kpi = cdp.eval("({ val: document.getElementById('kpi-day')?.textContent, pct: document.getElementById('kpi-day-pct')?.textContent, ref: document.getElementById('kpi-day-ref')?.textContent })")
+        assert day_kpi["val"] == "+$2,000.00" and "+5.00%" in (day_kpi["pct"] or "") and (day_kpi["ref"] or "").startswith("vs "), f"Expected Today's Change +$2,000.00 (+5.00%), got {day_kpi}"
+        print(f"[PASS] 10. Non-blocking Background Sync Thread E2E OK (UI interactive during sync, auto-updated to $42,000, day={day_kpi['val']})")
 
         # === 11. Non-blocking Background File Import Progress E2E ===
         cdp.eval("window.__MYNETWORTH__.setView('overview')")

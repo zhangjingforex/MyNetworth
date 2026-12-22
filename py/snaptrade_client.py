@@ -76,6 +76,62 @@ def _extract_iso_date(raw: Any) -> str:
   return m.group(1) if m else ""
 
 
+def _parse_local_iso_date(raw: Any) -> str:
+  """Convert an ISO timestamp (e.g. UTC sync_status.balances) to local YYYY-MM-DD."""
+  s = str(raw or "").strip()
+  if not s:
+    return ""
+  if "T" in s or " " in s:
+    try:
+      norm = s[:-1] + "+00:00" if s.endswith("Z") else s
+      parsed = dt.datetime.fromisoformat(norm)
+      if parsed.tzinfo is not None:
+        return parsed.astimezone().date().isoformat()
+      return parsed.date().isoformat()
+    except ValueError:
+      pass
+  return _extract_iso_date(s)
+
+
+def _compute_account_day_gain_from_history(
+    current_val: float,
+    as_of: str,
+    acct_bh_points: list[dict[str, Any]],
+    *,
+    max_lookback_days: int = 7,
+) -> tuple[float, str | None]:
+  """Compute daily balance change vs the latest prior-date balanceHistory point within lookback."""
+  if not as_of or not acct_bh_points:
+    return (0.0, None)
+  try:
+    cur_d = dt.date.fromisoformat(as_of)
+  except ValueError:
+    return (0.0, None)
+
+  best_pt: dict[str, Any] | None = None
+  best_date = ""
+  for pt in acct_bh_points:
+    d = str(pt.get("date") or "")
+    if not d or d >= as_of:
+      continue
+    if pt.get("balance") is None:
+      continue
+    if d > best_date:
+      best_date = d
+      best_pt = pt
+
+  if best_pt is None or not best_date:
+    return (0.0, None)
+  try:
+    prev_d = dt.date.fromisoformat(best_date)
+  except ValueError:
+    return (0.0, None)
+  gap = (cur_d - prev_d).days
+  if gap < 1 or gap > max_lookback_days:
+    return (0.0, None)
+  return (round(float(current_val) - float(best_pt["balance"]), 2), best_date)
+
+
 def _mask_acct_num(num: str) -> str:
   s = str(num or "").strip()
   if len(s) <= 4 or s.startswith("*") or s.startswith("•"):
@@ -620,7 +676,7 @@ def _sanitize_account_balance_history(
           if b0 - t0 > 1e-6:
             flat_excess += running_qty[sym] * (b0 - t0)
 
-    if pt.get("source") != "snaptrade_api" or pt.get("cash") is not None:
+    if pt.get("source") != "snaptrade_api" or pt.get("cash") is not None or pt.get("eodSnapshot"):
       continue
 
     cur_bal = float(pt.get("balance") or 0.0)
@@ -863,6 +919,7 @@ def _repair_split_corrupted_balance_history(
         d < max_split_date
         and pt.get("source") == "snaptrade_api"
         and pt.get("cash") is None
+        and not pt.get("eodSnapshot")
         and not pt.get("splitAdjusted")
     ):
       needs_work = True
@@ -882,6 +939,7 @@ def _repair_split_corrupted_balance_history(
         and d < max_split_date
         and pt.get("source") == "snaptrade_api"
         and pt.get("cash") is None
+        and not pt.get("eodSnapshot")
         and not pt.get("splitAdjusted")
     ):
       pos_val = 0.0
@@ -920,7 +978,7 @@ def _repair_split_corrupted_balance_history(
 def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
   """Idempotently repair SnapTrade vaults affected by par-quoted CDs, split CUSIPs & FDIC sweeps."""
   if not isinstance(vault, dict):
-    return {"balancePointsFixed": 0, "parTxPricesFixed": 0, "fdicSweepsFixed": 0, "institutionsFixed": 0}
+    return {"balancePointsFixed": 0, "parTxPricesFixed": 0, "fdicSweepsFixed": 0, "institutionsFixed": 0, "bankingFixed": 0, "dayGainsFixed": 0}
 
   txs = vault.get("transactions") or []
   bh = vault.get("balanceHistory") or []
@@ -1025,12 +1083,30 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
       a["taxBucket"] = "liability"
       banking_fixed += 1
 
+  # 5. Backfill daily change (dayGain) from sanitized balanceHistory for accounts without broker dayGain
+  day_gains_fixed = 0
+  for aid, a in accts.items():
+    if not isinstance(a, dict) or a.get("dayGainSource") == "broker":
+      continue
+    old_dg = float(a.get("dayGain") or 0.0)
+    if abs(old_dg) > 1e-6 and a.get("dayGainSource") != "balance_history":
+      continue
+    as_of = str(a.get("asOf") or "")
+    cur_val = float(a.get("currentValue") or 0.0)
+    new_dg, prev_dt = _compute_account_day_gain_from_history(cur_val, as_of, bh_by_aid.get(aid, []))
+    if prev_dt and (abs(new_dg - old_dg) > 0.005 or a.get("dayPrevDate") != prev_dt or a.get("dayGainSource") != "balance_history"):
+      a["dayGain"] = new_dg
+      a["dayPrevDate"] = prev_dt
+      a["dayGainSource"] = "balance_history"
+      day_gains_fixed += 1
+
   return {
       "balancePointsFixed": bh_fixed,
       "parTxPricesFixed": par_tx_fixed,
       "fdicSweepsFixed": fdic_sweeps_fixed,
       "institutionsFixed": inst_fixed,
       "bankingFixed": banking_fixed,
+      "dayGainsFixed": day_gains_fixed,
   }
 
 
@@ -1116,13 +1192,15 @@ def fetch_and_normalize_snaptrade(
     tx_sync_st = sync_st.get("transactions") if isinstance(sync_st.get("transactions"), dict) else {}
     tx_sync_pending = bool(tx_sync_st) and (tx_sync_st.get("initial_sync_completed") is False)
 
-    # Account-level net_value from /accounts/all
+    # Account-level net_value from /accounts/all (usually SnapTrade's prior nightly EOD sync)
     reported_total: float | None = None
     nv_obj = raw_acct.get("net_value")
     if isinstance(nv_obj, dict) and nv_obj.get("amount") is not None:
       reported_total = _safe_float(nv_obj.get("amount"), None)
     elif isinstance(raw_acct.get("balance"), dict) and isinstance(raw_acct["balance"].get("total"), dict):
       reported_total = _safe_float(raw_acct["balance"]["total"].get("amount"), None)
+    acct_cached_total = reported_total
+    acct_cached_date = _parse_local_iso_date(sync_st.get("balances"))
 
     # 1. Balances v2
     cash_total = 0.0
@@ -1339,6 +1417,7 @@ def fetch_and_normalize_snaptrade(
         "investedValue": round(max(0.0, final_val - pos_cash_sum), 2),
         "costBasis": round(pos_cost_sum, 2),
         "dayGain": 0.0,
+        "dayGainSource": "balance_history",
         "totalGain": round(pos_gain_sum, 2),
         "asOf": snap_date,
     }
@@ -1366,6 +1445,24 @@ def fetch_and_normalize_snaptrade(
             "balance": round(h_val, 2),
             "source": "snaptrade_api",
         })
+    # Preserve SnapTrade's prior nightly EOD net_value under its local calendar date when
+    # /balanceHistory stamped the overnight UTC run onto snap_date (leaving yesterday missing).
+    if acct_cached_total is not None and acct_cached_date and acct_cached_date < snap_date:
+      eod_pt = {
+          "date": acct_cached_date,
+          "accountId": acct_id,
+          "balance": round(acct_cached_total, 2),
+          "source": "snaptrade_api",
+          "eodSnapshot": True,
+      }
+      replaced_eod = False
+      for idx_pt, existing_pt in enumerate(acct_bh_points):
+        if existing_pt.get("date") == acct_cached_date:
+          acct_bh_points[idx_pt] = eod_pt
+          replaced_eod = True
+          break
+      if not replaced_eod:
+        acct_bh_points.append(eod_pt)
 
     # 4. Orders/all (best-effort)
     if acct_kind in ("investment", "stock_plan", ""):
@@ -1485,13 +1582,22 @@ def fetch_and_normalize_snaptrade(
   for pos in positions:
     pos_by_aid.setdefault(pos["accountId"], []).append(pos)
   for aid, acct_obj in accounts.items():
+    acct_pts = bh_by_aid.get(aid, [])
     _repair_split_corrupted_balance_history(
         acct_obj,
-        bh_by_aid.get(aid, []),
+        acct_pts,
         txs_by_aid.get(aid, []),
         pos_by_aid.get(aid, []),
         global_px_map,
     )
+    dg, prev_dt = _compute_account_day_gain_from_history(
+        float(acct_obj.get("currentValue") or 0.0),
+        str(acct_obj.get("asOf") or snap_date),
+        acct_pts,
+    )
+    acct_obj["dayGain"] = dg
+    if prev_dt:
+      acct_obj["dayPrevDate"] = prev_dt
 
   return {
       "kind": "snaptrade_api",

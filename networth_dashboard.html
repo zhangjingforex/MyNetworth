@@ -2465,6 +2465,7 @@
       <div class="kpi-card">
         <div class="kpi-head">
           <span class="kpi-label">Today's Change</span>
+          <span class="kpi-sub-tag" id="kpi-day-ref"></span>
         </div>
         <div class="kpi-val" id="kpi-day">$0.00</div>
         <div class="kpi-foot" id="kpi-day-pct">0.00%</div>
@@ -4768,6 +4769,7 @@
           investedValue: 0,
           costBasis: 0,
           dayGain: 0,
+          dayGainSource: "broker",
           totalGain: 0,
           asOf: snapDate,
         };
@@ -5701,7 +5703,7 @@
           }
         }
         if (parsed.kind === "positions_csv" && (acct.asOf || "") >= (cur.asOf || "")) {
-          for (const k of ["currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "totalGain", "asOf"]) {
+          for (const k of ["currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "dayGainSource", "dayPrevDate", "totalGain", "asOf"]) {
             if (acct[k] !== undefined) cur[k] = acct[k];
           }
         }
@@ -6179,6 +6181,7 @@
         investedValue: +sumInv.toFixed(2),
         costBasis: +sumCost.toFixed(2),
         dayGain: +sumDay.toFixed(2),
+        dayGainSource: "broker",
         totalGain: +sumTot.toFixed(2),
         asOf,
       };
@@ -6740,8 +6743,30 @@
       const institutions = Array.from(instSummaryMap.values())
         .sort((a, b) => Math.abs(b.totalValue) - Math.abs(a.totalValue) || b.count - a.count);
 
-      // 5. Finalize sorted balance events & downsampled per-account sparklines
+      // 5. Finalize sorted balance events, derive balance-history dayGain & per-account sparklines
       const sortedDates = Array.from(dateMap.keys()).sort();
+      for (let i = 0; i < allAccounts.length; i++) {
+        const a = allAccounts[i];
+        if (a.activityOnly || a.dayGainSource === "broker") continue;
+        if (Math.abs(a.dayGain || 0) > 1e-6 && a.dayGainSource !== "balance_history") continue;
+        const curDate = a.asOf;
+        if (!curDate || !sortedDates.length) continue;
+        const curMs = Date.parse(`${curDate}T00:00:00Z`);
+        if (!Number.isFinite(curMs)) continue;
+        for (let j = sortedDates.length - 1; j >= 0; j--) {
+          const dPrev = sortedDates[j];
+          if (dPrev >= curDate) continue;
+          const mPrev = dateMap.get(dPrev);
+          if (!mPrev || !mPrev.has(a.id)) continue;
+          const gapDays = Math.round((curMs - Date.parse(`${dPrev}T00:00:00Z`)) / 86400000);
+          if (gapDays >= 1 && gapDays <= 7) {
+            a.dayGain = +((a.currentValue || 0) - mPrev.get(a.id)).toFixed(2);
+            a.dayPrevDate = dPrev;
+            a.dayGainSource = "balance_history";
+          }
+          break;
+        }
+      }
       const allBalEvents = new Array(sortedDates.length);
       for (let i = 0; i < sortedDates.length; i++) {
         const d = sortedDates[i];
@@ -7238,17 +7263,24 @@
       let totalCostBasis = 0;
       let totalCash = 0;
       let asOf = "";
+      let dayPrevDate = "";
 
+      for (let i = 0; i < scopedAccounts.length; i++) {
+        const a = scopedAccounts[i];
+        if (!a.activityOnly && (a.asOf || "") > asOf) asOf = a.asOf;
+      }
       for (let i = 0; i < scopedAccounts.length; i++) {
         const a = scopedAccounts[i];
         scopedIds.add(a.id);
         if (!a.activityOnly) valuedCount++;
         totalNetWorth += (a.currentValue || 0);
-        totalDayGain += (a.dayGain || 0);
+        if (a.dayGainSource === "broker" || !asOf || a.asOf === asOf) {
+          totalDayGain += (a.dayGain || 0);
+          if (a.dayPrevDate && a.dayPrevDate > dayPrevDate) dayPrevDate = a.dayPrevDate;
+        }
         totalUnrealized += (a.totalGain || 0);
         totalCostBasis += (a.costBasis || 0);
         totalCash += (a.cashValue || 0);
-        if ((a.asOf || "") > asOf) asOf = a.asOf;
       }
       totalNetWorth = +totalNetWorth.toFixed(2);
       totalDayGain = +totalDayGain.toFixed(2);
@@ -7577,6 +7609,7 @@
           activityOnlyCount: scopedAccounts.length - valuedCount,
           dayGain: totalDayGain,
           dayPct,
+          dayPrevDate: dayPrevDate || null,
           periodDelta,
           periodPct,
           periodCagr,
@@ -11294,8 +11327,10 @@
       : `${k.accountCount} acct${k.accountCount === 1 ? "" : "s"} • ${d.positions.length} holdings`;
     setTxt("kpi-nw-sub", acctSub);
 
-    setTxt("kpi-day", fmtMoney(k.dayGain, { signed: true }), k.dayGain >= 0 ? "pos" : "neg");
-    setTxt("kpi-day-pct", fmtPct(k.dayPct), k.dayPct >= 0 ? "pos" : "neg");
+    const dayCls = k.dayGain > 0 ? "pos" : (k.dayGain < 0 ? "neg" : "");
+    setTxt("kpi-day", fmtMoney(k.dayGain, { signed: true }), dayCls);
+    setTxt("kpi-day-ref", k.dayPrevDate ? `vs ${fmtShortDate(k.dayPrevDate)}` : "");
+    setTxt("kpi-day-pct", fmtPct(k.dayPct), dayCls);
 
     setTxt("kpi-tf-tag", APP.timeframe);
     setTxt("kpi-period", fmtMoney(k.periodDelta, { signed: true }), k.periodDelta >= 0 ? "pos" : "neg");

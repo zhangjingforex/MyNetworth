@@ -542,8 +542,30 @@
       const institutions = Array.from(instSummaryMap.values())
         .sort((a, b) => Math.abs(b.totalValue) - Math.abs(a.totalValue) || b.count - a.count);
 
-      // 5. Finalize sorted balance events & downsampled per-account sparklines
+      // 5. Finalize sorted balance events, derive balance-history dayGain & per-account sparklines
       const sortedDates = Array.from(dateMap.keys()).sort();
+      for (let i = 0; i < allAccounts.length; i++) {
+        const a = allAccounts[i];
+        if (a.activityOnly || a.dayGainSource === "broker") continue;
+        if (Math.abs(a.dayGain || 0) > 1e-6 && a.dayGainSource !== "balance_history") continue;
+        const curDate = a.asOf;
+        if (!curDate || !sortedDates.length) continue;
+        const curMs = Date.parse(`${curDate}T00:00:00Z`);
+        if (!Number.isFinite(curMs)) continue;
+        for (let j = sortedDates.length - 1; j >= 0; j--) {
+          const dPrev = sortedDates[j];
+          if (dPrev >= curDate) continue;
+          const mPrev = dateMap.get(dPrev);
+          if (!mPrev || !mPrev.has(a.id)) continue;
+          const gapDays = Math.round((curMs - Date.parse(`${dPrev}T00:00:00Z`)) / 86400000);
+          if (gapDays >= 1 && gapDays <= 7) {
+            a.dayGain = +((a.currentValue || 0) - mPrev.get(a.id)).toFixed(2);
+            a.dayPrevDate = dPrev;
+            a.dayGainSource = "balance_history";
+          }
+          break;
+        }
+      }
       const allBalEvents = new Array(sortedDates.length);
       for (let i = 0; i < sortedDates.length; i++) {
         const d = sortedDates[i];
@@ -1040,17 +1062,24 @@
       let totalCostBasis = 0;
       let totalCash = 0;
       let asOf = "";
+      let dayPrevDate = "";
 
+      for (let i = 0; i < scopedAccounts.length; i++) {
+        const a = scopedAccounts[i];
+        if (!a.activityOnly && (a.asOf || "") > asOf) asOf = a.asOf;
+      }
       for (let i = 0; i < scopedAccounts.length; i++) {
         const a = scopedAccounts[i];
         scopedIds.add(a.id);
         if (!a.activityOnly) valuedCount++;
         totalNetWorth += (a.currentValue || 0);
-        totalDayGain += (a.dayGain || 0);
+        if (a.dayGainSource === "broker" || !asOf || a.asOf === asOf) {
+          totalDayGain += (a.dayGain || 0);
+          if (a.dayPrevDate && a.dayPrevDate > dayPrevDate) dayPrevDate = a.dayPrevDate;
+        }
         totalUnrealized += (a.totalGain || 0);
         totalCostBasis += (a.costBasis || 0);
         totalCash += (a.cashValue || 0);
-        if ((a.asOf || "") > asOf) asOf = a.asOf;
       }
       totalNetWorth = +totalNetWorth.toFixed(2);
       totalDayGain = +totalDayGain.toFixed(2);
@@ -1379,6 +1408,7 @@
           activityOnlyCount: scopedAccounts.length - valuedCount,
           dayGain: totalDayGain,
           dayPct,
+          dayPrevDate: dayPrevDate || null,
           periodDelta,
           periodPct,
           periodCagr,

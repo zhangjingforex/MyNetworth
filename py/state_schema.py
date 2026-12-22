@@ -307,6 +307,7 @@ def empty_vault() -> dict[str, object]:
       "accounts": {},
       "positions": [],
       "positionSnapshots": [],
+      "priceSnapshots": {},
       "transactions": [],
       "orders": [],
       "balanceHistory": [],

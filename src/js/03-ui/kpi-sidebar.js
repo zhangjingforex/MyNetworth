@@ -21,8 +21,10 @@
       : `${k.accountCount} acct${k.accountCount === 1 ? "" : "s"} • ${d.positions.length} holdings`;
     setTxt("kpi-nw-sub", acctSub);
 
-    setTxt("kpi-day", fmtMoney(k.dayGain, { signed: true }), k.dayGain >= 0 ? "pos" : "neg");
-    setTxt("kpi-day-pct", fmtPct(k.dayPct), k.dayPct >= 0 ? "pos" : "neg");
+    const dayCls = k.dayGain > 0 ? "pos" : (k.dayGain < 0 ? "neg" : "");
+    setTxt("kpi-day", fmtMoney(k.dayGain, { signed: true }), dayCls);
+    setTxt("kpi-day-ref", k.dayPrevDate ? `vs ${fmtShortDate(k.dayPrevDate)}` : "");
+    setTxt("kpi-day-pct", fmtPct(k.dayPct), dayCls);
 
     setTxt("kpi-tf-tag", APP.timeframe);
     setTxt("kpi-period", fmtMoney(k.periodDelta, { signed: true }), k.periodDelta >= 0 ? "pos" : "neg");
