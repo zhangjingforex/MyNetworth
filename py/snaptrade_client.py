@@ -517,7 +517,9 @@ def _sanitize_account_balance_history(
     if not sym:
       continue
     raw_px = float(t.get("_rawPrice") or t.get("price") or 0.0)
-    if _is_par_quoted_fixed_income(float(t.get("quantity") or 0.0), raw_px, float(t.get("amount") or 0.0)):
+    if bool(t.get("parQuoted")) or _is_par_quoted_fixed_income(
+        float(t.get("quantity") or 0.0), raw_px, float(t.get("amount") or 0.0)
+    ):
       par_syms.add(sym)
   if not par_syms:
     return 0
@@ -526,7 +528,7 @@ def _sanitize_account_balance_history(
   last_bh_date = max(bh_sorted[-1].get("date") or "", final_anchor_date or "")
   pos_by_sym = {str(p.get("symbol") or "").strip().upper(): p for p in acct_positions}
 
-  sym_events: dict[str, tuple[dict[str, float], dict[str, tuple[float, float]], list[str]]] = {}
+  sym_events: dict[str, tuple[dict[str, float], dict[str, tuple[float, float]], list[str], bool]] = {}
   for sym in par_syms:
     sym_txs = sorted(
         [
@@ -550,16 +552,26 @@ def _sanitize_account_balance_history(
       if raw_px > 0.0 and q > 0.0 and amt > 0.0:
         if _is_par_quoted_fixed_income(q, raw_px, amt):
           anchors[d] = (raw_px, raw_px / 100.0)
+        elif bool(t.get("parQuoted")) and raw_px < 10.0:
+          # Already-normalized parQuoted tx in stored vault.json (e.g. 1.00 -> SnapTrade used 100.00)
+          anchors[d] = (raw_px * 100.0, raw_px)
         else:
           anchors[d] = (raw_px, raw_px)
 
-    if sym in pos_by_sym and last_bh_date:
-      cur_px = float(pos_by_sym[sym].get("lastPrice") or 0.0)
-      if cur_px > 0.0:
-        anchors[last_bh_date] = (cur_px, cur_px)
+    net_open_qty = sum(qty_changes.values())
+    has_terminal_ramp = False
+    if last_bh_date and (sym in pos_by_sym or net_open_qty > 1e-6):
+      # Even if a par-quoted CD was sold/matured intraday before its SELL settles into
+      # /transactions (sym no longer in pos_by_sym), SnapTrade's /balanceHistory still
+      # linearly ramps from par (100.00) down to per-$1 (~1.00) at last_bh_date!
+      cur_px = float(pos_by_sym[sym].get("lastPrice") or 0.0) if sym in pos_by_sym else 1.0
+      if cur_px <= 0.0:
+        cur_px = 1.0
+      anchors[last_bh_date] = (cur_px, cur_px)
+      has_terminal_ramp = True
 
     if anchors:
-      sym_events[sym] = (qty_changes, anchors, sorted(anchors.keys()))
+      sym_events[sym] = (qty_changes, anchors, sorted(anchors.keys()), has_terminal_ramp)
 
   if not sym_events:
     return 0
@@ -593,7 +605,8 @@ def _sanitize_account_balance_history(
     if not d:
       continue
     excess = 0.0
-    for sym, (qchg, anchors, adates) in sym_events.items():
+    flat_excess = 0.0
+    for sym, (qchg, anchors, adates, has_term) in sym_events.items():
       cdates = cdates_by_sym[sym]
       while ptrs[sym] < len(cdates) and cdates[ptrs[sym]] <= d:
         running_qty[sym] += qchg[cdates[ptrs[sym]]]
@@ -602,18 +615,30 @@ def _sanitize_account_balance_history(
         ex_px = _interp_excess_px(d, anchors, adates)
         if abs(ex_px) > 1e-6:
           excess += running_qty[sym] * ex_px
+        if has_term and adates:
+          b0, t0 = anchors[adates[0]]
+          if b0 - t0 > 1e-6:
+            flat_excess += running_qty[sym] * (b0 - t0)
 
-    # Only adjust raw /balanceHistory points (never /positions/all snapshots with cash set,
-    # and never double-adjust a point already tagged parAdjusted=True).
-    if (
-        excess > 1.0
-        and pt.get("source") == "snaptrade_api"
-        and pt.get("cash") is None
-        and not pt.get("parAdjusted")
-        and float(pt.get("balance") or 0.0) > excess * 0.8
-    ):
-      pt["balance"] = round(float(pt["balance"]) - excess, 2)
+    if pt.get("source") != "snaptrade_api" or pt.get("cash") is not None:
+      continue
+
+    cur_bal = float(pt.get("balance") or 0.0)
+    # 1. Self-heal points previously over-subtracted by flat excess when an intraday CD sell
+    #    removed the symbol from pos_by_sym before SELL settled into /transactions.
+    if pt.get("parAdjusted") and pt.get("parExcessApplied") is None and flat_excess > excess + 100.0:
+      recovered = round(cur_bal + flat_excess - excess, 2)
+      if recovered > 0.0 and (cur_bal < 0.0 or cur_bal < recovered * 0.65):
+        pt["balance"] = recovered
+        pt["parExcessApplied"] = round(excess, 2)
+        adjusted += 1
+        continue
+
+    # 2. Normal de-inflation of raw /balanceHistory points (never double-adjust!)
+    if excess > 1.0 and not pt.get("parAdjusted") and cur_bal > excess * 0.8:
+      pt["balance"] = round(cur_bal - excess, 2)
       pt["parAdjusted"] = True
+      pt["parExcessApplied"] = round(excess, 2)
       adjusted += 1
 
   return adjusted
@@ -1261,6 +1286,37 @@ def fetch_and_normalize_snaptrade(
       pos_value_sum = round(reported_total, 2)
       pos_cash_sum = pos_value_sum
       pos_cost_sum = pos_value_sum
+
+    # Reconcile unsettled T+1 core money-market cash (e.g. Fidelity SPAXX not yet debited for
+    # intraday purchases) against authoritative /balances/v2 net_value so Net Worth never double-counts!
+    if (
+        reported_total is not None
+        and reported_total >= 0.0
+        and acct_kind in ("investment", "stock_plan", "")
+        and pos_value_sum > reported_total + 1.0
+        and pos_cash_sum > 1.0
+    ):
+      overage = round(pos_value_sum - reported_total, 2)
+      remaining_trim = min(overage, pos_cash_sum)
+      trimmed_positions: list[dict[str, Any]] = []
+      for p in acct_positions:
+        cur_v = float(p.get("currentValue") or 0.0)
+        if remaining_trim > 0.005 and (p.get("isCoreCash") or p.get("assetClass") == "Cash & Core") and cur_v > 0.0:
+          take = min(cur_v, remaining_trim)
+          new_v = round(cur_v - take, 2)
+          remaining_trim = round(remaining_trim - take, 2)
+          pos_value_sum = round(pos_value_sum - take, 2)
+          pos_cash_sum = round(pos_cash_sum - take, 2)
+          pos_cost_sum = round(pos_cost_sum - take, 2)
+          if new_v > 0.005:
+            px = float(p.get("lastPrice") or 1.0) or 1.0
+            p["currentValue"] = new_v
+            p["quantity"] = round(new_v / px, 6)
+            p["costBasis"] = new_v
+            trimmed_positions.append(p)
+        else:
+          trimmed_positions.append(p)
+      acct_positions = trimmed_positions
 
     final_val = round(reported_total if (reported_total is not None and abs(reported_total) > 0.01 and pos_value_sum == 0) else pos_value_sum, 2)
     for p in acct_positions:

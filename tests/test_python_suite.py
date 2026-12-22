@@ -1056,6 +1056,67 @@ class WatcherBuilderServerTests(unittest.TestCase):
     self.assertEqual(citi_cats["ONLINE PAYMENT THANK YOU"], ("transfer_in", 500.0))
     self.assertEqual(citi_cats["AIRLINE REFUND"], ("refund", 120.0))
 
+  def test_intraday_sold_par_cd_and_unsettled_spaxx_reconciliation(self) -> None:
+    # 1. Par-quoted CD sold intraday (absent from positions, BUY unclosed in transactions):
+    #    must still ramp down to last_bh_date AND self-heal legacy flat over-subtractions!
+    vault = empty_vault()
+    vault["accounts"]["IRA2"] = {
+        "id": "IRA2", "snapTradeId": "u2", "name": "Sample IRA", "type": "Traditional IRA",
+        "taxBucket": "tax_deferred", "institution": "Fidelity", "currentValue": 500000.0, "asOf": "2026-12-22",
+    }
+    vault["positions"] = []  # CD sold intraday; no longer in positions
+    vault["transactions"] = [
+        {"id": "cd_b1", "date": "2026-08-20", "accountId": "IRA2", "action": "BUY: CD", "category": "trade_buy", "isSweep": False, "symbol": "46661TEST", "quantity": 400000.0, "price": 1.0, "parQuoted": True, "amount": -400000.0, "accountTypeFlag": "SnapTrade"},
+    ]
+    # 4-day ramp 2026-08-20 -> 2026-08-24:
+    # - 2026-08-20 (day 0): true $500k, excess = 400k * 99 = 39.6M (already parAdjusted accurately)
+    # - 2026-08-21 (day 1): true $500k, true excess = 29.7M; simulate old flat-excess bug (subtracted 39.6M -> -9.4M!)
+    # - 2026-08-23 (day 3): true $500k, raw SnapTrade = 500k + 9.9M = 10.4M (unadjusted!)
+    # - 2026-08-24 (day 4): terminal snapshot = $500k
+    vault["balanceHistory"] = [
+        {"date": "2026-08-20", "accountId": "IRA2", "balance": 500000.0, "source": "snaptrade_api", "parAdjusted": True},
+        {"date": "2026-08-21", "accountId": "IRA2", "balance": -9400000.0, "source": "snaptrade_api", "parAdjusted": True},
+        {"date": "2026-08-23", "accountId": "IRA2", "balance": 10400000.0, "source": "snaptrade_api"},
+        {"date": "2026-08-24", "accountId": "IRA2", "balance": 500000.0, "cash": 0.01, "source": "snaptrade_api"},
+    ]
+    rep1 = repair_snaptrade_vault_anomalies(vault)
+    self.assertEqual(rep1["balancePointsFixed"], 2)
+    by_d = {pt["date"]: pt["balance"] for pt in vault["balanceHistory"]}
+    self.assertAlmostEqual(by_d["2026-08-20"], 500000.0, places=2)
+    self.assertAlmostEqual(by_d["2026-08-21"], 500000.0, places=2)
+    self.assertAlmostEqual(by_d["2026-08-23"], 500000.0, places=2)
+    # 2nd pass must be 100% idempotent
+    self.assertEqual(repair_snaptrade_vault_anomalies(vault)["balancePointsFixed"], 0)
+
+    # 2. Unsettled T+1 SPAXX double-count reconciliation during SnapTrade sync:
+    from py.snaptrade_client import fetch_and_normalize_snaptrade
+
+    class FakeUnsettledClient:
+      def list_authorizations(self, uid, usec):
+        return [{"id": "c1", "brokerage": {"name": "Fidelity"}}]
+      def list_accounts(self, uid, usec):
+        return [{"id": "a1", "connection_id": "c1", "kind": "investment", "display_name": "Savings", "institution_account_id": "Z55555555", "net_value": {"amount": "126000.00"}}]
+      def get_account_balances(self, aid, uid, usec):
+        return {"net_value": {"amount": "125845.51"}, "cash": [{"currency": "USD", "amount": "26112.64"}]}
+      def get_account_positions(self, aid, uid, usec):
+        return [
+            {"instrument": {"kind": "mutualfund", "symbol": "SPAXX", "description": "MONEY MARKET"}, "units": "126112.64", "price": "1.00", "cash_equivalent": True},
+            {"instrument": {"kind": "etf", "symbol": "VOO", "description": "VANGUARD S&P 500"}, "units": "200", "price": "498.6644", "cost_basis": "498.6644", "cash_equivalent": False},
+        ]
+      def get_account_balance_history(self, aid, uid, usec):
+        return []
+      def get_account_orders(self, aid, uid, usec):
+        return []
+      def get_account_transactions(self, aid, uid, usec):
+        return []
+
+    synced = fetch_and_normalize_snaptrade(FakeUnsettledClient())
+    acct = synced["accounts"]["Z55555555"]
+    self.assertAlmostEqual(acct["currentValue"], 125845.51, places=2)
+    self.assertAlmostEqual(acct["cashValue"], 26112.63, places=2)
+    spaxx_pos = next(p for p in synced["positions"] if p["symbol"] == "SPAXX")
+    self.assertAlmostEqual(spaxx_pos["currentValue"], 26112.63, places=2)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)
