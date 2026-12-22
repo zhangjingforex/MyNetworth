@@ -328,7 +328,8 @@
       if (APP.vault.isDemo) {
         lastSyncEl.textContent = "Sample portfolio dataset loaded";
       } else if (APP.vault.updatedAt) {
-        lastSyncEl.textContent = `Updated ${APP.vault.updatedAt.replace("T", " ").replace("Z", " UTC")}`;
+        lastSyncEl.textContent = `Updated ${fmtLocalDateTime(APP.vault.updatedAt)}`;
+        lastSyncEl.title = `Local time (${fmtLocalDateTime(APP.vault.updatedAt, { includeSeconds: true })})`;
       } else {
         lastSyncEl.textContent = "No accounts synced or imported yet";
       }

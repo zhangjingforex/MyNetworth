@@ -114,6 +114,41 @@
     return `${m} '${y.slice(2)}`;
   }
 
+  function fmtLocalDateTime(iso, { style = "pretty", includeSeconds = false } = {}) {
+    if (!iso) return "--";
+    const s = String(iso).trim();
+    if (!s) return "--";
+    // Date-only strings (YYYY-MM-DD) should stay calendar dates without timezone shift
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      return style === "iso" ? s : fmtShortDate(s);
+    }
+    const dt = new Date(s);
+    if (Number.isNaN(dt.getTime())) return s;
+    if (style === "iso") {
+      const y = dt.getFullYear();
+      const mo = pad2(dt.getMonth() + 1);
+      const dy = pad2(dt.getDate());
+      const hh = pad2(dt.getHours());
+      const mm = pad2(dt.getMinutes());
+      const sec = includeSeconds ? `:${pad2(dt.getSeconds())}` : "";
+      return `${y}-${mo}-${dy} ${hh}:${mm}${sec}`;
+    }
+    try {
+      const opts = {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZoneName: "short",
+      };
+      if (includeSeconds) opts.second = "2-digit";
+      return new Intl.DateTimeFormat(undefined, opts).format(dt);
+    } catch (_) {
+      return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())} ${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
+    }
+  }
+
   function parseNumber(raw) {
     if (raw === null || raw === undefined) return NaN;
     let s = String(raw).trim();

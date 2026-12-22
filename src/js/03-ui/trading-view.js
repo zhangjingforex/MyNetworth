@@ -242,7 +242,11 @@
         const o = orders[i];
         const px = o.executionPrice || o.limitPrice;
         frag.appendChild(el("tr", {}, [
-          el("td", { class: "mono", text: (o.timePlaced || "--").slice(0, 16).replace("T", " ") }),
+          el("td", {
+            class: "mono",
+            text: o.timePlaced ? fmtLocalDateTime(o.timePlaced, { style: "iso" }) : "--",
+            title: o.timePlaced ? fmtLocalDateTime(o.timePlaced, { includeSeconds: true }) : "",
+          }),
           el("td", { text: o.accountName }),
           el("td", { class: "mono", style: { fontWeight: "700" }, text: o.symbol || "--" }),
           el("td", {}, [el("span", { class: `cat-badge ${o.action === "BUY" ? "buy" : "sell"}`, text: o.action || "--" })]),

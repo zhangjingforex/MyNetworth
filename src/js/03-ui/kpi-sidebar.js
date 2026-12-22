@@ -328,7 +328,8 @@
         impEl.appendChild(el("div", { class: "muted", text: "No imports recorded yet." }));
       } else {
         for (const imp of imps) {
-          impEl.appendChild(el("div", { class: "rail-imp-item", title: `${imp.filename} (${imp.kind})` }, [
+          const when = imp.importedAt ? ` • ${fmtLocalDateTime(imp.importedAt)}` : "";
+          impEl.appendChild(el("div", { class: "rail-imp-item", title: `${imp.filename} (${imp.kind})${when}` }, [
             el("span", { class: "rail-imp-name", text: imp.filename }),
             el("span", { class: "rail-imp-tag", text: `+${imp.rowsAdded}` }),
           ]));

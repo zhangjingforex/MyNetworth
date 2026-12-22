@@ -513,6 +513,8 @@ def main() -> int:
         assert s_state["serverMode"] is True, s_state
         assert s_state["isDemo"] is False, s_state
         assert s_state["totalNetWorth"] == 20000, s_state
+        last_sync_txt = cdp.eval("document.getElementById('status-last-sync')?.textContent || ''")
+        assert last_sync_txt.startswith("Updated ") and "UTC" not in last_sync_txt, f"Expected local time without UTC suffix, got {last_sync_txt!r}"
 
         # Open Sync Fidelity modal in server mode -> defaults to Direct API Sync (SnapTrade OAuth) tab!
         cdp.eval("document.getElementById('open-sync-btn').click()")

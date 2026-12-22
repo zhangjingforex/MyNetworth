@@ -3674,6 +3674,41 @@
     return `${m} '${y.slice(2)}`;
   }
 
+  function fmtLocalDateTime(iso, { style = "pretty", includeSeconds = false } = {}) {
+    if (!iso) return "--";
+    const s = String(iso).trim();
+    if (!s) return "--";
+    // Date-only strings (YYYY-MM-DD) should stay calendar dates without timezone shift
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      return style === "iso" ? s : fmtShortDate(s);
+    }
+    const dt = new Date(s);
+    if (Number.isNaN(dt.getTime())) return s;
+    if (style === "iso") {
+      const y = dt.getFullYear();
+      const mo = pad2(dt.getMonth() + 1);
+      const dy = pad2(dt.getDate());
+      const hh = pad2(dt.getHours());
+      const mm = pad2(dt.getMinutes());
+      const sec = includeSeconds ? `:${pad2(dt.getSeconds())}` : "";
+      return `${y}-${mo}-${dy} ${hh}:${mm}${sec}`;
+    }
+    try {
+      const opts = {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZoneName: "short",
+      };
+      if (includeSeconds) opts.second = "2-digit";
+      return new Intl.DateTimeFormat(undefined, opts).format(dt);
+    } catch (_) {
+      return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())} ${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
+    }
+  }
+
   function parseNumber(raw) {
     if (raw === null || raw === undefined) return NaN;
     let s = String(raw).trim();
@@ -11227,7 +11262,8 @@
       if (APP.vault.isDemo) {
         lastSyncEl.textContent = "Sample portfolio dataset loaded";
       } else if (APP.vault.updatedAt) {
-        lastSyncEl.textContent = `Updated ${APP.vault.updatedAt.replace("T", " ").replace("Z", " UTC")}`;
+        lastSyncEl.textContent = `Updated ${fmtLocalDateTime(APP.vault.updatedAt)}`;
+        lastSyncEl.title = `Local time (${fmtLocalDateTime(APP.vault.updatedAt, { includeSeconds: true })})`;
       } else {
         lastSyncEl.textContent = "No accounts synced or imported yet";
       }
@@ -11565,7 +11601,8 @@
         impEl.appendChild(el("div", { class: "muted", text: "No imports recorded yet." }));
       } else {
         for (const imp of imps) {
-          impEl.appendChild(el("div", { class: "rail-imp-item", title: `${imp.filename} (${imp.kind})` }, [
+          const when = imp.importedAt ? ` • ${fmtLocalDateTime(imp.importedAt)}` : "";
+          impEl.appendChild(el("div", { class: "rail-imp-item", title: `${imp.filename} (${imp.kind})${when}` }, [
             el("span", { class: "rail-imp-name", text: imp.filename }),
             el("span", { class: "rail-imp-tag", text: `+${imp.rowsAdded}` }),
           ]));
@@ -12011,7 +12048,11 @@
         const o = orders[i];
         const px = o.executionPrice || o.limitPrice;
         frag.appendChild(el("tr", {}, [
-          el("td", { class: "mono", text: (o.timePlaced || "--").slice(0, 16).replace("T", " ") }),
+          el("td", {
+            class: "mono",
+            text: o.timePlaced ? fmtLocalDateTime(o.timePlaced, { style: "iso" }) : "--",
+            title: o.timePlaced ? fmtLocalDateTime(o.timePlaced, { includeSeconds: true }) : "",
+          }),
           el("td", { text: o.accountName }),
           el("td", { class: "mono", style: { fontWeight: "700" }, text: o.symbol || "--" }),
           el("td", {}, [el("span", { class: `cat-badge ${o.action === "BUY" ? "buy" : "sell"}`, text: o.action || "--" })]),
@@ -13480,7 +13521,10 @@
         stMetaInsts.textContent = instStr;
         stMetaInsts.title = instStr;
       }
-      if (stMetaLast) stMetaLast.textContent = st.lastSyncAt ? st.lastSyncAt.replace("T", " ").replace("Z", " UTC") : "Never";
+      if (stMetaLast) {
+        stMetaLast.textContent = st.lastSyncAt ? fmtLocalDateTime(st.lastSyncAt) : "Never";
+        if (st.lastSyncAt) stMetaLast.title = fmtLocalDateTime(st.lastSyncAt, { includeSeconds: true });
+      }
       if (isSyncing && st.syncProgress && st.syncProgress.message) {
         setSnapTradeFeedback(`${st.syncProgress.message} (Running in background — you can close this dialog anytime.)`, "ok");
       } else if (st.lastSyncError) {
@@ -13537,8 +13581,9 @@
       } else {
         for (const imp of imps.slice(0, 12)) {
           const dupNote = imp.rowsSkippedDup ? ` • ${imp.rowsSkippedDup} dup` : "";
+          const when = imp.importedAt ? ` • ${fmtLocalDateTime(imp.importedAt)}` : "";
           histEl.appendChild(el("div", { class: "imp-log-row" }, [
-            el("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, text: imp.filename, title: imp.filename }),
+            el("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, text: imp.filename, title: `${imp.filename}${when}` }),
             el("span", { class: "mono pos", text: `+${imp.rowsAdded}${dupNote}` }),
           ]));
         }

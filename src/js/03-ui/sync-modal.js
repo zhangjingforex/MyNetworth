@@ -551,7 +551,10 @@
         stMetaInsts.textContent = instStr;
         stMetaInsts.title = instStr;
       }
-      if (stMetaLast) stMetaLast.textContent = st.lastSyncAt ? st.lastSyncAt.replace("T", " ").replace("Z", " UTC") : "Never";
+      if (stMetaLast) {
+        stMetaLast.textContent = st.lastSyncAt ? fmtLocalDateTime(st.lastSyncAt) : "Never";
+        if (st.lastSyncAt) stMetaLast.title = fmtLocalDateTime(st.lastSyncAt, { includeSeconds: true });
+      }
       if (isSyncing && st.syncProgress && st.syncProgress.message) {
         setSnapTradeFeedback(`${st.syncProgress.message} (Running in background — you can close this dialog anytime.)`, "ok");
       } else if (st.lastSyncError) {
@@ -608,8 +611,9 @@
       } else {
         for (const imp of imps.slice(0, 12)) {
           const dupNote = imp.rowsSkippedDup ? ` • ${imp.rowsSkippedDup} dup` : "";
+          const when = imp.importedAt ? ` • ${fmtLocalDateTime(imp.importedAt)}` : "";
           histEl.appendChild(el("div", { class: "imp-log-row" }, [
-            el("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, text: imp.filename, title: imp.filename }),
+            el("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, text: imp.filename, title: `${imp.filename}${when}` }),
             el("span", { class: "mono pos", text: `+${imp.rowsAdded}${dupNote}` }),
           ]));
         }
