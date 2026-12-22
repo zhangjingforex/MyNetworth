@@ -329,6 +329,7 @@
           currentValue: val,
           dayGain: dayGl,
           dayGainPct: dayPct,
+          dayGainSource: "broker",
           totalGain: totGl,
           totalGainPct: totPct,
           percentOfAccount: +(wt * 100).toFixed(1),

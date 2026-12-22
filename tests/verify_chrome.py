@@ -597,6 +597,9 @@ def main() -> int:
           archive_dir=tmp / "archive",
           snaptrade_config_path=tmp / "snaptrade_config.json",
           snaptrade_base_url=f"http://127.0.0.1:{mock_port}",
+          quote_fetcher=lambda syms: {
+              "VOO": {"symbol": "VOO", "price": 510.0, "prevClose": 500.0, "change": 10.0, "changePct": 2.0}
+          },
       )
       srv2.snaptrade_mgr.configure_and_register(client_id="E2E_CID", consumer_key=test_key)
       port2 = srv2.server_address[1]
@@ -627,7 +630,13 @@ def main() -> int:
         assert final_nw == 42000, f"Background sync did not update UI Net Worth (got {final_nw})"
         day_kpi = cdp.eval("({ val: document.getElementById('kpi-day')?.textContent, pct: document.getElementById('kpi-day-pct')?.textContent, ref: document.getElementById('kpi-day-ref')?.textContent })")
         assert day_kpi["val"] == "+$2,000.00" and "+5.00%" in (day_kpi["pct"] or "") and (day_kpi["ref"] or "").startswith("vs "), f"Expected Today's Change +$2,000.00 (+5.00%), got {day_kpi}"
-        print(f"[PASS] 10. Non-blocking Background Sync Thread E2E OK (UI interactive during sync, auto-updated to $42,000, day={day_kpi['val']})")
+        # Click Refresh Day % in Holdings view -> populates live Day P&L (+$800.00) & Day Return % (+2.00%)
+        cdp.eval("document.querySelector('#tm-color-group [data-metric=\"dayGainPct\"]').click()")
+        cdp.eval("document.getElementById('btn-refresh-quotes').click()")
+        wait_ms(400)
+        voo_day = cdp.eval("(() => { const p = (window.__MYNETWORTH__.getState() && Array.from(document.querySelectorAll('#holdings-tbody tr')).map(r => r.textContent).find(t => t.includes('VOO'))) || ''; return p; })()")
+        assert "+$800.00" in voo_day, f"Expected VOO Day P&L +$800.00 after Refresh Day %, got {voo_day!r}"
+        print(f"[PASS] 10. Non-blocking Background Sync & Live Holdings Day % E2E OK (NetWorth=$42,000, day={day_kpi['val']}, VOO=+$800.00)")
 
         # === 11. Non-blocking Background File Import Progress E2E ===
         cdp.eval("window.__MYNETWORTH__.setView('overview')")

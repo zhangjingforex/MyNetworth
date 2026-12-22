@@ -25,6 +25,7 @@ import webbrowser
 from py.builder import build_html
 from py.fidelity_parser import merge_parsed_into_vault, parse_fidelity_file
 from py.io_utils import write_bytes_atomic, write_json_atomic
+from py.market_quotes import enrich_positions_with_quotes, fetch_market_quotes
 from py.snaptrade_client import (
     DEFAULT_SNAPTRADE_BASE_URL,
     SnapTradeApiError,
@@ -175,6 +176,63 @@ class VaultStore:
       self._save_locked()
       return self._rev
 
+  def enrich_market_quotes(self, fetcher: object = None, *, force: bool = False) -> tuple[int, int]:
+    """Fetch live daily market returns outside the lock and apply atomically to vault positions."""
+    with self._lock:
+      pos_copy = [dict(p) for p in (self._vault.get("positions") or []) if isinstance(p, dict)]
+      ord_copy = list(self._vault.get("orders") or [])
+      tx_copy = list(self._vault.get("transactions") or [])
+    if not pos_copy:
+      return (0, self.rev())
+
+    updated = enrich_positions_with_quotes(
+        pos_copy,
+        orders=ord_copy,
+        transactions=tx_copy,
+        fetcher=fetcher,  # type: ignore[arg-type]
+        force=force,
+    )
+    if not updated:
+      return (0, self.rev())
+
+    # Key enriched results per (accountId, symbol) so intraday-buy P&L stays exact per account
+    by_acct_sym: dict[tuple[str, str], dict[str, object]] = {}
+    for p in pos_copy:
+      if p.get("dayGainSource") == "market_quote":
+        aid = str(p.get("accountId") or "")
+        sym = str(p.get("symbol") or "").strip().upper()
+        if aid and sym:
+          by_acct_sym[(aid, sym)] = p
+    if not by_acct_sym:
+      return (0, self.rev())
+
+    with self._lock:
+      applied = 0
+      for p in self._vault.get("positions") or []:
+        if not isinstance(p, dict) or p.get("isCoreCash") or p.get("dayGainSource") == "broker":
+          continue
+        aid = str(p.get("accountId") or "")
+        sym = str(p.get("symbol") or "").strip().upper()
+        ep = by_acct_sym.get((aid, sym))
+        if not ep:
+          continue
+        p["prevClose"] = ep.get("prevClose")
+        p["lastPriceChange"] = ep.get("lastPriceChange")
+        p["dayGain"] = ep.get("dayGain")
+        p["dayGainPct"] = ep.get("dayGainPct")
+        p["dayGainSource"] = "market_quote"
+        p["marketQuotePrice"] = ep.get("marketQuotePrice")
+        if ep.get("todayBuyQty"):
+          p["todayBuyQty"] = ep.get("todayBuyQty")
+          p["todayBuyAvgPrice"] = ep.get("todayBuyAvgPrice")
+        else:
+          p.pop("todayBuyQty", None)
+          p.pop("todayBuyAvgPrice", None)
+        applied += 1
+      if applied:
+        self._save_locked()
+      return (applied, self._rev)
+
 
 class ImportJobManager:
   """Non-blocking background CSV/PDF import queue with live progress reporting.
@@ -315,6 +373,7 @@ class NetWorthServer(ThreadingHTTPServer):
       watcher: FidelityFolderWatcher,
       archive_dir: Path,
       snaptrade_mgr: SnapTradeManager,
+      quote_fetcher: object = None,
   ) -> None:
     super().__init__(server_address, NetWorthHandler)
     self.html_path = html_path.resolve()
@@ -322,6 +381,7 @@ class NetWorthServer(ThreadingHTTPServer):
     self.watcher = watcher
     self.archive_dir = archive_dir.resolve()
     self.snaptrade_mgr = snaptrade_mgr
+    self.quote_fetcher = quote_fetcher
     self.import_mgr = ImportJobManager(vault_store, self.archive_dir)
 
 
@@ -609,6 +669,8 @@ class NetWorthHandler(BaseHTTPRequestHandler):
             broker_slug=payload.get("brokerSlug"),
             only_fidelity=payload.get("onlyFidelity"),
             auto_sync_minutes=payload.get("autoSyncMinutes"),
+            auto_sync_market_open_minutes=payload.get("autoSyncMarketOpenMinutes"),
+            auto_sync_market_closed_minutes=payload.get("autoSyncMarketClosedMinutes"),
         )
         self._send_json(HTTPStatus.OK, {"ok": True, "snaptrade": st})
       except (ValueError, SnapTradeApiError) as exc:
@@ -666,6 +728,20 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         })
       return
 
+    if path == "/api/quotes/refresh":
+      try:
+        fetcher = self.server.quote_fetcher or fetch_market_quotes
+        updated, rev = self.server.vault_store.enrich_market_quotes(fetcher, force=True)
+        _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+        self._send_json_with_vault_bytes(
+            HTTPStatus.OK,
+            {"ok": True, "updated": updated, "rev": rev},
+            vault_bytes,
+        )
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
     if path == "/api/snaptrade/disconnect":
       st = self.server.snaptrade_mgr.disconnect()
       self._send_json(HTTPStatus.OK, {"ok": True, "snaptrade": st})
@@ -697,6 +773,7 @@ def create_server(
     snaptrade_base_url: str = DEFAULT_SNAPTRADE_BASE_URL,
     watch_downloads: bool = False,
     watch_interval: float = 5.0,
+    quote_fetcher: object = None,
 ) -> NetWorthServer:
   store = VaultStore(vault_path)
   _, init_vault = store.snapshot()
@@ -722,6 +799,7 @@ def create_server(
       watcher=watcher,
       archive_dir=archive_dir,
       snaptrade_mgr=snaptrade_mgr,
+      quote_fetcher=quote_fetcher,
   )
 
 
@@ -753,9 +831,15 @@ def main(argv: list[str] | None = None) -> int:
       archive_dir=args.archive,
       snaptrade_config_path=args.snaptrade_config,
       watch_downloads=args.watch_downloads,
+      quote_fetcher=fetch_market_quotes,
   )
   srv.watcher.start()
   srv.snaptrade_mgr.start_auto_sync()
+  threading.Thread(
+      target=lambda: srv.vault_store.enrich_market_quotes(fetch_market_quotes, force=False),
+      name="startup-quote-enricher",
+      daemon=True,
+  ).start()
   url = f"http://{args.host}:{srv.server_address[1]}/"
   st_stat = srv.snaptrade_mgr.public_status()
   print(f"MyNetWorth running at {url}")

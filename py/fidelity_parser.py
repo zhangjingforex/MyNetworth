@@ -483,6 +483,7 @@ def parse_positions_csv(text: str, filename: str = "") -> dict[str, Any]:
         "currentValue": round(cur_val, 2),
         "dayGain": round(day_gl, 2),
         "dayGainPct": round(day_pct, 2) if day_pct is not None else 0.0,
+        "dayGainSource": "broker",
         "totalGain": round(tot_gl, 2) if tot_gl is not None else 0.0,
         "totalGainPct": round(tot_pct, 2) if tot_pct is not None else 0.0,
         "percentOfAccount": round(pct_acct, 2) if pct_acct is not None else None,
@@ -2196,9 +2197,12 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
             if prev_px is not None and prev_px > 0.0:
               qty = float(p_copy.get("quantity") or 0.0)
               delta_px = last_px - prev_px
+              day_gl = round(qty * delta_px, 2)
+              cb = float(p_copy.get("costBasis") or 0.0)
+              p_copy["prevClose"] = round(prev_px, 4)
               p_copy["lastPriceChange"] = round(delta_px, 4)
-              p_copy["dayGain"] = round(qty * delta_px, 2)
-              p_copy["dayGainPct"] = round((delta_px / prev_px) * 100.0, 2)
+              p_copy["dayGain"] = day_gl
+              p_copy["dayGainPct"] = round((day_gl / cb) * 100.0, 2) if cb > 0.0 else round((delta_px / prev_px) * 100.0, 2)
         existing_pos.append(p_copy)
         added += 1
       else:

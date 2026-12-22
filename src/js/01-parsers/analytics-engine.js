@@ -1096,6 +1096,9 @@
         for (let j = 0; j < list.length; j++) {
           const p = Object.assign({}, list[j]);
           p.weight = totalNetWorth > 0 ? +((p.currentValue / totalNetWorth) * 100).toFixed(2) : 0;
+          if (p.costBasis > 0) {
+            p.dayGainPct = +(((p.dayGain || 0) / p.costBasis) * 100).toFixed(2);
+          }
           positions.push(p);
         }
       }
@@ -1117,6 +1120,7 @@
             currentValue: 0,
             costBasis: 0,
             dayGain: 0,
+            prevDayValue: 0,
             totalGain: 0,
           };
           aggMap.set(p.symbol, cur);
@@ -1125,6 +1129,10 @@
         cur.currentValue = +(cur.currentValue + (p.currentValue || 0)).toFixed(2);
         cur.costBasis = +(cur.costBasis + (p.costBasis || 0)).toFixed(2);
         cur.dayGain = +(cur.dayGain + (p.dayGain || 0)).toFixed(2);
+        const pPrevVal = (p.prevClose > 0 && p.quantity > 0)
+          ? (p.quantity * p.prevClose)
+          : Math.max(0, (p.currentValue || 0) - (p.dayGain || 0));
+        cur.prevDayValue = +(cur.prevDayValue + pPrevVal).toFixed(2);
         cur.totalGain = +(cur.totalGain + (p.totalGain || 0)).toFixed(2);
         cur.lastPrice = p.lastPrice || cur.lastPrice;
         if (!cur.accounts.includes(p.accountName)) cur.accounts.push(p.accountName);
@@ -1133,7 +1141,9 @@
         .map((g) => Object.assign(g, {
           accountName: g.accounts.length > 1 ? `${g.accounts.length} Accounts` : (g.accounts[0] || ""),
           avgCost: g.quantity ? +(g.costBasis / g.quantity).toFixed(4) : 0,
-          dayGainPct: (g.currentValue - g.dayGain) > 0 ? +((g.dayGain / (g.currentValue - g.dayGain)) * 100).toFixed(2) : 0,
+          dayGainPct: g.costBasis > 0
+            ? +((g.dayGain / g.costBasis) * 100).toFixed(2)
+            : (g.prevDayValue > 0 ? +((g.dayGain / g.prevDayValue) * 100).toFixed(2) : 0),
           totalGainPct: g.costBasis > 0 ? +((g.totalGain / g.costBasis) * 100).toFixed(2) : 0,
           weight: totalNetWorth > 0 ? +((g.currentValue / totalNetWorth) * 100).toFixed(2) : 0,
         }))

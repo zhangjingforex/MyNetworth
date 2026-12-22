@@ -20,6 +20,23 @@
       });
     }
 
+    const refQBtn = document.getElementById("btn-refresh-quotes");
+    if (refQBtn) {
+      refQBtn.addEventListener("click", async () => {
+        refQBtn.disabled = true;
+        refQBtn.textContent = "Refreshing…";
+        try {
+          const res = await refreshMarketQuotes();
+          showToast(res.updated ? `Updated Day Return % for ${res.updated} holding(s)` : "Holdings Day Return % already up to date", "ok");
+        } catch (err) {
+          showToast(err.message, "err", 4500);
+        } finally {
+          refQBtn.disabled = false;
+          refQBtn.textContent = "Refresh Day %";
+        }
+      });
+    }
+
     const searchIn = document.getElementById("holdings-search");
     if (searchIn) {
       searchIn.addEventListener("input", () => {
@@ -88,6 +105,8 @@
     const tbody = document.getElementById("holdings-tbody");
     const pill = document.getElementById("holdings-count-pill");
     const clsSel = document.getElementById("holdings-class-sel");
+    const refQBtn = document.getElementById("btn-refresh-quotes");
+    if (refQBtn) refQBtn.hidden = !APP.serverMode;
     if (!tbody || !APP.derived) return;
 
     const rawList = APP.holdingsAggregate ? (APP.derived.aggregatedPositions || []) : (APP.derived.positions || []);
@@ -161,9 +180,17 @@
         el("td", { class: "num", text: fmtPrice(p.lastPrice) }),
         el("td", { class: "num", text: p.isCoreCash ? "$1.00" : fmtPrice(p.avgCost) }),
         el("td", { class: "num", style: { fontWeight: "700" }, text: fmtMoney(p.currentValue) }),
-        el("td", { class: `num ${p.dayGain >= 0 ? "pos" : "neg"}`, text: fmtMoney(p.dayGain, { signed: true }) }),
-        el("td", { class: `num ${p.totalGain >= 0 ? "pos" : "neg"}`, text: fmtMoney(p.totalGain, { signed: true }) }),
-        el("td", { class: `num ${p.totalGainPct >= 0 ? "pos" : "neg"}`, text: fmtPct(p.totalGainPct) }),
+        el("td", {
+          class: `num ${p.dayGain > 0 ? "pos" : (p.dayGain < 0 ? "neg" : "muted")}`,
+          text: fmtMoney(p.dayGain, { signed: true }),
+          title: p.todayBuyQty
+            ? `${fmtPct(p.dayGainPct)} of cost basis • Bought ${fmtQty(p.todayBuyQty)} today @ ${fmtPrice(p.todayBuyAvgPrice)}${p.marketQuotePrice ? ` → ${fmtPrice(p.marketQuotePrice)}` : ""}`
+            : (p.prevClose
+                ? `${fmtPct(p.dayGainPct)} of cost basis • Prev close ${fmtPrice(p.prevClose)}${p.marketQuotePrice ? ` → ${fmtPrice(p.marketQuotePrice)}` : ""}`
+                : `${fmtPct(p.dayGainPct)} of cost basis`),
+        }),
+        el("td", { class: `num ${p.totalGain > 0 ? "pos" : (p.totalGain < 0 ? "neg" : "muted")}`, text: fmtMoney(p.totalGain, { signed: true }) }),
+        el("td", { class: `num ${p.totalGainPct > 0 ? "pos" : (p.totalGainPct < 0 ? "neg" : "muted")}`, text: fmtPct(p.totalGainPct) }),
         el("td", { class: "num", text: `${(p.weight || 0).toFixed(2)}%` }),
       ]);
       frag.appendChild(tr);

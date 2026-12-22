@@ -371,7 +371,7 @@
         { k: "Market Value", v: fmtMoney(r.value) },
         { k: "Portfolio Weight", v: `${r.weight.toFixed(2)}%` },
         { k: "Total P&L", v: `${fmtMoney(r.totalGain, { signed: true })} (${fmtPct(r.totalGainPct)})`, vColor: r.totalGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
-        { k: "Today", v: `${fmtMoney(r.dayGain, { signed: true })} (${fmtPct(r.dayGainPct)})`, vColor: r.dayGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
+        { k: "Today (vs Cost)", v: `${fmtMoney(r.dayGain, { signed: true })} (${fmtPct(r.dayGainPct)})`, vColor: r.dayGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
         { k: "Asset Class", v: r.assetClass, color: assetClassColor(r.assetClass) },
       ]);
     },

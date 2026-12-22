@@ -28,19 +28,23 @@ import base64
 import datetime as dt
 import hashlib
 import hmac
+import http.client
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import socket
 import threading
 import time
 from typing import Any, Callable
 import urllib.error
 from urllib.parse import urlencode, urlsplit
 import urllib.request
+from zoneinfo import ZoneInfo
 
 from py.io_utils import write_json_atomic
+from py.market_quotes import enrich_positions_with_quotes
 from py.state_schema import (
     MONEY_MARKET_SYMBOLS,
     OPTION_SYMBOL_RE,
@@ -49,7 +53,113 @@ from py.state_schema import (
 )
 
 DEFAULT_SNAPTRADE_BASE_URL = "https://api.snaptrade.com"
-DEFAULT_TIMEOUT_SEC = 25
+DEFAULT_TIMEOUT_SEC = 35
+DEFAULT_MAX_RETRIES = 2
+DEFAULT_RETRY_BACKOFF_SEC = 1.5
+_RETRYABLE_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
+_US_EASTERN = ZoneInfo("America/New_York")
+
+
+def _observed_holiday(year: int, month: int, day: int) -> dt.date:
+  d = dt.date(year, month, day)
+  if d.weekday() == 5:  # Saturday -> Friday
+    return d - dt.timedelta(days=1)
+  if d.weekday() == 6:  # Sunday -> Monday
+    return d + dt.timedelta(days=1)
+  return d
+
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> dt.date:
+  first = dt.date(year, month, 1)
+  offset = (weekday - first.weekday()) % 7
+  return first + dt.timedelta(days=offset + 7 * (n - 1))
+
+
+def _last_weekday(year: int, month: int, weekday: int) -> dt.date:
+  nxt = dt.date(year + (1 if month == 12 else 0), 1 if month == 12 else month + 1, 1)
+  last = nxt - dt.timedelta(days=1)
+  offset = (last.weekday() - weekday) % 7
+  return last - dt.timedelta(days=offset)
+
+
+def _good_friday(year: int) -> dt.date:
+  # Anonymous Gregorian Easter algorithm (Meeus/Jones/Butcher), minus 2 days
+  a = year % 19
+  b = year // 100
+  c = year % 100
+  d = b // 4
+  e = b % 4
+  f = (b + 8) // 25
+  g = (b - f + 1) // 3
+  h = (19 * a + b - d - g + 15) % 30
+  i = c // 4
+  k = c % 4
+  l = (32 + 2 * e + 2 * i - h - k) % 7
+  m = (a + 11 * h + 22 * l) // 451
+  month = (h + l - 7 * m + 114) // 31
+  day = ((h + l - 7 * m + 114) % 31) + 1
+  return dt.date(year, month, day) - dt.timedelta(days=2)
+
+
+def _us_market_holidays(year: int) -> set[dt.date]:
+  """Return standard NYSE/NASDAQ full-day market holidays for a given year."""
+  hols = {
+      _observed_holiday(year, 1, 1),       # New Year's Day
+      _nth_weekday(year, 1, 0, 3),         # MLK Jr. Day
+      _nth_weekday(year, 2, 0, 3),         # Presidents' Day
+      _good_friday(year),                  # Good Friday
+      _last_weekday(year, 5, 0),           # Memorial Day
+      _observed_holiday(year, 7, 4),       # Independence Day
+      _nth_weekday(year, 9, 0, 1),         # Labor Day
+      _nth_weekday(year, 11, 3, 4),        # Thanksgiving Day
+      _observed_holiday(year, 12, 25),     # Christmas Day
+  }
+  if year >= 2022:
+    hols.add(_observed_holiday(year, 6, 19))  # Juneteenth
+  # Also include next year's New Year's Day if observed on Dec 31 of `year`
+  ny_next = _observed_holiday(year + 1, 1, 1)
+  if ny_next.year == year:
+    hols.add(ny_next)
+  return hols
+
+
+def _is_us_trading_day(d: dt.date) -> bool:
+  return d.weekday() < 5 and d not in _us_market_holidays(d.year)
+
+
+def is_us_market_open(now_ts: float | None = None) -> bool:
+  """Return True during regular US stock market hours (Mon-Fri 9:30 AM - 4:00 PM ET, non-holiday)."""
+  ts = time.time() if now_ts is None else float(now_ts)
+  et = dt.datetime.fromtimestamp(ts, tz=_US_EASTERN)
+  if not _is_us_trading_day(et.date()):
+    return False
+  t = et.time()
+  return dt.time(9, 30) <= t < dt.time(16, 0)
+
+
+def next_us_market_open_ts(now_ts: float | None = None) -> float:
+  """Return UTC epoch timestamp of the next US market open (9:30 AM ET) strictly after now_ts."""
+  ts = time.time() if now_ts is None else float(now_ts)
+  et = dt.datetime.fromtimestamp(ts, tz=_US_EASTERN)
+  cur_d = et.date()
+  for delta in range(14):
+    cand_d = cur_d + dt.timedelta(days=delta)
+    if not _is_us_trading_day(cand_d):
+      continue
+    open_dt = dt.datetime(cand_d.year, cand_d.month, cand_d.day, 9, 30, tzinfo=_US_EASTERN)
+    open_ts = open_dt.timestamp()
+    if open_ts > ts:
+      return open_ts
+  return ts + 86400.0
+
+
+def next_us_market_close_ts(now_ts: float | None = None) -> float:
+  """Return UTC epoch timestamp of today's US market close (4:00 PM ET) when market is open."""
+  ts = time.time() if now_ts is None else float(now_ts)
+  et = dt.datetime.fromtimestamp(ts, tz=_US_EASTERN)
+  close_dt = dt.datetime(et.year, et.month, et.day, 16, 0, tzinfo=_US_EASTERN)
+  close_ts = close_dt.timestamp()
+  return close_ts if close_ts > ts else ts + 60.0
 
 
 def _now_iso() -> str:
@@ -179,12 +289,16 @@ class SnapTradeClient:
       auth_mode: str = "personal",
       base_url: str = DEFAULT_SNAPTRADE_BASE_URL,
       timeout: float = DEFAULT_TIMEOUT_SEC,
+      max_retries: int = DEFAULT_MAX_RETRIES,
+      retry_backoff_sec: float = DEFAULT_RETRY_BACKOFF_SEC,
   ) -> None:
     self.client_id = client_id.strip()
     self.consumer_key = consumer_key.strip()
     self.auth_mode = "commercial" if auth_mode == "commercial" else "personal"
     self.base_url = base_url.rstrip("/")
     self.timeout = float(timeout)
+    self.max_retries = max(0, int(max_retries))
+    self.retry_backoff_sec = max(0.0, float(retry_backoff_sec))
 
   def _auth_query(self, user_id: str = "", user_secret: str = "") -> dict[str, Any]:
     if self.auth_mode == "commercial" and user_id and user_secret:
@@ -207,54 +321,87 @@ class SnapTradeClient:
     rel = endpoint if endpoint.startswith("/") else f"/{endpoint}"
     sign_path = f"{base_path}{rel}"
 
-    params: dict[str, str] = {
-        "clientId": self.client_id,
-        "timestamp": str(int(time.time())),
-    }
-    if query_params:
-      for k, v in query_params.items():
-        if v is not None and v != "":
-          params[k] = str(v)
-
-    query_string = urlencode(params)
-    sig = compute_snaptrade_signature(self.consumer_key, sign_path, query_string, body)
-    url = f"{self.base_url}{rel}?{query_string}"
-
-    headers = {
-        "Signature": sig,
-        "Accept": "application/json",
-        "User-Agent": "MyNetWorth/1.0 (local-dashboard)",
-    }
     data_bytes: bytes | None = None
     if body is not None:
-      headers["Content-Type"] = "application/json"
       data_bytes = json.dumps(body, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
-    req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method.upper())
-    try:
-      with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-        raw = resp.read().decode("utf-8", errors="replace")
-        return json.loads(raw) if raw.strip() else {}
-    except urllib.error.HTTPError as exc:
-      if exc.code == 429 and retry_on_429:
-        retry_after = _safe_float(exc.headers.get("Retry-After"), 2.0) or 2.0
-        if retry_after <= 6.0:
-          time.sleep(min(retry_after, 5.0))
-          return self._request(method, endpoint, query_params=query_params, body=body, retry_on_429=False)
-      raw_err = exc.read().decode("utf-8", errors="replace")
-      detail: Any = raw_err
-      msg = f"SnapTrade HTTP {exc.code}"
+    attempts = (self.max_retries + 1) if retry_on_429 else 1
+    last_err: SnapTradeApiError | None = None
+
+    for attempt in range(attempts):
+      # Re-sign on every attempt with a fresh timestamp so retries never expire HMAC signatures
+      params: dict[str, str] = {
+          "clientId": self.client_id,
+          "timestamp": str(int(time.time())),
+      }
+      if query_params:
+        for k, v in query_params.items():
+          if v is not None and v != "":
+            params[k] = str(v)
+
+      query_string = urlencode(params)
+      sig = compute_snaptrade_signature(self.consumer_key, sign_path, query_string, body)
+      url = f"{self.base_url}{rel}?{query_string}"
+
+      headers = {
+          "Signature": sig,
+          "Accept": "application/json",
+          "User-Agent": "MyNetWorth/1.0 (local-dashboard)",
+      }
+      if data_bytes is not None:
+        headers["Content-Type"] = "application/json"
+
+      req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method.upper())
       try:
-        parsed_err = json.loads(raw_err)
-        detail = parsed_err
-        if isinstance(parsed_err, dict):
-          msg = str(parsed_err.get("detail") or parsed_err.get("message") or parsed_err.get("error") or msg)
-      except Exception:
-        if raw_err.strip():
-          msg = f"{msg}: {raw_err.strip()[:220]}"
-      raise SnapTradeApiError(exc.code, msg, detail=detail) from exc
-    except urllib.error.URLError as exc:
-      raise SnapTradeApiError(503, f"Could not reach SnapTrade API: {exc.reason}") from exc
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+          raw = resp.read().decode("utf-8", errors="replace")
+          return json.loads(raw) if raw.strip() else {}
+      except urllib.error.HTTPError as exc:
+        if exc.code in _RETRYABLE_HTTP_CODES and attempt < attempts - 1:
+          if exc.code == 429:
+            retry_after = _safe_float(exc.headers.get("Retry-After"), 2.0) or 2.0
+            sleep_s = min(retry_after, 6.0)
+          else:
+            sleep_s = self.retry_backoff_sec * (2 ** attempt)
+          if sleep_s > 0.0:
+            time.sleep(sleep_s)
+          continue
+        raw_err = exc.read().decode("utf-8", errors="replace")
+        detail: Any = raw_err
+        msg = f"SnapTrade HTTP {exc.code}"
+        try:
+          parsed_err = json.loads(raw_err)
+          detail = parsed_err
+          if isinstance(parsed_err, dict):
+            msg = str(parsed_err.get("detail") or parsed_err.get("message") or parsed_err.get("error") or msg)
+        except Exception:
+          if raw_err.strip():
+            msg = f"{msg}: {raw_err.strip()[:220]}"
+        raise SnapTradeApiError(exc.code, msg, detail=detail) from exc
+      except (TimeoutError, socket.timeout) as exc:
+        last_err = SnapTradeApiError(504, f"SnapTrade read timed out on {rel}: {exc}")
+        if attempt < attempts - 1:
+          sleep_s = self.retry_backoff_sec * (2 ** attempt)
+          if sleep_s > 0.0:
+            time.sleep(sleep_s)
+          continue
+        raise last_err from exc
+      except (urllib.error.URLError, http.client.HTTPException, ConnectionError, OSError) as exc:
+        reason = getattr(exc, "reason", None) or str(exc)
+        is_to = isinstance(reason, (TimeoutError, socket.timeout)) or "timed out" in str(reason).lower()
+        code = 504 if is_to else 503
+        last_err = SnapTradeApiError(
+            code,
+            f"SnapTrade {'timed out' if is_to else 'connection error'} on {rel}: {reason}",
+        )
+        if attempt < attempts - 1:
+          sleep_s = self.retry_backoff_sec * (2 ** attempt)
+          if sleep_s > 0.0:
+            time.sleep(sleep_s)
+          continue
+        raise last_err from exc
+
+    raise last_err or SnapTradeApiError(503, f"SnapTrade request failed on {rel}")
 
   def api_status(self) -> dict[str, Any]:
     return self._request("GET", "/")
@@ -1117,6 +1264,8 @@ def fetch_and_normalize_snaptrade(
     *,
     only_fidelity: bool = False,
     on_progress: Callable[[str, int, int], None] | None = None,
+    enrich_quotes: bool | None = None,
+    quote_fetcher: Callable[[list[str]], dict[str, dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
   """Pull all SnapTrade accounts, balances/v2, positions/all, transactions, orders/all & balanceHistory."""
   snap_date = _today_iso()
@@ -1204,8 +1353,10 @@ def fetch_and_normalize_snaptrade(
 
     # 1. Balances v2
     cash_total = 0.0
+    bal_ok = False
     try:
       bal_v2 = client.get_account_balances(st_acct_id, user_id, user_secret)
+      bal_ok = True
       bv_nv = bal_v2.get("net_value")
       if isinstance(bv_nv, dict) and bv_nv.get("amount") is not None:
         reported_total = _safe_float(bv_nv.get("amount"), reported_total)
@@ -1221,12 +1372,20 @@ def fetch_and_normalize_snaptrade(
 
     # 2. Positions/all (for investment / stock_plan accounts)
     raw_positions: list[dict[str, Any]] = []
+    pos_failed = False
     if acct_kind in ("investment", "stock_plan", "annuity", ""):
       try:
         raw_positions = client.get_account_positions(st_acct_id, user_id, user_secret)
       except SnapTradeApiError as exc:
         if exc.status not in (400, 404):
+          pos_failed = True
           warnings.append(f"Positions ({acct_name}): {exc}")
+
+    # Safety guard: if BOTH live balances and positions timed out / failed for an investment
+    # account, skip overwriting this account so we preserve its prior valid vault snapshot.
+    if not bal_ok and pos_failed:
+      _prog(f"Skipped {acct_idx}/{total_accts}: {acct_name} (upstream timeout, kept previous data)", acct_idx, total_accts)
+      continue
 
     acct_positions: list[dict[str, Any]] = []
     pos_value_sum = 0.0
@@ -1433,7 +1592,12 @@ def fetch_and_normalize_snaptrade(
     # 3. Historical account value curve (best-effort; sanitized below once transactions are fetched)
     acct_bh_points: list[dict[str, Any]] = []
     raw_bh_max_date = snap_date
-    for item in client.get_account_balance_history(st_acct_id, user_id, user_secret):
+    try:
+      raw_bh_items = client.get_account_balance_history(st_acct_id, user_id, user_secret)
+    except SnapTradeApiError as exc:
+      raw_bh_items = []
+      warnings.append(f"BalanceHistory ({acct_name}): {exc}")
+    for item in raw_bh_items:
       h_dt = _extract_iso_date(item.get("date"))
       h_val = _safe_float(item.get("total_value"), None)
       if h_dt and h_dt > raw_bh_max_date:
@@ -1599,6 +1763,26 @@ def fetch_and_normalize_snaptrade(
     if prev_dt:
       acct_obj["dayPrevDate"] = prev_dt
 
+  # Enrich public equity/ETF holdings with daily market Day Return % & Day P&L
+  # (auto-skipped for localhost/mock clients in tests unless enrich_quotes=True).
+  if enrich_quotes is None:
+    base_u = str(getattr(client, "base_url", "") or "").lower()
+    do_quotes = isinstance(client, SnapTradeClient) and "127.0.0.1" not in base_u and "localhost" not in base_u
+  else:
+    do_quotes = bool(enrich_quotes)
+  if do_quotes and positions:
+    _prog("Fetching daily market returns for holdings...", total_accts, total_accts)
+    try:
+      enrich_positions_with_quotes(
+          positions,
+          orders=orders,
+          transactions=transactions,
+          fetcher=quote_fetcher,
+          force=True,
+      )
+    except Exception:
+      pass
+
   return {
       "kind": "snaptrade_api",
       "filename": f"SnapTrade Sync ({snap_date})",
@@ -1628,15 +1812,25 @@ class SnapTradeManager:
       on_synced: Callable[[dict[str, Any]], tuple[dict[str, Any], int]],
       *,
       base_url: str = DEFAULT_SNAPTRADE_BASE_URL,
+      auto_sync_poll_sec: float = 15.0,
+      retry_schedule_sec: tuple[int, ...] = (60, 180, 300, 900),
+      clock: Callable[[], float] | None = None,
   ) -> None:
     self.config_path = config_path.resolve()
     self._on_synced = on_synced
     self._base_url = base_url
+    self._poll_interval_sec = max(0.05, float(auto_sync_poll_sec))
+    self._retry_schedule_sec = tuple(max(1, int(s)) for s in retry_schedule_sec) or (60, 180, 300, 900)
+    self._clock: Callable[[], float] = clock or time.time
     self._lock = threading.RLock()
     self._cfg: dict[str, Any] = self._default_cfg()
     self._syncing = False
+    self._sync_started_at: float | None = None
     self._sync_progress: dict[str, Any] | None = None
     self._sync_thread: threading.Thread | None = None
+    self._consecutive_failures = 0
+    self._next_auto_sync_at: float | None = None
+    self._auto_sync_started = False
     self._stop = threading.Event()
     self._thread: threading.Thread | None = None
     self._load_locked()
@@ -1653,6 +1847,8 @@ class SnapTradeManager:
         "brokerSlug": "",
         "onlyFidelity": False,
         "autoSyncMinutes": 0,
+        "autoSyncMarketOpenMinutes": 0,
+        "autoSyncMarketClosedMinutes": 0,
         "lastSyncAt": None,
         "lastSyncSummary": None,
         "lastSyncError": None,
@@ -1662,20 +1858,101 @@ class SnapTradeManager:
 
   def _load_locked(self) -> None:
     base = self._default_cfg()
+    raw: dict[str, Any] = {}
     if self.config_path.is_file():
       try:
-        raw = json.loads(self.config_path.read_text(encoding="utf-8"))
-        if isinstance(raw, dict):
-          base.update(raw)
+        loaded = json.loads(self.config_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+          raw = loaded
+          base.update(loaded)
       except Exception:
         pass
+    # Backward compatibility: migrate legacy single autoSyncMinutes into both open & closed intervals
+    legacy_min = max(0, min(1440, int(base.get("autoSyncMinutes") or 0)))
+    if "autoSyncMarketOpenMinutes" not in raw:
+      base["autoSyncMarketOpenMinutes"] = legacy_min
+    if "autoSyncMarketClosedMinutes" not in raw:
+      base["autoSyncMarketClosedMinutes"] = legacy_min
     self._cfg = base
+    self._init_next_auto_sync_locked()
+
+  def _effective_auto_sync_locked(self, now_ts: float | None = None) -> tuple[int, bool, int, int]:
+    """Return (active_minutes, us_market_open, open_minutes, closed_minutes)."""
+    ts = self._clock() if now_ts is None else float(now_ts)
+    mkt_open = is_us_market_open(ts)
+    open_m = max(0, min(1440, int(self._cfg.get("autoSyncMarketOpenMinutes") or 0)))
+    closed_m = max(0, min(1440, int(self._cfg.get("autoSyncMarketClosedMinutes") or 0)))
+    active_m = open_m if mkt_open else closed_m
+    return (active_m, mkt_open, open_m, closed_m)
+
+  def _init_next_auto_sync_locked(self) -> None:
+    now = self._clock()
+    active_m, mkt_open, open_m, closed_m = self._effective_auto_sync_locked(now)
+    if not self._is_ready_locked() or (open_m <= 0 and closed_m <= 0):
+      self._next_auto_sync_at = None
+      return
+    if active_m <= 0:
+      # Currently manual in this session, but the other session has an active interval
+      self._next_auto_sync_at = next_us_market_open_ts(now) if (not mkt_open and open_m > 0) else (
+          next_us_market_close_ts(now) if (mkt_open and closed_m > 0) else None
+      )
+      return
+    interval_sec = active_m * 60
+    last_iso = str(self._cfg.get("lastSyncAt") or "").strip()
+    target = now + interval_sec
+    if last_iso:
+      try:
+        norm = last_iso[:-1] + "+00:00" if last_iso.endswith("Z") else last_iso
+        last_ts = dt.datetime.fromisoformat(norm).timestamp()
+        due = last_ts + interval_sec
+        target = due if due > now + 5.0 else now + min(60.0, float(interval_sec))
+      except ValueError:
+        pass
+    if not mkt_open and open_m > 0:
+      next_open = next_us_market_open_ts(now)
+      if next_open < target:
+        target = next_open
+    self._next_auto_sync_at = target
+
+  def _schedule_next_auto_sync_locked(self, *, failed: bool = False) -> None:
+    now = self._clock()
+    active_m, mkt_open, open_m, closed_m = self._effective_auto_sync_locked(now)
+    if not self._is_ready_locked() or (open_m <= 0 and closed_m <= 0):
+      self._next_auto_sync_at = None
+      return
+    if active_m <= 0:
+      self._next_auto_sync_at = next_us_market_open_ts(now) if (not mkt_open and open_m > 0) else (
+          next_us_market_close_ts(now) if (mkt_open and closed_m > 0) else None
+      )
+      return
+    interval_sec = active_m * 60
+    if failed:
+      idx = min(max(0, self._consecutive_failures - 1), len(self._retry_schedule_sec) - 1)
+      delay = min(self._retry_schedule_sec[idx], interval_sec)
+      target = now + delay
+    else:
+      target = now + interval_sec
+    # If market is closed right now and open-hours sync is enabled, wake at opening bell if sooner
+    if not mkt_open and open_m > 0:
+      next_open = next_us_market_open_ts(now)
+      if next_open < target:
+        target = next_open
+    self._next_auto_sync_at = target
 
   def _save_locked(self) -> None:
     write_json_atomic(self.config_path, self._cfg, mode=0o600, fsync=True)
 
   def _build_client(self, cid: str, ckey: str, auth_mode: str) -> SnapTradeClient:
-    return SnapTradeClient(cid, ckey, auth_mode=auth_mode, base_url=self._base_url, timeout=15.0)
+    is_local = "127.0.0.1" in self._base_url or "localhost" in self._base_url
+    return SnapTradeClient(
+        cid,
+        ckey,
+        auth_mode=auth_mode,
+        base_url=self._base_url,
+        timeout=DEFAULT_TIMEOUT_SEC,
+        max_retries=DEFAULT_MAX_RETRIES,
+        retry_backoff_sec=0.05 if is_local else DEFAULT_RETRY_BACKOFF_SEC,
+    )
 
   def _is_ready_locked(self) -> bool:
     has_keys = bool(self._cfg.get("clientId") and self._cfg.get("consumerKey"))
@@ -1689,6 +1966,10 @@ class SnapTradeManager:
     has_keys = bool(self._cfg.get("clientId") and self._cfg.get("consumerKey"))
     ready = self._is_ready_locked()
     mode = self._cfg.get("authMode", "personal")
+    active_m, mkt_open, open_m, closed_m = self._effective_auto_sync_locked()
+    next_iso: str | None = None
+    if self._next_auto_sync_at is not None and (open_m > 0 or closed_m > 0) and ready:
+      next_iso = dt.datetime.fromtimestamp(self._next_auto_sync_at, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
         "authMode": mode,
         "configured": has_keys,
@@ -1699,7 +1980,12 @@ class SnapTradeManager:
         "userId": "Personal Key (auto)" if mode == "personal" and ready else self._cfg.get("userId", ""),
         "brokerSlug": self._cfg.get("brokerSlug", ""),
         "onlyFidelity": bool(self._cfg.get("onlyFidelity", False)),
-        "autoSyncMinutes": int(self._cfg.get("autoSyncMinutes") or 0),
+        "autoSyncMinutes": active_m,
+        "autoSyncMarketOpenMinutes": open_m,
+        "autoSyncMarketClosedMinutes": closed_m,
+        "usMarketOpen": mkt_open,
+        "nextAutoSyncAt": next_iso,
+        "consecutiveFailures": int(self._consecutive_failures),
         "connectedAccountsCount": int(self._cfg.get("connectedAccountsCount") or 0),
         "connectedInstitutions": list(self._cfg.get("connectedInstitutions") or []),
         "lastSyncAt": self._cfg.get("lastSyncAt"),
@@ -1723,6 +2009,8 @@ class SnapTradeManager:
       broker_slug: str | None = None,
       only_fidelity: bool | None = None,
       auto_sync_minutes: int | None = None,
+      auto_sync_market_open_minutes: int | None = None,
+      auto_sync_market_closed_minutes: int | None = None,
   ) -> dict[str, Any]:
     # 1. Stage config changes under lock, then release lock BEFORE any network calls!
     with self._lock:
@@ -1738,8 +2026,27 @@ class SnapTradeManager:
         self._cfg["brokerSlug"] = broker_slug.strip().upper()
       if only_fidelity is not None:
         self._cfg["onlyFidelity"] = bool(only_fidelity)
-      if auto_sync_minutes is not None:
-        self._cfg["autoSyncMinutes"] = max(0, min(1440, int(auto_sync_minutes)))
+
+      interval_updated = False
+      if auto_sync_market_open_minutes is not None:
+        self._cfg["autoSyncMarketOpenMinutes"] = max(0, min(1440, int(auto_sync_market_open_minutes)))
+        interval_updated = True
+      if auto_sync_market_closed_minutes is not None:
+        self._cfg["autoSyncMarketClosedMinutes"] = max(0, min(1440, int(auto_sync_market_closed_minutes)))
+        interval_updated = True
+      if auto_sync_minutes is not None and auto_sync_market_open_minutes is None and auto_sync_market_closed_minutes is None:
+        val = max(0, min(1440, int(auto_sync_minutes)))
+        self._cfg["autoSyncMarketOpenMinutes"] = val
+        self._cfg["autoSyncMarketClosedMinutes"] = val
+        interval_updated = True
+
+      if interval_updated:
+        active_m, _, open_m, closed_m = self._effective_auto_sync_locked()
+        self._cfg["autoSyncMinutes"] = active_m
+        self._consecutive_failures = 0
+        self._schedule_next_auto_sync_locked(failed=False)
+        if self._auto_sync_started and (open_m > 0 or closed_m > 0) and not (self._thread and self._thread.is_alive()):
+          self.start_auto_sync()
 
       if not cand_cid or not cand_ckey:
         raise ValueError("Both SnapTrade Client ID and Consumer Key are required.")
@@ -1806,6 +2113,8 @@ class SnapTradeManager:
       if final_mode == "personal":
         self._cfg["connectedAccountsCount"] = acct_count
       self._cfg["lastSyncError"] = None
+      self._consecutive_failures = 0
+      self._schedule_next_auto_sync_locked(failed=False)
       self._save_locked()
       return self._public_status_locked()
 
@@ -1853,6 +2162,7 @@ class SnapTradeManager:
       usec = self._cfg.get("userSecret", "") if mode == "commercial" else ""
       only_fid = bool(self._cfg.get("onlyFidelity", False))
       self._syncing = True
+      self._sync_started_at = time.time()
       self._sync_progress = {
           "message": "Connecting to SnapTrade...",
           "completedAccounts": 0,
@@ -1890,16 +2200,21 @@ class SnapTradeManager:
         self._cfg["lastSyncError"] = None
         self._cfg["connectedAccountsCount"] = summary["accountCount"]
         self._cfg["connectedInstitutions"] = synced_insts
+        self._consecutive_failures = 0
+        self._schedule_next_auto_sync_locked(failed=False)
         self._save_locked()
       return (summary, rev)
     except Exception as exc:
       with self._lock:
+        self._consecutive_failures += 1
         self._cfg["lastSyncError"] = str(exc)
+        self._schedule_next_auto_sync_locked(failed=True)
         self._save_locked()
       raise
     finally:
       with self._lock:
         self._syncing = False
+        self._sync_started_at = None
         self._sync_progress = None
 
   def sync_now(self) -> tuple[dict[str, Any], int]:
@@ -1907,7 +2222,7 @@ class SnapTradeManager:
     return self._run_sync_body()
 
   def start_sync_async(self) -> tuple[bool, dict[str, Any]]:
-    """Launch Fidelity sync in a background daemon thread; returns immediately.
+    """Launch account sync in a background daemon thread; returns immediately.
 
     Returns (started_new, public_status). If a sync is already running, returns
     (False, current_status) without starting a duplicate thread.
@@ -1918,6 +2233,7 @@ class SnapTradeManager:
       if self._syncing:
         return (False, self._public_status_locked())
       self._syncing = True
+      self._sync_started_at = time.time()
       self._sync_progress = {
           "message": "Starting background account sync...",
           "completedAccounts": 0,
@@ -1931,7 +2247,7 @@ class SnapTradeManager:
       try:
         self._run_sync_body()
       except Exception:
-        # Error already persisted in self._cfg["lastSyncError"]
+        # Error & recovery retry schedule already persisted by _run_sync_body
         pass
 
     t = threading.Thread(target=_worker, name="snaptrade-sync-worker", daemon=True)
@@ -1945,6 +2261,8 @@ class SnapTradeManager:
       self._cfg = self._default_cfg()
       self._cfg["clientId"] = ""
       self._cfg["consumerKey"] = ""
+      self._consecutive_failures = 0
+      self._next_auto_sync_at = None
       if self.config_path.exists():
         try:
           self.config_path.unlink()
@@ -1953,22 +2271,71 @@ class SnapTradeManager:
       return self._public_status_locked()
 
   def start_auto_sync(self) -> None:
+    self._auto_sync_started = True
     if self._thread and self._thread.is_alive():
       return
     self._stop.clear()
+    with self._lock:
+      if self._next_auto_sync_at is None:
+        self._init_next_auto_sync_locked()
 
     def _loop() -> None:
-      last_run = time.monotonic()
-      while not self._stop.wait(15.0):
-        with self._lock:
-          interval_min = int(self._cfg.get("autoSyncMinutes") or 0)
-          ready = self._is_ready_locked() and not self._syncing
-        if interval_min > 0 and ready and (time.monotonic() - last_run) >= interval_min * 60:
-          last_run = time.monotonic()
-          try:
+      prev_mkt_open: bool | None = None
+      while not self._stop.wait(self._poll_interval_sec):
+        try:
+          should_start = False
+          with self._lock:
+            now = self._clock()
+            # Watchdog: recover automatically if a sync worker ever died or stalled > 15 min
+            if self._syncing:
+              dead_worker = self._sync_thread is not None and not self._sync_thread.is_alive()
+              stalled = self._sync_started_at is not None and (now - self._sync_started_at) > 900.0
+              if dead_worker or stalled:
+                self._syncing = False
+                self._sync_started_at = None
+                self._sync_progress = None
+                self._consecutive_failures += 1
+                self._cfg["lastSyncError"] = "Previous sync worker stalled — scheduled automatic retry."
+                self._schedule_next_auto_sync_locked(failed=True)
+                try:
+                  self._save_locked()
+                except Exception:
+                  pass
+
+            active_m, mkt_open, open_m, closed_m = self._effective_auto_sync_locked(now)
+            self._cfg["autoSyncMinutes"] = active_m
+            ready = self._is_ready_locked() and not self._syncing
+            # Detect market open/close transition so we switch cadence promptly
+            session_switched = prev_mkt_open is not None and mkt_open != prev_mkt_open
+            prev_mkt_open = mkt_open
+
+            if not self._is_ready_locked() or (open_m <= 0 and closed_m <= 0):
+              self._next_auto_sync_at = None
+            elif ready:
+              if session_switched and self._consecutive_failures == 0:
+                if active_m > 0:
+                  # Switch immediately if overdue for the new session, else clamp to new interval
+                  if self._next_auto_sync_at is None or self._next_auto_sync_at > now + active_m * 60:
+                    self._next_auto_sync_at = now + active_m * 60
+                else:
+                  self._schedule_next_auto_sync_locked(failed=False)
+
+              if self._next_auto_sync_at is None:
+                self._schedule_next_auto_sync_locked(failed=False)
+              elif now >= self._next_auto_sync_at:
+                if active_m > 0:
+                  # Advance temporarily; _run_sync_body sets the exact post-success or retry schedule
+                  self._next_auto_sync_at = now + active_m * 60
+                  should_start = True
+                else:
+                  # Reached session boundary where active_m is 0 (manual); roll to next active session
+                  self._schedule_next_auto_sync_locked(failed=False)
+
+          if should_start:
             self.start_sync_async()
-          except Exception:
-            pass
+        except Exception:
+          # Never allow an unexpected error to terminate the auto-sync scheduler loop
+          pass
 
     self._thread = threading.Thread(target=_loop, name="snaptrade-autosync", daemon=True)
     self._thread.start()

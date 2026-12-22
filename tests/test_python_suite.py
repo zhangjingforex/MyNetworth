@@ -1191,7 +1191,273 @@ class WatcherBuilderServerTests(unittest.TestCase):
     voo = next(p for p in v["positions"] if p["symbol"] == "VOO")
     self.assertAlmostEqual(voo["lastPriceChange"], 5.0, places=4)
     self.assertAlmostEqual(voo["dayGain"], 1000.0, places=2)
-    self.assertAlmostEqual(voo["dayGainPct"], 1.01, places=2)
+    self.assertAlmostEqual(voo["dayGainPct"], 1.11, places=2)  # +$1000 / $90,000 costBasis
+
+  def test_market_quotes_enricher_and_refresh_endpoint(self) -> None:
+    from py.market_quotes import _parse_yahoo_chart_quote, enrich_positions_with_quotes, is_quotable_position
+
+    # 1. Eligible ticker filtering (skips core cash, FDIC sweeps, bond CUSIPs, options)
+    self.assertTrue(is_quotable_position({"symbol": "YINN", "isCoreCash": False}))
+    self.assertTrue(is_quotable_position({"symbol": "BRK.B", "isCoreCash": False}))
+    self.assertFalse(is_quotable_position({"symbol": "SPAXX", "isCoreCash": True}))
+    self.assertFalse(is_quotable_position({"symbol": "FDIC99367", "isCoreCash": False}))
+    self.assertFalse(is_quotable_position({"symbol": "46661FJ34", "isCoreCash": False}))
+
+    # 2. Yahoo v8 chart parser extracts prior trading day close (bars[-2]) accurately
+    sample_yahoo = {
+        "chart": {
+            "result": [{
+                "meta": {"regularMarketPrice": 19.295, "chartPreviousClose": 17.72},
+                "timestamp": [1797604200, 1797863400, 1797949800],  # 3 distinct UTC trading days
+                "indicators": {"quote": [{"close": [18.30, 18.78, 19.295]}]},
+            }]
+        }
+    }
+    q = _parse_yahoo_chart_quote("YINN", sample_yahoo)
+    self.assertIsNotNone(q)
+    assert q is not None
+    self.assertAlmostEqual(q["prevClose"], 18.78, places=4)
+    self.assertAlmostEqual(q["price"], 19.295, places=4)
+    self.assertAlmostEqual(q["change"], 0.515, places=4)
+    self.assertAlmostEqual(q["changePct"], 2.74, places=2)
+
+    # 3. Position enrichment computes Today's P&L vs holdings costBasis (NOT ticker price %)
+    #    and uses intraday buy fill prices for shares bought today!
+    positions = [
+        # Overnight holding bought long ago at higher cost ($25.00 avg -> $25,000 costBasis):
+        # Today's P&L = 1000 * (19.295 - 18.78) = +$515.00; Day Return % vs cost = 515 / 25000 = +2.06% (NOT +2.74%!)
+        {"accountId": "A1", "symbol": "YINN", "quantity": 1000.0, "lastPrice": 18.78, "costBasis": 25000.0, "currentValue": 18780.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False},
+        # Bought entirely TODAY @ $38.15 (while prevClose was $44.24, live=$37.83):
+        # Today's P&L = 100 * (37.83 - 38.15) = -$32.00; Day Return % vs cost = -32 / 3815 = -0.84% (NOT -14.49%!)
+        {"accountId": "A1", "symbol": "SOXL", "quantity": 100.0, "lastPrice": 37.83, "costBasis": 3815.0, "currentValue": 3783.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False},
+        # Broker-reported CSV position must stay untouched
+        {"accountId": "A2", "symbol": "VTI", "quantity": 50.0, "lastPrice": 300.0, "costBasis": 12000.0, "currentValue": 15000.0, "dayGain": 125.0, "dayGainPct": 1.04, "dayGainSource": "broker", "isCoreCash": False},
+        {"accountId": "A1", "symbol": "SPAXX", "quantity": 5000.0, "lastPrice": 1.0, "costBasis": 5000.0, "currentValue": 5000.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": True},
+    ]
+    q_soxl = {"symbol": "SOXL", "price": 37.83, "prevClose": 44.24, "change": -6.41, "changePct": -14.49, "tradeDate": q["tradeDate"]}
+    today_orders = [{
+        "accountId": "A1", "symbol": "SOXL", "action": "BUY", "status": "EXECUTED",
+        "filledQuantity": 100.0, "executionPrice": 38.15, "timePlaced": f"{q['tradeDate']}T00:00:00Z",
+    }]
+    fake_fetcher = lambda syms: {"YINN": q, "SOXL": q_soxl}
+    upd = enrich_positions_with_quotes(positions, orders=today_orders, fetcher=fake_fetcher)
+    self.assertEqual(upd, 2)
+    self.assertAlmostEqual(positions[0]["dayGain"], 515.0, places=2)
+    self.assertAlmostEqual(positions[0]["dayGainPct"], 2.06, places=2)  # 515 / 25000 = +2.06% vs cost
+    self.assertAlmostEqual(positions[0]["currentValue"], 18780.0, places=2)  # brokerage balance untouched
+    self.assertAlmostEqual(positions[1]["dayGain"], -32.0, places=2)  # intraday buy P&L, not -641!
+    self.assertAlmostEqual(positions[1]["dayGainPct"], -0.84, places=2)  # -32 / 3815 = -0.84% vs cost
+    self.assertAlmostEqual(positions[1]["todayBuyQty"], 100.0, places=4)
+    self.assertAlmostEqual(positions[2]["dayGain"], 125.0, places=2)  # broker CSV untouched
+
+    # 4. POST /api/quotes/refresh updates vault positions atomically and bumps revision
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      vpath = tmp / "vault.json"
+      v = empty_vault()
+      v["accounts"]["A1"] = {"id": "A1", "name": "IRA", "type": "Traditional IRA", "taxBucket": "tax_deferred", "institution": "Fidelity", "currentValue": 22563.0, "asOf": q["tradeDate"]}
+      v["positions"] = [
+          dict(positions[0], dayGain=0.0, dayGainPct=0.0, dayGainSource=""),
+          dict(positions[1], dayGain=0.0, dayGainPct=0.0, dayGainSource=""),
+      ]
+      v["orders"] = today_orders
+      vpath.write_text(json.dumps(v), encoding="utf-8")
+      srv = create_server(
+          host="127.0.0.1", port=0, html_path=tmp / "idx.html", vault_path=vpath,
+          imports_dir=tmp / "imp", archive_dir=tmp / "arch",
+          snaptrade_config_path=tmp / "st.json", quote_fetcher=fake_fetcher,
+      )
+      port = srv.server_address[1]
+      t = threading.Thread(target=srv.serve_forever, daemon=True)
+      t.start()
+      try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/quotes/refresh",
+            data=b"{}",
+            headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+          body = json.loads(resp.read().decode("utf-8"))
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["updated"], 2)
+        by_sym = {p["symbol"]: p for p in body["vault"]["positions"]}
+        self.assertAlmostEqual(by_sym["YINN"]["dayGainPct"], 2.06, places=2)
+        self.assertAlmostEqual(by_sym["YINN"]["dayGain"], 515.0, places=2)
+        self.assertAlmostEqual(by_sym["SOXL"]["dayGainPct"], -0.84, places=2)
+        self.assertAlmostEqual(by_sym["SOXL"]["dayGain"], -32.0, places=2)
+      finally:
+        srv.shutdown()
+        srv.server_close()
+
+  def test_snaptrade_timeout_retries_partial_isolation_and_autosync_recovery(self) -> None:
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from py.snaptrade_client import SnapTradeClient, SnapTradeManager, fetch_and_normalize_snaptrade
+
+    # 1. Mock server: first 1 call to /accounts/all stalls past read timeout (0.25s),
+    #    then succeeds; acct-bad fails both balances & positions with 504 while acct-good succeeds.
+    state = {"all_calls": 0, "fail_all_until": 1}
+
+    class FlakySnapTrade(BaseHTTPRequestHandler):
+      def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        pass
+
+      def do_GET(self) -> None:  # noqa: N802
+        if self.path.startswith("/accounts/all"):
+          state["all_calls"] += 1
+          if state["all_calls"] <= state["fail_all_until"]:
+            time.sleep(0.35)  # Trigger socket read timeout (client timeout=0.15s)
+          payload = {
+              "results": [
+                  {"kind": "investment", "id": "acct-good", "display_name": "Good IRA", "institution_account_id": "Z11111111", "status": "open", "net_value": {"amount": "10000.00"}},
+                  {"kind": "investment", "id": "acct-bad", "display_name": "Slow IRA", "institution_account_id": "Z22222222", "status": "open", "net_value": {"amount": "5000.00"}},
+              ]
+          }
+        elif self.path.startswith("/accounts/acct-good/balances/v2"):
+          payload = {"net_value": {"amount": "10000.00"}, "cash": [{"currency": "USD", "amount": "10000.00"}]}
+        elif self.path.startswith("/accounts/acct-good/positions/all"):
+          payload = {"results": []}
+        elif self.path.startswith("/accounts/acct-bad/balances/v2") or self.path.startswith("/accounts/acct-bad/positions/all"):
+          self.send_response(504)
+          self.end_headers()
+          self.wfile.write(b'{"detail":"upstream brokerage timeout"}')
+          return
+        elif self.path.startswith("/authorizations"):
+          payload = [{"id": "c1", "brokerage": {"name": "Fidelity"}}]
+        else:
+          payload = {"results": [], "data": [], "history": []}
+        raw = json.dumps(payload).encode("utf-8")
+        try:
+          self.send_response(200)
+          self.send_header("Content-Type", "application/json")
+          self.send_header("Content-Length", str(len(raw)))
+          self.end_headers()
+          self.wfile.write(raw)
+        except OSError:
+          pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), FlakySnapTrade)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+      # (a) Client retries read timeout automatically and succeeds on 2nd attempt;
+      #     acct-bad is isolated (skipped so prior data isn't clobbered) while acct-good syncs cleanly!
+      cli = SnapTradeClient("CID", "CKEY", base_url=f"http://127.0.0.1:{port}", timeout=0.15, max_retries=2, retry_backoff_sec=0.02)
+      parsed = fetch_and_normalize_snaptrade(cli, enrich_quotes=False)
+      self.assertGreaterEqual(state["all_calls"], 2)
+      self.assertIn("Z11111111", parsed["accounts"])
+      self.assertNotIn("Z22222222", parsed["accounts"])  # isolated, never zeroed out!
+      self.assertTrue(any("Slow IRA" in w for w in parsed["warnings"]))
+
+      # (b) Auto-sync scheduler recovers automatically after a full sync timeout instead of going dead!
+      with tempfile.TemporaryDirectory() as td:
+        cfg_path = Path(td) / "st.json"
+        synced_runs: list[int] = []
+        mgr = SnapTradeManager(
+            config_path=cfg_path,
+            on_synced=lambda p: (synced_runs.append(len(p["accounts"])) or {"added": 1}, len(synced_runs)),
+            base_url=f"http://127.0.0.1:{port}",
+            auto_sync_poll_sec=0.08,
+            retry_schedule_sec=(1, 2),
+        )
+        # Override _build_client with short timeout so failure happens fast in test
+        mgr._build_client = lambda cid, ckey, mode: SnapTradeClient(cid, ckey, auth_mode=mode, base_url=f"http://127.0.0.1:{port}", timeout=0.12, max_retries=0, retry_backoff_sec=0.01)  # type: ignore[method-assign]
+        state["all_calls"] = 0
+        state["fail_all_until"] = 0
+        mgr.configure_and_register(client_id="CID", consumer_key="CKEY", auto_sync_minutes=60)
+        # Force the next sync attempt to time out completely, then recover on the automatic retry!
+        state["all_calls"] = 0
+        state["fail_all_until"] = 1
+        mgr.start_auto_sync()
+        try:
+          with self.assertRaises(Exception):
+            mgr.sync_now()
+          st_fail = mgr.public_status()
+          self.assertEqual(st_fail["autoSyncMinutes"], 60)
+          self.assertEqual(st_fail["consecutiveFailures"], 1)
+          self.assertIsNotNone(st_fail["lastSyncError"])
+          self.assertIsNotNone(st_fail["nextAutoSyncAt"])
+          # Wait up to 3s for auto-sync scheduler's 1s recovery retry to succeed automatically!
+          deadline = time.time() + 3.5
+          while time.time() < deadline and not synced_runs:
+            time.sleep(0.1)
+          self.assertGreaterEqual(len(synced_runs), 1, "Auto-sync did not automatically recover after timeout")
+          st_ok = mgr.public_status()
+          self.assertIsNone(st_ok["lastSyncError"])
+          self.assertEqual(st_ok["consecutiveFailures"], 0)
+          self.assertEqual(st_ok["autoSyncMinutes"], 60)
+        finally:
+          mgr.stop_auto_sync()
+    finally:
+      srv.shutdown()
+      srv.server_close()
+
+  def test_dual_market_hours_autosync_intervals_and_holidays(self) -> None:
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    from py.snaptrade_client import SnapTradeManager, is_us_market_open, next_us_market_open_ts
+
+    et = ZoneInfo("America/New_York")
+    # Regular weekday trading hours (Tue Dec 22, 2026)
+    t_open = dt.datetime(2026, 12, 22, 10, 30, tzinfo=et).timestamp()
+    t_pre = dt.datetime(2026, 12, 22, 9, 29, tzinfo=et).timestamp()
+    t_after = dt.datetime(2026, 12, 22, 16, 0, tzinfo=et).timestamp()
+    t_sat = dt.datetime(2026, 12, 26, 11, 0, tzinfo=et).timestamp()
+    t_xmas = dt.datetime(2026, 12, 25, 11, 0, tzinfo=et).timestamp()  # Friday Christmas
+    t_good_fri = dt.datetime(2026, 4, 3, 11, 0, tzinfo=et).timestamp()  # 2026 Good Friday
+
+    self.assertTrue(is_us_market_open(t_open))
+    self.assertFalse(is_us_market_open(t_pre))
+    self.assertFalse(is_us_market_open(t_after))
+    self.assertFalse(is_us_market_open(t_sat))
+    self.assertFalse(is_us_market_open(t_xmas))
+    self.assertFalse(is_us_market_open(t_good_fri))
+
+    # Next open from Friday Christmas 11:00 AM ET skips weekend to Monday Dec 28, 9:30 AM ET
+    nxt_from_xmas = dt.datetime.fromtimestamp(next_us_market_open_ts(t_xmas), tz=et)
+    self.assertEqual((nxt_from_xmas.year, nxt_from_xmas.month, nxt_from_xmas.day, nxt_from_xmas.hour, nxt_from_xmas.minute), (2026, 12, 28, 9, 30))
+
+    # Dual auto-sync config + legacy config migration + opening-bell clamping
+    with tempfile.TemporaryDirectory() as td:
+      cfg_path = Path(td) / "st.json"
+      # Seed legacy config with only autoSyncMinutes=60 (no open/closed fields)
+      cfg_path.write_text(json.dumps({
+          "authMode": "personal", "clientId": "CID", "consumerKey": "CKEY",
+          "verified": True, "autoSyncMinutes": 60,
+      }), encoding="utf-8")
+
+      now_box = [t_open]
+      mgr = SnapTradeManager(config_path=cfg_path, on_synced=lambda p: ({}, 1), clock=lambda: now_box[0])
+      st_mig = mgr.public_status()
+      self.assertEqual(st_mig["autoSyncMarketOpenMinutes"], 60)
+      self.assertEqual(st_mig["autoSyncMarketClosedMinutes"], 60)
+
+      # Set Market Open = 15m, Market Closed = 120m (2h)
+      st_open = mgr.configure_and_register(auto_sync_market_open_minutes=15, auto_sync_market_closed_minutes=120)
+      self.assertTrue(st_open["usMarketOpen"])
+      self.assertEqual(st_open["autoSyncMinutes"], 15)
+      self.assertEqual(st_open["autoSyncMarketOpenMinutes"], 15)
+      self.assertEqual(st_open["autoSyncMarketClosedMinutes"], 120)
+      next_dt_open = dt.datetime.fromisoformat(st_open["nextAutoSyncAt"].replace("Z", "+00:00"))
+      self.assertAlmostEqual(next_dt_open.timestamp() - t_open, 15 * 60, delta=2.0)
+
+      # Advance clock to 6:00 PM ET (Market Closed) -> uses 120m (2h) interval!
+      t_eve = dt.datetime(2026, 12, 22, 18, 0, tzinfo=et).timestamp()
+      now_box[0] = t_eve
+      st_closed = mgr.configure_and_register(auto_sync_market_closed_minutes=120)
+      self.assertFalse(st_closed["usMarketOpen"])
+      self.assertEqual(st_closed["autoSyncMinutes"], 120)
+      next_dt_closed = dt.datetime.fromisoformat(st_closed["nextAutoSyncAt"].replace("Z", "+00:00"))
+      self.assertAlmostEqual(next_dt_closed.timestamp() - t_eve, 120 * 60, delta=2.0)
+
+      # Pre-market 8:00 AM ET with Closed = Manual (0) & Open = 30m -> wakes at 9:30 AM ET open!
+      t_8am = dt.datetime(2026, 12, 23, 8, 0, tzinfo=et).timestamp()
+      now_box[0] = t_8am
+      st_pre = mgr.configure_and_register(auto_sync_market_open_minutes=30, auto_sync_market_closed_minutes=0)
+      self.assertFalse(st_pre["usMarketOpen"])
+      self.assertEqual(st_pre["autoSyncMinutes"], 0)
+      next_dt_pre = dt.datetime.fromisoformat(st_pre["nextAutoSyncAt"].replace("Z", "+00:00")).astimezone(et)
+      self.assertEqual((next_dt_pre.day, next_dt_pre.hour, next_dt_pre.minute), (23, 9, 30))
 
 
 if __name__ == "__main__":

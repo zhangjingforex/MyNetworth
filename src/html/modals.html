@@ -110,16 +110,35 @@
               <p class="sync-help">Fetches balances, holdings/positions, paginated transactions, orders, and historical account values across all linked institutions (Fidelity, Charles Schwab, Citi, Bank of America, etc.) into your local vault.</p>
 
               <div class="st-sync-box">
-                <button type="button" class="btn-primary" id="st-sync-now-btn" disabled>Sync Accounts Now</button>
-                <label class="field st-auto-field">
-                  <span>Auto-Sync Interval</span>
-                  <select id="st-auto-interval" disabled>
-                    <option value="0">Manual only</option>
-                    <option value="15">Every 15 minutes</option>
-                    <option value="60">Every 1 hour</option>
-                    <option value="360">Every 6 hours</option>
-                  </select>
-                </label>
+                <button type="button" class="btn-primary st-sync-cta-full" id="st-sync-now-btn" disabled>Sync Accounts Now</button>
+                <div class="st-auto-grid">
+                  <label class="field st-auto-field">
+                    <span>Auto-Sync (Market Open)</span>
+                    <select id="st-auto-open-interval" disabled>
+                      <option value="0">Manual only</option>
+                      <option value="15">Every 15 minutes</option>
+                      <option value="30">Every 30 minutes</option>
+                      <option value="60">Every 1 hour</option>
+                      <option value="120">Every 2 hours</option>
+                      <option value="360">Every 6 hours</option>
+                    </select>
+                  </label>
+                  <label class="field st-auto-field">
+                    <span>Auto-Sync (Market Closed)</span>
+                    <select id="st-auto-closed-interval" disabled>
+                      <option value="0">Manual only</option>
+                      <option value="15">Every 15 minutes</option>
+                      <option value="30">Every 30 minutes</option>
+                      <option value="60">Every 1 hour</option>
+                      <option value="120">Every 2 hours</option>
+                      <option value="360">Every 6 hours</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="st-market-hint" id="st-market-status">
+                  <span class="st-mkt-dot" id="st-mkt-dot"></span>
+                  <span id="st-mkt-text">US Stock Market (9:30 AM–4:00 PM ET, Mon–Fri)</span>
+                </div>
               </div>
 
               <div class="import-feedback" id="st-feedback" hidden></div>

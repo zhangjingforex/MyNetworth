@@ -249,6 +249,7 @@
         currentValue: +curVal.toFixed(2),
         dayGain: +dayGl.toFixed(2),
         dayGainPct: Number.isFinite(dayPct) ? +dayPct.toFixed(2) : 0,
+        dayGainSource: "broker",
         totalGain: Number.isFinite(totGl) ? +totGl.toFixed(2) : 0,
         totalGainPct: Number.isFinite(totPct) ? +totPct.toFixed(2) : 0,
         percentOfAccount: Number.isFinite(pctAcct) ? +pctAcct.toFixed(2) : null,

@@ -310,6 +310,23 @@
     return APP.snaptrade;
   }
 
+  async function refreshMarketQuotes() {
+    if (!APP.serverMode) throw new Error("Live quote refresh requires local server mode.");
+    const resp = await fetch("/api/quotes/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    if (data.vault) {
+      APP.vault = data.vault;
+      APP.serverRev = data.rev || APP.serverRev;
+      notify("quotes-refresh");
+    }
+    return data;
+  }
+
   let fastPollTimer = null;
   let wasSnapSyncing = false;
   let wasImporting = false;
@@ -374,8 +391,13 @@
         if (typeof renderSyncModalState === "function") renderSyncModalState();
       } else if (prevSyncing && !nowSyncing) {
         if (APP.snaptrade && APP.snaptrade.lastSyncError) {
-          showToast(`Account sync failed: ${APP.snaptrade.lastSyncError}`, "err", 6000);
-          if (typeof setSnapTradeFeedback === "function") setSnapTradeFeedback(APP.snaptrade.lastSyncError, "err");
+          const st = APP.snaptrade;
+          const hasAuto = Boolean((st.autoSyncMinutes || 0) > 0 || (st.autoSyncMarketOpenMinutes || 0) > 0 || (st.autoSyncMarketClosedMinutes || 0) > 0);
+          const retryHint = (hasAuto && st.nextAutoSyncAt)
+            ? ` (auto-retry at ${fmtLocalDateTime(st.nextAutoSyncAt)})`
+            : "";
+          showToast(`Account sync failed: ${st.lastSyncError}${retryHint}`, "err", 6500);
+          if (typeof setSnapTradeFeedback === "function") setSnapTradeFeedback(`${st.lastSyncError}${retryHint}`, "err");
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();

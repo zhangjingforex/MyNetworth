@@ -99,7 +99,8 @@
         const usec = (document.getElementById("st-user-secret").value || "").trim();
         const brokerSlug = (document.getElementById("st-broker-slug").value || "").trim();
         const onlyFidelity = Boolean(document.getElementById("st-only-fidelity").checked);
-        const autoSyncMinutes = Number(document.getElementById("st-auto-interval").value || 0);
+        const autoSyncMarketOpenMinutes = Number((document.getElementById("st-auto-open-interval") || {}).value || 0);
+        const autoSyncMarketClosedMinutes = Number((document.getElementById("st-auto-closed-interval") || {}).value || 0);
 
         if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Verifying..."; }
         try {
@@ -111,7 +112,8 @@
             userSecret: usec || undefined,
             brokerSlug,
             onlyFidelity,
-            autoSyncMinutes,
+            autoSyncMarketOpenMinutes,
+            autoSyncMarketClosedMinutes,
           });
           document.getElementById("st-consumer-key").value = "";
           document.getElementById("st-user-secret").value = "";
@@ -152,17 +154,32 @@
     const stSyncBtn = document.getElementById("st-sync-now-btn");
     if (stSyncBtn) stSyncBtn.addEventListener("click", () => runSnapTradeSyncUI());
 
-    const stAutoSel = document.getElementById("st-auto-interval");
-    if (stAutoSel) {
-      stAutoSel.addEventListener("change", async () => {
+    const fmtIntervalLabel = (mins) => {
+      if (!mins || mins <= 0) return "manual only";
+      if (mins >= 60 && mins % 60 === 0) {
+        const hrs = mins / 60;
+        return `every ${hrs} hour${hrs === 1 ? "" : "s"}`;
+      }
+      return `every ${mins} min`;
+    };
+
+    const stAutoOpenSel = document.getElementById("st-auto-open-interval");
+    const stAutoClosedSel = document.getElementById("st-auto-closed-interval");
+    const bindAutoInterval = (sel, field, label) => {
+      if (!sel) return;
+      sel.addEventListener("change", async () => {
         try {
-          await saveSnapTradeConfig({ autoSyncMinutes: Number(stAutoSel.value || 0) });
-          showToast(Number(stAutoSel.value) > 0 ? `Auto-sync set to every ${stAutoSel.value} min` : "Auto-sync set to manual", "info");
+          const mins = Number(sel.value || 0);
+          await saveSnapTradeConfig({ [field]: mins });
+          showToast(`Auto-sync (${label}) set to ${fmtIntervalLabel(mins)}`, "info");
+          renderSyncModalState();
         } catch (err) {
           showToast(err.message, "err");
         }
       });
-    }
+    };
+    bindAutoInterval(stAutoOpenSel, "autoSyncMarketOpenMinutes", "US Market Open");
+    bindAutoInterval(stAutoClosedSel, "autoSyncMarketClosedMinutes", "Market Closed");
 
     const stDiscBtn = document.getElementById("st-disconnect-btn");
     if (stDiscBtn) {
@@ -497,7 +514,10 @@
     const stUidIn = document.getElementById("st-user-id");
     const stBrkIn = document.getElementById("st-broker-slug");
     const stOnlyFid = document.getElementById("st-only-fidelity");
-    const stAutoSel = document.getElementById("st-auto-interval");
+    const stAutoOpenSel = document.getElementById("st-auto-open-interval");
+    const stAutoClosedSel = document.getElementById("st-auto-closed-interval");
+    const stMktDot = document.getElementById("st-mkt-dot");
+    const stMktText = document.getElementById("st-mkt-text");
     const stConnBtn = document.getElementById("st-connect-btn");
     const stConnAnyBtn = document.getElementById("st-connect-any-btn");
     const stSyncBtn = document.getElementById("st-sync-now-btn");
@@ -517,9 +537,24 @@
       if (stUidIn && !stUidIn.value && st.userId && st.authMode === "commercial") stUidIn.value = st.userId;
       if (stBrkIn && st.brokerSlug !== undefined) stBrkIn.value = st.brokerSlug;
       if (stOnlyFid) stOnlyFid.checked = Boolean(st.onlyFidelity);
-      if (stAutoSel) {
-        stAutoSel.value = String(st.autoSyncMinutes || 0);
-        stAutoSel.disabled = !reg;
+      const openMins = st.autoSyncMarketOpenMinutes !== undefined ? Number(st.autoSyncMarketOpenMinutes || 0) : Number(st.autoSyncMinutes || 0);
+      const closedMins = st.autoSyncMarketClosedMinutes !== undefined ? Number(st.autoSyncMarketClosedMinutes || 0) : Number(st.autoSyncMinutes || 0);
+      if (stAutoOpenSel) {
+        stAutoOpenSel.value = String(openMins);
+        stAutoOpenSel.disabled = !reg;
+      }
+      if (stAutoClosedSel) {
+        stAutoClosedSel.value = String(closedMins);
+        stAutoClosedSel.disabled = !reg;
+      }
+      if (stMktDot && stMktText) {
+        const mktOpen = Boolean(st.usMarketOpen);
+        stMktDot.classList.toggle("open", mktOpen);
+        const activeM = mktOpen ? openMins : closedMins;
+        const fmtM = (m) => (!m ? "manual" : (m >= 60 && m % 60 === 0 ? `every ${m / 60}h` : `every ${m}m`));
+        stMktText.textContent = mktOpen
+          ? `US Market Open (9:30 AM–4:00 PM ET) • Active: ${fmtM(activeM)}`
+          : `US Market Closed • Active: ${fmtM(activeM)}${!activeM && openMins > 0 ? " (resumes at market open)" : ""}`;
       }
       if (stConnBtn) stConnBtn.disabled = !reg;
       if (stConnAnyBtn) stConnAnyBtn.disabled = !reg;
@@ -552,13 +587,24 @@
         stMetaInsts.title = instStr;
       }
       if (stMetaLast) {
-        stMetaLast.textContent = st.lastSyncAt ? fmtLocalDateTime(st.lastSyncAt) : "Never";
-        if (st.lastSyncAt) stMetaLast.title = fmtLocalDateTime(st.lastSyncAt, { includeSeconds: true });
+        const lastTxt = st.lastSyncAt ? fmtLocalDateTime(st.lastSyncAt) : "Never";
+        const nextTxt = st.nextAutoSyncAt ? ` • Next: ${fmtLocalDateTime(st.nextAutoSyncAt)}` : "";
+        stMetaLast.textContent = `${lastTxt}${nextTxt}`;
+        stMetaLast.title = st.lastSyncAt
+          ? `Last sync: ${fmtLocalDateTime(st.lastSyncAt, { includeSeconds: true })}${st.nextAutoSyncAt ? ` | Next auto-sync: ${fmtLocalDateTime(st.nextAutoSyncAt, { includeSeconds: true })}` : ""}`
+          : "Never synced";
       }
       if (isSyncing && st.syncProgress && st.syncProgress.message) {
         setSnapTradeFeedback(`${st.syncProgress.message} (Running in background — you can close this dialog anytime.)`, "ok");
       } else if (st.lastSyncError) {
-        setSnapTradeFeedback(st.lastSyncError, "err");
+        const hasAuto = (openMins > 0 || closedMins > 0);
+        const retryNote = (hasAuto && st.nextAutoSyncAt)
+          ? ` Auto-retry scheduled for ${fmtLocalDateTime(st.nextAutoSyncAt)}${st.consecutiveFailures > 1 ? ` (attempt #${st.consecutiveFailures + 1})` : ""}.`
+          : "";
+        setSnapTradeFeedback(`${st.lastSyncError}${retryNote}`, "err");
+      } else if (st.lastSyncSummary && Array.isArray(st.lastSyncSummary.warnings) && st.lastSyncSummary.warnings.length) {
+        const w = st.lastSyncSummary.warnings;
+        setSnapTradeFeedback(`Synced with ${w.length} partial account warning(s) (other accounts updated): ${w[0]}`, "ok");
       }
     } else {
       if (stStandNote) stStandNote.hidden = false;

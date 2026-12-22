@@ -117,6 +117,7 @@
     "boot",
     "import",
     "server-sync",
+    "quotes-refresh",
     "manual-snapshot",
     "reset",
     "watcher-scan",

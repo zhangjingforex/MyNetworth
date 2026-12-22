@@ -1946,18 +1946,53 @@
   }
 
   .st-sync-box {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 10px;
-    align-items: end;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
     padding: 10px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
     background: var(--bg);
   }
 
+  .st-sync-cta-full {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .st-auto-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+
   .st-auto-field {
     margin: 0;
+  }
+
+  .st-auto-field span {
+    font-size: 11px;
+  }
+
+  .st-market-hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.3;
+  }
+
+  .st-mkt-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex-shrink: 0;
+  }
+  .st-mkt-dot.open {
+    background: var(--up);
+    box-shadow: 0 0 0 2px rgba(8, 153, 129, 0.25);
   }
 
   .st-meta-grid {
@@ -2748,6 +2783,7 @@
                   <input type="checkbox" id="chk-tm-aggregate" checked>
                   <span>Combine same ticker across accounts</span>
                 </label>
+                <button type="button" class="btn-secondary btn-sm" id="btn-refresh-quotes" hidden title="Fetch latest market Day Return % &amp; Day P&amp;L for equity/ETF holdings">Refresh Day %</button>
               </div>
             </div>
             <div class="stage treemap-stage" id="treemap-stage">
@@ -3190,16 +3226,35 @@
               <p class="sync-help">Fetches balances, holdings/positions, paginated transactions, orders, and historical account values across all linked institutions (Fidelity, Charles Schwab, Citi, Bank of America, etc.) into your local vault.</p>
 
               <div class="st-sync-box">
-                <button type="button" class="btn-primary" id="st-sync-now-btn" disabled>Sync Accounts Now</button>
-                <label class="field st-auto-field">
-                  <span>Auto-Sync Interval</span>
-                  <select id="st-auto-interval" disabled>
-                    <option value="0">Manual only</option>
-                    <option value="15">Every 15 minutes</option>
-                    <option value="60">Every 1 hour</option>
-                    <option value="360">Every 6 hours</option>
-                  </select>
-                </label>
+                <button type="button" class="btn-primary st-sync-cta-full" id="st-sync-now-btn" disabled>Sync Accounts Now</button>
+                <div class="st-auto-grid">
+                  <label class="field st-auto-field">
+                    <span>Auto-Sync (Market Open)</span>
+                    <select id="st-auto-open-interval" disabled>
+                      <option value="0">Manual only</option>
+                      <option value="15">Every 15 minutes</option>
+                      <option value="30">Every 30 minutes</option>
+                      <option value="60">Every 1 hour</option>
+                      <option value="120">Every 2 hours</option>
+                      <option value="360">Every 6 hours</option>
+                    </select>
+                  </label>
+                  <label class="field st-auto-field">
+                    <span>Auto-Sync (Market Closed)</span>
+                    <select id="st-auto-closed-interval" disabled>
+                      <option value="0">Manual only</option>
+                      <option value="15">Every 15 minutes</option>
+                      <option value="30">Every 30 minutes</option>
+                      <option value="60">Every 1 hour</option>
+                      <option value="120">Every 2 hours</option>
+                      <option value="360">Every 6 hours</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="st-market-hint" id="st-market-status">
+                  <span class="st-mkt-dot" id="st-mkt-dot"></span>
+                  <span id="st-mkt-text">US Stock Market (9:30 AM–4:00 PM ET, Mon–Fri)</span>
+                </div>
               </div>
 
               <div class="import-feedback" id="st-feedback" hidden></div>
@@ -4136,6 +4191,7 @@
     "boot",
     "import",
     "server-sync",
+    "quotes-refresh",
     "manual-snapshot",
     "reset",
     "watcher-scan",
@@ -4551,6 +4607,23 @@
     return APP.snaptrade;
   }
 
+  async function refreshMarketQuotes() {
+    if (!APP.serverMode) throw new Error("Live quote refresh requires local server mode.");
+    const resp = await fetch("/api/quotes/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    if (data.vault) {
+      APP.vault = data.vault;
+      APP.serverRev = data.rev || APP.serverRev;
+      notify("quotes-refresh");
+    }
+    return data;
+  }
+
   let fastPollTimer = null;
   let wasSnapSyncing = false;
   let wasImporting = false;
@@ -4615,8 +4688,13 @@
         if (typeof renderSyncModalState === "function") renderSyncModalState();
       } else if (prevSyncing && !nowSyncing) {
         if (APP.snaptrade && APP.snaptrade.lastSyncError) {
-          showToast(`Account sync failed: ${APP.snaptrade.lastSyncError}`, "err", 6000);
-          if (typeof setSnapTradeFeedback === "function") setSnapTradeFeedback(APP.snaptrade.lastSyncError, "err");
+          const st = APP.snaptrade;
+          const hasAuto = Boolean((st.autoSyncMinutes || 0) > 0 || (st.autoSyncMarketOpenMinutes || 0) > 0 || (st.autoSyncMarketClosedMinutes || 0) > 0);
+          const retryHint = (hasAuto && st.nextAutoSyncAt)
+            ? ` (auto-retry at ${fmtLocalDateTime(st.nextAutoSyncAt)})`
+            : "";
+          showToast(`Account sync failed: ${st.lastSyncError}${retryHint}`, "err", 6500);
+          if (typeof setSnapTradeFeedback === "function") setSnapTradeFeedback(`${st.lastSyncError}${retryHint}`, "err");
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
@@ -4913,6 +4991,7 @@
         currentValue: +curVal.toFixed(2),
         dayGain: +dayGl.toFixed(2),
         dayGainPct: Number.isFinite(dayPct) ? +dayPct.toFixed(2) : 0,
+        dayGainSource: "broker",
         totalGain: Number.isFinite(totGl) ? +totGl.toFixed(2) : 0,
         totalGainPct: Number.isFinite(totPct) ? +totPct.toFixed(2) : 0,
         percentOfAccount: Number.isFinite(pctAcct) ? +pctAcct.toFixed(2) : null,
@@ -6276,6 +6355,7 @@
           currentValue: val,
           dayGain: dayGl,
           dayGainPct: dayPct,
+          dayGainSource: "broker",
           totalGain: totGl,
           totalGainPct: totPct,
           percentOfAccount: +(wt * 100).toFixed(1),
@@ -7417,6 +7497,9 @@
         for (let j = 0; j < list.length; j++) {
           const p = Object.assign({}, list[j]);
           p.weight = totalNetWorth > 0 ? +((p.currentValue / totalNetWorth) * 100).toFixed(2) : 0;
+          if (p.costBasis > 0) {
+            p.dayGainPct = +(((p.dayGain || 0) / p.costBasis) * 100).toFixed(2);
+          }
           positions.push(p);
         }
       }
@@ -7438,6 +7521,7 @@
             currentValue: 0,
             costBasis: 0,
             dayGain: 0,
+            prevDayValue: 0,
             totalGain: 0,
           };
           aggMap.set(p.symbol, cur);
@@ -7446,6 +7530,10 @@
         cur.currentValue = +(cur.currentValue + (p.currentValue || 0)).toFixed(2);
         cur.costBasis = +(cur.costBasis + (p.costBasis || 0)).toFixed(2);
         cur.dayGain = +(cur.dayGain + (p.dayGain || 0)).toFixed(2);
+        const pPrevVal = (p.prevClose > 0 && p.quantity > 0)
+          ? (p.quantity * p.prevClose)
+          : Math.max(0, (p.currentValue || 0) - (p.dayGain || 0));
+        cur.prevDayValue = +(cur.prevDayValue + pPrevVal).toFixed(2);
         cur.totalGain = +(cur.totalGain + (p.totalGain || 0)).toFixed(2);
         cur.lastPrice = p.lastPrice || cur.lastPrice;
         if (!cur.accounts.includes(p.accountName)) cur.accounts.push(p.accountName);
@@ -7454,7 +7542,9 @@
         .map((g) => Object.assign(g, {
           accountName: g.accounts.length > 1 ? `${g.accounts.length} Accounts` : (g.accounts[0] || ""),
           avgCost: g.quantity ? +(g.costBasis / g.quantity).toFixed(4) : 0,
-          dayGainPct: (g.currentValue - g.dayGain) > 0 ? +((g.dayGain / (g.currentValue - g.dayGain)) * 100).toFixed(2) : 0,
+          dayGainPct: g.costBasis > 0
+            ? +((g.dayGain / g.costBasis) * 100).toFixed(2)
+            : (g.prevDayValue > 0 ? +((g.dayGain / g.prevDayValue) * 100).toFixed(2) : 0),
           totalGainPct: g.costBasis > 0 ? +((g.totalGain / g.costBasis) * 100).toFixed(2) : 0,
           weight: totalNetWorth > 0 ? +((g.currentValue / totalNetWorth) * 100).toFixed(2) : 0,
         }))
@@ -9976,7 +10066,7 @@
         { k: "Market Value", v: fmtMoney(r.value) },
         { k: "Portfolio Weight", v: `${r.weight.toFixed(2)}%` },
         { k: "Total P&L", v: `${fmtMoney(r.totalGain, { signed: true })} (${fmtPct(r.totalGainPct)})`, vColor: r.totalGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
-        { k: "Today", v: `${fmtMoney(r.dayGain, { signed: true })} (${fmtPct(r.dayGainPct)})`, vColor: r.dayGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
+        { k: "Today (vs Cost)", v: `${fmtMoney(r.dayGain, { signed: true })} (${fmtPct(r.dayGainPct)})`, vColor: r.dayGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
         { k: "Asset Class", v: r.assetClass, color: assetClassColor(r.assetClass) },
       ]);
     },
@@ -11807,6 +11897,23 @@
       });
     }
 
+    const refQBtn = document.getElementById("btn-refresh-quotes");
+    if (refQBtn) {
+      refQBtn.addEventListener("click", async () => {
+        refQBtn.disabled = true;
+        refQBtn.textContent = "Refreshing…";
+        try {
+          const res = await refreshMarketQuotes();
+          showToast(res.updated ? `Updated Day Return % for ${res.updated} holding(s)` : "Holdings Day Return % already up to date", "ok");
+        } catch (err) {
+          showToast(err.message, "err", 4500);
+        } finally {
+          refQBtn.disabled = false;
+          refQBtn.textContent = "Refresh Day %";
+        }
+      });
+    }
+
     const searchIn = document.getElementById("holdings-search");
     if (searchIn) {
       searchIn.addEventListener("input", () => {
@@ -11875,6 +11982,8 @@
     const tbody = document.getElementById("holdings-tbody");
     const pill = document.getElementById("holdings-count-pill");
     const clsSel = document.getElementById("holdings-class-sel");
+    const refQBtn = document.getElementById("btn-refresh-quotes");
+    if (refQBtn) refQBtn.hidden = !APP.serverMode;
     if (!tbody || !APP.derived) return;
 
     const rawList = APP.holdingsAggregate ? (APP.derived.aggregatedPositions || []) : (APP.derived.positions || []);
@@ -11948,9 +12057,17 @@
         el("td", { class: "num", text: fmtPrice(p.lastPrice) }),
         el("td", { class: "num", text: p.isCoreCash ? "$1.00" : fmtPrice(p.avgCost) }),
         el("td", { class: "num", style: { fontWeight: "700" }, text: fmtMoney(p.currentValue) }),
-        el("td", { class: `num ${p.dayGain >= 0 ? "pos" : "neg"}`, text: fmtMoney(p.dayGain, { signed: true }) }),
-        el("td", { class: `num ${p.totalGain >= 0 ? "pos" : "neg"}`, text: fmtMoney(p.totalGain, { signed: true }) }),
-        el("td", { class: `num ${p.totalGainPct >= 0 ? "pos" : "neg"}`, text: fmtPct(p.totalGainPct) }),
+        el("td", {
+          class: `num ${p.dayGain > 0 ? "pos" : (p.dayGain < 0 ? "neg" : "muted")}`,
+          text: fmtMoney(p.dayGain, { signed: true }),
+          title: p.todayBuyQty
+            ? `${fmtPct(p.dayGainPct)} of cost basis • Bought ${fmtQty(p.todayBuyQty)} today @ ${fmtPrice(p.todayBuyAvgPrice)}${p.marketQuotePrice ? ` → ${fmtPrice(p.marketQuotePrice)}` : ""}`
+            : (p.prevClose
+                ? `${fmtPct(p.dayGainPct)} of cost basis • Prev close ${fmtPrice(p.prevClose)}${p.marketQuotePrice ? ` → ${fmtPrice(p.marketQuotePrice)}` : ""}`
+                : `${fmtPct(p.dayGainPct)} of cost basis`),
+        }),
+        el("td", { class: `num ${p.totalGain > 0 ? "pos" : (p.totalGain < 0 ? "neg" : "muted")}`, text: fmtMoney(p.totalGain, { signed: true }) }),
+        el("td", { class: `num ${p.totalGainPct > 0 ? "pos" : (p.totalGainPct < 0 ? "neg" : "muted")}`, text: fmtPct(p.totalGainPct) }),
         el("td", { class: "num", text: `${(p.weight || 0).toFixed(2)}%` }),
       ]);
       frag.appendChild(tr);
@@ -13241,7 +13358,8 @@
         const usec = (document.getElementById("st-user-secret").value || "").trim();
         const brokerSlug = (document.getElementById("st-broker-slug").value || "").trim();
         const onlyFidelity = Boolean(document.getElementById("st-only-fidelity").checked);
-        const autoSyncMinutes = Number(document.getElementById("st-auto-interval").value || 0);
+        const autoSyncMarketOpenMinutes = Number((document.getElementById("st-auto-open-interval") || {}).value || 0);
+        const autoSyncMarketClosedMinutes = Number((document.getElementById("st-auto-closed-interval") || {}).value || 0);
 
         if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Verifying..."; }
         try {
@@ -13253,7 +13371,8 @@
             userSecret: usec || undefined,
             brokerSlug,
             onlyFidelity,
-            autoSyncMinutes,
+            autoSyncMarketOpenMinutes,
+            autoSyncMarketClosedMinutes,
           });
           document.getElementById("st-consumer-key").value = "";
           document.getElementById("st-user-secret").value = "";
@@ -13294,17 +13413,32 @@
     const stSyncBtn = document.getElementById("st-sync-now-btn");
     if (stSyncBtn) stSyncBtn.addEventListener("click", () => runSnapTradeSyncUI());
 
-    const stAutoSel = document.getElementById("st-auto-interval");
-    if (stAutoSel) {
-      stAutoSel.addEventListener("change", async () => {
+    const fmtIntervalLabel = (mins) => {
+      if (!mins || mins <= 0) return "manual only";
+      if (mins >= 60 && mins % 60 === 0) {
+        const hrs = mins / 60;
+        return `every ${hrs} hour${hrs === 1 ? "" : "s"}`;
+      }
+      return `every ${mins} min`;
+    };
+
+    const stAutoOpenSel = document.getElementById("st-auto-open-interval");
+    const stAutoClosedSel = document.getElementById("st-auto-closed-interval");
+    const bindAutoInterval = (sel, field, label) => {
+      if (!sel) return;
+      sel.addEventListener("change", async () => {
         try {
-          await saveSnapTradeConfig({ autoSyncMinutes: Number(stAutoSel.value || 0) });
-          showToast(Number(stAutoSel.value) > 0 ? `Auto-sync set to every ${stAutoSel.value} min` : "Auto-sync set to manual", "info");
+          const mins = Number(sel.value || 0);
+          await saveSnapTradeConfig({ [field]: mins });
+          showToast(`Auto-sync (${label}) set to ${fmtIntervalLabel(mins)}`, "info");
+          renderSyncModalState();
         } catch (err) {
           showToast(err.message, "err");
         }
       });
-    }
+    };
+    bindAutoInterval(stAutoOpenSel, "autoSyncMarketOpenMinutes", "US Market Open");
+    bindAutoInterval(stAutoClosedSel, "autoSyncMarketClosedMinutes", "Market Closed");
 
     const stDiscBtn = document.getElementById("st-disconnect-btn");
     if (stDiscBtn) {
@@ -13639,7 +13773,10 @@
     const stUidIn = document.getElementById("st-user-id");
     const stBrkIn = document.getElementById("st-broker-slug");
     const stOnlyFid = document.getElementById("st-only-fidelity");
-    const stAutoSel = document.getElementById("st-auto-interval");
+    const stAutoOpenSel = document.getElementById("st-auto-open-interval");
+    const stAutoClosedSel = document.getElementById("st-auto-closed-interval");
+    const stMktDot = document.getElementById("st-mkt-dot");
+    const stMktText = document.getElementById("st-mkt-text");
     const stConnBtn = document.getElementById("st-connect-btn");
     const stConnAnyBtn = document.getElementById("st-connect-any-btn");
     const stSyncBtn = document.getElementById("st-sync-now-btn");
@@ -13659,9 +13796,24 @@
       if (stUidIn && !stUidIn.value && st.userId && st.authMode === "commercial") stUidIn.value = st.userId;
       if (stBrkIn && st.brokerSlug !== undefined) stBrkIn.value = st.brokerSlug;
       if (stOnlyFid) stOnlyFid.checked = Boolean(st.onlyFidelity);
-      if (stAutoSel) {
-        stAutoSel.value = String(st.autoSyncMinutes || 0);
-        stAutoSel.disabled = !reg;
+      const openMins = st.autoSyncMarketOpenMinutes !== undefined ? Number(st.autoSyncMarketOpenMinutes || 0) : Number(st.autoSyncMinutes || 0);
+      const closedMins = st.autoSyncMarketClosedMinutes !== undefined ? Number(st.autoSyncMarketClosedMinutes || 0) : Number(st.autoSyncMinutes || 0);
+      if (stAutoOpenSel) {
+        stAutoOpenSel.value = String(openMins);
+        stAutoOpenSel.disabled = !reg;
+      }
+      if (stAutoClosedSel) {
+        stAutoClosedSel.value = String(closedMins);
+        stAutoClosedSel.disabled = !reg;
+      }
+      if (stMktDot && stMktText) {
+        const mktOpen = Boolean(st.usMarketOpen);
+        stMktDot.classList.toggle("open", mktOpen);
+        const activeM = mktOpen ? openMins : closedMins;
+        const fmtM = (m) => (!m ? "manual" : (m >= 60 && m % 60 === 0 ? `every ${m / 60}h` : `every ${m}m`));
+        stMktText.textContent = mktOpen
+          ? `US Market Open (9:30 AM–4:00 PM ET) • Active: ${fmtM(activeM)}`
+          : `US Market Closed • Active: ${fmtM(activeM)}${!activeM && openMins > 0 ? " (resumes at market open)" : ""}`;
       }
       if (stConnBtn) stConnBtn.disabled = !reg;
       if (stConnAnyBtn) stConnAnyBtn.disabled = !reg;
@@ -13694,13 +13846,24 @@
         stMetaInsts.title = instStr;
       }
       if (stMetaLast) {
-        stMetaLast.textContent = st.lastSyncAt ? fmtLocalDateTime(st.lastSyncAt) : "Never";
-        if (st.lastSyncAt) stMetaLast.title = fmtLocalDateTime(st.lastSyncAt, { includeSeconds: true });
+        const lastTxt = st.lastSyncAt ? fmtLocalDateTime(st.lastSyncAt) : "Never";
+        const nextTxt = st.nextAutoSyncAt ? ` • Next: ${fmtLocalDateTime(st.nextAutoSyncAt)}` : "";
+        stMetaLast.textContent = `${lastTxt}${nextTxt}`;
+        stMetaLast.title = st.lastSyncAt
+          ? `Last sync: ${fmtLocalDateTime(st.lastSyncAt, { includeSeconds: true })}${st.nextAutoSyncAt ? ` | Next auto-sync: ${fmtLocalDateTime(st.nextAutoSyncAt, { includeSeconds: true })}` : ""}`
+          : "Never synced";
       }
       if (isSyncing && st.syncProgress && st.syncProgress.message) {
         setSnapTradeFeedback(`${st.syncProgress.message} (Running in background — you can close this dialog anytime.)`, "ok");
       } else if (st.lastSyncError) {
-        setSnapTradeFeedback(st.lastSyncError, "err");
+        const hasAuto = (openMins > 0 || closedMins > 0);
+        const retryNote = (hasAuto && st.nextAutoSyncAt)
+          ? ` Auto-retry scheduled for ${fmtLocalDateTime(st.nextAutoSyncAt)}${st.consecutiveFailures > 1 ? ` (attempt #${st.consecutiveFailures + 1})` : ""}.`
+          : "";
+        setSnapTradeFeedback(`${st.lastSyncError}${retryNote}`, "err");
+      } else if (st.lastSyncSummary && Array.isArray(st.lastSyncSummary.warnings) && st.lastSyncSummary.warnings.length) {
+        const w = st.lastSyncSummary.warnings;
+        setSnapTradeFeedback(`Synced with ${w.length} partial account warning(s) (other accounts updated): ${w[0]}`, "ok");
       }
     } else {
       if (stStandNote) stStandNote.hidden = false;
