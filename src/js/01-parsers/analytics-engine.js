@@ -1325,6 +1325,154 @@
       const trading = computeFifoTradingFromIndices(txs, idx.tradeIndices, scopedIds, cutoff);
       const spendingIncome = computeSpendingIncome(txs, txIndices, accountById, scopedAccounts);
 
+      // 3b. Timeframe-independent Trailing 12-Month (Past Year) summary for Retirement Plan estimation
+      const cutoff1Y = cutoffDateForTimeframe(lastDate, "1Y");
+      const txIdx1YList = [];
+      let hasPre1YBankTx = false;
+      let earliestBankTx1Y = "";
+      for (let i = txs.length - 1; i >= 0; i--) {
+        const tx = txs[i];
+        if (!isAllScope && !scopedIds.has(tx.accountId)) continue;
+        const d = tx.date || "";
+        if (!d || d > lastDate) continue;
+        const acct = accountById[tx.accountId];
+        if (d < cutoff1Y) {
+          if (acct && isBankOrCardAcct(acct) && !tx.isSweep) hasPre1YBankTx = true;
+          continue;
+        }
+        txIdx1YList.push(i);
+        if (acct && isBankOrCardAcct(acct) && !tx.isSweep) {
+          if (!earliestBankTx1Y || d < earliestBankTx1Y) earliestBankTx1Y = d;
+        }
+      }
+      const sp1Y = computeSpendingIncome(txs, Int32Array.from(txIdx1YList), accountById, scopedAccounts);
+      let spendMonthsCovered = 0;
+      if (sp1Y.summary.txCount > 0) {
+        if (hasPre1YBankTx || sp1Y.monthly.length >= 11) {
+          spendMonthsCovered = 12;
+        } else if (earliestBankTx1Y) {
+          const spanD = Math.max(30, (isoToMs(lastDate) - isoToMs(earliestBankTx1Y)) / 86400000 + 1);
+          spendMonthsCovered = Math.min(12, Math.max(1, spanD / 30.4375));
+        } else {
+          spendMonthsCovered = Math.min(12, Math.max(1, sp1Y.monthly.length));
+        }
+      }
+      const spScale = spendMonthsCovered > 0 ? (12 / spendMonthsCovered) : 1;
+      const annualSpending = sp1Y.summary.totalSpending > 0 ? Math.round(sp1Y.summary.totalSpending * spScale) : null;
+      const annualBankIncome = sp1Y.summary.totalIncome > 0 ? Math.round(sp1Y.summary.totalIncome * spScale) : null;
+      const missingBankTxAccounts = (sp1Y.bankCardInstitutions || []).filter((inst) => inst.txCount === 0).length;
+
+      // Trailing 12M investment/retirement contributions & portfolio yield (from pre-aggregated monthly maps)
+      const cut1YYm = cutoff1Y.slice(0, 7);
+      const endYm = lastDate.slice(0, 7);
+      const cfMonthsSeen = new Set();
+      let invGrossContrib1Y = 0;
+      let invNetContrib1Y = 0;
+      let allGrossContrib1Y = 0;
+      let nonBankYield1Y = 0;
+      let allYield1Y = 0;
+      for (let i = 0; i < scopedAccounts.length; i++) {
+        const a = scopedAccounts[i];
+        const isBk = isBankOrCardAcct(a);
+        const am = idx.monthlyCfByAcct.get(a.id);
+        if (!am) continue;
+        for (const [ym, m] of am.entries()) {
+          if (ym <= cut1YYm || ym > endYm) continue;
+          cfMonthsSeen.add(ym);
+          const yld = (m.dividends || 0) + (m.interest || 0) + (m.capGains || 0);
+          allGrossContrib1Y += (m.contributions || 0);
+          allYield1Y += yld;
+          if (!isBk) {
+            invGrossContrib1Y += (m.contributions || 0);
+            invNetContrib1Y += ((m.contributions || 0) - (m.withdrawals || 0));
+            nonBankYield1Y += yld;
+          }
+        }
+      }
+      const cfSpanMonths = cfMonthsSeen.size > 0
+        ? (monthlyCashFlowAll.some((m) => m.month <= cut1YYm) || cfMonthsSeen.size >= 11 ? 12 : Math.min(12, Math.max(1, cfMonthsSeen.size)))
+        : 0;
+      const cfScale = cfSpanMonths > 0 ? (12 / cfSpanMonths) : 1;
+      const annualInvGrossContrib = invGrossContrib1Y > 0 ? Math.round(invGrossContrib1Y * cfScale) : 0;
+      const annualInvNetContrib = invNetContrib1Y > 0 ? Math.round(invNetContrib1Y * cfScale) : 0;
+      const annualAllGrossContrib = allGrossContrib1Y > 0 ? Math.round(allGrossContrib1Y * cfScale) : 0;
+      const annualNonBankYield = nonBankYield1Y > 0 ? Math.round(nonBankYield1Y * cfScale) : 0;
+      const annualPortfolioYield = allYield1Y > 0 ? Math.round(allYield1Y * cfScale) : 0;
+      const annualIncome = (annualBankIncome && annualBankIncome > 0)
+        ? Math.round(annualBankIncome + annualNonBankYield)
+        : (annualPortfolioYield > 0 ? annualPortfolioYield : null);
+
+      // Trailing 12M cash-flow-adjusted portfolio return (Modified Dietz) & realized volatility
+      let s1Y = fullSeries.filter((p) => p.date >= cutoff1Y);
+      if (s1Y.length < 2 && fullSeries.length >= 2) s1Y = fullSeries;
+      let yearlyReturnPct = null;
+      let volatilityPct = null;
+      let returnSpanDays = 0;
+      if (s1Y.length >= 2) {
+        const p0 = s1Y[0];
+        const pN = s1Y[s1Y.length - 1];
+        returnSpanDays = Math.max(1, Math.round((isoToMs(pN.date) - isoToMs(p0.date)) / 86400000));
+        if (returnSpanDays >= 60 && p0.total > 0 && pN.total > 0) {
+          const deltaGain = pN.marketGain - p0.marketGain;
+          const netNewCap = pN.investedCapital - p0.investedCapital;
+          const avgCap = p0.total + 0.5 * netNewCap;
+          const rawRet = (avgCap > Math.max(1000, p0.total * 0.25))
+            ? (deltaGain / avgCap)
+            : ((pN.total - p0.total) / p0.total);
+          if (returnSpanDays >= 350) {
+            yearlyReturnPct = +(rawRet * 100).toFixed(2);
+          } else if (rawRet > -0.95) {
+            yearlyReturnPct = +((Math.pow(1 + rawRet, 365.25 / returnSpanDays) - 1) * 100).toFixed(2);
+          }
+
+          // Sample at ~weekly steps (or native monthly steps) to compute annualized volatility
+          const sampled = [s1Y[0]];
+          let prevMs = isoToMs(s1Y[0].date);
+          const minGapMs = (s1Y.length > 40) ? (6 * 86400000) : 0;
+          for (let i = 1; i < s1Y.length; i++) {
+            const ms = isoToMs(s1Y[i].date);
+            if (ms - prevMs >= minGapMs || i === s1Y.length - 1) {
+              sampled.push(s1Y[i]);
+              prevMs = ms;
+            }
+          }
+          const stepRets = [];
+          for (let i = 1; i < sampled.length; i++) {
+            const a = sampled[i - 1];
+            const b = sampled[i];
+            if (a.total <= 1000) continue;
+            const flow = b.investedCapital - a.investedCapital;
+            const r = ((b.total - a.total) - flow) / a.total;
+            if (Number.isFinite(r) && Math.abs(r) <= 0.35) stepRets.push(r);
+          }
+          if (stepRets.length >= 4) {
+            const mean = stepRets.reduce((acc, v) => acc + v, 0) / stepRets.length;
+            const varSum = stepRets.reduce((acc, v) => acc + (v - mean) * (v - mean), 0);
+            const sd = Math.sqrt(varSum / Math.max(1, stepRets.length - 1));
+            const avgStepDays = Math.max(1, returnSpanDays / Math.max(1, sampled.length - 1));
+            volatilityPct = +(sd * Math.sqrt(365.25 / avgStepDays) * 100).toFixed(1);
+          }
+        }
+      }
+
+      const trailingYear = {
+        asOf: lastDate,
+        cutoffDate: cutoff1Y,
+        spendMonthsCovered: +spendMonthsCovered.toFixed(1),
+        cfMonthsCovered: cfSpanMonths,
+        returnSpanDays,
+        annualIncome,
+        annualBankIncome,
+        annualSpending,
+        annualPortfolioYield,
+        annualInvNetContrib,
+        annualInvGrossContrib,
+        annualAllGrossContrib,
+        missingBankTxAccounts,
+        yearlyReturnPct,
+        volatilityPct,
+      };
+
       const totalDividends = +tfMonthlyCf.reduce((s, m) => s + m.dividends + m.capGains, 0).toFixed(2);
       const totalInterest = +tfMonthlyCf.reduce((s, m) => s + m.interest, 0).toFixed(2);
       const totalIncome = +(totalDividends + totalInterest).toFixed(2);
@@ -1455,6 +1603,7 @@
         },
         trading,
         spendingIncome,
+        trailingYear,
         txIndices,
         txCount: txIndices.length,
         empowerCategories,

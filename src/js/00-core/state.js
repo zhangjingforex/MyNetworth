@@ -87,6 +87,8 @@
     rankAgeGroup: "all",   // all | u35 | 35_44 | 45_54 | 55_64 | 65_74 | 75p
     rankBasis: "dfa",      // dfa (quarterly Fed DFA adjusted) | scf (triennial Fed SCF)
     retirementPlan: null,
+    retirementPlanCustomized: false,
+    retHistEstimate: null,
     retProjection: null,
     retProjVersion: 0,
     fixedAssetsChartMode: "total",

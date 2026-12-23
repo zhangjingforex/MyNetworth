@@ -484,15 +484,37 @@ def main() -> int:
     assert ret_nom_txt != ret_info["retire"], f"Expected nominal display to differ from real ({ret_nom_txt} vs {ret_info['retire']})"
     cdp.eval("document.querySelector('#ret-dollars-mode [data-dollars=\"real\"]').click()")
 
-    # Test live spending shock lowers Monte Carlo success rate, then Reset restores it
+    # Verify Past-Year Baseline (12M) card & automatic historical default estimation
+    hist_chk = cdp.eval("""(() => {
+      const st = window.__MYNETWORTH__.getState();
+      return {
+        boxHidden: Boolean(document.getElementById('ret-hist-box')?.hidden),
+        inc: document.getElementById('ret-hist-inc')?.textContent || '',
+        ret: document.getElementById('ret-hist-ret')?.textContent || '',
+        note: document.getElementById('ret-hist-note')?.textContent || '',
+        plan: st.retirementPlan,
+        est: st.retirementEstimate,
+        ty: st.trailingYear,
+      };
+    })()""")
+    assert not hist_chk["boxHidden"], f"Expected Past-Year Baseline card to be visible: {hist_chk}"
+    assert hist_chk["est"] and hist_chk["est"]["hasHistoricalEstimate"], hist_chk
+    assert hist_chk["plan"]["annualContribution"] != 48000, f"Expected past-year estimated savings (not hardcoded $48k): {hist_chk['plan']}"
+    assert hist_chk["plan"]["preRetireReturn"] != 7.0, f"Expected past-year blended return (not hardcoded 7.0%): {hist_chk['plan']}"
+
+    # Test live spending shock lowers Monte Carlo success rate, Apply Estimates & Reset restore smart defaults
     base_sr = ret_info["summary"]["successRate"]
-    cdp.eval("(() => { const inp = document.getElementById('ret-in-spend'); inp.value = '380000'; inp.dispatchEvent(new Event('input')); })()")
+    cdp.eval("(() => { const inp = document.getElementById('ret-in-spend'); inp.value = '520000'; inp.dispatchEvent(new Event('input')); })()")
     wait_ms(120)
     shock_sr = cdp.eval("window.__MYNETWORTH__.getState().retirement.successRate")
     assert shock_sr < base_sr, f"Expected higher spend to reduce success rate ({shock_sr} vs {base_sr})"
+    cdp.eval("document.getElementById('ret-apply-hist-btn').click()")
+    wait_ms(120)
+    applied_spend = cdp.eval("window.__MYNETWORTH__.getState().retirementPlan.annualRetirementSpend")
+    assert applied_spend == hist_chk["est"]["plan"]["annualRetirementSpend"], (applied_spend, hist_chk["est"]["plan"])
     cdp.eval("document.getElementById('ret-reset-btn').click()")
     wait_ms(120)
-    print(f"[PASS] 6c. Retirement Plan, Monte Carlo & Projections OK (traj={ret_px}, bkt={ret_bkt_px}, cf={ret_cf_px}, sr={base_sr}%->{shock_sr}%, rows={ret_info['rows']})")
+    print(f"[PASS] 6c. Retirement Plan, Past-Year Estimator & Monte Carlo OK (traj={ret_px}, bkt={ret_bkt_px}, cf={ret_cf_px}, sr={base_sr}%->{shock_sr}%, estSave=${hist_chk['plan']['annualContribution']:,}, estRet={hist_chk['plan']['preRetireReturn']}%, rows={ret_info['rows']})")
 
     cdp.eval("window.__MYNETWORTH__.setView('statements')")
     wait_ms(200)

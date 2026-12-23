@@ -71,7 +71,7 @@
     return Math.max(2.0, 6.4 - (age - 100) * 0.45);
   }
 
-  // Extract live tax-bucket starting balances + trailing 12M spending/savings hints from APP.derived
+  // Extract live tax-bucket starting balances + trailing 12M income/spending/return metrics from APP.derived
   function extractPortfolioBucketsForRetirement(derived) {
     const buckets = {
       total: 0,
@@ -81,6 +81,18 @@
       cash: 0,
       liveAnnualSpend: null,
       liveAnnualSavings: null,
+      trailingIncome: null,
+      trailingBankIncome: null,
+      trailingSpending: null,
+      trailingPortfolioYield: 0,
+      trailingInvNetContrib: 0,
+      trailingInvGrossContrib: 0,
+      trailingAllGrossContrib: 0,
+      trailingReturnPct: null,
+      trailingVolatilityPct: null,
+      spendMonthsCovered: 0,
+      returnSpanDays: 0,
+      missingBankTxAccounts: 0,
       accountCount: 0,
     };
     if (!derived) return buckets;
@@ -114,27 +126,160 @@
       buckets.cash *= scale;
     }
 
-    // Trailing 12-month annualized spending estimate from Spending & Income analytics (if available)
-    const sp = derived.spendingIncome;
-    if (sp && Array.isArray(sp.monthly) && sp.monthly.length >= 2) {
-      const tail = sp.monthly.slice(-12);
-      const sumSpend = tail.reduce((s, m) => s + Math.max(0, Number(m.spending || 0)), 0);
-      if (sumSpend > 1000) {
-        buckets.liveAnnualSpend = Math.round((sumSpend / tail.length) * 12);
+    // Prefer timeframe-independent trailingYear summary computed in AnalyticsEngine
+    const ty = derived.trailingYear || null;
+    if (ty) {
+      buckets.trailingIncome = ty.annualIncome !== undefined ? ty.annualIncome : null;
+      buckets.trailingBankIncome = ty.annualBankIncome !== undefined ? ty.annualBankIncome : null;
+      buckets.trailingSpending = ty.annualSpending !== undefined ? ty.annualSpending : null;
+      buckets.trailingPortfolioYield = Number(ty.annualPortfolioYield || 0);
+      buckets.trailingInvNetContrib = Number(ty.annualInvNetContrib || 0);
+      buckets.trailingInvGrossContrib = Number(ty.annualInvGrossContrib || 0);
+      buckets.trailingAllGrossContrib = Number(ty.annualAllGrossContrib || 0);
+      buckets.trailingReturnPct = (ty.yearlyReturnPct !== null && ty.yearlyReturnPct !== undefined) ? Number(ty.yearlyReturnPct) : null;
+      buckets.trailingVolatilityPct = (ty.volatilityPct !== null && ty.volatilityPct !== undefined) ? Number(ty.volatilityPct) : null;
+      buckets.spendMonthsCovered = Number(ty.spendMonthsCovered || 0);
+      buckets.returnSpanDays = Number(ty.returnSpanDays || 0);
+      buckets.missingBankTxAccounts = Number(ty.missingBankTxAccounts || 0);
+      if (buckets.trailingSpending && buckets.trailingSpending > 1000) {
+        buckets.liveAnnualSpend = buckets.trailingSpending;
       }
-    }
-
-    // Trailing 12-month annualized contributions from Cash Flow analytics (if available)
-    const cf = derived.monthlyCashFlow;
-    if (cf && cf.length >= 2) {
-      const tail = cf.slice(-12);
-      const sumContrib = tail.reduce((s, m) => s + Math.max(0, Number(m.contributions || 0)), 0);
-      if (sumContrib > 500) {
-        buckets.liveAnnualSavings = Math.round((sumContrib / tail.length) * 12);
+      const bestSav = buckets.trailingInvNetContrib > 500
+        ? buckets.trailingInvNetContrib
+        : (buckets.trailingInvGrossContrib > 500 ? buckets.trailingInvGrossContrib : buckets.trailingAllGrossContrib);
+      if (bestSav > 500) {
+        buckets.liveAnnualSavings = Math.round(bestSav);
+      }
+    } else {
+      // Fallback if trailingYear is unavailable
+      const sp = derived.spendingIncome;
+      if (sp && Array.isArray(sp.monthly) && sp.monthly.length >= 2) {
+        const tail = sp.monthly.slice(-12);
+        const sumSpend = tail.reduce((s, m) => s + Math.max(0, Number(m.spending || 0)), 0);
+        if (sumSpend > 1000) {
+          buckets.liveAnnualSpend = Math.round((sumSpend / tail.length) * 12);
+          buckets.trailingSpending = buckets.liveAnnualSpend;
+        }
+      }
+      const cf = derived.monthlyCashFlow;
+      if (cf && cf.length >= 2) {
+        const tail = cf.slice(-12);
+        const sumContrib = tail.reduce((s, m) => s + Math.max(0, Number(m.contributions || 0)), 0);
+        if (sumContrib > 500) {
+          buckets.liveAnnualSavings = Math.round((sumContrib / tail.length) * 12);
+          buckets.trailingAllGrossContrib = buckets.liveAnnualSavings;
+        }
       }
     }
 
     return buckets;
+  }
+
+  // Estimate prudent, personalized retirement plan defaults from trailing 12M income, spending & yearly return
+  function estimateRetirementDefaultsFromHistory(live, basePlan = DEFAULT_RETIREMENT_PLAN) {
+    const base = sanitizeRetirementPlan(basePlan);
+    const round1k = (v) => Math.round(Number(v || 0) / 1000) * 1000;
+    const roundQuarter = (v) => Math.round(Number(v || 0) * 4) / 4;
+    const roundHalf = (v) => Math.round(Number(v || 0) * 2) / 2;
+
+    if (!live) {
+      return {
+        plan: base,
+        estimatedFields: {},
+        hasHistoricalEstimate: false,
+        notes: { spendSource: "default", savingsSource: "default", returnSource: "default" },
+      };
+    }
+
+    const obsIncome = (live.trailingIncome && live.trailingIncome > 0) ? live.trailingIncome : null;
+    const obsSpend = (live.trailingSpending && live.trailingSpending > 0) ? live.trailingSpending : null;
+    const obsRet = (live.trailingReturnPct !== null && Number.isFinite(live.trailingReturnPct)) ? live.trailingReturnPct : null;
+    const obsVol = (live.trailingVolatilityPct !== null && Number.isFinite(live.trailingVolatilityPct) && live.trailingVolatilityPct >= 1.0) ? live.trailingVolatilityPct : null;
+    const missingBanks = Number(live.missingBankTxAccounts || 0);
+
+    const patch = {};
+    const notes = { spendSource: "default", savingsSource: "default", returnSource: "default" };
+    let hasHist = false;
+
+    // 1. Annual Retirement Spending: prefer observed trailing 12M spending when realistic & complete;
+    //    guard against partial banking coverage or outlier spikes by falling back to income/portfolio scale.
+    let estSpend = base.annualRetirementSpend;
+    if (obsSpend && obsSpend >= 24000) {
+      if (missingBanks > 0 && obsIncome && obsSpend < obsIncome * 0.20) {
+        estSpend = round1k(clampNum(Math.max(obsSpend, obsIncome * 0.30), 24000, 250000, base.annualRetirementSpend));
+        notes.spendSource = "income-adjusted (partial bank txs)";
+      } else if (obsIncome && obsSpend > obsIncome * 2.0) {
+        estSpend = round1k(clampNum(Math.max(obsIncome * 1.15, obsSpend * 0.7), 24000, 1000000, base.annualRetirementSpend));
+        notes.spendSource = "past 12M spending (outlier-capped)";
+      } else {
+        estSpend = round1k(clampNum(obsSpend, 24000, 1000000, base.annualRetirementSpend));
+        notes.spendSource = "past 12M spending";
+      }
+      patch.annualRetirementSpend = estSpend;
+      hasHist = true;
+    } else if (obsIncome && obsIncome >= 40000) {
+      estSpend = round1k(clampNum(Math.max(obsSpend || 0, obsIncome * 0.55), 48000, 200000, base.annualRetirementSpend));
+      patch.annualRetirementSpend = estSpend;
+      notes.spendSource = "estimated from past 12M income";
+      hasHist = true;
+    } else if (live.total >= 500000) {
+      estSpend = round1k(clampNum(live.total * 0.04, 48000, 180000, base.annualRetirementSpend));
+      patch.annualRetirementSpend = estSpend;
+      notes.spendSource = "4% of current portfolio";
+      hasHist = true;
+    }
+
+    // 2. Annual Savings: combine income-minus-spending surplus with trailing 12M investment contributions
+    const obsInvestSav = live.trailingInvNetContrib > 1000
+      ? live.trailingInvNetContrib
+      : (live.trailingInvGrossContrib > 1000 ? live.trailingInvGrossContrib : live.trailingAllGrossContrib);
+    const hasReliableIncome = Boolean(obsIncome && obsIncome >= 24000);
+    const cashSurplus = hasReliableIncome ? Math.max(0, obsIncome - estSpend) : null;
+    const cappedSurplus = cashSurplus !== null ? Math.min(cashSurplus, obsIncome * 0.70) : null;
+
+    if (cappedSurplus !== null && obsInvestSav > 1000) {
+      const blendedSav = round1k(clampNum((cappedSurplus + obsInvestSav) / 2, 0, 1000000, base.annualContribution));
+      patch.annualContribution = blendedSav;
+      notes.savingsSource = "past 12M surplus & contributions";
+      hasHist = true;
+    } else if (cappedSurplus !== null && cappedSurplus >= 2000) {
+      patch.annualContribution = round1k(clampNum(cappedSurplus, 0, 1000000, base.annualContribution));
+      notes.savingsSource = "past 12M income − spending";
+      hasHist = true;
+    } else if (obsInvestSav >= 2000) {
+      patch.annualContribution = round1k(clampNum(obsInvestSav, 0, 1000000, base.annualContribution));
+      notes.savingsSource = "past 12M contributions";
+      hasHist = true;
+    }
+
+    // 3. Expected Annual Return & Volatility: Empirical Bayes shrinkage blending observed past-year
+    //    cash-flow-adjusted return with the 7.0% long-run baseline so extreme bull/bear years stay prudent!
+    if (obsRet !== null) {
+      const clampedObsRet = clampNum(obsRet, -2.0, 16.0, 7.0);
+      const estPre = roundQuarter(clampNum(0.55 * 7.0 + 0.45 * clampedObsRet, 4.5, 10.5, base.preRetireReturn));
+      const estPost = roundQuarter(clampNum(estPre - 1.75, 3.5, 8.0, base.postRetireReturn));
+      patch.preRetireReturn = estPre;
+      patch.postRetireReturn = estPost;
+      notes.returnSource = `blended from ${obsRet >= 0 ? "+" : ""}${obsRet.toFixed(1)}% 1Y return`;
+      hasHist = true;
+    }
+    if (obsVol !== null) {
+      const clampedObsVol = clampNum(obsVol, 4.0, 30.0, 14.0);
+      patch.volatility = roundHalf(clampNum(0.45 * 14.0 + 0.55 * clampedObsVol, 6.0, 24.0, base.volatility));
+      hasHist = true;
+    }
+
+    // 4. Effective Tax Rate: scale reasonably with observed annual income tier
+    if (obsIncome && obsIncome >= 30000) {
+      patch.effectiveTaxRate = obsIncome >= 350000 ? 25.0 : (obsIncome >= 180000 ? 22.0 : (obsIncome >= 85000 ? 18.0 : 12.0));
+    }
+
+    return {
+      plan: sanitizeRetirementPlan(Object.assign({}, base, patch)),
+      estimatedFields: patch,
+      hasHistoricalEstimate: hasHist,
+      notes,
+    };
   }
 
   // Deterministic Mulberry32 PRNG so Monte Carlo bands never jitter on hover/re-render

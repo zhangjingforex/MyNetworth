@@ -49,7 +49,7 @@
       railGroupBy: APP.railGroupBy,
       rankAgeGroup: APP.rankAgeGroup,
       rankBasis: APP.rankBasis,
-      retirementPlan: APP.retirementPlan,
+      retirementPlan: APP.retirementPlanCustomized ? APP.retirementPlan : null,
       includeFixedAssetsInNetWorth: APP.includeFixedAssets,
     });
     if (!APP.serverMode) {

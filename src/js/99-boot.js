@@ -213,6 +213,7 @@
       APP.rankBasis = s.rankBasis === "scf" ? "scf" : "dfa";
       document.querySelectorAll("#us-rank-basis-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.basis === APP.rankBasis));
     }
+    APP.retirementPlanCustomized = Boolean(s.retirementPlan && typeof s.retirementPlan === "object");
     APP.retirementPlan = sanitizeRetirementPlan(s.retirementPlan);
     syncRetirementInputsFromPlan();
     APP.includeFixedAssets = s.includeFixedAssetsInNetWorth !== false;
@@ -244,6 +245,9 @@
         realizedPnl: APP.derived ? APP.derived.kpis.realizedPnl : 0,
         usRank: APP.derived ? computeUsNetWorthRank(APP.derived.kpis.totalNetWorth, APP.rankAgeGroup, APP.rankBasis) : null,
         retirement: APP.retProjection ? APP.retProjection.summary : null,
+        retirementPlan: APP.retirementPlan,
+        retirementEstimate: APP.retHistEstimate || null,
+        trailingYear: APP.derived ? APP.derived.trailingYear : null,
       }),
       importCsvText: (filename, text) => {
         const parsed = parseFidelityCsvClient(filename, text);

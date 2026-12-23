@@ -2696,6 +2696,57 @@
     font-size: 11px;
   }
 
+  .ret-hist-box {
+    padding: 7px 9px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .ret-hist-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .ret-hist-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 4px 5px;
+    border-radius: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    min-width: 0;
+  }
+
+  .ret-hist-k {
+    font-size: 9.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+  }
+
+  .ret-hist-v {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ret-hist-note {
+    font-size: 10px;
+    color: var(--muted);
+    line-height: 1.3;
+  }
+
   .ret-num-wide {
     width: 100%;
     height: 26px;
@@ -4617,6 +4668,29 @@
                   </div>
                 </div>
 
+                <!-- Past-Year (Trailing 12M) Historical Baseline & Estimator -->
+                <div class="ret-hist-box" id="ret-hist-box" hidden>
+                  <div class="ret-start-head">
+                    <span class="ret-start-lbl">Past-Year Baseline (12M)</span>
+                    <button type="button" class="ret-live-pill" id="ret-apply-hist-btn" title="Estimate savings, spending, returns, volatility & tax rate from your trailing 12-month data">Apply Estimates</button>
+                  </div>
+                  <div class="ret-hist-grid">
+                    <div class="ret-hist-cell">
+                      <span class="ret-hist-k">Income</span>
+                      <span class="ret-hist-v" id="ret-hist-inc">--</span>
+                    </div>
+                    <div class="ret-hist-cell">
+                      <span class="ret-hist-k">Spending</span>
+                      <span class="ret-hist-v" id="ret-hist-spend">--</span>
+                    </div>
+                    <div class="ret-hist-cell">
+                      <span class="ret-hist-k">1Y Return</span>
+                      <span class="ret-hist-v" id="ret-hist-ret">--</span>
+                    </div>
+                  </div>
+                  <div class="ret-hist-note" id="ret-hist-note"></div>
+                </div>
+
                 <div class="ret-sec-hdr">Timeline</div>
                 <div class="ret-field">
                   <div class="ret-field-top">
@@ -4693,7 +4767,10 @@
                 <div class="ret-field">
                   <div class="ret-field-top">
                     <label for="ret-in-pre-ret">Pre-Retire Return (%)</label>
-                    <input type="number" id="ret-in-pre-ret" class="ret-num" min="0" max="18" step="0.25" value="7">
+                    <div class="ret-field-right">
+                      <button type="button" class="ret-live-pill" id="ret-use-live-ret" hidden>Est.</button>
+                      <input type="number" id="ret-in-pre-ret" class="ret-num" min="0" max="18" step="0.25" value="7">
+                    </div>
                   </div>
                   <input type="range" id="ret-rng-pre-ret" class="ret-range" min="2" max="12" step="0.25" value="7">
                 </div>
@@ -6063,6 +6140,8 @@
     rankAgeGroup: "all",   // all | u35 | 35_44 | 45_54 | 55_64 | 65_74 | 75p
     rankBasis: "dfa",      // dfa (quarterly Fed DFA adjusted) | scf (triennial Fed SCF)
     retirementPlan: null,
+    retirementPlanCustomized: false,
+    retHistEstimate: null,
     retProjection: null,
     retProjVersion: 0,
     fixedAssetsChartMode: "total",
@@ -6267,7 +6346,7 @@
       railGroupBy: APP.railGroupBy,
       rankAgeGroup: APP.rankAgeGroup,
       rankBasis: APP.rankBasis,
-      retirementPlan: APP.retirementPlan,
+      retirementPlan: APP.retirementPlanCustomized ? APP.retirementPlan : null,
       includeFixedAssetsInNetWorth: APP.includeFixedAssets,
     });
     if (!APP.serverMode) {
@@ -10084,6 +10163,154 @@
       const trading = computeFifoTradingFromIndices(txs, idx.tradeIndices, scopedIds, cutoff);
       const spendingIncome = computeSpendingIncome(txs, txIndices, accountById, scopedAccounts);
 
+      // 3b. Timeframe-independent Trailing 12-Month (Past Year) summary for Retirement Plan estimation
+      const cutoff1Y = cutoffDateForTimeframe(lastDate, "1Y");
+      const txIdx1YList = [];
+      let hasPre1YBankTx = false;
+      let earliestBankTx1Y = "";
+      for (let i = txs.length - 1; i >= 0; i--) {
+        const tx = txs[i];
+        if (!isAllScope && !scopedIds.has(tx.accountId)) continue;
+        const d = tx.date || "";
+        if (!d || d > lastDate) continue;
+        const acct = accountById[tx.accountId];
+        if (d < cutoff1Y) {
+          if (acct && isBankOrCardAcct(acct) && !tx.isSweep) hasPre1YBankTx = true;
+          continue;
+        }
+        txIdx1YList.push(i);
+        if (acct && isBankOrCardAcct(acct) && !tx.isSweep) {
+          if (!earliestBankTx1Y || d < earliestBankTx1Y) earliestBankTx1Y = d;
+        }
+      }
+      const sp1Y = computeSpendingIncome(txs, Int32Array.from(txIdx1YList), accountById, scopedAccounts);
+      let spendMonthsCovered = 0;
+      if (sp1Y.summary.txCount > 0) {
+        if (hasPre1YBankTx || sp1Y.monthly.length >= 11) {
+          spendMonthsCovered = 12;
+        } else if (earliestBankTx1Y) {
+          const spanD = Math.max(30, (isoToMs(lastDate) - isoToMs(earliestBankTx1Y)) / 86400000 + 1);
+          spendMonthsCovered = Math.min(12, Math.max(1, spanD / 30.4375));
+        } else {
+          spendMonthsCovered = Math.min(12, Math.max(1, sp1Y.monthly.length));
+        }
+      }
+      const spScale = spendMonthsCovered > 0 ? (12 / spendMonthsCovered) : 1;
+      const annualSpending = sp1Y.summary.totalSpending > 0 ? Math.round(sp1Y.summary.totalSpending * spScale) : null;
+      const annualBankIncome = sp1Y.summary.totalIncome > 0 ? Math.round(sp1Y.summary.totalIncome * spScale) : null;
+      const missingBankTxAccounts = (sp1Y.bankCardInstitutions || []).filter((inst) => inst.txCount === 0).length;
+
+      // Trailing 12M investment/retirement contributions & portfolio yield (from pre-aggregated monthly maps)
+      const cut1YYm = cutoff1Y.slice(0, 7);
+      const endYm = lastDate.slice(0, 7);
+      const cfMonthsSeen = new Set();
+      let invGrossContrib1Y = 0;
+      let invNetContrib1Y = 0;
+      let allGrossContrib1Y = 0;
+      let nonBankYield1Y = 0;
+      let allYield1Y = 0;
+      for (let i = 0; i < scopedAccounts.length; i++) {
+        const a = scopedAccounts[i];
+        const isBk = isBankOrCardAcct(a);
+        const am = idx.monthlyCfByAcct.get(a.id);
+        if (!am) continue;
+        for (const [ym, m] of am.entries()) {
+          if (ym <= cut1YYm || ym > endYm) continue;
+          cfMonthsSeen.add(ym);
+          const yld = (m.dividends || 0) + (m.interest || 0) + (m.capGains || 0);
+          allGrossContrib1Y += (m.contributions || 0);
+          allYield1Y += yld;
+          if (!isBk) {
+            invGrossContrib1Y += (m.contributions || 0);
+            invNetContrib1Y += ((m.contributions || 0) - (m.withdrawals || 0));
+            nonBankYield1Y += yld;
+          }
+        }
+      }
+      const cfSpanMonths = cfMonthsSeen.size > 0
+        ? (monthlyCashFlowAll.some((m) => m.month <= cut1YYm) || cfMonthsSeen.size >= 11 ? 12 : Math.min(12, Math.max(1, cfMonthsSeen.size)))
+        : 0;
+      const cfScale = cfSpanMonths > 0 ? (12 / cfSpanMonths) : 1;
+      const annualInvGrossContrib = invGrossContrib1Y > 0 ? Math.round(invGrossContrib1Y * cfScale) : 0;
+      const annualInvNetContrib = invNetContrib1Y > 0 ? Math.round(invNetContrib1Y * cfScale) : 0;
+      const annualAllGrossContrib = allGrossContrib1Y > 0 ? Math.round(allGrossContrib1Y * cfScale) : 0;
+      const annualNonBankYield = nonBankYield1Y > 0 ? Math.round(nonBankYield1Y * cfScale) : 0;
+      const annualPortfolioYield = allYield1Y > 0 ? Math.round(allYield1Y * cfScale) : 0;
+      const annualIncome = (annualBankIncome && annualBankIncome > 0)
+        ? Math.round(annualBankIncome + annualNonBankYield)
+        : (annualPortfolioYield > 0 ? annualPortfolioYield : null);
+
+      // Trailing 12M cash-flow-adjusted portfolio return (Modified Dietz) & realized volatility
+      let s1Y = fullSeries.filter((p) => p.date >= cutoff1Y);
+      if (s1Y.length < 2 && fullSeries.length >= 2) s1Y = fullSeries;
+      let yearlyReturnPct = null;
+      let volatilityPct = null;
+      let returnSpanDays = 0;
+      if (s1Y.length >= 2) {
+        const p0 = s1Y[0];
+        const pN = s1Y[s1Y.length - 1];
+        returnSpanDays = Math.max(1, Math.round((isoToMs(pN.date) - isoToMs(p0.date)) / 86400000));
+        if (returnSpanDays >= 60 && p0.total > 0 && pN.total > 0) {
+          const deltaGain = pN.marketGain - p0.marketGain;
+          const netNewCap = pN.investedCapital - p0.investedCapital;
+          const avgCap = p0.total + 0.5 * netNewCap;
+          const rawRet = (avgCap > Math.max(1000, p0.total * 0.25))
+            ? (deltaGain / avgCap)
+            : ((pN.total - p0.total) / p0.total);
+          if (returnSpanDays >= 350) {
+            yearlyReturnPct = +(rawRet * 100).toFixed(2);
+          } else if (rawRet > -0.95) {
+            yearlyReturnPct = +((Math.pow(1 + rawRet, 365.25 / returnSpanDays) - 1) * 100).toFixed(2);
+          }
+
+          // Sample at ~weekly steps (or native monthly steps) to compute annualized volatility
+          const sampled = [s1Y[0]];
+          let prevMs = isoToMs(s1Y[0].date);
+          const minGapMs = (s1Y.length > 40) ? (6 * 86400000) : 0;
+          for (let i = 1; i < s1Y.length; i++) {
+            const ms = isoToMs(s1Y[i].date);
+            if (ms - prevMs >= minGapMs || i === s1Y.length - 1) {
+              sampled.push(s1Y[i]);
+              prevMs = ms;
+            }
+          }
+          const stepRets = [];
+          for (let i = 1; i < sampled.length; i++) {
+            const a = sampled[i - 1];
+            const b = sampled[i];
+            if (a.total <= 1000) continue;
+            const flow = b.investedCapital - a.investedCapital;
+            const r = ((b.total - a.total) - flow) / a.total;
+            if (Number.isFinite(r) && Math.abs(r) <= 0.35) stepRets.push(r);
+          }
+          if (stepRets.length >= 4) {
+            const mean = stepRets.reduce((acc, v) => acc + v, 0) / stepRets.length;
+            const varSum = stepRets.reduce((acc, v) => acc + (v - mean) * (v - mean), 0);
+            const sd = Math.sqrt(varSum / Math.max(1, stepRets.length - 1));
+            const avgStepDays = Math.max(1, returnSpanDays / Math.max(1, sampled.length - 1));
+            volatilityPct = +(sd * Math.sqrt(365.25 / avgStepDays) * 100).toFixed(1);
+          }
+        }
+      }
+
+      const trailingYear = {
+        asOf: lastDate,
+        cutoffDate: cutoff1Y,
+        spendMonthsCovered: +spendMonthsCovered.toFixed(1),
+        cfMonthsCovered: cfSpanMonths,
+        returnSpanDays,
+        annualIncome,
+        annualBankIncome,
+        annualSpending,
+        annualPortfolioYield,
+        annualInvNetContrib,
+        annualInvGrossContrib,
+        annualAllGrossContrib,
+        missingBankTxAccounts,
+        yearlyReturnPct,
+        volatilityPct,
+      };
+
       const totalDividends = +tfMonthlyCf.reduce((s, m) => s + m.dividends + m.capGains, 0).toFixed(2);
       const totalInterest = +tfMonthlyCf.reduce((s, m) => s + m.interest, 0).toFixed(2);
       const totalIncome = +(totalDividends + totalInterest).toFixed(2);
@@ -10214,6 +10441,7 @@
         },
         trading,
         spendingIncome,
+        trailingYear,
         txIndices,
         txCount: txIndices.length,
         empowerCategories,
@@ -10925,7 +11153,7 @@
     return Math.max(2.0, 6.4 - (age - 100) * 0.45);
   }
 
-  // Extract live tax-bucket starting balances + trailing 12M spending/savings hints from APP.derived
+  // Extract live tax-bucket starting balances + trailing 12M income/spending/return metrics from APP.derived
   function extractPortfolioBucketsForRetirement(derived) {
     const buckets = {
       total: 0,
@@ -10935,6 +11163,18 @@
       cash: 0,
       liveAnnualSpend: null,
       liveAnnualSavings: null,
+      trailingIncome: null,
+      trailingBankIncome: null,
+      trailingSpending: null,
+      trailingPortfolioYield: 0,
+      trailingInvNetContrib: 0,
+      trailingInvGrossContrib: 0,
+      trailingAllGrossContrib: 0,
+      trailingReturnPct: null,
+      trailingVolatilityPct: null,
+      spendMonthsCovered: 0,
+      returnSpanDays: 0,
+      missingBankTxAccounts: 0,
       accountCount: 0,
     };
     if (!derived) return buckets;
@@ -10968,27 +11208,160 @@
       buckets.cash *= scale;
     }
 
-    // Trailing 12-month annualized spending estimate from Spending & Income analytics (if available)
-    const sp = derived.spendingIncome;
-    if (sp && Array.isArray(sp.monthly) && sp.monthly.length >= 2) {
-      const tail = sp.monthly.slice(-12);
-      const sumSpend = tail.reduce((s, m) => s + Math.max(0, Number(m.spending || 0)), 0);
-      if (sumSpend > 1000) {
-        buckets.liveAnnualSpend = Math.round((sumSpend / tail.length) * 12);
+    // Prefer timeframe-independent trailingYear summary computed in AnalyticsEngine
+    const ty = derived.trailingYear || null;
+    if (ty) {
+      buckets.trailingIncome = ty.annualIncome !== undefined ? ty.annualIncome : null;
+      buckets.trailingBankIncome = ty.annualBankIncome !== undefined ? ty.annualBankIncome : null;
+      buckets.trailingSpending = ty.annualSpending !== undefined ? ty.annualSpending : null;
+      buckets.trailingPortfolioYield = Number(ty.annualPortfolioYield || 0);
+      buckets.trailingInvNetContrib = Number(ty.annualInvNetContrib || 0);
+      buckets.trailingInvGrossContrib = Number(ty.annualInvGrossContrib || 0);
+      buckets.trailingAllGrossContrib = Number(ty.annualAllGrossContrib || 0);
+      buckets.trailingReturnPct = (ty.yearlyReturnPct !== null && ty.yearlyReturnPct !== undefined) ? Number(ty.yearlyReturnPct) : null;
+      buckets.trailingVolatilityPct = (ty.volatilityPct !== null && ty.volatilityPct !== undefined) ? Number(ty.volatilityPct) : null;
+      buckets.spendMonthsCovered = Number(ty.spendMonthsCovered || 0);
+      buckets.returnSpanDays = Number(ty.returnSpanDays || 0);
+      buckets.missingBankTxAccounts = Number(ty.missingBankTxAccounts || 0);
+      if (buckets.trailingSpending && buckets.trailingSpending > 1000) {
+        buckets.liveAnnualSpend = buckets.trailingSpending;
       }
-    }
-
-    // Trailing 12-month annualized contributions from Cash Flow analytics (if available)
-    const cf = derived.monthlyCashFlow;
-    if (cf && cf.length >= 2) {
-      const tail = cf.slice(-12);
-      const sumContrib = tail.reduce((s, m) => s + Math.max(0, Number(m.contributions || 0)), 0);
-      if (sumContrib > 500) {
-        buckets.liveAnnualSavings = Math.round((sumContrib / tail.length) * 12);
+      const bestSav = buckets.trailingInvNetContrib > 500
+        ? buckets.trailingInvNetContrib
+        : (buckets.trailingInvGrossContrib > 500 ? buckets.trailingInvGrossContrib : buckets.trailingAllGrossContrib);
+      if (bestSav > 500) {
+        buckets.liveAnnualSavings = Math.round(bestSav);
+      }
+    } else {
+      // Fallback if trailingYear is unavailable
+      const sp = derived.spendingIncome;
+      if (sp && Array.isArray(sp.monthly) && sp.monthly.length >= 2) {
+        const tail = sp.monthly.slice(-12);
+        const sumSpend = tail.reduce((s, m) => s + Math.max(0, Number(m.spending || 0)), 0);
+        if (sumSpend > 1000) {
+          buckets.liveAnnualSpend = Math.round((sumSpend / tail.length) * 12);
+          buckets.trailingSpending = buckets.liveAnnualSpend;
+        }
+      }
+      const cf = derived.monthlyCashFlow;
+      if (cf && cf.length >= 2) {
+        const tail = cf.slice(-12);
+        const sumContrib = tail.reduce((s, m) => s + Math.max(0, Number(m.contributions || 0)), 0);
+        if (sumContrib > 500) {
+          buckets.liveAnnualSavings = Math.round((sumContrib / tail.length) * 12);
+          buckets.trailingAllGrossContrib = buckets.liveAnnualSavings;
+        }
       }
     }
 
     return buckets;
+  }
+
+  // Estimate prudent, personalized retirement plan defaults from trailing 12M income, spending & yearly return
+  function estimateRetirementDefaultsFromHistory(live, basePlan = DEFAULT_RETIREMENT_PLAN) {
+    const base = sanitizeRetirementPlan(basePlan);
+    const round1k = (v) => Math.round(Number(v || 0) / 1000) * 1000;
+    const roundQuarter = (v) => Math.round(Number(v || 0) * 4) / 4;
+    const roundHalf = (v) => Math.round(Number(v || 0) * 2) / 2;
+
+    if (!live) {
+      return {
+        plan: base,
+        estimatedFields: {},
+        hasHistoricalEstimate: false,
+        notes: { spendSource: "default", savingsSource: "default", returnSource: "default" },
+      };
+    }
+
+    const obsIncome = (live.trailingIncome && live.trailingIncome > 0) ? live.trailingIncome : null;
+    const obsSpend = (live.trailingSpending && live.trailingSpending > 0) ? live.trailingSpending : null;
+    const obsRet = (live.trailingReturnPct !== null && Number.isFinite(live.trailingReturnPct)) ? live.trailingReturnPct : null;
+    const obsVol = (live.trailingVolatilityPct !== null && Number.isFinite(live.trailingVolatilityPct) && live.trailingVolatilityPct >= 1.0) ? live.trailingVolatilityPct : null;
+    const missingBanks = Number(live.missingBankTxAccounts || 0);
+
+    const patch = {};
+    const notes = { spendSource: "default", savingsSource: "default", returnSource: "default" };
+    let hasHist = false;
+
+    // 1. Annual Retirement Spending: prefer observed trailing 12M spending when realistic & complete;
+    //    guard against partial banking coverage or outlier spikes by falling back to income/portfolio scale.
+    let estSpend = base.annualRetirementSpend;
+    if (obsSpend && obsSpend >= 24000) {
+      if (missingBanks > 0 && obsIncome && obsSpend < obsIncome * 0.20) {
+        estSpend = round1k(clampNum(Math.max(obsSpend, obsIncome * 0.30), 24000, 250000, base.annualRetirementSpend));
+        notes.spendSource = "income-adjusted (partial bank txs)";
+      } else if (obsIncome && obsSpend > obsIncome * 2.0) {
+        estSpend = round1k(clampNum(Math.max(obsIncome * 1.15, obsSpend * 0.7), 24000, 1000000, base.annualRetirementSpend));
+        notes.spendSource = "past 12M spending (outlier-capped)";
+      } else {
+        estSpend = round1k(clampNum(obsSpend, 24000, 1000000, base.annualRetirementSpend));
+        notes.spendSource = "past 12M spending";
+      }
+      patch.annualRetirementSpend = estSpend;
+      hasHist = true;
+    } else if (obsIncome && obsIncome >= 40000) {
+      estSpend = round1k(clampNum(Math.max(obsSpend || 0, obsIncome * 0.55), 48000, 200000, base.annualRetirementSpend));
+      patch.annualRetirementSpend = estSpend;
+      notes.spendSource = "estimated from past 12M income";
+      hasHist = true;
+    } else if (live.total >= 500000) {
+      estSpend = round1k(clampNum(live.total * 0.04, 48000, 180000, base.annualRetirementSpend));
+      patch.annualRetirementSpend = estSpend;
+      notes.spendSource = "4% of current portfolio";
+      hasHist = true;
+    }
+
+    // 2. Annual Savings: combine income-minus-spending surplus with trailing 12M investment contributions
+    const obsInvestSav = live.trailingInvNetContrib > 1000
+      ? live.trailingInvNetContrib
+      : (live.trailingInvGrossContrib > 1000 ? live.trailingInvGrossContrib : live.trailingAllGrossContrib);
+    const hasReliableIncome = Boolean(obsIncome && obsIncome >= 24000);
+    const cashSurplus = hasReliableIncome ? Math.max(0, obsIncome - estSpend) : null;
+    const cappedSurplus = cashSurplus !== null ? Math.min(cashSurplus, obsIncome * 0.70) : null;
+
+    if (cappedSurplus !== null && obsInvestSav > 1000) {
+      const blendedSav = round1k(clampNum((cappedSurplus + obsInvestSav) / 2, 0, 1000000, base.annualContribution));
+      patch.annualContribution = blendedSav;
+      notes.savingsSource = "past 12M surplus & contributions";
+      hasHist = true;
+    } else if (cappedSurplus !== null && cappedSurplus >= 2000) {
+      patch.annualContribution = round1k(clampNum(cappedSurplus, 0, 1000000, base.annualContribution));
+      notes.savingsSource = "past 12M income − spending";
+      hasHist = true;
+    } else if (obsInvestSav >= 2000) {
+      patch.annualContribution = round1k(clampNum(obsInvestSav, 0, 1000000, base.annualContribution));
+      notes.savingsSource = "past 12M contributions";
+      hasHist = true;
+    }
+
+    // 3. Expected Annual Return & Volatility: Empirical Bayes shrinkage blending observed past-year
+    //    cash-flow-adjusted return with the 7.0% long-run baseline so extreme bull/bear years stay prudent!
+    if (obsRet !== null) {
+      const clampedObsRet = clampNum(obsRet, -2.0, 16.0, 7.0);
+      const estPre = roundQuarter(clampNum(0.55 * 7.0 + 0.45 * clampedObsRet, 4.5, 10.5, base.preRetireReturn));
+      const estPost = roundQuarter(clampNum(estPre - 1.75, 3.5, 8.0, base.postRetireReturn));
+      patch.preRetireReturn = estPre;
+      patch.postRetireReturn = estPost;
+      notes.returnSource = `blended from ${obsRet >= 0 ? "+" : ""}${obsRet.toFixed(1)}% 1Y return`;
+      hasHist = true;
+    }
+    if (obsVol !== null) {
+      const clampedObsVol = clampNum(obsVol, 4.0, 30.0, 14.0);
+      patch.volatility = roundHalf(clampNum(0.45 * 14.0 + 0.55 * clampedObsVol, 6.0, 24.0, base.volatility));
+      hasHist = true;
+    }
+
+    // 4. Effective Tax Rate: scale reasonably with observed annual income tier
+    if (obsIncome && obsIncome >= 30000) {
+      patch.effectiveTaxRate = obsIncome >= 350000 ? 25.0 : (obsIncome >= 180000 ? 22.0 : (obsIncome >= 85000 ? 18.0 : 12.0));
+    }
+
+    return {
+      plan: sanitizeRetirementPlan(Object.assign({}, base, patch)),
+      estimatedFields: patch,
+      hasHistoricalEstimate: hasHist,
+      notes,
+    };
   }
 
   // Deterministic Mulberry32 PRNG so Monte Carlo bands never jitter on hover/re-render
@@ -18759,7 +19132,8 @@
     });
   }
 
-  function applyRetirementPlanPatch(patch, { syncDom = true, save = true } = {}) {
+  function applyRetirementPlanPatch(patch, { syncDom = true, save = true, markCustomized = true } = {}) {
+    if (markCustomized) APP.retirementPlanCustomized = true;
     APP.retirementPlan = sanitizeRetirementPlan(Object.assign({}, APP.retirementPlan, patch));
     APP.retProjVersion = (APP.retProjVersion || 0) + 1;
     if (syncDom) syncRetirementInputsFromPlan();
@@ -18822,29 +19196,67 @@
           const earlyAge = Math.max(cur.currentAge + 2, Math.min(55, cur.retirementAge - 5));
           applyRetirementPlanPatch({ retirementAge: earlyAge, safeWithdrawalRate: 3.75 });
         } else {
-          applyRetirementPlanPatch({ preRetireReturn: 7.0, postRetireReturn: 5.5, inflationRate: 2.5, volatility: 14.0, safeWithdrawalRate: 4.0 });
+          const live = extractPortfolioBucketsForRetirement(APP.derived);
+          const est = estimateRetirementDefaultsFromHistory(live, DEFAULT_RETIREMENT_PLAN);
+          const ef = est.estimatedFields || {};
+          applyRetirementPlanPatch({
+            preRetireReturn: ef.preRetireReturn !== undefined ? ef.preRetireReturn : 7.0,
+            postRetireReturn: ef.postRetireReturn !== undefined ? ef.postRetireReturn : 5.5,
+            inflationRate: 2.5,
+            volatility: ef.volatility !== undefined ? ef.volatility : 14.0,
+            safeWithdrawalRate: 4.0,
+          });
         }
       });
     });
 
-    // Reset to clean defaults (synced to live portfolio)
+    // Reset to past-year-estimated defaults (or static fallback if no 1Y history)
     const resetBtn = document.getElementById("ret-reset-btn");
     if (resetBtn) {
       resetBtn.addEventListener("click", () => {
         document.querySelectorAll("#ret-presets-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.preset === "base"));
-        applyRetirementPlanPatch(Object.assign({}, DEFAULT_RETIREMENT_PLAN));
-        showToast("Retirement plan reset to defaults", "info", 2200);
+        const live = extractPortfolioBucketsForRetirement(APP.derived);
+        const est = estimateRetirementDefaultsFromHistory(live, DEFAULT_RETIREMENT_PLAN);
+        APP.retirementPlanCustomized = false;
+        applyRetirementPlanPatch(Object.assign({}, est.plan), { markCustomized: false, save: true });
+        showToast(
+          est.hasHistoricalEstimate ? "Retirement plan reset to past-year estimates" : "Retirement plan reset to defaults",
+          "info",
+          2600
+        );
       });
     }
 
-    // One-click live spending & live savings auto-fill pills
+    // One-click "Apply Estimates" button in Past-Year Baseline card (updates financial inputs, preserves ages/SS)
+    const applyHistBtn = document.getElementById("ret-apply-hist-btn");
+    if (applyHistBtn) {
+      applyHistBtn.addEventListener("click", () => {
+        const live = extractPortfolioBucketsForRetirement(APP.derived);
+        const est = estimateRetirementDefaultsFromHistory(live, APP.retirementPlan || DEFAULT_RETIREMENT_PLAN);
+        if (!est.hasHistoricalEstimate || !Object.keys(est.estimatedFields).length) {
+          showToast("Not enough past-year data to estimate defaults yet", "info", 3000);
+          return;
+        }
+        applyRetirementPlanPatch(est.estimatedFields);
+        const ef = est.estimatedFields;
+        const parts = [];
+        if (ef.annualContribution !== undefined) parts.push(`Save ${fmtMoney(ef.annualContribution, { compact: true })}/yr`);
+        if (ef.annualRetirementSpend !== undefined) parts.push(`Spend ${fmtMoney(ef.annualRetirementSpend, { compact: true })}/yr`);
+        if (ef.preRetireReturn !== undefined) parts.push(`Return ${ef.preRetireReturn}%/${ef.postRetireReturn}%`);
+        showToast(`Applied past-year estimates: ${parts.join(" • ")}`, "ok", 4200);
+      });
+    }
+
+    // One-click live spending, savings & return auto-fill pills
     const liveSpendBtn = document.getElementById("ret-use-live-spend");
     if (liveSpendBtn) {
       liveSpendBtn.addEventListener("click", () => {
         const live = extractPortfolioBucketsForRetirement(APP.derived);
-        if (live.liveAnnualSpend && live.liveAnnualSpend >= 10000) {
-          applyRetirementPlanPatch({ annualRetirementSpend: Math.round(live.liveAnnualSpend / 1000) * 1000 });
-          showToast(`Set retirement spend from trailing 12M spending (${fmtMoney(live.liveAnnualSpend, { compact: true })}/yr)`, "ok", 3000);
+        const est = estimateRetirementDefaultsFromHistory(live, APP.retirementPlan || DEFAULT_RETIREMENT_PLAN);
+        const val = est.estimatedFields.annualRetirementSpend || (live.liveAnnualSpend >= 10000 ? Math.round(live.liveAnnualSpend / 1000) * 1000 : null);
+        if (val) {
+          applyRetirementPlanPatch({ annualRetirementSpend: val });
+          showToast(`Set retirement spend to ${fmtMoney(val, { compact: true })}/yr (${est.notes.spendSource})`, "ok", 3200);
         }
       });
     }
@@ -18852,9 +19264,27 @@
     if (liveSavBtn) {
       liveSavBtn.addEventListener("click", () => {
         const live = extractPortfolioBucketsForRetirement(APP.derived);
-        if (live.liveAnnualSavings && live.liveAnnualSavings >= 1000) {
-          applyRetirementPlanPatch({ annualContribution: Math.round(live.liveAnnualSavings / 1000) * 1000 });
-          showToast(`Set annual savings from trailing 12M contributions (${fmtMoney(live.liveAnnualSavings, { compact: true })}/yr)`, "ok", 3000);
+        const est = estimateRetirementDefaultsFromHistory(live, APP.retirementPlan || DEFAULT_RETIREMENT_PLAN);
+        const val = est.estimatedFields.annualContribution !== undefined
+          ? est.estimatedFields.annualContribution
+          : (live.liveAnnualSavings >= 1000 ? Math.round(live.liveAnnualSavings / 1000) * 1000 : null);
+        if (val !== null) {
+          applyRetirementPlanPatch({ annualContribution: val });
+          showToast(`Set annual savings to ${fmtMoney(val, { compact: true })}/yr (${est.notes.savingsSource})`, "ok", 3200);
+        }
+      });
+    }
+    const liveRetBtn = document.getElementById("ret-use-live-ret");
+    if (liveRetBtn) {
+      liveRetBtn.addEventListener("click", () => {
+        const live = extractPortfolioBucketsForRetirement(APP.derived);
+        const est = estimateRetirementDefaultsFromHistory(live, APP.retirementPlan || DEFAULT_RETIREMENT_PLAN);
+        const ef = est.estimatedFields;
+        if (ef.preRetireReturn !== undefined) {
+          const patch = { preRetireReturn: ef.preRetireReturn, postRetireReturn: ef.postRetireReturn };
+          if (ef.volatility !== undefined) patch.volatility = ef.volatility;
+          applyRetirementPlanPatch(patch);
+          showToast(`Set returns to ${ef.preRetireReturn}% / ${ef.postRetireReturn}% (${est.notes.returnSource})`, "ok", 3400);
         }
       });
     }
@@ -18974,9 +19404,18 @@
 
   function renderRetirementView(skipInputSync = false) {
     if (!APP.derived) return;
+    const live = extractPortfolioBucketsForRetirement(APP.derived);
+    const histEst = estimateRetirementDefaultsFromHistory(live, APP.retirementPlan || DEFAULT_RETIREMENT_PLAN);
+    APP.retHistEstimate = histEst;
+
+    // Auto-apply past-year-derived defaults on fresh/un-customized vaults while preserving saved user plans
+    if (!APP.retirementPlanCustomized && histEst.hasHistoricalEstimate) {
+      const prevMode = (APP.retirementPlan && APP.retirementPlan.chartMode) || DEFAULT_RETIREMENT_PLAN.chartMode;
+      const prevDol = (APP.retirementPlan && APP.retirementPlan.displayDollars) || DEFAULT_RETIREMENT_PLAN.displayDollars;
+      APP.retirementPlan = sanitizeRetirementPlan(Object.assign({}, histEst.plan, { chartMode: prevMode, displayDollars: prevDol }));
+    }
     if (!skipInputSync) syncRetirementInputsFromPlan();
 
-    const live = extractPortfolioBucketsForRetirement(APP.derived);
     const proj = runRetirementProjection(APP.retirementPlan, live);
     APP.retProjection = proj;
     const s = proj.summary;
@@ -19026,19 +19465,56 @@
       }
     }
 
-    // Show/hide one-click "Use Live Spend" / "Use Live Savings" pills
+    // Past-Year (Trailing 12M) Baseline Card
+    const histBox = document.getElementById("ret-hist-box");
+    if (histBox) {
+      const hasAnyHist = Boolean(histEst.hasHistoricalEstimate);
+      histBox.hidden = !hasAnyHist;
+      if (hasAnyHist) {
+        const ef = histEst.estimatedFields || {};
+        const incTxt = live.trailingIncome ? fmtMoney(live.trailingIncome, { compact: true }) : "--";
+        const spTxt = live.trailingSpending ? fmtMoney(live.trailingSpending, { compact: true }) : "--";
+        const retTxt = live.trailingReturnPct !== null ? `${live.trailingReturnPct >= 0 ? "+" : ""}${live.trailingReturnPct.toFixed(1)}%` : "--";
+        const retCls = live.trailingReturnPct !== null ? (live.trailingReturnPct >= 0 ? "pos" : "neg") : "";
+        setTxt("ret-hist-inc", incTxt, null, live.trailingIncome ? `Trailing 12M income: ${fmtMoney(live.trailingIncome)}` : "No income rows in past 12M");
+        setTxt("ret-hist-spend", spTxt, null, live.trailingSpending ? `Trailing 12M spending (${live.spendMonthsCovered}m): ${fmtMoney(live.trailingSpending)}` : "No bank/card spending rows in past 12M");
+        setTxt("ret-hist-ret", retTxt, retCls, live.trailingReturnPct !== null ? `Cash-flow-adjusted 1Y return (${live.returnSpanDays}d)${live.trailingVolatilityPct !== null ? ` • Realized vol ${live.trailingVolatilityPct.toFixed(1)}%` : ""}` : "Need >=60d history");
+        const noteParts = [];
+        if (ef.annualContribution !== undefined) noteParts.push(`Save ${fmtMoney(ef.annualContribution, { compact: true })}`);
+        if (ef.annualRetirementSpend !== undefined) noteParts.push(`Spend ${fmtMoney(ef.annualRetirementSpend, { compact: true })}`);
+        if (ef.preRetireReturn !== undefined) noteParts.push(`Ret ${ef.preRetireReturn}%/${ef.postRetireReturn}%`);
+        if (ef.volatility !== undefined) noteParts.push(`Vol ${ef.volatility}%`);
+        const partialWarn = live.missingBankTxAccounts > 0 ? " • partial bank txs" : "";
+        setTxt("ret-hist-note", `Est. defaults: ${noteParts.join(" • ")}${partialWarn}`);
+      }
+    }
+
+    // Show/hide one-click per-field estimate pills (Savings, Spend, Pre-Retire Return)
+    const ef = histEst.estimatedFields || {};
     const liveSpendBtn = document.getElementById("ret-use-live-spend");
     if (liveSpendBtn) {
-      liveSpendBtn.hidden = !(live.liveAnnualSpend && live.liveAnnualSpend >= 10000);
+      const estSp = ef.annualRetirementSpend || (live.liveAnnualSpend >= 10000 ? Math.round(live.liveAnnualSpend / 1000) * 1000 : null);
+      liveSpendBtn.hidden = !estSp;
       if (!liveSpendBtn.hidden) {
-        liveSpendBtn.textContent = `Use Live (${fmtMoney(live.liveAnnualSpend, { compact: true })})`;
+        liveSpendBtn.textContent = `Est. (${fmtMoney(estSp, { compact: true })})`;
+        liveSpendBtn.title = `Source: ${histEst.notes.spendSource}`;
       }
     }
     const liveSavBtn = document.getElementById("ret-use-live-sav");
     if (liveSavBtn) {
-      liveSavBtn.hidden = !(live.liveAnnualSavings && live.liveAnnualSavings >= 1000);
+      const estSv = ef.annualContribution !== undefined ? ef.annualContribution : (live.liveAnnualSavings >= 1000 ? Math.round(live.liveAnnualSavings / 1000) * 1000 : null);
+      liveSavBtn.hidden = !(estSv !== null && estSv >= 1000);
       if (!liveSavBtn.hidden) {
-        liveSavBtn.textContent = `Use Live (${fmtMoney(live.liveAnnualSavings, { compact: true })})`;
+        liveSavBtn.textContent = `Est. (${fmtMoney(estSv, { compact: true })})`;
+        liveSavBtn.title = `Source: ${histEst.notes.savingsSource}`;
+      }
+    }
+    const liveRetBtn = document.getElementById("ret-use-live-ret");
+    if (liveRetBtn) {
+      liveRetBtn.hidden = ef.preRetireReturn === undefined;
+      if (!liveRetBtn.hidden) {
+        liveRetBtn.textContent = `Est. (${ef.preRetireReturn}%)`;
+        liveRetBtn.title = `Prudent long-term blend (${histEst.notes.returnSource})`;
       }
     }
 
@@ -20588,6 +21064,7 @@
       APP.rankBasis = s.rankBasis === "scf" ? "scf" : "dfa";
       document.querySelectorAll("#us-rank-basis-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.basis === APP.rankBasis));
     }
+    APP.retirementPlanCustomized = Boolean(s.retirementPlan && typeof s.retirementPlan === "object");
     APP.retirementPlan = sanitizeRetirementPlan(s.retirementPlan);
     syncRetirementInputsFromPlan();
     APP.includeFixedAssets = s.includeFixedAssetsInNetWorth !== false;
@@ -20619,6 +21096,9 @@
         realizedPnl: APP.derived ? APP.derived.kpis.realizedPnl : 0,
         usRank: APP.derived ? computeUsNetWorthRank(APP.derived.kpis.totalNetWorth, APP.rankAgeGroup, APP.rankBasis) : null,
         retirement: APP.retProjection ? APP.retProjection.summary : null,
+        retirementPlan: APP.retirementPlan,
+        retirementEstimate: APP.retHistEstimate || null,
+        trailingYear: APP.derived ? APP.derived.trailingYear : null,
       }),
       importCsvText: (filename, text) => {
         const parsed = parseFidelityCsvClient(filename, text);

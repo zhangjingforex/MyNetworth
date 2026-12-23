@@ -46,7 +46,8 @@
     });
   }
 
-  function applyRetirementPlanPatch(patch, { syncDom = true, save = true } = {}) {
+  function applyRetirementPlanPatch(patch, { syncDom = true, save = true, markCustomized = true } = {}) {
+    if (markCustomized) APP.retirementPlanCustomized = true;
     APP.retirementPlan = sanitizeRetirementPlan(Object.assign({}, APP.retirementPlan, patch));
     APP.retProjVersion = (APP.retProjVersion || 0) + 1;
     if (syncDom) syncRetirementInputsFromPlan();
@@ -109,29 +110,67 @@
           const earlyAge = Math.max(cur.currentAge + 2, Math.min(55, cur.retirementAge - 5));
           applyRetirementPlanPatch({ retirementAge: earlyAge, safeWithdrawalRate: 3.75 });
         } else {
-          applyRetirementPlanPatch({ preRetireReturn: 7.0, postRetireReturn: 5.5, inflationRate: 2.5, volatility: 14.0, safeWithdrawalRate: 4.0 });
+          const live = extractPortfolioBucketsForRetirement(APP.derived);
+          const est = estimateRetirementDefaultsFromHistory(live, DEFAULT_RETIREMENT_PLAN);
+          const ef = est.estimatedFields || {};
+          applyRetirementPlanPatch({
+            preRetireReturn: ef.preRetireReturn !== undefined ? ef.preRetireReturn : 7.0,
+            postRetireReturn: ef.postRetireReturn !== undefined ? ef.postRetireReturn : 5.5,
+            inflationRate: 2.5,
+            volatility: ef.volatility !== undefined ? ef.volatility : 14.0,
+            safeWithdrawalRate: 4.0,
+          });
         }
       });
     });
 
-    // Reset to clean defaults (synced to live portfolio)
+    // Reset to past-year-estimated defaults (or static fallback if no 1Y history)
     const resetBtn = document.getElementById("ret-reset-btn");
     if (resetBtn) {
       resetBtn.addEventListener("click", () => {
         document.querySelectorAll("#ret-presets-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.preset === "base"));
-        applyRetirementPlanPatch(Object.assign({}, DEFAULT_RETIREMENT_PLAN));
-        showToast("Retirement plan reset to defaults", "info", 2200);
+        const live = extractPortfolioBucketsForRetirement(APP.derived);
+        const est = estimateRetirementDefaultsFromHistory(live, DEFAULT_RETIREMENT_PLAN);
+        APP.retirementPlanCustomized = false;
+        applyRetirementPlanPatch(Object.assign({}, est.plan), { markCustomized: false, save: true });
+        showToast(
+          est.hasHistoricalEstimate ? "Retirement plan reset to past-year estimates" : "Retirement plan reset to defaults",
+          "info",
+          2600
+        );
       });
     }
 
-    // One-click live spending & live savings auto-fill pills
+    // One-click "Apply Estimates" button in Past-Year Baseline card (updates financial inputs, preserves ages/SS)
+    const applyHistBtn = document.getElementById("ret-apply-hist-btn");
+    if (applyHistBtn) {
+      applyHistBtn.addEventListener("click", () => {
+        const live = extractPortfolioBucketsForRetirement(APP.derived);
+        const est = estimateRetirementDefaultsFromHistory(live, APP.retirementPlan || DEFAULT_RETIREMENT_PLAN);
+        if (!est.hasHistoricalEstimate || !Object.keys(est.estimatedFields).length) {
+          showToast("Not enough past-year data to estimate defaults yet", "info", 3000);
+          return;
+        }
+        applyRetirementPlanPatch(est.estimatedFields);
+        const ef = est.estimatedFields;
+        const parts = [];
+        if (ef.annualContribution !== undefined) parts.push(`Save ${fmtMoney(ef.annualContribution, { compact: true })}/yr`);
+        if (ef.annualRetirementSpend !== undefined) parts.push(`Spend ${fmtMoney(ef.annualRetirementSpend, { compact: true })}/yr`);
+        if (ef.preRetireReturn !== undefined) parts.push(`Return ${ef.preRetireReturn}%/${ef.postRetireReturn}%`);
+        showToast(`Applied past-year estimates: ${parts.join(" • ")}`, "ok", 4200);
+      });
+    }
+
+    // One-click live spending, savings & return auto-fill pills
     const liveSpendBtn = document.getElementById("ret-use-live-spend");
     if (liveSpendBtn) {
       liveSpendBtn.addEventListener("click", () => {
         const live = extractPortfolioBucketsForRetirement(APP.derived);
-        if (live.liveAnnualSpend && live.liveAnnualSpend >= 10000) {
-          applyRetirementPlanPatch({ annualRetirementSpend: Math.round(live.liveAnnualSpend / 1000) * 1000 });
-          showToast(`Set retirement spend from trailing 12M spending (${fmtMoney(live.liveAnnualSpend, { compact: true })}/yr)`, "ok", 3000);
+        const est = estimateRetirementDefaultsFromHistory(live, APP.retirementPlan || DEFAULT_RETIREMENT_PLAN);
+        const val = est.estimatedFields.annualRetirementSpend || (live.liveAnnualSpend >= 10000 ? Math.round(live.liveAnnualSpend / 1000) * 1000 : null);
+        if (val) {
+          applyRetirementPlanPatch({ annualRetirementSpend: val });
+          showToast(`Set retirement spend to ${fmtMoney(val, { compact: true })}/yr (${est.notes.spendSource})`, "ok", 3200);
         }
       });
     }
@@ -139,9 +178,27 @@
     if (liveSavBtn) {
       liveSavBtn.addEventListener("click", () => {
         const live = extractPortfolioBucketsForRetirement(APP.derived);
-        if (live.liveAnnualSavings && live.liveAnnualSavings >= 1000) {
-          applyRetirementPlanPatch({ annualContribution: Math.round(live.liveAnnualSavings / 1000) * 1000 });
-          showToast(`Set annual savings from trailing 12M contributions (${fmtMoney(live.liveAnnualSavings, { compact: true })}/yr)`, "ok", 3000);
+        const est = estimateRetirementDefaultsFromHistory(live, APP.retirementPlan || DEFAULT_RETIREMENT_PLAN);
+        const val = est.estimatedFields.annualContribution !== undefined
+          ? est.estimatedFields.annualContribution
+          : (live.liveAnnualSavings >= 1000 ? Math.round(live.liveAnnualSavings / 1000) * 1000 : null);
+        if (val !== null) {
+          applyRetirementPlanPatch({ annualContribution: val });
+          showToast(`Set annual savings to ${fmtMoney(val, { compact: true })}/yr (${est.notes.savingsSource})`, "ok", 3200);
+        }
+      });
+    }
+    const liveRetBtn = document.getElementById("ret-use-live-ret");
+    if (liveRetBtn) {
+      liveRetBtn.addEventListener("click", () => {
+        const live = extractPortfolioBucketsForRetirement(APP.derived);
+        const est = estimateRetirementDefaultsFromHistory(live, APP.retirementPlan || DEFAULT_RETIREMENT_PLAN);
+        const ef = est.estimatedFields;
+        if (ef.preRetireReturn !== undefined) {
+          const patch = { preRetireReturn: ef.preRetireReturn, postRetireReturn: ef.postRetireReturn };
+          if (ef.volatility !== undefined) patch.volatility = ef.volatility;
+          applyRetirementPlanPatch(patch);
+          showToast(`Set returns to ${ef.preRetireReturn}% / ${ef.postRetireReturn}% (${est.notes.returnSource})`, "ok", 3400);
         }
       });
     }
@@ -261,9 +318,18 @@
 
   function renderRetirementView(skipInputSync = false) {
     if (!APP.derived) return;
+    const live = extractPortfolioBucketsForRetirement(APP.derived);
+    const histEst = estimateRetirementDefaultsFromHistory(live, APP.retirementPlan || DEFAULT_RETIREMENT_PLAN);
+    APP.retHistEstimate = histEst;
+
+    // Auto-apply past-year-derived defaults on fresh/un-customized vaults while preserving saved user plans
+    if (!APP.retirementPlanCustomized && histEst.hasHistoricalEstimate) {
+      const prevMode = (APP.retirementPlan && APP.retirementPlan.chartMode) || DEFAULT_RETIREMENT_PLAN.chartMode;
+      const prevDol = (APP.retirementPlan && APP.retirementPlan.displayDollars) || DEFAULT_RETIREMENT_PLAN.displayDollars;
+      APP.retirementPlan = sanitizeRetirementPlan(Object.assign({}, histEst.plan, { chartMode: prevMode, displayDollars: prevDol }));
+    }
     if (!skipInputSync) syncRetirementInputsFromPlan();
 
-    const live = extractPortfolioBucketsForRetirement(APP.derived);
     const proj = runRetirementProjection(APP.retirementPlan, live);
     APP.retProjection = proj;
     const s = proj.summary;
@@ -313,19 +379,56 @@
       }
     }
 
-    // Show/hide one-click "Use Live Spend" / "Use Live Savings" pills
+    // Past-Year (Trailing 12M) Baseline Card
+    const histBox = document.getElementById("ret-hist-box");
+    if (histBox) {
+      const hasAnyHist = Boolean(histEst.hasHistoricalEstimate);
+      histBox.hidden = !hasAnyHist;
+      if (hasAnyHist) {
+        const ef = histEst.estimatedFields || {};
+        const incTxt = live.trailingIncome ? fmtMoney(live.trailingIncome, { compact: true }) : "--";
+        const spTxt = live.trailingSpending ? fmtMoney(live.trailingSpending, { compact: true }) : "--";
+        const retTxt = live.trailingReturnPct !== null ? `${live.trailingReturnPct >= 0 ? "+" : ""}${live.trailingReturnPct.toFixed(1)}%` : "--";
+        const retCls = live.trailingReturnPct !== null ? (live.trailingReturnPct >= 0 ? "pos" : "neg") : "";
+        setTxt("ret-hist-inc", incTxt, null, live.trailingIncome ? `Trailing 12M income: ${fmtMoney(live.trailingIncome)}` : "No income rows in past 12M");
+        setTxt("ret-hist-spend", spTxt, null, live.trailingSpending ? `Trailing 12M spending (${live.spendMonthsCovered}m): ${fmtMoney(live.trailingSpending)}` : "No bank/card spending rows in past 12M");
+        setTxt("ret-hist-ret", retTxt, retCls, live.trailingReturnPct !== null ? `Cash-flow-adjusted 1Y return (${live.returnSpanDays}d)${live.trailingVolatilityPct !== null ? ` • Realized vol ${live.trailingVolatilityPct.toFixed(1)}%` : ""}` : "Need >=60d history");
+        const noteParts = [];
+        if (ef.annualContribution !== undefined) noteParts.push(`Save ${fmtMoney(ef.annualContribution, { compact: true })}`);
+        if (ef.annualRetirementSpend !== undefined) noteParts.push(`Spend ${fmtMoney(ef.annualRetirementSpend, { compact: true })}`);
+        if (ef.preRetireReturn !== undefined) noteParts.push(`Ret ${ef.preRetireReturn}%/${ef.postRetireReturn}%`);
+        if (ef.volatility !== undefined) noteParts.push(`Vol ${ef.volatility}%`);
+        const partialWarn = live.missingBankTxAccounts > 0 ? " • partial bank txs" : "";
+        setTxt("ret-hist-note", `Est. defaults: ${noteParts.join(" • ")}${partialWarn}`);
+      }
+    }
+
+    // Show/hide one-click per-field estimate pills (Savings, Spend, Pre-Retire Return)
+    const ef = histEst.estimatedFields || {};
     const liveSpendBtn = document.getElementById("ret-use-live-spend");
     if (liveSpendBtn) {
-      liveSpendBtn.hidden = !(live.liveAnnualSpend && live.liveAnnualSpend >= 10000);
+      const estSp = ef.annualRetirementSpend || (live.liveAnnualSpend >= 10000 ? Math.round(live.liveAnnualSpend / 1000) * 1000 : null);
+      liveSpendBtn.hidden = !estSp;
       if (!liveSpendBtn.hidden) {
-        liveSpendBtn.textContent = `Use Live (${fmtMoney(live.liveAnnualSpend, { compact: true })})`;
+        liveSpendBtn.textContent = `Est. (${fmtMoney(estSp, { compact: true })})`;
+        liveSpendBtn.title = `Source: ${histEst.notes.spendSource}`;
       }
     }
     const liveSavBtn = document.getElementById("ret-use-live-sav");
     if (liveSavBtn) {
-      liveSavBtn.hidden = !(live.liveAnnualSavings && live.liveAnnualSavings >= 1000);
+      const estSv = ef.annualContribution !== undefined ? ef.annualContribution : (live.liveAnnualSavings >= 1000 ? Math.round(live.liveAnnualSavings / 1000) * 1000 : null);
+      liveSavBtn.hidden = !(estSv !== null && estSv >= 1000);
       if (!liveSavBtn.hidden) {
-        liveSavBtn.textContent = `Use Live (${fmtMoney(live.liveAnnualSavings, { compact: true })})`;
+        liveSavBtn.textContent = `Est. (${fmtMoney(estSv, { compact: true })})`;
+        liveSavBtn.title = `Source: ${histEst.notes.savingsSource}`;
+      }
+    }
+    const liveRetBtn = document.getElementById("ret-use-live-ret");
+    if (liveRetBtn) {
+      liveRetBtn.hidden = ef.preRetireReturn === undefined;
+      if (!liveRetBtn.hidden) {
+        liveRetBtn.textContent = `Est. (${ef.preRetireReturn}%)`;
+        liveRetBtn.title = `Prudent long-term blend (${histEst.notes.returnSource})`;
       }
     }
 
