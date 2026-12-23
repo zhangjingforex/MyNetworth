@@ -512,6 +512,16 @@ def main() -> int:
     wait_ms(120)
     applied_spend = cdp.eval("window.__MYNETWORTH__.getState().retirementPlan.annualRetirementSpend")
     assert applied_spend == hist_chk["est"]["plan"]["annualRetirementSpend"], (applied_spend, hist_chk["est"]["plan"])
+    # Verify pre/post retire returns have no upper bound and stay finite at high values (e.g. 28.5% / 22%)
+    cdp.eval("""(() => {
+      const pre = document.getElementById('ret-in-pre-ret');
+      const post = document.getElementById('ret-in-post-ret');
+      pre.value = '28.5'; pre.dispatchEvent(new Event('input'));
+      post.value = '22'; post.dispatchEvent(new Event('input'));
+    })()""")
+    wait_ms(120)
+    hi_ret = cdp.eval("({ plan: window.__MYNETWORTH__.getState().retirementPlan, retReal: window.__MYNETWORTH__.getState().retirement.retireReal })")
+    assert hi_ret["plan"]["preRetireReturn"] == 28.5 and hi_ret["plan"]["postRetireReturn"] == 22 and hi_ret["retReal"] > 0, hi_ret
     cdp.eval("document.getElementById('ret-reset-btn').click()")
     wait_ms(120)
     print(f"[PASS] 6c. Retirement Plan, Past-Year Estimator & Monte Carlo OK (traj={ret_px}, bkt={ret_bkt_px}, cf={ret_cf_px}, sr={base_sr}%->{shock_sr}%, estSave=${hist_chk['plan']['annualContribution']:,}, estRet={hist_chk['plan']['preRetireReturn']}%, rows={ret_info['rows']})")

@@ -45,8 +45,8 @@
       socialSecurityAnnual: Math.round(clampNum(src.socialSecurityAnnual, 0, 200000, DEFAULT_RETIREMENT_PLAN.socialSecurityAnnual)),
       socialSecurityAge: ssAge,
       otherIncomeAnnual: Math.round(clampNum(src.otherIncomeAnnual, 0, 2000000, DEFAULT_RETIREMENT_PLAN.otherIncomeAnnual)),
-      preRetireReturn: +clampNum(src.preRetireReturn, 0, 18, DEFAULT_RETIREMENT_PLAN.preRetireReturn).toFixed(2),
-      postRetireReturn: +clampNum(src.postRetireReturn, 0, 15, DEFAULT_RETIREMENT_PLAN.postRetireReturn).toFixed(2),
+      preRetireReturn: +clampNum(src.preRetireReturn, 0, Infinity, DEFAULT_RETIREMENT_PLAN.preRetireReturn).toFixed(2),
+      postRetireReturn: +clampNum(src.postRetireReturn, 0, Infinity, DEFAULT_RETIREMENT_PLAN.postRetireReturn).toFixed(2),
       inflationRate: +clampNum(src.inflationRate, 0, 10, DEFAULT_RETIREMENT_PLAN.inflationRate).toFixed(2),
       volatility: +clampNum(src.volatility, 0, 35, DEFAULT_RETIREMENT_PLAN.volatility).toFixed(1),
       safeWithdrawalRate: +clampNum(src.safeWithdrawalRate, 2.0, 8.0, DEFAULT_RETIREMENT_PLAN.safeWithdrawalRate).toFixed(2),
@@ -386,16 +386,17 @@
       let wCashNom = 0;
       let taxNom = 0;
 
-      // 1. Investment compounding across buckets
-      const gTaxable = bTaxable * rate;
-      const gDeferred = bDeferred * rate;
-      const gTaxFree = bTaxFree * rate;
-      const gCash = bCash * Math.min(rate, rCash);
+      // 1. Investment compounding across buckets (guard against float overflow on very high returns)
+      const capB = (x) => Math.min(1e15, Math.max(0, Number.isFinite(x) ? x : 1e15));
+      const gTaxable = Math.min(1e15 - bTaxable, bTaxable * rate);
+      const gDeferred = Math.min(1e15 - bDeferred, bDeferred * rate);
+      const gTaxFree = Math.min(1e15 - bTaxFree, bTaxFree * rate);
+      const gCash = Math.min(1e15 - bCash, bCash * Math.min(rate, rCash));
       const growthNom = gTaxable + gDeferred + gTaxFree + gCash;
-      bTaxable += gTaxable;
-      bDeferred += gDeferred;
-      bTaxFree += gTaxFree;
-      bCash += gCash;
+      bTaxable = capB(bTaxable + gTaxable);
+      bDeferred = capB(bDeferred + gDeferred);
+      bTaxFree = capB(bTaxFree + gTaxFree);
+      bCash = capB(bCash + gCash);
 
       if (!isRetired) {
         // 2a. Accumulation: inflation-indexed contributions + employer match
@@ -584,7 +585,7 @@
         const factor = Math.exp(mu + sigma * z);
 
         if (bal > 0) {
-          bal *= factor;
+          bal = Math.min(1e15, bal * factor);
         }
 
         if (!isRetired) {

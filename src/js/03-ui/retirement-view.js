@@ -30,7 +30,13 @@
       if (numEl && document.activeElement !== numEl) numEl.value = String(val);
       if (f.rngId) {
         const rngEl = document.getElementById(f.rngId);
-        if (rngEl && document.activeElement !== rngEl) rngEl.value = String(val);
+        if (rngEl && document.activeElement !== rngEl) {
+          const baseMax = Number(rngEl.dataset.baseMax || 0);
+          if (baseMax > 0) {
+            rngEl.max = String(val > baseMax ? Math.ceil(val / 5) * 5 : baseMax);
+          }
+          rngEl.value = String(val);
+        }
       }
     }
     const chk = document.getElementById("ret-chk-custom-start");
@@ -68,7 +74,13 @@
         numEl.addEventListener("input", () => {
           const v = Number(numEl.value);
           if (!Number.isFinite(v)) return;
-          if (rngEl) rngEl.value = String(v);
+          if (rngEl) {
+            const baseMax = Number(rngEl.dataset.baseMax || 0);
+            if (baseMax > 0) {
+              rngEl.max = String(v > baseMax ? Math.ceil(v / 5) * 5 : baseMax);
+            }
+            rngEl.value = String(v);
+          }
           applyRetirementPlanPatch({ [f.key]: v }, { syncDom: false, save: true });
         });
         numEl.addEventListener("change", () => syncRetirementInputsFromPlan());
