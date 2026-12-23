@@ -318,6 +318,7 @@ def empty_vault() -> dict[str, object]:
       "settings": {
           "privacyMode": False,
           "theme": "system",
+          "language": "en",
           "defaultTimeframe": "ALL",
           "chartMode": "total",
           "chartScale": "linear",
@@ -326,6 +327,8 @@ def empty_vault() -> dict[str, object]:
           "rankBasis": "dfa",
           "retirementPlan": None,
           "includeFixedAssetsInNetWorth": True,
+          "spendingAccountSelection": {},
+          "spendingInstitutionFilter": "",
           "watchDownloads": False,
           "watchDirs": [],
       },

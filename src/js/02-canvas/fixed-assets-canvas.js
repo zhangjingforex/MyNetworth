@@ -60,7 +60,7 @@
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("Add a House (address) or Car (year/make/model) on the left to estimate & track value over time", W / 2, H / 2);
+        ctx.fillText(nwTr("Add a House (address) or Car (year/make/model) on the left to estimate & track value over time"), W / 2, H / 2);
         return;
       }
 

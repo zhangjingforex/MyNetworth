@@ -351,8 +351,8 @@
     const setTxt = (id, text, cls = null, title = null) => {
       const n = document.getElementById(id);
       if (!n) return;
-      n.textContent = text;
-      if (title !== null) n.title = title;
+      n.textContent = nwTr(String(text));
+      if (title !== null) n.title = nwTr(String(title));
       if (cls !== null) {
         n.classList.remove("pos", "neg", "warn");
         if (cls) n.classList.add(cls);

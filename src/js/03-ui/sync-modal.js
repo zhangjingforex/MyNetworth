@@ -24,6 +24,7 @@
       switchSyncModalTab(APP.serverMode ? APP.syncModalTab : "files");
       renderSyncModalState();
     }
+    if (isZh()) translateDomTree(m);
   }
 
   function closeModal(id) {

@@ -16,6 +16,7 @@
       settings: {
         privacyMode: false,
         theme: "system",
+        language: "en",
         defaultTimeframe: "ALL",
         chartMode: "total",
         chartScale: "linear",
@@ -25,6 +26,8 @@
         rankBasis: "dfa",
         retirementPlan: null,
         includeFixedAssetsInNetWorth: true,
+        spendingAccountSelection: {},
+        spendingInstitutionFilter: "",
         watchDownloads: false,
         watchDirs: [],
       },
@@ -76,12 +79,16 @@
     cfMode: "monthly",     // monthly | income | cumulative
     spendMode: "monthly",  // monthly | category | institution
     spendInstFilter: "",
+    spendAcctSelection: {},        // { [institutionName]: string[] of selected accountIds } (absent key = all accounts for that inst)
+    spendAcctSelectionVersion: 0,
+    spendAcctPickerOpen: false,
     spendTypeFilter: "all", // all | spending | income | transfers
     spendCategory: "",
     spendSearch: "",
     spendLimit: 150,
     privacyMode: false,
     theme: "system",       // system | light | dark
+    lang: "en",            // en | zh
     railVisible: true,
     railGroupBy: "tax",    // tax | institution
     rankAgeGroup: "all",   // all | u35 | 35_44 | 45_54 | 55_64 | 65_74 | 75p
@@ -121,6 +128,26 @@
     if (btn) {
       btn.setAttribute("aria-pressed", String(APP.privacyMode));
       btn.classList.toggle("privacy-on", APP.privacyMode);
+    }
+  }
+
+  function applyLang(lang, { silent = false } = {}) {
+    const next = lang === "zh" ? "zh" : "en";
+    APP.lang = next;
+    window.__NW_LANG__ = next;
+    writeSavedLang(next);
+    document.documentElement.lang = next === "zh" ? "zh-CN" : "en";
+    const btn = document.getElementById("lang-btn");
+    if (btn) {
+      btn.textContent = next === "zh" ? "EN" : "中文";
+      btn.setAttribute("aria-pressed", String(next === "zh"));
+      btn.title = next === "zh" ? "Switch to English / 切换英文" : "切换简体中文 / Switch to Chinese";
+    }
+    translateDomTree(document.body);
+    if (!silent) {
+      APP.derivedVersion++;
+      APP.viewRenderKeys = {};
+      emitListeners("lang");
     }
   }
 

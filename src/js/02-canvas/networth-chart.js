@@ -441,7 +441,7 @@
         ctx.font = "700 10px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
-        ctx.fillText("DRAWDOWN", padL + 4, ddTop + 2);
+        ctx.fillText(nwTr("DRAWDOWN"), padL + 4, ddTop + 2);
         ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillText("0%", padL + plotW + 8, ddTop + 3);
         ctx.fillText(`${minDd}%`, padL + plotW + 8, ddBot - 12);
@@ -482,7 +482,7 @@
         ctx.font = "700 10px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
-        ctx.fillText("NET CASH FLOW", padL + 4, cfTop + 2);
+        ctx.fillText(nwTr("NET CASH FLOW"), padL + 4, cfTop + 2);
         ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillText(fmtMoney(maxAbs, { compact: true, signed: true }), padL + plotW + 8, cfTop + 2);
         ctx.textBaseline = "bottom";

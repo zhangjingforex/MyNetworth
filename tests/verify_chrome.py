@@ -1154,6 +1154,82 @@ def main() -> int:
         pl_pill = cdp.eval("document.getElementById('pl-tab-pill')?.textContent || ''")
         assert pl_pill == "Connected", f"Expected Connected pill on Plaid tab, got {pl_pill!r}"
         print(f"[PASS] 14. Plaid Trial Hosted Link & Bank of America Sync E2E OK (NetWorth=${pl_nw:,.0f}, txs={pl_txs}, pill={pl_pill!r})")
+
+        # === 15. Chinese (简体中文) UI & Lossless Bilingual Toggle E2E ===
+        cdp.eval("document.querySelector('[data-close=\"sync-modal\"]')?.click()")
+        wait_ms(80)
+        cdp.eval("document.getElementById('lang-btn').click()")
+        wait_ms(220)
+        zh_check = cdp.eval("""(() => ({
+          lang: window.__MYNETWORTH__.getState().lang,
+          docLang: document.documentElement.lang,
+          btnTxt: document.getElementById('lang-btn')?.textContent,
+          ovTab: document.querySelector('[data-view="overview"]')?.textContent,
+          holdTab: document.querySelector('[data-view="holdings"]')?.textContent,
+          retTab: document.querySelector('[data-view="retirement"]')?.textContent,
+          kpiNwLbl: document.querySelector('#kpi-networth')?.closest('.kpi-card')?.querySelector('.kpi-label')?.textContent,
+          kpiDayLbl: document.querySelector('#kpi-day')?.closest('.kpi-card')?.querySelector('.kpi-label')?.textContent,
+          syncBtn: document.querySelector('#open-sync-btn span:last-child')?.textContent,
+        }))()""")
+        assert zh_check["lang"] == "zh" and zh_check["docLang"] == "zh-CN", f"Expected zh/zh-CN, got {zh_check}"
+        assert zh_check["btnTxt"] == "EN", f"Expected EN toggle button in zh mode, got {zh_check}"
+        assert zh_check["ovTab"] == "总览" and zh_check["holdTab"] == "持仓" and zh_check["retTab"] == "退休规划", f"Expected Chinese nav tabs, got {zh_check}"
+        assert zh_check["kpiNwLbl"] == "总净资产" and zh_check["kpiDayLbl"] == "今日变动", f"Expected Chinese KPI labels, got {zh_check}"
+        assert zh_check["syncBtn"] == "同步账户", f"Expected Chinese Sync Accounts CTA, got {zh_check}"
+        # Toggle back to English and verify lossless restoration
+        cdp.eval("document.getElementById('lang-btn').click()")
+        wait_ms(200)
+        en_check = cdp.eval("""(() => ({
+          lang: window.__MYNETWORTH__.getState().lang,
+          btnTxt: document.getElementById('lang-btn')?.textContent,
+          ovTab: document.querySelector('[data-view="overview"]')?.textContent,
+          kpiNwLbl: document.querySelector('#kpi-networth')?.closest('.kpi-card')?.querySelector('.kpi-label')?.textContent,
+          syncBtn: document.querySelector('#open-sync-btn span:last-child')?.textContent,
+        }))()""")
+        assert en_check["lang"] == "en" and en_check["btnTxt"] == "中文" and en_check["ovTab"] == "Overview" and en_check["kpiNwLbl"] == "Total Net Worth" and en_check["syncBtn"] == "Sync Accounts", f"English round-trip failed: {en_check}"
+        print(f"[PASS] 15. Chinese (简体中文) Bilingual Toggle & Lossless Round-Trip E2E OK (zh={zh_check['ovTab']}/{zh_check['kpiNwLbl']}, en={en_check['ovTab']}/{en_check['kpiNwLbl']})")
+
+        # === 16. Spending Per-Institution Account Selection & Server Persistence E2E ===
+        cdp.eval("window.__MYNETWORTH__.setView('spending')")
+        wait_ms(220)
+        # Click Bank of America pill -> reveals per-institution account selector with 2 accounts (Checking + CC)
+        cdp.eval("document.querySelector('#spend-inst-bar [data-spend-inst=\"Bank of America\"]')?.click()")
+        wait_ms(180)
+        before_sel = cdp.eval("""(() => ({
+          chks: Array.from(document.querySelectorAll('#spend-acct-panel input[type="checkbox"]')).map(c => ({ id: c.dataset.spendAcctId, checked: c.checked })),
+          count: document.getElementById('spend-count-pill')?.textContent,
+        }))()""")
+        assert len(before_sel["chks"]) == 2 and all(c["checked"] for c in before_sel["chks"]), f"Expected 2 checked BofA accounts, got {before_sel}"
+        assert before_sel["count"] == "2", f"Expected 2 BofA spending/income rows before filtering, got {before_sel}"
+        # Uncheck the first account -> persists immediately to server vault.json & filters Spending to 1 account!
+        uncheck_id = before_sel["chks"][0]["id"]
+        keep_id = before_sel["chks"][1]["id"]
+        cdp.eval(f"document.querySelector('#spend-acct-panel input[data-spend-acct-id=\"{uncheck_id}\"]').click()")
+        wait_ms(350)
+        after_sel = cdp.eval("""(() => ({
+          sel: window.__MYNETWORTH__.getState().spendAcctSelection,
+          count: document.getElementById('spend-count-pill')?.textContent,
+          meta: document.querySelector('#spend-acct-panel .spend-acct-group-meta')?.textContent,
+        }))()""")
+        assert after_sel["sel"].get("Bank of America") == [keep_id], f"Expected only {keep_id} selected, got {after_sel}"
+        assert after_sel["count"] == "1" and "1/2" in (after_sel["meta"] or ""), f"Expected 1 filtered row & 1/2 selected, got {after_sel}"
+        # Full page reload -> verify selection persisted cleanly from server vault.json!
+        cdp.call("Page.navigate", {"url": f"http://127.0.0.1:{port3}/"})
+        wait_ms(500)
+        cdp.eval("window.__MYNETWORTH__.setView('spending')")
+        wait_ms(220)
+        reloaded_sel = cdp.eval("""(() => ({
+          inst: window.__MYNETWORTH__.getState().spendInstFilter,
+          sel: window.__MYNETWORTH__.getState().spendAcctSelection,
+          count: document.getElementById('spend-count-pill')?.textContent,
+          chks: Array.from(document.querySelectorAll('#spend-acct-panel input[type="checkbox"]')).map(c => ({ id: c.dataset.spendAcctId, checked: c.checked })),
+        }))()""")
+        assert reloaded_sel["inst"] == "Bank of America", f"Expected persisted inst filter, got {reloaded_sel}"
+        assert reloaded_sel["sel"].get("Bank of America") == [keep_id], f"Expected persisted account selection after reload, got {reloaded_sel}"
+        assert reloaded_sel["count"] == "1", f"Expected 1 row after reload, got {reloaded_sel}"
+        chk_map = {c["id"]: c["checked"] for c in reloaded_sel["chks"]}
+        assert chk_map.get(keep_id) is True and chk_map.get(uncheck_id) is False, f"Expected checkbox states persisted, got {reloaded_sel}"
+        print(f"[PASS] 16. Spending Per-Institution Account Selection & Reload Persistence E2E OK (kept={keep_id}, count=2->1, persisted across reload)")
       finally:
         srv3.shutdown()
         srv3.server_close()

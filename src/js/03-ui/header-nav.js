@@ -65,6 +65,17 @@
       });
     }
 
+    // Language toggle (EN <-> 简体中文)
+    const langBtn = document.getElementById("lang-btn");
+    if (langBtn) {
+      langBtn.addEventListener("click", () => {
+        const next = APP.lang === "zh" ? "en" : "zh";
+        applyLang(next);
+        scheduleSettingsSave();
+        showToast(next === "zh" ? "已切换为简体中文" : "Switched to English", "info", 1800);
+      });
+    }
+
     // Side rail toggle
     const railBtn = document.getElementById("rail-toggle-btn");
     const railEl = document.getElementById("side-rail");
@@ -285,7 +296,7 @@
     const lbl = document.getElementById("acct-btn-label");
     const cnt = document.getElementById("acct-btn-count");
     const dot = document.getElementById("acct-btn-dot");
-    if (lbl) lbl.textContent = APP.scope.label;
+    if (lbl) lbl.textContent = nwTr(APP.scope.label);
     if (cnt) cnt.textContent = `(${d.scopedAccounts.length})`;
     if (dot) {
       let c = "#0284c7";
@@ -320,21 +331,21 @@
       if (span) {
         if (isImporting) {
           const pct = Number(impSt.percent || 0);
-          span.textContent = pct > 0 ? `Importing ${pct}%…` : "Importing…";
+          span.textContent = nwTr(pct > 0 ? `Importing ${pct}%…` : "Importing…");
         } else if (stSyncing && prog && prog.totalAccounts > 0) {
-          span.textContent = `Syncing ${prog.completedAccounts}/${prog.totalAccounts}…`;
+          span.textContent = nwTr(`Syncing ${prog.completedAccounts}/${prog.totalAccounts}…`);
         } else if (plSyncing) {
-          span.textContent = "Syncing Plaid…";
+          span.textContent = nwTr("Syncing Plaid…");
         } else if (stSyncing) {
-          span.textContent = "Syncing…";
+          span.textContent = nwTr("Syncing…");
         } else {
-          span.textContent = "Sync Accounts";
+          span.textContent = nwTr("Sync Accounts");
         }
       }
-      if (isImporting && impSt.message) syncBtn.title = impSt.message;
-      else if (stSyncing && prog && prog.message) syncBtn.title = prog.message;
-      else if (plSyncing && plProg && plProg.message) syncBtn.title = plProg.message;
-      else syncBtn.title = "Sync Connected Accounts (SnapTrade, Plaid OAuth) or Import CSV & PDFs (Shortcut: I)";
+      if (isImporting && impSt.message) syncBtn.title = nwTr(impSt.message);
+      else if (stSyncing && prog && prog.message) syncBtn.title = nwTr(prog.message);
+      else if (plSyncing && plProg && plProg.message) syncBtn.title = nwTr(plProg.message);
+      else syncBtn.title = nwTr("Sync Connected Accounts (SnapTrade, Plaid OAuth) or Import CSV & PDFs (Shortcut: I)");
     }
     if (quickSyncBtn) {
       quickSyncBtn.hidden = !(stRegistered || plLinked);
@@ -347,42 +358,42 @@
     }
     if (modeTxt) {
       if (APP.analyticsPending) {
-        modeTxt.textContent = "Computing analytics in background worker…";
+        modeTxt.textContent = nwTr("Computing analytics in background worker…");
       } else if (isImporting) {
         const pctTxt = impSt.percent ? ` (${impSt.percent}%)` : "";
-        modeTxt.textContent = `Background Import${pctTxt}: ${impSt.message || impSt.filename || "Processing file..."}`;
+        modeTxt.textContent = nwTr(`Background Import${pctTxt}: ${impSt.message || impSt.filename || "Processing file..."}`);
       } else if (APP.serverMode) {
         if (stSyncing && prog && prog.message) {
-          modeTxt.textContent = `Background Sync: ${prog.message}`;
+          modeTxt.textContent = nwTr(`Background Sync: ${prog.message}`);
         } else if (plSyncing && plProg && plProg.message) {
-          modeTxt.textContent = `Background Plaid Sync: ${plProg.message}`;
+          modeTxt.textContent = nwTr(`Background Plaid Sync: ${plProg.message}`);
         } else {
           const parts = ["Local Server"];
           if (stRegistered && plLinked) parts.push("SnapTrade + Plaid Connected");
           else if (stRegistered) parts.push("SnapTrade Connected");
           else if (plLinked) parts.push("Plaid Connected");
           if (watcherRunning) parts.push(APP.watcher.watchDownloads ? "Watcher + ~/Downloads" : "Watcher ON");
-          modeTxt.textContent = parts.join(" • ");
+          modeTxt.textContent = nwTr(parts.join(" • "));
         }
       } else {
-        modeTxt.textContent = "Standalone file:// Mode";
+        modeTxt.textContent = nwTr("Standalone file:// Mode");
       }
     }
 
     const countsEl = document.getElementById("status-counts");
     if (countsEl) {
-      countsEl.textContent = `${d.allAccounts.length} accounts • ${(APP.vault.positions || []).length} positions • ${(APP.vault.transactions || []).length} activity rows • ${(APP.vault.statements || []).length} statements`;
+      countsEl.textContent = nwTr(`${d.allAccounts.length} accounts • ${(APP.vault.positions || []).length} positions • ${(APP.vault.transactions || []).length} activity rows • ${(APP.vault.statements || []).length} statements`);
     }
 
     const lastSyncEl = document.getElementById("status-last-sync");
     if (lastSyncEl) {
       if (APP.vault.isDemo) {
-        lastSyncEl.textContent = "Sample portfolio dataset loaded";
+        lastSyncEl.textContent = nwTr("Sample portfolio dataset loaded");
       } else if (APP.vault.updatedAt) {
-        lastSyncEl.textContent = `Updated ${fmtLocalDateTime(APP.vault.updatedAt)}`;
-        lastSyncEl.title = `Local time (${fmtLocalDateTime(APP.vault.updatedAt, { includeSeconds: true })})`;
+        lastSyncEl.textContent = nwTr(`Updated ${fmtLocalDateTime(APP.vault.updatedAt)}`);
+        lastSyncEl.title = nwTr(`Local time (${fmtLocalDateTime(APP.vault.updatedAt, { includeSeconds: true })})`);
       } else {
-        lastSyncEl.textContent = "No accounts synced or imported yet";
+        lastSyncEl.textContent = nwTr("No accounts synced or imported yet");
       }
     }
   }

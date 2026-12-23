@@ -466,7 +466,7 @@
     const setTxt = (id, text, cls = null) => {
       const n = document.getElementById(id);
       if (!n) return;
-      n.textContent = text;
+      n.textContent = nwTr(String(text));
       if (cls !== null) {
         n.classList.remove("pos", "neg");
         if (cls) n.classList.add(cls);

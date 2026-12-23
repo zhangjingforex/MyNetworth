@@ -96,11 +96,14 @@
     ctx.closePath();
   }
 
+  const CANVAS_SANS_FONT = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", sans-serif';
+
   // Enlarged 1.5x right-axis crosshair value pill (matching MyTradingGears)
   function drawRightAxisPill(ctx, plotRight, y, axisW, label, bgColor = "#0f172a") {
+    const lbl = nwTr(String(label || ""));
     ctx.save();
     ctx.font = "700 13.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-    const textW = ctx.measureText(label).width;
+    const textW = ctx.measureText(lbl).width;
     const pw = Math.max(axisW - 2, textW + 14);
     const ph = 24;
     const px = Math.min(plotRight + 2, plotRight + axisW - pw);
@@ -111,14 +114,15 @@
     ctx.fillStyle = "#ffffff";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(label, px + pw / 2, y + 0.5);
+    ctx.fillText(lbl, px + pw / 2, y + 0.5);
     ctx.restore();
   }
 
   function drawBottomAxisPill(ctx, x, y, canvasW, label) {
+    const lbl = nwTr(String(label || ""));
     ctx.save();
-    ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, monospace";
-    const tw = ctx.measureText(label).width;
+    ctx.font = `600 11px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+    const tw = ctx.measureText(lbl).width;
     const pw = tw + 14;
     const ph = 20;
     const px = Math.max(4, Math.min(canvasW - pw - 4, x - pw / 2));
@@ -128,26 +132,33 @@
     ctx.fillStyle = "#ffffff";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(label, px + pw / 2, y + 2 + ph / 2);
+    ctx.fillText(lbl, px + pw / 2, y + 2 + ph / 2);
     ctx.restore();
   }
 
   function drawCanvasTooltip(ctx, anchorX, anchorY, canvasW, canvasH, title, rows) {
+    const tTitle = nwTr(String(title || ""));
+    const tRows = (rows || []).map((r) => ({
+      k: nwTr(String(r.k || "")),
+      v: nwTr(String(r.v || "")),
+      color: r.color,
+      vColor: r.vColor,
+    }));
     ctx.save();
     const padX = 10;
     const padY = 8;
     const lineH = 16;
-    ctx.font = "700 12px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-    let maxW = ctx.measureText(title).width;
-    for (const r of rows) {
-      ctx.font = "600 11.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-      const kw = ctx.measureText(r.k || "").width;
-      ctx.font = "700 11.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-      const vw = ctx.measureText(r.v || "").width;
+    ctx.font = `700 12px ${CANVAS_SANS_FONT}`;
+    let maxW = ctx.measureText(tTitle).width;
+    for (const r of tRows) {
+      ctx.font = `600 11.5px ${CANVAS_SANS_FONT}`;
+      const kw = ctx.measureText(r.k).width;
+      ctx.font = `700 11.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+      const vw = ctx.measureText(r.v).width;
       maxW = Math.max(maxW, kw + vw + 26);
     }
-    const boxW = Math.min(290, Math.max(150, maxW + padX * 2));
-    const boxH = padY * 2 + 18 + rows.length * lineH;
+    const boxW = Math.min(320, Math.max(150, maxW + padX * 2));
+    const boxH = padY * 2 + 18 + tRows.length * lineH;
 
     let bx = anchorX + 14;
     if (bx + boxW > canvasW - 8) bx = anchorX - boxW - 14;
@@ -168,27 +179,27 @@
     ctx.stroke();
 
     ctx.fillStyle = "#0f172a";
-    ctx.font = "700 12px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    ctx.font = `700 12px ${CANVAS_SANS_FONT}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    ctx.fillText(title, bx + padX, by + padY);
+    ctx.fillText(tTitle, bx + padX, by + padY);
 
     let cy = by + padY + 19;
-    for (const r of rows) {
+    for (const r of tRows) {
       if (r.color) {
         ctx.fillStyle = r.color;
         ctx.fillRect(bx + padX, cy + 3, 7, 7);
       }
       const lx = bx + padX + (r.color ? 12 : 0);
       ctx.fillStyle = "#475569";
-      ctx.font = "600 11px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+      ctx.font = `600 11px ${CANVAS_SANS_FONT}`;
       ctx.textAlign = "left";
-      ctx.fillText(r.k || "", lx, cy);
+      ctx.fillText(r.k, lx, cy);
 
       ctx.fillStyle = r.vColor || "#0f172a";
-      ctx.font = "700 11.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.font = `700 11.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
       ctx.textAlign = "right";
-      ctx.fillText(r.v || "", bx + boxW - padX, cy);
+      ctx.fillText(r.v, bx + boxW - padX, cy);
       cy += lineH;
     }
     ctx.restore();

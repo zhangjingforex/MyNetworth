@@ -55,7 +55,7 @@
         ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("Sync accounts or import Activity / Empower CSV to visualize Monthly Cash Flows & Income", W / 2, H / 2);
+        ctx.fillText(nwTr("Sync accounts or import Activity / Empower CSV to visualize Monthly Cash Flows & Income"), W / 2, H / 2);
         return;
       }
       const padL = 16, axisR = 80, padT = 14, padB = 26;

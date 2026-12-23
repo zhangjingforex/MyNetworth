@@ -10,7 +10,7 @@
       for (const [k, v] of Object.entries(attrs)) {
         if (v === null || v === undefined || v === false) continue;
         if (k === "class" || k === "className") node.className = String(v);
-        else if (k === "text") node.textContent = String(v);
+        else if (k === "text") node.textContent = nwTr(String(v));
         else if (k === "style" && typeof v === "object") Object.assign(node.style, v);
         else if (k === "dataset" && typeof v === "object") {
           for (const [dk, dv] of Object.entries(v)) node.dataset[dk] = String(dv);
@@ -18,6 +18,8 @@
           node.addEventListener(k.slice(2).toLowerCase(), v);
         } else if (v === true) {
           node.setAttribute(k, "");
+        } else if (k === "title" || k === "placeholder" || k === "aria-label") {
+          node.setAttribute(k, nwTr(String(v)));
         } else {
           node.setAttribute(k, String(v));
         }
@@ -28,7 +30,7 @@
       for (const child of list) {
         if (child === null || child === undefined || child === false) continue;
         node.appendChild(typeof child === "string" || typeof child === "number"
-          ? document.createTextNode(String(child))
+          ? document.createTextNode(typeof child === "string" ? nwTr(child) : String(child))
           : child);
       }
     }
@@ -102,6 +104,11 @@
     if (!iso || iso.length < 7) return "--";
     const parts = iso.split("-");
     const y = parts[0];
+    if (isZh()) {
+      const mo = Number(parts[1]);
+      if (parts.length < 3) return `${y}年${mo}月`;
+      return `${y}年${mo}月${Number(parts[2])}日`;
+    }
     const m = SHORT_MONTHS[Number(parts[1]) - 1] || parts[1];
     if (parts.length < 3) return `${m} ${y}`;
     return `${m} ${Number(parts[2])}, ${y}`;
@@ -110,6 +117,11 @@
   function fmtMonthDay(iso) {
     if (!iso || iso.length < 7) return "--";
     const parts = iso.split("-");
+    if (isZh()) {
+      const mo = Number(parts[1]);
+      if (parts.length < 3) return `${parts[0]}年${mo}月`;
+      return `${mo}月${Number(parts[2])}日`;
+    }
     const m = SHORT_MONTHS[Number(parts[1]) - 1] || parts[1];
     if (parts.length < 3) return `${m} ${parts[0]}`;
     return `${m} ${Number(parts[2])}`;
@@ -118,6 +130,7 @@
   function fmtMonthLabel(ym) {
     if (!ym || ym.length < 7) return ym || "";
     const y = ym.slice(0, 4);
+    if (isZh()) return `${y.slice(2)}年${Number(ym.slice(5, 7))}月`;
     const m = SHORT_MONTHS[Number(ym.slice(5, 7)) - 1] || ym.slice(5, 7);
     return `${m} '${y.slice(2)}`;
   }
@@ -151,7 +164,7 @@
         timeZoneName: "short",
       };
       if (includeSeconds) opts.second = "2-digit";
-      return new Intl.DateTimeFormat(undefined, opts).format(dt);
+      return new Intl.DateTimeFormat(isZh() ? "zh-CN" : undefined, opts).format(dt);
     } catch (_) {
       return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())} ${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
     }
@@ -334,7 +347,7 @@
   function showToast(message, kind = "info", durationMs = 3600) {
     const stack = document.getElementById("toast-stack");
     if (!stack) return;
-    const node = el("div", { class: `toast ${kind}`, text: message });
+    const node = el("div", { class: `toast ${kind}`, text: nwTr(String(message || "")) });
     stack.appendChild(node);
     setTimeout(() => {
       node.style.opacity = "0";

@@ -36,7 +36,7 @@
     --shadow-md: 0 10px 26px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
     --shadow-lg: 0 20px 56px rgba(15, 23, 42, 0.2), 0 4px 14px rgba(15, 23, 42, 0.08);
     --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     --radius-sm: 5px;
     --radius-md: 8px;
     --radius-lg: 11px;
@@ -520,6 +520,21 @@
   }
   .icon-btn.active,
   .icon-btn[aria-pressed="true"].privacy-on {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent-hover);
+  }
+
+  .lang-btn {
+    width: auto;
+    min-width: 34px;
+    padding: 0 7px;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .lang-btn[aria-pressed="true"] {
     background: var(--accent-soft);
     border-color: var(--accent-border);
     color: var(--accent-hover);
@@ -2040,6 +2055,152 @@
   .spend-inst-pill.active .spend-pill-cnt {
     color: var(--accent-hover);
     background: rgba(2, 132, 199, 0.14);
+  }
+  .spend-pill-sub {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--accent-hover);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    padding: 0 5px;
+    border-radius: 999px;
+  }
+  .spend-acct-toggle-btn {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text-2);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s, color 0.12s;
+  }
+  .spend-acct-toggle-btn:hover {
+    border-color: var(--accent);
+    color: var(--text);
+    background: var(--surface);
+  }
+  .spend-acct-toggle-btn.customized,
+  .spend-acct-toggle-btn.open {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+  }
+
+  .spend-acct-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+  .spend-acct-panel[hidden] {
+    display: none;
+  }
+  .spend-acct-group {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .spend-acct-group + .spend-acct-group {
+    padding-top: 7px;
+    border-top: 1px solid var(--border);
+  }
+  .spend-acct-group-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .spend-acct-group-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .spend-acct-group-meta {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .spend-acct-group-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .spend-acct-chips {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .spend-acct-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    user-select: none;
+    transition: border-color 0.12s, background 0.12s, color 0.12s;
+  }
+  .spend-acct-chip:hover {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  .spend-acct-chip.selected {
+    border-color: var(--accent);
+    background: rgba(2, 132, 199, 0.08);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .spend-acct-chip input[type="checkbox"] {
+    margin: 0;
+    width: 13px;
+    height: 13px;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .spend-acct-chip-name {
+    max-width: 210px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .spend-acct-chip-tag {
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .spend-acct-chip-cnt {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    background: var(--surface);
+    padding: 0 5px;
+    border-radius: 999px;
+  }
+  .spend-acct-chip.selected .spend-acct-chip-cnt {
+    color: var(--accent-hover);
+    background: rgba(2, 132, 199, 0.12);
   }
 
   .spend-sync-notice {
@@ -3833,6 +3994,8 @@
         </svg>
       </button>
 
+      <button type="button" class="icon-btn lang-btn" id="lang-btn" data-no-i18n aria-pressed="false" title="切换简体中文 / Switch to Chinese">中文</button>
+
       <button type="button" class="icon-btn" id="rail-toggle-btn" aria-pressed="true" title="Toggle Accounts Side Rail">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="3" y="3" width="18" height="18" rx="2"/>
@@ -4280,6 +4443,7 @@
         <div class="spending-layout">
           <div class="spend-top-controls">
             <div class="spend-inst-bar" id="spend-inst-bar" role="group" aria-label="Filter by Bank or Card Institution"></div>
+            <div class="spend-acct-panel" id="spend-acct-panel" hidden aria-label="Select Accounts per Institution"></div>
             <div class="spend-sync-notice" id="spend-sync-notice" hidden></div>
           </div>
 
@@ -5704,6 +5868,982 @@
     return SERIES_PALETTE[index % SERIES_PALETTE.length];
   }
 
+  /* === 00-core/i18n.js === */
+  // --- Bilingual Internationalization Engine (English / 简体中文) ---
+  // Default language is "en" (100% backwards-compatible). Toggling to "zh" translates
+  // all static HTML, dynamic DOM text/tooltips/placeholders, date formatters, and
+  // HTML5 Canvas chart labels & tooltips instantaneously without recomputing analytics.
+
+  const LANG_STORAGE_KEY = "mynetworth_lang_v1";
+
+  function isZh() {
+    return window.__NW_LANG__ === "zh";
+  }
+
+  // Exact English -> Simplified Chinese financial & UI dictionary
+  const ZH_EXACT = {
+    // Header & Navigation
+    "SAMPLE": "示例",
+    "All Accounts": "全部账户",
+    "Overview": "总览",
+    "Flow": "资金流",
+    "Holdings": "持仓",
+    "Trading": "交易",
+    "Cash Flow": "现金流",
+    "Spending": "收支",
+    "Assets": "固定资产",
+    "Retirement": "退休规划",
+    "Statements": "对账单",
+    "1M": "1月",
+    "3M": "3月",
+    "6M": "6月",
+    "YTD": "今年",
+    "1Y": "1年",
+    "3Y": "3年",
+    "5Y": "5年",
+    "ALL": "全部",
+    "Sync Accounts": "同步账户",
+    "Syncing…": "同步中…",
+    "Syncing Plaid…": "正在同步 Plaid…",
+    "Importing…": "导入中…",
+    "Importing...": "导入中…",
+    "Institutions": "金融机构",
+    "Tax Buckets": "税务账户分类",
+    "Accounts": "账户",
+    "Account": "账户",
+    "All": "全部",
+
+    // KPI Ribbon
+    "Total Net Worth": "总净资产",
+    "0 accounts": "0 个账户",
+    "Fixed ON": "固定资产 开",
+    "Fixed OFF": "固定资产 关",
+    "Today's Change": "今日变动",
+    "Period Change": "区间变动",
+    "Unrealized P&L": "浮动盈亏",
+    "Cost basis --": "成本 --",
+    "Realized + Income": "已实现 + 收益",
+    "Div/Int $0.00": "股息/利息 $0.00",
+    "Cash & Core": "现金与货币基金",
+    "0.0% of net worth": "占净资产 0.0%",
+
+    // Overview — Net Worth Chart & Allocation & Top Holdings
+    "Net Worth Trajectory": "净资产走势",
+    "Total": "总计",
+    "By Institution": "按机构",
+    "By Account": "按账户",
+    "By Tax Bucket": "按税务类型",
+    "Net Worth vs Invested": "净资产 vs 本金",
+    "Lin": "线性",
+    "Log": "对数",
+    "Drawdown": "回撤",
+    "DRAWDOWN": "回撤",
+    "NET CASH FLOW": "净现金流",
+    "Connect Your Accounts & Exports": "连接您的账户或导入账单",
+    "Sync Fidelity, Charles Schwab, Citi, and Bank of America via SnapTrade OAuth, drop CSV/PDF statements, or load the sample portfolio to explore immediately.": "通过 SnapTrade OAuth 同步 Fidelity、Charles Schwab、Citi、Bank of America 账户，拖入 CSV/PDF 对账单，或加载示例组合立即体验。",
+    "Sync / Import Accounts": "同步 / 导入账户",
+    "Load Sample Portfolio": "加载示例组合",
+    "Asset Allocation": "资产配置",
+    "Asset Class": "资产类别",
+    "Institution": "机构",
+    "Tax Bucket": "税务分类",
+    "Top Holdings & Concentration": "主要持仓与集中度",
+    "Top 5: --%": "前5占比：--%",
+    "No holdings loaded yet.": "暂无持仓数据。",
+    "No holdings": "暂无持仓",
+    "Sync connected accounts or import Positions CSV to inspect allocation.": "请同步已连接账户或导入持仓 CSV 以查看资产配置。",
+    "No historical balance data yet — sync connected accounts via SnapTrade or import CSV/PDF statements.": "暂无历史净值数据 — 请通过 SnapTrade 同步账户或导入 CSV/PDF 对账单。",
+
+    // Overview — US Nationwide Net Worth Rank
+    "US Nationwide Net Worth Rank": "美国全国净资产排名",
+    "All US Households": "全部美国家庭",
+    "Age Under 35": "35岁以下",
+    "Age 35–44": "35–44岁",
+    "Age 45–54": "45–54岁",
+    "Age 55–64": "55–64岁",
+    "Age 65–74": "65–74岁",
+    "Age 75+": "75岁及以上",
+    "Refresh Fed": "刷新美联储数据",
+    "Checking…": "检查中…",
+    "Latest DFA": "最新 DFA",
+    "Top --%": "前 --%",
+    "-- Percentile": "-- 百分位",
+    "Est. rank -- of 131.3M US households": "估算全美家庭排名 --",
+    "vs US Median": "较全美中位数",
+    "$192K cutoff": "$192K 门槛",
+    "vs US Mean": "较全美均值",
+    "$1.06M average": "$1.06M 均值",
+    "Next Tier: --": "下一档：--",
+    "100% — Highest US wealth bracket": "100% — 已达全美最高财富阶层",
+    "Top 0.1%": "前 0.1%",
+    "Top 0.5%": "前 0.5%",
+    "Top 1%": "前 1%",
+    "Top 2%": "前 2%",
+    "Top 5%": "前 5%",
+    "Top 10%": "前 10%",
+    "Top 25%": "前 25%",
+    "Top 75%": "前 75%",
+    "Median (Top 50%)": "中位数（前 50%）",
+    "Median": "中位数",
+    "Cutoff Net Worth": "净资产门槛",
+    "Est. Rank": "估算排名",
+    "vs Your Portfolio": "相对您的净资产",
+
+    // Flow View
+    "Wealth Flow & Account Network": "资金流向与账户网络",
+    "Wealth Sankey Flow": "财富桑基流向图",
+    "Institution Flow": "机构资金流",
+    "Account-Asset Network": "账户-资产关系网",
+    "Capital Growth Flow": "资本增长流向",
+    "Hover any node or ribbon to trace flows • Click an account node to focus": "悬停任意节点或流带追踪资金流向 • 点击账户节点即可聚焦筛选",
+    "Hover any node or ribbon to trace wealth flows • Click an institution, account, or tax bucket node to filter": "悬停任意节点或流带追踪资金流向 • 点击机构、账户或税务分类即可筛选",
+    "Drag nodes to rearrange • Dashed blue ring = shared ticker across multiple accounts • Click account to isolate": "拖动节点可自由排布 • 蓝色虚线圈表示跨账户共同持仓 • 点击账户即可筛选",
+    "Reset Layout": "重置布局",
+    "CONNECTED ACCOUNTS": "已连接账户",
+    "TOP HOLDINGS (BLUE RING = MULTI-ACCOUNT OVERLAP)": "主要持仓（蓝圈 = 跨账户共同持有）",
+    "ASSET CLASSES": "资产类别",
+    "TAX BUCKETS": "税务分类",
+    "INSTITUTIONS": "金融机构",
+    "CAPITAL SOURCES": "资金来源",
+    "OUTCOMES": "去向",
+    "Sync connected accounts or import Positions CSV to render Wealth Flow Sankey": "请同步账户或导入持仓 CSV 以渲染财富桑基流向图",
+    "Sync connected accounts or import Positions CSV to render Account-Asset Network": "请同步账户或导入持仓 CSV 以渲染账户-资产关系网",
+
+    // Holdings View
+    "Holdings Map": "持仓热力图",
+    "Total Return %": "累计收益率 %",
+    "Day Return %": "当日收益率 %",
+    "Combine same ticker across accounts": "合并跨账户相同标的",
+    "Refresh Day %": "刷新当日行情",
+    "Refreshing…": "刷新中…",
+    "Positions Ledger": "持仓明细表",
+    "All Asset Classes": "全部资产类别",
+    "Aggregate Tickers": "按标的汇总",
+    "Symbol": "代码",
+    "Class": "类别",
+    "Qty": "数量",
+    "Last": "最新价",
+    "Avg Cost": "均价",
+    "Value": "市值",
+    "Day P&L": "当日盈亏",
+    "Total P&L": "累计盈亏",
+    "Return %": "收益率 %",
+    "Weight": "权重",
+    "No positions match your current filter. Sync connected accounts or import Positions CSV to populate holdings.": "没有符合当前筛选条件的持仓。请同步账户或导入持仓 CSV。",
+    "Sync connected accounts or import Positions CSV to view Holdings Map": "请同步账户或导入持仓 CSV 以查看持仓热力图",
+
+    // Canvas Tooltip Keys & Common Values
+    "Net Worth": "净资产",
+    "Daily Change": "当日变动",
+    "Month Net Flow": "当月净流入",
+    "Invested Capital": "投入本金",
+    "Market Gain": "市场收益",
+    "Market Value": "市值",
+    "Portfolio Weight": "组合权重",
+    "Open Time": "建仓时间",
+    "Open Price": "建仓均价",
+    "Prev Close": "昨收价",
+    "Today's Profit": "今日盈亏",
+    "% of Net Worth": "占净资产比例",
+    "Balance": "余额",
+    "Flow Value": "流量金额",
+    "Connections": "关联数",
+    "Share of Total": "占比",
+    "Portfolio Value": "组合价值",
+    "Net Invested": "净投入",
+    "Cumulative": "累计",
+    "Trade P&L": "单笔盈亏",
+    "Monthly Realized": "当月已实现",
+    "Realized P&L": "已实现盈亏",
+    "Closed Trades": "平仓笔数",
+    "Win Rate": "胜率",
+    "Action": "操作",
+    "Contributions": "资金转入",
+    "Withdrawals": "资金转出",
+    "Net Contributions": "净转入",
+    "Dividends": "股息",
+    "Interest": "利息",
+    "Interest (SPAXX)": "利息 (货币基金)",
+    "Dividends & Int": "股息与利息",
+    "Dividends & Interest": "股息与利息",
+    "Net Cash Flow": "净现金流",
+    "Total Cash Inflow": "现金总流入",
+    "Income": "收入",
+    "Total Income": "总收入",
+    "Total Spending": "总支出",
+    "Net Savings": "净储蓄",
+    "Savings Rate": "储蓄率",
+    "Gross Market Value": "资产总估值",
+    "Net Fixed Equity": "固定资产净值",
+    "Total Value": "总价值",
+    "Deterministic Net Worth": "基准预测净资产",
+    "Monte Carlo Median (P50)": "蒙特卡洛中位数 (P50)",
+    "10th – 90th Pct Range": "10%–90% 分位区间",
+    "Annual Savings": "年储蓄额",
+    "Annual Spend / Draw": "年支出 / 提取",
+    "Social Security + Other": "社安金 + 其他收入",
+    "Target Spending": "目标支出",
+    "Est. Annual Taxes": "估算年税费",
+    "Taxable / Cash Draw": "应税 / 现金提取",
+    "Tax-Deferred / RMD": "延税账户 / RMD",
+    "Tax-Free (Roth/HSA)": "免税账户 (Roth/HSA)",
+    "Today": "今日",
+
+    // Tax Buckets & Asset Classes
+    "Taxable Brokerage": "应税券商账户",
+    "Taxable": "应税账户",
+    "Tax-Deferred (401k/IRA)": "延税退休账户 (401k/IRA)",
+    "Tax-Deferred": "延税账户",
+    "Tax-Free (Roth/529)": "免税账户 (Roth/529)",
+    "Tax-Free": "免税账户",
+    "Cash & Banking": "现金与银行",
+    "Cash": "现金",
+    "Real Estate & Property": "房产与不动产",
+    "Real Estate": "房产",
+    "Vehicles & Fixed Assets": "车辆与固定资产",
+    "Vehicles & Property": "车辆与不动产",
+    "Fixed Assets": "固定资产",
+    "Credit & Loans": "信用卡与贷款",
+    "Liabilities": "负债",
+    "Other Accounts": "其他账户",
+    "Other": "其他",
+    "US Index & ETFs": "美股指数与 ETF",
+    "US Equities": "美股个股",
+    "International Equity": "国际股票",
+    "Fixed Income": "固定收益 / 债券",
+    "Crypto & Digital": "加密货币与数字资产",
+    "Real Assets": "实物资产",
+    "Options": "期权",
+    "Vehicles": "车辆",
+
+    // Account Types
+    "Individual Brokerage": "个人券商账户",
+    "Joint Brokerage": "联名券商账户",
+    "Trust Brokerage": "信托券商账户",
+    "Traditional IRA": "传统 IRA",
+    "Rollover IRA": "转存 IRA",
+    "Roth IRA": "罗斯 IRA",
+    "Roth 401(k)": "罗斯 401(k)",
+    "529 Plan": "529 教育计划",
+    "Cash Management": "现金管理账户",
+    "Certificate of Deposit": "定期存单 (CD)",
+    "Credit Card": "信用卡",
+    "Mortgage": "房贷",
+    "Loan": "贷款",
+    "Checking": "支票账户",
+    "Savings": "储蓄账户",
+    "Crypto": "加密账户",
+
+    // Trading & Orders View
+    "Realized P&L & Trading Performance": "已实现盈亏与交易表现",
+    "Cumulative P&L": "累计盈亏",
+    "Monthly P&L": "月度盈亏",
+    "By Ticker": "按标的",
+    "FIFO Round-Trips": "FIFO 完整交易",
+    "All Orders & Activity": "全部订单与流水",
+    "Broker Orders": "券商委托单",
+    "All Categories": "全部分类",
+    "Trades (Buy/Sell)": "买卖交易",
+    "Deposits & Withdrawals": "充提 / 转入转出",
+    "Transfers": "内部转账",
+    "Fees & Taxes": "费用与税费",
+    "Show Cash Sweeps": "显示货币基金自动划转",
+    "Close Date": "平仓日期",
+    "Open Date": "开仓日期",
+    "Side": "方向",
+    "Entry": "买入价",
+    "Exit": "卖出价",
+    "Hold": "持有天数",
+    "Placed": "下单时间",
+    "Type": "类型",
+    "Status": "状态",
+    "Filled / Qty": "成交 / 数量",
+    "Exec / Limit Px": "成交 / 限价",
+    "Run Date": "日期",
+    "Category": "分类",
+    "Price": "价格",
+    "Fees": "手续费",
+    "Amount": "金额",
+    "Empower Categories": "Empower 分类",
+    "No closed stock/ETF round-trips in this filter.": "当前筛选条件下暂无已平仓交易记录。",
+    "No live broker orders synced yet. Connect your brokerage accounts via SnapTrade Direct API Sync to pull intraday & recent orders.": "暂未同步券商委托单。请通过 SnapTrade API 同步连接您的券商账户以获取当日及近期订单。",
+    "No activity rows match your filter.": "没有符合筛选条件的交易流水。",
+    "Sync accounts or import Activity & Orders CSV with buy & sell fills to compute FIFO Realized P&L": "请同步账户或导入包含买卖记录的交易 CSV 以计算 FIFO 已实现盈亏",
+    "LONG": "做多",
+    "SHORT": "做空",
+
+    // Cash Flow View
+    "Cash Flow & Passive Income": "现金流与被动收益",
+    "Monthly Flows": "月度现金流",
+    "Invested Capital vs Value": "投入本金 vs 市值",
+    "Monthly Cash Flow Breakdown": "月度现金流明细",
+    "0 months": "0 个月",
+    "Month": "月份",
+    "Sync accounts or import Activity / Empower CSV to visualize Monthly Cash Flows & Income": "请同步账户或导入交易 / Empower CSV 以查看月度现金流与被动收益",
+    "Sync connected accounts or import Activity / Empower CSV to view monthly cash flow & passive income.": "请同步账户或导入交易 / Empower CSV 以查看月度现金流与被动收益。",
+
+    // Spending & Income View & Categories
+    "Spending & Income": "收支分析",
+    "All Banks & Cards": "全部银行与信用卡",
+    "None": "清空",
+    "Cards Only": "仅信用卡",
+    "Banking Only": "仅银行账户",
+    "Reset All": "全部重置",
+    "Card": "信用卡",
+    "Bank": "银行",
+    "Refund": "退款",
+    "Transfer": "转账",
+    "Avg/Mo Spend": "月均支出",
+    "Select which accounts to include per institution (selection is saved automatically)": "按机构选择要纳入统计的账户（选择将自动保存）",
+    "Income vs Spending": "收入 vs 支出",
+    "By Category": "按消费类别",
+    "Spending by Category": "消费类别分布",
+    "Click category to filter": "点击类别可筛选",
+    "Top Merchants & Payees": "主要消费商户",
+    "0 payees": "0 个商户",
+    "Excluded Transfers": "已排除内部转账",
+    "Date": "日期",
+    "Merchant / Description": "商户 / 摘要",
+    "Import Bank / Empower CSV": "导入银行 / Empower CSV",
+    "No spending": "暂无支出",
+    "No categorized spending transactions in this filter.": "当前筛选条件下暂无分类消费记录。",
+    "No merchant spending rows yet.": "暂无商户消费记录。",
+    "No spending or income rows match your current filter.": "没有符合当前筛选条件的收支记录。",
+    "Sync Citi / Bank of America accounts or import BofA, Citi, or Empower CSVs to view Spending & Income": "请同步 Citi / Bank of America 账户或导入银行 / Empower CSV 查看收支分析",
+    "Dining & Restaurants": "餐饮美食",
+    "Groceries": "超市生鲜",
+    "Travel & Transit": "交通出行",
+    "Shopping & Retail": "购物消费",
+    "Housing & HOA": "住房与物业",
+    "Bills & Utilities": "账单与水电",
+    "Gas & Auto": "加油与汽车",
+    "Healthcare & Medical": "医疗健康",
+    "Education & Family": "教育与家庭",
+    "Entertainment & Media": "娱乐与影音",
+    "Other Spending": "其他支出",
+    "Salary & Payroll": "工资薪酬",
+    "Rewards & Cashback": "返现与积分奖励",
+    "Deposits & Other Income": "存款与其他收入",
+    "Dividends & Yield": "股息与收益",
+    "Interest & Yield": "利息收益",
+    "Transfers & Card Payments": "转账与信用卡还款",
+
+    // Fixed Assets View
+    "Include Fixed Assets in Net Worth": "将固定资产计入总净资产",
+    "Included in Total Net Worth": "已计入总净资产",
+    "Excluded from Total Net Worth": "已从总净资产中排除",
+    "Toggle off anytime to view liquid financial net worth only": "随时可关闭以仅查看金融流动净资产",
+    "Gross Fixed Assets": "固定资产总估值",
+    "No fixed assets yet": "暂无固定资产",
+    "Linked Loans": "关联贷款",
+    "$0 linked (or tracked in Accounts)": "$0 关联贷款（或在账户中单独追踪）",
+    "Net Fixed Equity": "固定资产净值",
+    "0.0% of total net worth": "占总净资产 0.0%",
+    "vs Purchase Cost": "较购入成本",
+    "Add purchase price to track gain": "填写购入价格以追踪升值/折旧",
+    "Add & Estimate Fixed Asset": "添加并估算固定资产",
+    "Edit Fixed Asset": "编辑固定资产",
+    "Cancel Edit": "取消编辑",
+    "House / Real Estate": "房产 / 不动产",
+    "Car / Vehicle": "汽车 / 交通工具",
+    "Street Address & ZIP": "街道地址与邮编",
+    "Property Type": "房产类型",
+    "Single Family": "独栋别墅",
+    "Condo": "公寓 (Condo)",
+    "Townhouse": "联排别墅",
+    "Multi-Family": "多户住宅",
+    "Bedrooms": "卧室数",
+    "Any": "不限",
+    "1 Bed": "1 卧",
+    "2 Beds": "2 卧",
+    "3 Beds": "3 卧",
+    "4 Beds": "4 卧",
+    "5+ Beds": "5+ 卧",
+    "Living Sq Ft": "居住面积 (平方英尺)",
+    "VIN (Optional — auto-fills via NHTSA)": "车架号 VIN（可选 — 自动通过 NHTSA 解析）",
+    "Decode VIN": "解析 VIN",
+    "Decoding…": "解析中…",
+    "Year": "年份",
+    "Make": "品牌",
+    "Model": "车型",
+    "Trim Tier": "配置版本",
+    "Base": "基础版",
+    "Standard": "标准版",
+    "Mid / Limited": "中配 / 豪华版",
+    "Sport / Perf.": "运动 / 性能版",
+    "Mileage": "里程数",
+    "Condition": "车况",
+    "Excellent": "极佳",
+    "Good": "良好",
+    "Fair": "一般",
+    "Rough": "较差",
+    "Land / Property": "土地 / 物业",
+    "Boat / RV": "游艇 / 房车",
+    "Jewelry / Watch": "珠宝 / 名表",
+    "Collectibles / Art": "收藏品 / 艺术品",
+    "Private Business / Equity": "私营企业 / 股权",
+    "Estimate Home Value Online": "在线估算房价",
+    "Estimate Car Value Online": "在线估算车价",
+    "Estimating online…": "正在在线估算…",
+    "Valuation & Equity Details": "估值与净值详情",
+    "Display Name": "显示名称",
+    "Market Value ($)": "市场估值 ($)",
+    "Linked Mortgage ($)": "关联房贷 ($)",
+    "Linked Auto Loan ($)": "关联车贷 ($)",
+    "Linked Loan ($)": "关联贷款 ($)",
+    "Purchase Price ($)": "购入价格 ($)",
+    "Purchase Date": "购入日期",
+    "Leave Linked Loan at $0 if the mortgage/auto loan is already synced in Accounts to avoid double-counting.": "如果房贷/车贷已在账户中同步，请将关联贷款保留为 $0 以避免重复计算。",
+    "Include net equity in Total Net Worth & Charts": "将净值计入总净资产与图表",
+    "Save Fixed Asset": "保存固定资产",
+    "Update Asset": "更新固定资产",
+    "Fixed Asset Value History": "固定资产估值历史",
+    "Total Equity": "总净值",
+    "By Asset": "按资产",
+    "Refresh Online Estimates": "刷新在线估值",
+    "Tracked Houses, Vehicles & Property": "已追踪的房产、车辆与不动产",
+    "Powered by US Census Geocoder, Zillow Research ZHVI & US DOT NHTSA vPIC": "数据支持：美国人口普查地理编码、Zillow ZHVI 指数与美国交通部 NHTSA vPIC",
+    "Track Your House, Cars & Physical Property": "追踪您的房产、汽车与实物资产",
+    "Add a House (address) or Car (year/make/model) on the left to estimate & track value over time": "请在左侧添加房产（地址）或车辆（年份/品牌/车型）以估算并追踪历史价值",
+    "In NW": "计入净资产",
+    "Refresh": "刷新",
+    "Edit": "编辑",
+    "Delete": "删除",
+    "Check Redfin ↗": "查看 Redfin ↗",
+    "Check Zillow ↗": "查看 Zillow ↗",
+    "Check KBB ↗": "查看 KBB ↗",
+    "Check Edmunds ↗": "查看 Edmunds ↗",
+
+    // Retirement View
+    "Success Probability": "计划成功率",
+    "500 Monte Carlo runs": "500 次蒙特卡洛模拟",
+    "At Retirement": "退休时净资产",
+    "FI / FIRE Milestone": "财务自由 (FIRE) 里程碑",
+    "Max Safe Spending": "最高安全年支出",
+    "Projected Legacy": "预计遗产净资产",
+    "Achieved ✓": "已达成 ✓",
+    "Projected": "基准预测",
+    "MC Median (P50)": "蒙特卡洛中位数 (P50)",
+    "P10–P90 Band": "P10–P90 区间",
+    "FI Target": "财务自由目标",
+    "Not reached": "暂未达成",
+    "Retirement Plan": "退休规划参数",
+    "Reset": "重置",
+    "Conserv.": "保守",
+    "Optimistic": "乐观",
+    "Early -5y": "提前5年",
+    "Starting Portfolio": "起始投资组合",
+    "Live": "实时",
+    "Use custom starting balance": "使用自定义起始金额",
+    "Past-Year Baseline (12M)": "过去一年基准 (12M)",
+    "Apply Estimates": "应用历史估算",
+    "1Y Return": "近1年收益",
+    "Timeline": "时间规划",
+    "Current Age": "当前年龄",
+    "Retirement Age": "计划退休年龄",
+    "Plan To Age": "规划至年龄",
+    "Savings & Retirement Income": "储蓄与退休收入",
+    "Use Live": "用实测",
+    "Employer Match ($/yr)": "雇主匹配 ($/年)",
+    "Annual Spend": "退休年支出",
+    "Social Security ($/yr)": "社安金 ($/年)",
+    "Social Security Age": "社安金领取年龄",
+    "Other Retire Income ($/yr)": "其他退休收入 ($/年)",
+    "Returns, Risk & Taxes": "收益、风险与税率",
+    "Pre-Retire Return (%)": "退休前年化收益 (%)",
+    "Est.": "估算",
+    "Post-Retire Return (%)": "退休后年化收益 (%)",
+    "Inflation Rate (%)": "通胀率 (%)",
+    "Annual Volatility (MC %)": "年化波动率 (MC %)",
+    "Safe Withdrawal Rate (%)": "安全提取率 (%)",
+    "Effective Tax Rate (%)": "实际有效税率 (%)",
+    "Net Worth Projection": "净资产预测曲线",
+    "Monte Carlo Fan": "蒙特卡洛置信带",
+    "Retirement Cash Flow": "退休现金流",
+    "Today's $": "今日购买力",
+    "Future $": "未来名义值",
+    "Year-by-Year Projection Schedule": "逐年退休预测表",
+    "0 yrs": "0 年",
+    "Accumulating": "积累期",
+    "Retired": "退休期",
+    "Age": "年龄",
+    "Phase": "阶段",
+    "Start Bal.": "期初余额",
+    "Contrib / Income": "储蓄 / 收入",
+    "Withdrawal": "提取支出",
+    "Growth": "投资增长",
+    "Est. Tax": "估算税费",
+    "Ending Net Worth": "期末净资产",
+    "Set Plan To Age greater than Retirement Age to view Retirement Cash Flow": "请将“规划至年龄”设为大于“退休年龄”以查看退休现金流",
+    "Not enough past-year data to estimate defaults yet": "过去一年历史数据不足，暂无法自动估算默认值",
+
+    // Statements View
+    "Monthly Statements & Balance Reconciliation": "月度对账单与余额核对",
+    "+ Add Manual Statement / Balance": "+ 手动添加对账单 / 余额快照",
+    "Import Statement PDFs": "导入对账单 PDF",
+    "Statement Period": "账单周期",
+    "Beginning Value": "期初金额",
+    "Additions": "转入 / 存入",
+    "Market Change": "市场盈亏",
+    "Ending Value": "期末金额",
+    "Source / PDF": "来源 / PDF",
+    "Number": "账号",
+    "Beginning": "期初",
+    "Ending": "期末",
+    "Archived PDF ↗": "已归档 PDF ↗",
+    "+ Create New Account...": "+ 新建账户...",
+    "Please provide a valid date and ending balance.": "请输入有效的日期和期末余额。",
+
+    // Right Sidebar
+    "By Type": "按类型",
+    "By Inst": "按机构",
+    "Click an account to isolate": "点击账户可单独筛选",
+    "Recent Imports & Sync": "最近导入与同步",
+    "Scan": "扫描",
+    "Cleared": "已清空",
+    "Sync to reload": "同步以重新拉取",
+
+    // Sync & Import Modals
+    "Sync & Import Accounts": "同步与导入账户",
+    "100% local & private — Fidelity, Charles Schwab, Citi, Bank of America, and other logins happen only on official OAuth portals. Credentials never enter this app.": "100% 本地隐私运行 — Fidelity、Charles Schwab、Citi、Bank of America 等登录仅在官方 OAuth 页面完成，账号密码绝不进入本应用。",
+    "SnapTrade (Brokerages)": "SnapTrade（券商直连）",
+    "Setup": "待配置",
+    "Plaid OAuth (Banks & Cards)": "Plaid OAuth（银行与信用卡）",
+    "CSV / PDF & Watcher": "CSV / PDF 与自动监听",
+    "Ready": "就绪",
+    "Connected": "已连接",
+    "Linking…": "授权连接中…",
+    "Server Only": "仅本地服务可用",
+    "Not Configured": "未配置",
+    "Background Sync Running": "后台同步运行中",
+    "Awaiting OAuth": "等待 OAuth 授权",
+    "Keys Saved • Ready to Link": "密钥已保存 • 可开始关联",
+    "Unlink": "解除关联",
+    "Local server required for Direct API Sync:": "直接 API 同步需要启动本地服务：",
+    "Browsers block direct signed SnapTrade API requests from": "浏览器会拦截直接从",
+    "pages. Start the local loopback server to connect Fidelity, Charles Schwab, Citi, Bank of America, and more via SnapTrade OAuth:": "页面发起的签名 SnapTrade API 请求。请启动本地服务以通过 SnapTrade OAuth 连接 Fidelity、Schwab、Citi、Bank of America 等账户：",
+    "SnapTrade API Credentials (Free Personal Tier)": "SnapTrade API 密钥（免费个人版）",
+    "Get Free Keys ↗": "获取免费密钥 ↗",
+    "Create a free SnapTrade Personal/Build account and paste your Client ID & Consumer Key. Stored strictly locally in": "注册免费 SnapTrade Personal/Build 账号并粘贴 Client ID 与 Consumer Key。密钥仅保存在本地",
+    ", gitignored, excluded from vault exports).": "（已加入 .gitignore，不会包含在导出备份中）。",
+    "Client ID": "Client ID",
+    "Consumer Key": "Consumer Key",
+    "Advanced: Key type (Personal vs Commercial), Broker filter": "高级选项：密钥类型（个人版 / 商业版）、券商过滤",
+    "API Key Type": "API 密钥类型",
+    "Personal API Key (Free — Auto User)": "个人 API 密钥（免费 — 自动用户）",
+    "Commercial API Key (Multi-User)": "商业 API 密钥（多用户）",
+    "Default Institution Slug (Optional)": "默认机构标识（可选）",
+    "Commercial User ID (Commercial only)": "商业版 User ID（仅商业版）",
+    "Commercial User Secret (Commercial only)": "商业版 User Secret（仅商业版）",
+    "Sync Fidelity accounts only (unchecked = sync all connected institutions)": "仅同步 Fidelity 账户（不勾选 = 同步所有已连接机构）",
+    "Save & Verify Keys": "保存并验证密钥",
+    "Verifying...": "验证中…",
+    "Clear Keys": "清除密钥",
+    "Link Brokerages & Banks (Official OAuth)": "关联券商与银行（官方 OAuth）",
+    "Opens SnapTrade's Connection Portal directly to official institution OAuth login pages. Connect Fidelity, Charles Schwab, Citi, Bank of America, and any other supported institution read-only.": "打开 SnapTrade 官方授权页面连接 Fidelity、Charles Schwab、Citi、Bank of America 及其他支持机构（仅只读权限）。",
+    "Connect Institution (All Banks & Brokers) ↗": "关联金融机构（全部银行与券商）↗",
+    "Pull Live Account Data": "拉取实时账户数据",
+    "Fetches balances, holdings/positions, paginated transactions, orders, and historical account values across all linked institutions (Fidelity, Charles Schwab, Citi, Bank of America, etc.) into your local vault.": "从所有已连接机构（Fidelity、Schwab、Citi、BofA 等）拉取余额、持仓、交易流水、委托单与历史净值到本地数据库。",
+    "Sync Accounts Now": "立即同步账户",
+    "Auto-Sync (Market Open)": "自动同步（美股开盘时段）",
+    "Auto-Sync (Market Closed)": "自动同步（美股休市时段）",
+    "Manual only": "仅手动同步",
+    "Every 15 minutes": "每 15 分钟",
+    "Every 30 minutes": "每 30 分钟",
+    "Every 1 hour": "每 1 小时",
+    "Every 2 hours": "每 2 小时",
+    "Every 6 hours": "每 6 小时",
+    "Every 12 hours": "每 12 小时",
+    "Every 24 hours": "每 24 小时",
+    "US Stock Market (9:30 AM–4:00 PM ET, Mon–Fri)": "美股交易时段（美东时间 周一至周五 9:30–16:00）",
+    "SnapTrade User": "SnapTrade 用户",
+    "Synced Accounts": "已同步账户",
+    "Connected Institutions": "已连接机构",
+    "Last Sync": "上次同步",
+    "Never": "从未",
+    "How Direct Sync & Historical Statements Combine": "直连同步与历史账单如何合并",
+    "SnapTrade keeps all connected brokerages & banks (Fidelity, Charles Schwab, Citi, Bank of America, etc.) synced automatically. To backfill multi-year historical data prior to SnapTrade's window, drop Empower CSVs or Fidelity Monthly Statement PDFs into": "SnapTrade 自动保持各券商与银行最新数据。如需补全早年历史记录，只需将 Empower CSV 或 Fidelity 月度 PDF 对账单拖入",
+    "Tab 2": "文件导入标签页",
+    "— they automatically link onto your synced accounts by last-4 digits and transaction fingerprints with zero duplicates.": "— 系统会自动按账号后四位与交易指纹智能关联并去重。",
+    "Local server required for Plaid OAuth Sync:": "Plaid OAuth 同步需要启动本地服务：",
+    "Start the local loopback server to link Bank of America (checking, savings & credit cards) via Plaid's free Trial plan:": "请启动本地服务以通过 Plaid 免费试用版关联 Bank of America（支票、储蓄与信用卡）：",
+    "Plaid Trial API Keys (Free — Up to 10 Live Banks)": "Plaid 试用版 API 密钥（免费 — 最多 10 家真实银行）",
+    "Sign up for Plaid's free": "注册 Plaid 免费",
+    "Trial Plan": "试用计划 (Trial Plan)",
+    "(no business verification required), copy your": "（无需企业认证），在 Developers → Keys 复制您的",
+    "and": "与",
+    "Production Secret": "Production Secret",
+    "from Developers → Keys. Stored strictly locally in": "。密钥仅保存在本地",
+    ", gitignored).": "（已加入 .gitignore）。",
+    "Environment": "运行环境",
+    "Production / Trial (Real Banks)": "正式 / 试用环境（真实银行）",
+    "Sandbox (Mock Test Data)": "沙盒环境（模拟测试数据）",
+    "Secret (Production or Sandbox matching above)": "Secret（与上方所选环境匹配）",
+    "Link Bank of America (Official OAuth)": "关联 Bank of America（官方 OAuth）",
+    "Opens": "打开",
+    "(HTTPS) so Bank of America's official OAuth completes cleanly with zero local SSL setup. Once you finish in the browser tab, MyNetWorth detects the connection automatically and pulls up to 24 months of transactions.": "（HTTPS），无需配置本地 SSL 即可完成 Bank of America 官方 OAuth 授权。授权完成后本应用会自动检测连接并拉取最多 24 个月的交易记录。",
+    "Connect Bank of America / Bank ↗": "关联 Bank of America / 银行 ↗",
+    "Check Connection Now": "立即检查连接",
+    "Waiting for you to finish Bank of America OAuth in the Plaid tab…": "正在等待您在 Plaid 标签页完成 Bank of America OAuth 授权…",
+    "Reopen ↗": "重新打开 ↗",
+    "Sync Bank Balances & Transactions": "同步银行余额与交易流水",
+    "Fetches live balances, up to 24 months of categorized transactions (": "拉取实时余额、最多 24 个月的分类交易流水（",
+    "), and daily historical balances. Automatically merges onto existing Bank of America accounts by last-4 digits with zero duplicates.": "）与每日历史余额，自动按账号后四位合并至已有 Bank of America 账户且零重复。",
+    "Sync Plaid Accounts Now": "立即同步 Plaid 账户",
+    "Full History Re-Sync": "全量历史重拉",
+    "Auto-Sync Interval": "自动同步间隔",
+    "Linked Institutions": "已关联机构",
+    "How SnapTrade & Plaid Combine Cleanly": "SnapTrade 与 Plaid 如何无缝协作",
+    "Use": "使用",
+    "for Fidelity, Charles Schwab & Citi brokerage/CD accounts, and": "同步 Fidelity、Charles Schwab 与 Citi 券商/存单账户，使用",
+    "for Bank of America checking, savings & credit card transactions. Matching accounts merge automatically by institution + last-4 digits, unlocking full": "同步 Bank of America 支票、储蓄与信用卡流水。相同账户自动按机构+后四位合并，解锁完整",
+    "analytics and daily historical net worth.": "分析与每日历史净值曲线。",
+    "Quick Export Portals (Fidelity & Multi-Account)": "快速导出入口（Fidelity 与多账户）",
+    "For manual CSV or PDF historical backfills, export from your brokerage/bank or Empower Personal Dashboard, then drop the files in Step 3:": "如需手动导入 CSV 或 PDF 补全历史，请从券商/银行或 Empower 导出后拖入右侧区域：",
+    "Positions & Balances CSV": "持仓与余额 CSV",
+    "Click the Download icon (↓) → exports": "点击下载图标 (↓) → 导出",
+    "for all accounts.": "（全部账户）。",
+    "Activity & Orders CSV": "交易流水与订单 CSV",
+    "Select All Accounts + timeframe → click Download (↓) → exports": "选择全部账户与时间范围 → 点击下载 (↓) → 导出",
+    ". Overlapping exports auto-deduplicate.": "。重复时间段会自动去重。",
+    "Monthly Statements PDF": "月度对账单 PDF",
+    "Download Monthly Statements (PDF) to reconcile historical balances & archive PDFs locally.": "下载月度 PDF 对账单以核对历史余额并在本地归档。",
+    "Portfolio Summary": "投资组合总览",
+    "Quick check of all accounts & balances on Fidelity's main summary screen.": "快速查看 Fidelity 主汇总页面上的全部账户与余额。",
+    "Auto-Ingest Folder Watcher": "文件夹自动监听导入",
+    "Local Server Only": "仅本地服务",
+    "Files placed in": "放入",
+    "are automatically parsed, deduplicated, and archived within seconds.": "的文件将在数秒内自动解析、去重并归档。",
+    "Also auto-watch": "同时自动监听",
+    "for brokerage/Empower CSV & Statement PDFs": "中的券商/Empower CSV 与 PDF 对账单",
+    "Scan Now": "立即扫描",
+    "Running directly via": "当前正通过",
+    ". Drag & drop CSV files on the right works 100% offline. For automatic folder watching + PDF statement parsing via": "直接打开。右侧拖放 CSV 完全离线可用。如需文件夹自动监听与 PDF 对账单解析（",
+    ", launch the local server:": "），请启动本地服务：",
+    "Drop or Select Account CSV / PDF Files": "拖放或选择账户 CSV / PDF 文件",
+    "Drop Brokerage, Empower CSVs & Statement PDFs here": "将券商、银行、Empower CSV 或 PDF 对账单拖至此处",
+    "Supports Fidelity Positions/Activity/Balances CSVs, Consolidated Statement PDFs, native Bank of America & Citi CSVs, and Empower Personal Dashboard CSVs (2018–present)": "支持 Fidelity 持仓/流水/余额 CSV、综合月度 PDF、Bank of America 与 Citi 原生 CSV，以及 Empower Personal Dashboard 历史 CSV（2018至今）",
+    "Choose Files": "选择文件",
+    "Import Log & Vault Tools": "导入日志与数据管理",
+    "Clear single account (keeps others)…": "清空单个账户（保留其他账户）…",
+    "Clear Account": "清空账户",
+    "Export Vault JSON": "导出数据备份 (JSON)",
+    "Import Vault JSON": "导入数据备份 (JSON)",
+    "Clear All Data": "清空全部数据",
+    "Add Statement / Balance Snapshot": "添加对账单 / 余额快照",
+    "Statement / As-Of Date": "对账单 / 截止日期",
+    "Beginning Value ($)": "期初金额 ($)",
+    "Ending Value ($) *": "期末金额 ($) *",
+    "Additions / Deposits ($)": "转入 / 存入 ($)",
+    "Withdrawals ($)": "转出 / 提取 ($)",
+    "Dividends & Interest ($)": "股息与利息 ($)",
+    "New Account Name (if adding new)": "新账户名称（如需新建）",
+    "Institution (if adding new)": "所属机构（如需新建）",
+    "Cancel": "取消",
+    "Save Snapshot": "保存快照",
+    "Statement Details": "对账单详情",
+    "Open Original PDF ↗": "打开原始 PDF ↗",
+    "Confirm Action": "确认操作",
+    "Confirm": "确认",
+    "Import Complete": "导入完成",
+    "Import Warning": "导入警告",
+    "Waiting for CSV or PDF files in watched folders...": "正在等待监听目录中的 CSV 或 PDF 文件…",
+    "No files imported yet.": "暂未导入任何文件。",
+    "Plaid keys verified & saved locally!": "Plaid 密钥已验证并保存在本地！",
+    "Plaid bank linked! Syncing transactions now…": "Plaid 银行已关联！正在同步交易流水…",
+    "Exported vault JSON backup": "已导出本地数据 JSON 备份",
+    "Cleared all local portfolio data": "已清空全部本地投资组合数据",
+    "Loaded 6-account sample portfolio": "已加载 6 账户示例投资组合",
+    "Background account sync started — UI stays interactive": "后台账户同步已启动 — 界面仍可正常操作",
+
+    // Statusbar
+    "Standalone Mode": "独立模式",
+    "Standalone file:// Mode": "独立文件模式 (file://)",
+    "Local Server": "本地服务",
+    "Never synced": "从未同步",
+    "Sample portfolio dataset loaded": "已加载示例投资组合数据",
+    "No accounts synced or imported yet": "暂未同步或导入任何账户",
+    "Computing analytics in background worker…": "正在后台线程计算分析数据…",
+    "1-9 Views • P Privacy • I Sync • Drag to measure Δ": "1-9 切换视图 • P 隐私模式 • I 同步 • 拖拽测量区间变化 Δ",
+
+    // Placeholders
+    "Filter accounts or institutions...": "搜索账户或金融机构...",
+    "Search symbol, name, account...": "搜索代码、名称或账户...",
+    "Search ticker or action...": "搜索代码或操作...",
+    "Search merchant, bank, category...": "搜索商户、银行或分类...",
+    "e.g. 1600 Amphitheatre Pkwy, Mountain View, CA 94043": "例如：1600 Amphitheatre Pkwy, Mountain View, CA 94043",
+    "Optional": "可选",
+    "17-character VIN": "17 位车架号 VIN",
+    "e.g. Tesla, Toyota": "例如：Tesla, Toyota",
+    "e.g. Model Y, RAV4": "例如：Model Y, RAV4",
+    "Auto": "自动",
+    "Auto-filled from address or model": "根据地址或车型自动填充",
+    "Estimated or manual": "在线估算或手动填写",
+    "Leave blank if already saved": "如已保存请留空",
+    "Blank = All Institutions (Fidelity, Schwab, Citi, BofA)": "留空 = 全部机构（Fidelity, Schwab, Citi, BofA）",
+    "Leave blank for Personal keys": "个人版密钥请留空",
+    "Optional, e.g. Schwab 401(k) or Citi Savings": "可选，例如：Schwab 401(k) 或 Citi Savings",
+    "e.g. Fidelity, Charles Schwab, Citi, Bank of America": "例如：Fidelity, Charles Schwab, Citi, Bank of America",
+
+    // Titles / Tooltips
+    "MyNetWorth — Local Multi-Institution Wealth Dashboard": "MyNetWorth — 本地多机构净资产仪表盘",
+    "Viewing built-in realistic sample portfolio. Sync via SnapTrade or import CSV/PDF exports to replace.": "当前显示内置示例组合。通过 SnapTrade 同步或导入 CSV/PDF 即可替换。",
+    "Filter dashboard by institution, tax bucket, or individual account": "按金融机构、税务分类或单个账户筛选视图",
+    "Net Worth Overview (Shortcut: 1)": "净资产总览（快捷键：1）",
+    "Accounts & Wealth Flow Network (Shortcut: 2)": "账户与资金流向网络（快捷键：2）",
+    "Positions & Allocation Treemap (Shortcut: 3)": "持仓明细与资产热力图（快捷键：3）",
+    "Trading P&L & Order History (Shortcut: 4)": "交易盈亏与订单历史（快捷键：4）",
+    "Contributions, Withdrawals & Dividends (Shortcut: 5)": "转入、转出与股息现金流（快捷键：5）",
+    "Spending & Income — Bank of America, Citi & Card Analytics (Shortcut: 7)": "收支分析 — 银行与信用卡消费统计（快捷键：7）",
+    "Fixed Assets — Houses, Cars & Online Valuation (Shortcut: 9)": "固定资产 — 房产、汽车与在线估值（快捷键：9）",
+    "Retirement Planning, Calculator & Net Worth Projection (Shortcut: 8)": "退休规划、计算器与净资产预测（快捷键：8）",
+    "Monthly Statements & Balance Reconciliation (Shortcut: 6)": "月度对账单与余额核对（快捷键：6）",
+    "Toggle Privacy Mode — masks dollar amounts (Shortcut: P)": "切换隐私模式 — 隐藏具体金额（快捷键：P）",
+    "Switch Theme (System / Light / Dark)": "切换主题（跟随系统 / 浅色 / 深色）",
+    "Toggle Accounts Side Rail": "展开 / 收起右侧账户栏",
+    "Sync all connected brokerage & bank accounts via SnapTrade": "通过 SnapTrade 同步全部已连接券商与银行账户",
+    "Sync Connected Accounts (Fidelity, Schwab, Citi, BofA) or Import CSV/PDFs (Shortcut: I)": "同步已连接账户或导入 CSV/PDF（快捷键：I）",
+    "Sync Connected Accounts (SnapTrade, Plaid OAuth) or Import CSV & PDFs (Shortcut: I)": "同步已连接账户（SnapTrade / Plaid）或导入 CSV/PDF（快捷键：I）",
+    "Toggle including Fixed Assets (Houses, Cars) in Total Net Worth": "切换是否将固定资产（房产、车辆）计入总净资产",
+    "Fixed Assets are included in Total Net Worth — click to exclude (liquid net worth only)": "固定资产已计入总净资产 — 点击可排除（仅看流动金融净资产）",
+    "Fixed Assets are excluded from Total Net Worth — click to include": "固定资产未计入总净资产 — 点击可重新计入",
+    "Show underwater drawdown sub-pane": "显示回撤子图",
+    "Show monthly net cash flow bars below chart": "在图表下方显示月度净现金流柱状图",
+    "2025 SCF scaled forward with quarterly Federal Reserve Distributional Financial Accounts": "基于 2025 年美联储 SCF 并按季度 DFA 数据前推更新",
+    "Published triennial Federal Reserve Survey of Consumer Finances microdata": "美联储每三年发布的消费者财务调查 (SCF) 原始微数据",
+    "Check federalreserve.gov for newer quarterly DFA or triennial SCF releases": "检查 federalreserve.gov 是否有最新季度 DFA 或三年期 SCF 数据",
+    "Fetch latest market Day Return % & Day P&L for equity/ETF holdings": "拉取美股/ETF 持仓的最新当日涨跌幅与今日盈亏",
+    "Include money-market auto-sweeps like SPAXX": "包含货币基金（如 SPAXX）自动划转记录",
+    "Include or exclude all fixed assets (houses, vehicles, property) from Total Net Worth, charts, and US Rank": "在总净资产、走势图和全美排名中包含或排除全部固定资产",
+    "Leave $0 if your mortgage/loan is already linked in Accounts": "如房贷/车贷已在账户中同步，请填 $0",
+    "Reset retirement assumptions to defaults": "将退休参数重置为默认值",
+    "Estimate savings, spending, returns, volatility & tax rate from your trailing 12-month data": "根据过去 12 个月实际数据自动估算储蓄、支出、收益率、波动率与税率",
+    "Inflation-adjusted purchasing power in today's dollars": "剔除通胀后折合今日购买力的实际金额",
+    "Unadjusted future nominal dollars": "未剔除通胀的未来名义金额",
+    "Scan watched folders now": "立即扫描监听文件夹",
+    "Jump directly to Fidelity OAuth portal": "直接打开 Fidelity 官方 OAuth 登录页",
+    "Jump directly to Charles Schwab OAuth portal": "直接打开 Charles Schwab 官方 OAuth 登录页",
+    "Reset incremental cursor and re-fetch full transaction history": "重置增量游标并重新拉取全部历史交易记录",
+    "Include or exclude this individual asset from Net Worth": "在总净资产中包含或排除此项资产",
+    "Pull latest online market estimate": "拉取最新在线市场估值",
+    "Holdings Day Return % already up to date": "持仓当日收益率已是最新",
+  };
+
+  // Dynamic phrase patterns for templated UI strings (applied only when isZh() is true)
+  const ZH_PATTERNS = [
+    [/^(\d+) accts? • (\d+) holdings$/, "$1 个账户 • $2 项持仓"],
+    [/^(\d+) valued • (\d+) activity-only$/, "$1 个含余额 • $2 个仅流水"],
+    [/^(\d+) accounts? across (\d+) institutions$/, "$1 个账户（跨 $2 家机构）"],
+    [/^(\d+) accounts?$/, "$1 个账户"],
+    [/^(\d+) Accounts$/, "$1 个账户"],
+    [/^(.+) — (\d+) Accounts$/, "$1 — $2 个账户"],
+    [/^(\d+) Account\(s\) Linked$/, "已关联 $1 个账户"],
+    [/^(\d+) months?$/, "$1 个月"],
+    [/^(\d+) payees?$/, "$1 个商户"],
+    [/^(\d+) yrs$/, "$1 年"],
+    [/^(\d+) slices$/, "$1 项"],
+    [/^(\d+) categories$/, "$1 个类别"],
+    [/^Retire @ (\d+)$/, "退休 $1岁"],
+    [/^SS @ (\d+)$/, "社安金 $1岁"],
+    [/^You • (.+)$/, (_, rest) => `您 • ${nwTr(rest)}`],
+    [/^Accounts \((\d+\/\d+)\) ([▴▾])$/, "已选账户 ($1) $2"],
+    [/^Select Accounts \((\d+)\) ([▴▾])$/, "选择账户 ($1) $2"],
+    [/^(\d+\/\d+) selected$/, "已选 $1"],
+    [/^([\d,]+) transfers\/card payments excluded$/, "已排除 $1 笔转账/还款"],
+    [/^Legacy @ Age (\d+)$/i, "$1岁预计遗产"],
+    [/^Live \((\d+) accts?\)$/, "实时 ($1 个账户)"],
+    [/^Custom balance$/, "自定义金额"],
+    [/^Today's \$ \((\d{4})\)$/, "今日购买力 ($1)"],
+    [/^Future \$ \(Nominal\)$/, "未来名义值"],
+    [/^Today's \$ • US (.+)$/, (_, t) => `今日购买力 • 全美${nwTr(t)}`],
+    [/^Future \$ • US (.+)$/, (_, t) => `未来名义值 • 全美${nwTr(t)}`],
+    [/^Taxable (\d+%)$/, "应税 $1"],
+    [/^Deferred (\d+%)$/, "延税 $1"],
+    [/^Roth\/HSA (\d+%)$/, "免税 $1"],
+    [/^Cash (\d+%)$/, "现金 $1"],
+    [/^Est\. defaults: Save (.+) • Spend (.+) • Ret (.+) • Vol (.+)$/, "历史估算：储蓄 $1 • 支出 $2 • 收益 $3 • 波动 $4"],
+    [/^US Market (Open|Closed) • Active: (.+)$/, (_, st, act) => `${st === "Open" ? "美股开盘中" : "美股休市中"} • 当前：${act === "manual" ? "手动" : act}`],
+    [/^([\d,]+) txs$/, "$1 笔"],
+    [/^(\d+)d$/, "$1天"],
+    [/^vs ([A-Z][a-z]{2} \d+|[\d-]+|\d+月\d+日)$/, "较 $1"],
+    [/^Change vs (.+)$/, "较 $1 变动"],
+    [/^Top 5: (.+)$/, "前5占比：$1"],
+    [/^Top ([\d.]+%)$/, "前 $1"],
+    [/^You: Top ([\d.]+%) \((.+)\)$/, "您：前 $1 ($2)"],
+    [/^([\d.]+)(?:st|nd|rd|th) Percentile$/, "第 $1 百分位"],
+    [/^Est\. (.+) of (.+) US households$/, "估算全美排名 $1 / $2 户"],
+    [/^Est\. (.+) of (.+) households$/, "估算同龄排名 $1 / $2 户"],
+    [/^Est\. rank #(.+) of (.+) US households$/, "估算排名第 #$1 / $2 美国家庭"],
+    [/^Est\. rank #(.+) of (.+) households$/, "估算排名第 #$1 / $2 户家庭"],
+    [/^(.+) • (.+) US Households$/, "$1 • $2 美国家庭"],
+    [/^(.+) median$/, "中位数 $1"],
+    [/^(.+) mean$/, "均值 $1"],
+    [/^Mean (.+)$/, "均值 $1"],
+    [/^vs (.+) Med\.$/, "较$1中位数"],
+    [/^vs (.+) Mean$/, "较$1均值"],
+    [/^Next Tier: (.+)$/, (_, t) => `下一档：${nwTr(t)}`],
+    [/^(.+) Achieved$/, (_, t) => `已达成 ${nwTr(t)}`],
+    [/^(\d+%) from (.+)$/, (_, p, prev) => `自 ${nwTr(prev)} 起已完成 ${p}`],
+    [/^(.+) to go$/, "还差 $1"],
+    [/^Scoped: (.+)$/, "当前范围：$1"],
+    [/^([\d.]+%) of net worth$/, "占净资产 $1"],
+    [/^([\d.]+%) of total net worth$/, "占总净资产 $1"],
+    [/^([\d.]+%) cash & core reserve$/, "现金与货币基金占比 $1"],
+    [/^(.+) on (.+) cost$/, "$1（成本 $2）"],
+    [/^(.+) vs (.+) cost$/, "$1（较成本 $2）"],
+    [/^(.+) • (.+) CAGR$/, "$1 • 年化 $2"],
+    [/^Trd (.+) • Inc (.+)$/, "交易 $1 • 收益 $2"],
+    [/^Trades (.+) • Income (.+)$/, "交易盈亏 $1 • 股息利息 $2"],
+    [/^(.+) • Hld (.+)$/, "$1 • 持仓 $2"],
+    [/^Holdings Today's Profit: (.+) • Cash \/ Bank \/ Card: (.+) • Total: (.+) \(vs (.+)\)$/, "持仓今日盈亏：$1 • 现金/银行/信用卡：$2 • 合计：$3（较 $4）"],
+    [/^Holdings Today's Profit: (.+) • Cash \/ Bank \/ Card: (.+) • Total: (.+)$/, "持仓今日盈亏：$1 • 现金/银行/信用卡：$2 • 合计：$3"],
+    [/^Total (.+) • click to isolate$/, "总计 $1 • 点击账户筛选"],
+    [/^Filtered: (.+) \(click again to clear\)$/, "已筛选：$1（再次点击取消）"],
+    [/^(\d+) accounts • (\d+) positions • (\d+) activity rows • (\d+) statements$/, "$1 个账户 • $2 项持仓 • $3 条流水 • $4 份对账单"],
+    [/^Updated (.+)$/, "更新于 $1"],
+    [/^Local time \((.+)\)$/, "本地时间 ($1)"],
+    [/^Local Server • (.+)$/, (_, rest) => `本地服务 • ${rest.replace("SnapTrade + Plaid Connected", "SnapTrade + Plaid 已连接").replace("SnapTrade Connected", "SnapTrade 已连接").replace("Plaid Connected", "Plaid 已连接").replace("Watcher + ~/Downloads", "监听 + ~/Downloads").replace("Watcher ON", "自动监听已开")}`],
+    [/^Background Sync: (.+)$/, "后台同步：$1"],
+    [/^Background Plaid Sync: (.+)$/, "Plaid 后台同步：$1"],
+    [/^Background Import(?:\s*\((\d+%)\))?: (.+)$/, (_, pct, msg) => `后台导入${pct ? ` (${pct})` : ""}：${msg}`],
+    [/^Importing (\d+%)…$/, "导入中 $1…"],
+    [/^Syncing (\d+\/\d+)…$/, "同步中 $1…"],
+    [/^Showing (\d+) of (\d+) holdings$/, "显示 $1 / $2 项持仓"],
+    [/^Showing (\d+) of (\d+) (.+)$/, "显示 $1 / $2 条$3"],
+    [/^Load (\d+) More$/, "再加载 $1 条"],
+    [/^Age (\d+) \((\d{4})\)$/, "$1岁 ($2)"],
+    [/^At Age (\d+) \((\d{4})\)$/, "$1岁时 ($2)"],
+    [/^Age (\d+)$/, "$1岁"],
+    [/^Retire (\d+)$/, "退休 $1岁"],
+    [/^FI (\d+)$/, "财务自由 $1岁"],
+    [/^FI Target (.+)$/, "财务自由目标 $1"],
+    [/^(\d+) Monte Carlo runs to age (\d+)$/, "$1 次蒙特卡洛模拟至 $2岁"],
+    [/^Target (.+) @ ([\d.]+%)(.*)$/, (_, tgt, swr, rest) => `目标 ${tgt} @ ${swr}${rest.replace("Coast FI", "滑行自由")}`],
+    [/^(.+)\/yr$/, "$1/年"],
+    [/^(.+) vs (.+) plan$/, "$1（较 $2 计划）"],
+    [/^Est\. \((.+)\)$/, "估算 ($1)"],
+    [/^Gross (.+) − Loan (.+)$/, "估值 $1 − 贷款 $2"],
+    [/^As of (.+)$/, "截至 $1"],
+    [/^Updated Day Return % for (\d+) holding\(s\)$/, "已更新 $1 项持仓的当日收益率"],
+    [/^Theme: System$/, "主题：跟随系统"],
+    [/^Theme: Light$/, "主题：浅色模式"],
+    [/^Theme: Dark$/, "主题：深色模式"],
+    [/^Federal Reserve data up to date \((.+)\)$/, "美联储数据已是最新 ($1)"],
+    [/^Federal Reserve check failed: (.+)$/, "检查美联储数据失败：$1"],
+    [/^Refreshed (\d+) fixed asset valuation\(s\)$/, "已刷新 $1 项固定资产估值"],
+    [/^Refresh failed: (.+)$/, "刷新失败：$1"],
+    [/^Decoded VIN: (.+)$/, "已解析 VIN：$1"],
+    [/^Saved balance snapshot \((.+)\)$/, "已保存余额快照 ($1)"],
+    [/^Restored vault from (.+)$/, "已从 $1 恢复本地数据"],
+    [/^Unlinked (.+)$/, "已解除关联 $1"],
+    [/^Removed (.+)$/, "已删除 $1"],
+    [/^Background import started \((.+)\) — UI stays interactive$/, "后台导入已启动 ($1) — 界面仍可正常操作"],
+    [/^Scanned (\d+) file\(s\) — already up to date$/, "已扫描 $1 个文件 — 已是最新"],
+    [/^Scan completed with (\d+) parse warning\(s\)$/, "扫描完成，有 $1 条解析警告"],
+    [/^Auto-sync \((.+)\) set to (.+)$/, (_, lbl, iv) => `自动同步 (${nwTr(lbl)}) 已设为 ${nwTr(iv)}`],
+    [/^Live market quote \(broker feed lagged at (.+)\)$/, "实时市场报价（券商报价滞后于 $1）"],
+    [/^(.+) of cost basis • Prev close (.+)$/, "占成本 $1 • 昨收 $2"],
+    [/^(.+) of cost basis • Bought (.+) today @ (.+)$/, "占成本 $1 • 今日买入 $2 @ $3"],
+    [/^(.+) of cost basis$/, "占成本 $1"],
+    [/^Last checked federalreserve\.gov: (.+) \(auto-checks weekly\)$/, "上次检查 federalreserve.gov：$1（每周自动检查）"],
+    [/^Auto-checks federalreserve\.gov weekly for new quarterly DFA & triennial SCF data$/, "每周自动检查 federalreserve.gov 最新季度 DFA 与三年期 SCF 数据"],
+    [/^Offline embedded baseline — run serve_networth\.py for automatic Federal Reserve updates$/, "离线内置基准数据 — 运行 serve_networth.py 可自动获取美联储更新"],
+    [/^Clear all stored data for (.+) \(other accounts stay unchanged; next sync reloads fresh data\)$/, "清空 $1 的全部本地数据（其他账户不受影响；下次同步将重新拉取）"],
+    [/^Clear data for (.+)$/, "清空 $1 的数据"],
+    [/^Click to filter transactions for (.+)$/, "点击筛选 $1 的消费记录"],
+    [/^Set retirement spend to (.+)$/, "已将退休年支出设为 $1"],
+    [/^Set annual savings to (.+)$/, "已将年储蓄额设为 $1"],
+    [/^Set returns to (.+)$/, "已将收益率设为 $1"],
+  ];
+
+  function nwTr(raw) {
+    if (!isZh() || typeof raw !== "string" || !raw) return raw;
+    const trimmed = raw.trim();
+    if (!trimmed) return raw;
+    const lead = raw.slice(0, raw.indexOf(trimmed));
+    const tail = raw.slice(raw.indexOf(trimmed) + trimmed.length);
+
+    if (Object.prototype.hasOwnProperty.call(ZH_EXACT, trimmed)) {
+      return lead + ZH_EXACT[trimmed] + tail;
+    }
+    for (let i = 0; i < ZH_PATTERNS.length; i++) {
+      const [re, rep] = ZH_PATTERNS[i];
+      if (re.test(trimmed)) {
+        return lead + trimmed.replace(re, rep) + tail;
+      }
+    }
+    return raw;
+  }
+
+  // Lossless DOM tree translator: caches original English in WeakMaps so EN <-> 中文 is 100% reversible
+  const ORIG_TEXT_MAP = new WeakMap(); // TextNode -> { orig, lastApplied }
+  const ORIG_ATTR_MAP = new WeakMap(); // Element -> { [attr]: { orig, lastApplied } }
+  const SKIP_I18N_TAGS = new Set(["SCRIPT", "STYLE", "CODE", "PRE", "SVG", "PATH", "CIRCLE", "RECT", "LINE"]);
+  const I18N_ATTRS = ["placeholder", "title", "aria-label"];
+
+  function translateElementAttrs(elem, zh) {
+    let rec = ORIG_ATTR_MAP.get(elem);
+    for (let i = 0; i < I18N_ATTRS.length; i++) {
+      const attr = I18N_ATTRS[i];
+      if (!elem.hasAttribute(attr)) continue;
+      const cur = elem.getAttribute(attr);
+      if (!cur) continue;
+      if (!rec) {
+        rec = {};
+        ORIG_ATTR_MAP.set(elem, rec);
+      }
+      let entry = rec[attr];
+      if (!entry || cur !== entry.lastApplied) {
+        entry = { orig: cur, lastApplied: cur };
+        rec[attr] = entry;
+      }
+      const next = zh ? nwTr(entry.orig) : entry.orig;
+      if (cur !== next) elem.setAttribute(attr, next);
+      entry.lastApplied = next;
+    }
+  }
+
+  function translateDomTree(root) {
+    if (!root || typeof document === "undefined") return;
+    const zh = isZh();
+    const walk = (node) => {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        const cur = node.nodeValue;
+        if (!cur || !cur.trim()) return;
+        let entry = ORIG_TEXT_MAP.get(node);
+        if (!entry || cur !== entry.lastApplied) {
+          entry = { orig: cur, lastApplied: cur };
+          ORIG_TEXT_MAP.set(node, entry);
+        }
+        const next = zh ? nwTr(entry.orig) : entry.orig;
+        if (cur !== next) node.nodeValue = next;
+        entry.lastApplied = next;
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      if (SKIP_I18N_TAGS.has(node.tagName) || node.hasAttribute("data-no-i18n")) return;
+      translateElementAttrs(node, zh);
+      const kids = node.childNodes;
+      for (let i = 0; i < kids.length; i++) walk(kids[i]);
+    };
+    walk(root);
+  }
+
+  function readSavedLang() {
+    try {
+      const v = localStorage.getItem(LANG_STORAGE_KEY);
+      if (v === "zh" || v === "en") return v;
+    } catch (_) {}
+    return "en";
+  }
+
+  function writeSavedLang(lang) {
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, lang === "zh" ? "zh" : "en");
+    } catch (_) {}
+  }
+
   /* === 00-core/utils.js === */
   // --- Safe DOM Helpers, Formatters, Privacy Mask & CSV Utilities ---
   function clearEl(node) {
@@ -5717,7 +6857,7 @@
       for (const [k, v] of Object.entries(attrs)) {
         if (v === null || v === undefined || v === false) continue;
         if (k === "class" || k === "className") node.className = String(v);
-        else if (k === "text") node.textContent = String(v);
+        else if (k === "text") node.textContent = nwTr(String(v));
         else if (k === "style" && typeof v === "object") Object.assign(node.style, v);
         else if (k === "dataset" && typeof v === "object") {
           for (const [dk, dv] of Object.entries(v)) node.dataset[dk] = String(dv);
@@ -5725,6 +6865,8 @@
           node.addEventListener(k.slice(2).toLowerCase(), v);
         } else if (v === true) {
           node.setAttribute(k, "");
+        } else if (k === "title" || k === "placeholder" || k === "aria-label") {
+          node.setAttribute(k, nwTr(String(v)));
         } else {
           node.setAttribute(k, String(v));
         }
@@ -5735,7 +6877,7 @@
       for (const child of list) {
         if (child === null || child === undefined || child === false) continue;
         node.appendChild(typeof child === "string" || typeof child === "number"
-          ? document.createTextNode(String(child))
+          ? document.createTextNode(typeof child === "string" ? nwTr(child) : String(child))
           : child);
       }
     }
@@ -5809,6 +6951,11 @@
     if (!iso || iso.length < 7) return "--";
     const parts = iso.split("-");
     const y = parts[0];
+    if (isZh()) {
+      const mo = Number(parts[1]);
+      if (parts.length < 3) return `${y}年${mo}月`;
+      return `${y}年${mo}月${Number(parts[2])}日`;
+    }
     const m = SHORT_MONTHS[Number(parts[1]) - 1] || parts[1];
     if (parts.length < 3) return `${m} ${y}`;
     return `${m} ${Number(parts[2])}, ${y}`;
@@ -5817,6 +6964,11 @@
   function fmtMonthDay(iso) {
     if (!iso || iso.length < 7) return "--";
     const parts = iso.split("-");
+    if (isZh()) {
+      const mo = Number(parts[1]);
+      if (parts.length < 3) return `${parts[0]}年${mo}月`;
+      return `${mo}月${Number(parts[2])}日`;
+    }
     const m = SHORT_MONTHS[Number(parts[1]) - 1] || parts[1];
     if (parts.length < 3) return `${m} ${parts[0]}`;
     return `${m} ${Number(parts[2])}`;
@@ -5825,6 +6977,7 @@
   function fmtMonthLabel(ym) {
     if (!ym || ym.length < 7) return ym || "";
     const y = ym.slice(0, 4);
+    if (isZh()) return `${y.slice(2)}年${Number(ym.slice(5, 7))}月`;
     const m = SHORT_MONTHS[Number(ym.slice(5, 7)) - 1] || ym.slice(5, 7);
     return `${m} '${y.slice(2)}`;
   }
@@ -5858,7 +7011,7 @@
         timeZoneName: "short",
       };
       if (includeSeconds) opts.second = "2-digit";
-      return new Intl.DateTimeFormat(undefined, opts).format(dt);
+      return new Intl.DateTimeFormat(isZh() ? "zh-CN" : undefined, opts).format(dt);
     } catch (_) {
       return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())} ${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
     }
@@ -6041,7 +7194,7 @@
   function showToast(message, kind = "info", durationMs = 3600) {
     const stack = document.getElementById("toast-stack");
     if (!stack) return;
-    const node = el("div", { class: `toast ${kind}`, text: message });
+    const node = el("div", { class: `toast ${kind}`, text: nwTr(String(message || "")) });
     stack.appendChild(node);
     setTimeout(() => {
       node.style.opacity = "0";
@@ -6069,6 +7222,7 @@
       settings: {
         privacyMode: false,
         theme: "system",
+        language: "en",
         defaultTimeframe: "ALL",
         chartMode: "total",
         chartScale: "linear",
@@ -6078,6 +7232,8 @@
         rankBasis: "dfa",
         retirementPlan: null,
         includeFixedAssetsInNetWorth: true,
+        spendingAccountSelection: {},
+        spendingInstitutionFilter: "",
         watchDownloads: false,
         watchDirs: [],
       },
@@ -6129,12 +7285,16 @@
     cfMode: "monthly",     // monthly | income | cumulative
     spendMode: "monthly",  // monthly | category | institution
     spendInstFilter: "",
+    spendAcctSelection: {},        // { [institutionName]: string[] of selected accountIds } (absent key = all accounts for that inst)
+    spendAcctSelectionVersion: 0,
+    spendAcctPickerOpen: false,
     spendTypeFilter: "all", // all | spending | income | transfers
     spendCategory: "",
     spendSearch: "",
     spendLimit: 150,
     privacyMode: false,
     theme: "system",       // system | light | dark
+    lang: "en",            // en | zh
     railVisible: true,
     railGroupBy: "tax",    // tax | institution
     rankAgeGroup: "all",   // all | u35 | 35_44 | 45_54 | 55_64 | 65_74 | 75p
@@ -6174,6 +7334,26 @@
     if (btn) {
       btn.setAttribute("aria-pressed", String(APP.privacyMode));
       btn.classList.toggle("privacy-on", APP.privacyMode);
+    }
+  }
+
+  function applyLang(lang, { silent = false } = {}) {
+    const next = lang === "zh" ? "zh" : "en";
+    APP.lang = next;
+    window.__NW_LANG__ = next;
+    writeSavedLang(next);
+    document.documentElement.lang = next === "zh" ? "zh-CN" : "en";
+    const btn = document.getElementById("lang-btn");
+    if (btn) {
+      btn.textContent = next === "zh" ? "EN" : "中文";
+      btn.setAttribute("aria-pressed", String(next === "zh"));
+      btn.title = next === "zh" ? "Switch to English / 切换英文" : "切换简体中文 / Switch to Chinese";
+    }
+    translateDomTree(document.body);
+    if (!silent) {
+      APP.derivedVersion++;
+      APP.viewRenderKeys = {};
+      emitListeners("lang");
     }
   }
 
@@ -6339,6 +7519,7 @@
     APP.vault.settings = Object.assign({}, APP.vault.settings, {
       privacyMode: APP.privacyMode,
       theme: APP.theme,
+      language: APP.lang || "en",
       defaultTimeframe: APP.timeframe,
       chartMode: APP.nwMode,
       chartScale: APP.nwScale,
@@ -6348,6 +7529,8 @@
       rankBasis: APP.rankBasis,
       retirementPlan: APP.retirementPlanCustomized ? APP.retirementPlan : null,
       includeFixedAssetsInNetWorth: APP.includeFixedAssets,
+      spendingAccountSelection: APP.spendAcctSelection || {},
+      spendingInstitutionFilter: APP.spendInstFilter || "",
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);
@@ -8987,6 +10170,7 @@
     function computeSpendingIncome(txs, txIndices, accountById, scopedAccounts) {
       const bankCardIds = new Set();
       const bankCardInstitutions = new Map(); // instName -> { name, short, color, acctCount, txCount, pendingSync }
+      const bankAccountMap = new Map(); // aid -> { id, name, institution, shortInst, type, taxBucket, maskedNumber, currentValue, txCount, transferCount }
       for (let i = 0; i < scopedAccounts.length; i++) {
         const a = scopedAccounts[i];
         if (isBankOrCardAcct(a)) {
@@ -8999,6 +10183,19 @@
           }
           rec.acctCount++;
           if (a.txSyncPending) rec.pendingSync = true;
+          bankAccountMap.set(a.id, {
+            id: a.id,
+            name: a.name || a.id,
+            institution: inst,
+            shortInst: institutionShort(inst),
+            color: institutionColor(inst),
+            type: a.type || "Account",
+            taxBucket: a.taxBucket || "cash",
+            maskedNumber: a.maskedNumber || "",
+            currentValue: Number(a.currentValue || 0),
+            txCount: 0,
+            transferCount: 0,
+          });
         }
       }
 
@@ -9035,12 +10232,16 @@
         if (cls.role === "ignore") continue;
         if (cls.role === "transfer") {
           transferRowIndices.push(ti);
+          const baXfer = bankAccountMap.get(tx.accountId);
+          if (baXfer) baXfer.transferCount++;
           continue;
         }
 
         const inst = (acct && acct.institution) || "Other";
         const bci = bankCardInstitutions.get(inst);
         if (bci) bci.txCount++;
+        const ba = bankAccountMap.get(tx.accountId);
+        if (ba) ba.txCount++;
 
         const ym = (tx.date || "").slice(0, 7);
         if (!ym) continue;
@@ -9182,6 +10383,8 @@
         },
         bankInstitutions: Array.from(bankCardInstitutions.values())
           .sort((a, b) => b.txCount - a.txCount || b.acctCount - a.acctCount),
+        bankAccounts: Array.from(bankAccountMap.values())
+          .sort((a, b) => b.txCount - a.txCount || a.name.localeCompare(b.name)),
         monthly,
         byCategory,
         incomeByCategory,
@@ -12484,11 +13687,14 @@
     ctx.closePath();
   }
 
+  const CANVAS_SANS_FONT = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", sans-serif';
+
   // Enlarged 1.5x right-axis crosshair value pill (matching MyTradingGears)
   function drawRightAxisPill(ctx, plotRight, y, axisW, label, bgColor = "#0f172a") {
+    const lbl = nwTr(String(label || ""));
     ctx.save();
     ctx.font = "700 13.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-    const textW = ctx.measureText(label).width;
+    const textW = ctx.measureText(lbl).width;
     const pw = Math.max(axisW - 2, textW + 14);
     const ph = 24;
     const px = Math.min(plotRight + 2, plotRight + axisW - pw);
@@ -12499,14 +13705,15 @@
     ctx.fillStyle = "#ffffff";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(label, px + pw / 2, y + 0.5);
+    ctx.fillText(lbl, px + pw / 2, y + 0.5);
     ctx.restore();
   }
 
   function drawBottomAxisPill(ctx, x, y, canvasW, label) {
+    const lbl = nwTr(String(label || ""));
     ctx.save();
-    ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, monospace";
-    const tw = ctx.measureText(label).width;
+    ctx.font = `600 11px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+    const tw = ctx.measureText(lbl).width;
     const pw = tw + 14;
     const ph = 20;
     const px = Math.max(4, Math.min(canvasW - pw - 4, x - pw / 2));
@@ -12516,26 +13723,33 @@
     ctx.fillStyle = "#ffffff";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(label, px + pw / 2, y + 2 + ph / 2);
+    ctx.fillText(lbl, px + pw / 2, y + 2 + ph / 2);
     ctx.restore();
   }
 
   function drawCanvasTooltip(ctx, anchorX, anchorY, canvasW, canvasH, title, rows) {
+    const tTitle = nwTr(String(title || ""));
+    const tRows = (rows || []).map((r) => ({
+      k: nwTr(String(r.k || "")),
+      v: nwTr(String(r.v || "")),
+      color: r.color,
+      vColor: r.vColor,
+    }));
     ctx.save();
     const padX = 10;
     const padY = 8;
     const lineH = 16;
-    ctx.font = "700 12px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-    let maxW = ctx.measureText(title).width;
-    for (const r of rows) {
-      ctx.font = "600 11.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-      const kw = ctx.measureText(r.k || "").width;
-      ctx.font = "700 11.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-      const vw = ctx.measureText(r.v || "").width;
+    ctx.font = `700 12px ${CANVAS_SANS_FONT}`;
+    let maxW = ctx.measureText(tTitle).width;
+    for (const r of tRows) {
+      ctx.font = `600 11.5px ${CANVAS_SANS_FONT}`;
+      const kw = ctx.measureText(r.k).width;
+      ctx.font = `700 11.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+      const vw = ctx.measureText(r.v).width;
       maxW = Math.max(maxW, kw + vw + 26);
     }
-    const boxW = Math.min(290, Math.max(150, maxW + padX * 2));
-    const boxH = padY * 2 + 18 + rows.length * lineH;
+    const boxW = Math.min(320, Math.max(150, maxW + padX * 2));
+    const boxH = padY * 2 + 18 + tRows.length * lineH;
 
     let bx = anchorX + 14;
     if (bx + boxW > canvasW - 8) bx = anchorX - boxW - 14;
@@ -12556,27 +13770,27 @@
     ctx.stroke();
 
     ctx.fillStyle = "#0f172a";
-    ctx.font = "700 12px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    ctx.font = `700 12px ${CANVAS_SANS_FONT}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    ctx.fillText(title, bx + padX, by + padY);
+    ctx.fillText(tTitle, bx + padX, by + padY);
 
     let cy = by + padY + 19;
-    for (const r of rows) {
+    for (const r of tRows) {
       if (r.color) {
         ctx.fillStyle = r.color;
         ctx.fillRect(bx + padX, cy + 3, 7, 7);
       }
       const lx = bx + padX + (r.color ? 12 : 0);
       ctx.fillStyle = "#475569";
-      ctx.font = "600 11px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+      ctx.font = `600 11px ${CANVAS_SANS_FONT}`;
       ctx.textAlign = "left";
-      ctx.fillText(r.k || "", lx, cy);
+      ctx.fillText(r.k, lx, cy);
 
       ctx.fillStyle = r.vColor || "#0f172a";
-      ctx.font = "700 11.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.font = `700 11.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
       ctx.textAlign = "right";
-      ctx.fillText(r.v || "", bx + boxW - padX, cy);
+      ctx.fillText(r.v, bx + boxW - padX, cy);
       cy += lineH;
     }
     ctx.restore();
@@ -13078,7 +14292,7 @@
         ctx.font = "700 10px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
-        ctx.fillText("DRAWDOWN", padL + 4, ddTop + 2);
+        ctx.fillText(nwTr("DRAWDOWN"), padL + 4, ddTop + 2);
         ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillText("0%", padL + plotW + 8, ddTop + 3);
         ctx.fillText(`${minDd}%`, padL + plotW + 8, ddBot - 12);
@@ -13119,7 +14333,7 @@
         ctx.font = "700 10px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
-        ctx.fillText("NET CASH FLOW", padL + 4, cfTop + 2);
+        ctx.fillText(nwTr("NET CASH FLOW"), padL + 4, cfTop + 2);
         ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillText(fmtMoney(maxAbs, { compact: true, signed: true }), padL + plotW + 8, cfTop + 2);
         ctx.textBaseline = "bottom";
@@ -13599,7 +14813,7 @@
         ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("Sync connected accounts or import Positions CSV to render Wealth Flow Sankey", this.dc.w / 2, this.dc.h / 2);
+        ctx.fillText(nwTr("Sync connected accounts or import Positions CSV to render Wealth Flow Sankey"), this.dc.w / 2, this.dc.h / 2);
         return;
       }
 
@@ -13612,7 +14826,7 @@
         const x = sk.padL + (sk.nCols > 1 ? (idx / (sk.nCols - 1)) * sk.availW : 0);
         ctx.textAlign = idx === sk.nCols - 1 ? "right" : (idx === 0 ? "left" : "center");
         const tx = idx === sk.nCols - 1 ? x + sk.nodeW : (idx === 0 ? x : x + sk.nodeW / 2);
-        ctx.fillText(lbl.toUpperCase(), tx, 12);
+        ctx.fillText(nwTr(lbl.toUpperCase()), tx, 12);
       });
       ctx.restore();
 
@@ -13634,7 +14848,7 @@
         ctx.fillStyle = "#0f172a";
         ctx.font = "700 11.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textBaseline = n.h >= 28 ? "bottom" : "middle";
-        ctx.fillText(n.label, labelX, n.h >= 28 ? midY : midY);
+        ctx.fillText(nwTr(n.label), labelX, n.h >= 28 ? midY : midY);
 
         if (n.h >= 28) {
           ctx.fillStyle = "#475569";
@@ -13691,7 +14905,7 @@
         ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("Sync connected accounts or import Positions CSV to render Account-Asset Network", this.dc.w / 2, this.dc.h / 2);
+        ctx.fillText(nwTr("Sync connected accounts or import Positions CSV to render Account-Asset Network"), this.dc.w / 2, this.dc.h / 2);
         return;
       }
 
@@ -13701,9 +14915,9 @@
       ctx.fillStyle = CANVAS_COLORS.muted;
       ctx.font = "700 11px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("CONNECTED ACCOUNTS", W * 0.17, 16);
-      ctx.fillText("TOP HOLDINGS (BLUE RING = MULTI-ACCOUNT OVERLAP)", W * 0.50, 16);
-      ctx.fillText("ASSET CLASSES", W * 0.83, 16);
+      ctx.fillText(nwTr("CONNECTED ACCOUNTS"), W * 0.17, 16);
+      ctx.fillText(nwTr("TOP HOLDINGS (BLUE RING = MULTI-ACCOUNT OVERLAP)"), W * 0.50, 16);
+      ctx.fillText(nwTr("ASSET CLASSES"), W * 0.83, 16);
       ctx.restore();
 
       const maxEdge = Math.max(1, ...ns.edges.map((e) => e.value || 1));
@@ -13759,13 +14973,13 @@
           ctx.fill();
           ctx.fillStyle = "#0f172a";
           ctx.textAlign = onRight ? "left" : "right";
-          ctx.fillText(n.label, lx, n.y + 0.5);
+          ctx.fillText(nwTr(n.label), lx, n.y + 0.5);
         } else {
           ctx.fillStyle = "#0f172a";
           ctx.textAlign = n.group === "account" ? "right" : "left";
           const lx = n.group === "account" ? n.x - n.r - 8 : n.x + n.r + 8;
           const ly = n.y - 6;
-          ctx.fillText(n.label, lx, ly);
+          ctx.fillText(nwTr(n.label), lx, ly);
           ctx.fillStyle = "#64748b";
           ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.fillText(fmtMoney(n.value, { compact: true }), lx, ly + 13);
@@ -13987,7 +15201,7 @@
         ctx.font = "600 12px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("No holdings", this.cx, this.cy);
+        ctx.fillText(nwTr("No holdings"), this.cx, this.cy);
         return;
       }
 
@@ -14048,14 +15262,14 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#64748b";
-      ctx.font = "600 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-      ctx.fillText(centerTop, this.cx, this.cy - 15);
+      ctx.font = `600 10.5px ${CANVAS_SANS_FONT}`;
+      ctx.fillText(nwTr(centerTop), this.cx, this.cy - 15);
       ctx.fillStyle = "#0f172a";
       ctx.font = "700 15px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillText(centerMain, this.cx, this.cy + 1);
       ctx.fillStyle = "#475569";
-      ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillText(centerSub, this.cx, this.cy + 17);
+      ctx.font = `600 10.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+      ctx.fillText(nwTr(centerSub), this.cx, this.cy + 17);
       ctx.restore();
     },
   };
@@ -14211,7 +15425,7 @@
         ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("Sync connected accounts or import Positions CSV to view Holdings Map", this.dc.w / 2, this.dc.h / 2);
+        ctx.fillText(nwTr("Sync connected accounts or import Positions CSV to view Holdings Map"), this.dc.w / 2, this.dc.h / 2);
         return;
       }
 
@@ -14376,7 +15590,7 @@
         ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("Sync accounts or import Activity & Orders CSV with buy & sell fills to compute FIFO Realized P&L", W / 2, H / 2);
+        ctx.fillText(nwTr("Sync accounts or import Activity & Orders CSV with buy & sell fills to compute FIFO Realized P&L"), W / 2, H / 2);
         return;
       }
 
@@ -14708,7 +15922,7 @@
         ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("Sync accounts or import Activity / Empower CSV to visualize Monthly Cash Flows & Income", W / 2, H / 2);
+        ctx.fillText(nwTr("Sync accounts or import Activity / Empower CSV to visualize Monthly Cash Flows & Income"), W / 2, H / 2);
         return;
       }
       const padL = 16, axisR = 80, padT = 14, padB = 26;
@@ -15025,7 +16239,7 @@
       if (!this.dc || APP.activeView !== "spending") return;
       this.dc.resize();
       if (!this.dc.w || !this.dc.h) return;
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.spendMode}|${APP.spendInstFilter || ""}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.spendMode}|${APP.spendInstFilter || ""}|${APP.spendAcctSelectionVersion || 0}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       this.dc.clearBase();
@@ -15042,7 +16256,7 @@
         ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("Sync Citi / Bank of America accounts or import BofA, Citi, or Empower CSVs to view Spending & Income", W / 2, H / 2);
+        ctx.fillText(nwTr("Sync Citi / Bank of America accounts or import BofA, Citi, or Empower CSVs to view Spending & Income"), W / 2, H / 2);
         return;
       }
 
@@ -15346,7 +16560,7 @@
       if (!this.dc || APP.activeView !== "spending") return;
       this.dc.resize();
       if (!this.dc.w || !this.dc.h) return;
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.spendInstFilter || ""}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.spendInstFilter || ""}|${APP.spendAcctSelectionVersion || 0}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       this.dc.clearBase();
@@ -15366,7 +16580,7 @@
         ctx.font = "600 12px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("No spending", this.cx, this.cy);
+        ctx.fillText(nwTr("No spending"), this.cx, this.cy);
         return;
       }
 
@@ -15425,14 +16639,14 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#64748b";
-      ctx.font = "600 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-      ctx.fillText(centerTop, this.cx, this.cy - 15);
+      ctx.font = `600 10.5px ${CANVAS_SANS_FONT}`;
+      ctx.fillText(nwTr(centerTop), this.cx, this.cy - 15);
       ctx.fillStyle = "#0f172a";
       ctx.font = "700 15px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillText(centerMain, this.cx, this.cy + 1);
       ctx.fillStyle = "#475569";
-      ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillText(centerSub, this.cx, this.cy + 17);
+      ctx.font = `600 10.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+      ctx.fillText(nwTr(centerSub), this.cx, this.cy + 17);
       ctx.restore();
     },
   };
@@ -15640,10 +16854,10 @@
 
           if (x - lastTopX >= 48) {
             ctx.fillStyle = "#64748b";
-            ctx.font = "600 9.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+            ctx.font = `600 9.5px ${CANVAS_SANS_FONT}`;
             ctx.textAlign = "center";
             ctx.textBaseline = "bottom";
-            ctx.fillText(tk.top, x, plot.top - 5);
+            ctx.fillText(nwTr(tk.top), x, plot.top - 5);
             lastTopX = x;
           }
         }
@@ -15672,8 +16886,8 @@
           ctx.stroke();
           ctx.setLineDash([]);
 
-          const meanLbl = `Mean ${fmtPublicUsdCompact(cohort.mean)}`;
-          ctx.font = "600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          const meanLbl = nwTr(`Mean ${fmtPublicUsdCompact(cohort.mean)}`);
+          ctx.font = `600 9.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
           const lw = ctx.measureText(meanLbl).width + 8;
           drawRoundRect(ctx, plot.left + 4, meanY - 14, lw, 13, 3);
           ctx.fillStyle = "rgba(255, 251, 235, 0.94)";
@@ -15793,8 +17007,8 @@
       ctx.fill();
 
       // Callout pill: "You • Top X.X%"
-      const pillTxt = `You • ${rank.headline}`;
-      ctx.font = "700 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+      const pillTxt = nwTr(`You • ${rank.headline}`);
+      ctx.font = `700 10.5px ${CANVAS_SANS_FONT}`;
       const tw = ctx.measureText(pillTxt).width;
       const pw = tw + 14;
       const ph = 20;
@@ -15979,12 +17193,12 @@
         if (x - lastX < 58) continue;
         if (i < n - 1 && lastPos - x < 64) continue;
         ctx.textAlign = x < padL + 22 ? "left" : (x > padL + plotW - 22 ? "right" : "center");
-        ctx.fillText(`Age ${items[i].age}`, x, bottomY + 6);
+        ctx.fillText(nwTr(`Age ${items[i].age}`), x, bottomY + 6);
         lastX = x;
       }
       if (n > 1 && lastPos - lastX >= 58) {
         ctx.textAlign = "right";
-        ctx.fillText(`Age ${items[n - 1].age}`, lastPos, bottomY + 6);
+        ctx.fillText(nwTr(`Age ${items[n - 1].age}`), lastPos, bottomY + 6);
       }
       ctx.restore();
     },
@@ -16011,8 +17225,9 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.font = "700 10px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-        const tw = ctx.measureText(mk.label).width;
+        const mkTxt = nwTr(mk.label);
+        ctx.font = `700 10px ${CANVAS_SANS_FONT}`;
+        const tw = ctx.measureText(mkTxt).width;
         const pw = tw + 10;
         const ph = 16;
         let px = Math.max(padL + 2, Math.min(padL + plotW - pw - 2, x - pw / 2));
@@ -16024,7 +17239,7 @@
           ctx.fillStyle = mk.color;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText(mk.label, px + pw / 2, padT + 3 + ph / 2 + 0.5);
+          ctx.fillText(mkTxt, px + pw / 2, padT + 3 + ph / 2 + 0.5);
           lastPillRight = px + pw;
         }
       }
@@ -16111,8 +17326,8 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        const fiLbl = `FI Target ${fmtMoney(fiRef, { compact: true })}`;
-        ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        const fiLbl = nwTr(`FI Target ${fmtMoney(fiRef, { compact: true })}`);
+        ctx.font = `700 10px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
         const lw = ctx.measureText(fiLbl).width + 10;
         drawRoundRect(ctx, padL + 4, Math.max(padT + 20, fy - 16), lw, 15, 3);
         ctx.fillStyle = "rgba(236, 253, 245, 0.95)";
@@ -16276,7 +17491,7 @@
         ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("Set Plan To Age greater than Retirement Age to view Retirement Cash Flow", W / 2, H / 2);
+        ctx.fillText(nwTr("Set Plan To Age greater than Retirement Age to view Retirement Cash Flow"), W / 2, H / 2);
         return;
       }
 
@@ -16509,7 +17724,7 @@
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("Add a House (address) or Car (year/make/model) on the left to estimate & track value over time", W / 2, H / 2);
+        ctx.fillText(nwTr("Add a House (address) or Car (year/make/model) on the left to estimate & track value over time"), W / 2, H / 2);
         return;
       }
 
@@ -16801,6 +18016,17 @@
       });
     }
 
+    // Language toggle (EN <-> 简体中文)
+    const langBtn = document.getElementById("lang-btn");
+    if (langBtn) {
+      langBtn.addEventListener("click", () => {
+        const next = APP.lang === "zh" ? "en" : "zh";
+        applyLang(next);
+        scheduleSettingsSave();
+        showToast(next === "zh" ? "已切换为简体中文" : "Switched to English", "info", 1800);
+      });
+    }
+
     // Side rail toggle
     const railBtn = document.getElementById("rail-toggle-btn");
     const railEl = document.getElementById("side-rail");
@@ -17021,7 +18247,7 @@
     const lbl = document.getElementById("acct-btn-label");
     const cnt = document.getElementById("acct-btn-count");
     const dot = document.getElementById("acct-btn-dot");
-    if (lbl) lbl.textContent = APP.scope.label;
+    if (lbl) lbl.textContent = nwTr(APP.scope.label);
     if (cnt) cnt.textContent = `(${d.scopedAccounts.length})`;
     if (dot) {
       let c = "#0284c7";
@@ -17056,21 +18282,21 @@
       if (span) {
         if (isImporting) {
           const pct = Number(impSt.percent || 0);
-          span.textContent = pct > 0 ? `Importing ${pct}%…` : "Importing…";
+          span.textContent = nwTr(pct > 0 ? `Importing ${pct}%…` : "Importing…");
         } else if (stSyncing && prog && prog.totalAccounts > 0) {
-          span.textContent = `Syncing ${prog.completedAccounts}/${prog.totalAccounts}…`;
+          span.textContent = nwTr(`Syncing ${prog.completedAccounts}/${prog.totalAccounts}…`);
         } else if (plSyncing) {
-          span.textContent = "Syncing Plaid…";
+          span.textContent = nwTr("Syncing Plaid…");
         } else if (stSyncing) {
-          span.textContent = "Syncing…";
+          span.textContent = nwTr("Syncing…");
         } else {
-          span.textContent = "Sync Accounts";
+          span.textContent = nwTr("Sync Accounts");
         }
       }
-      if (isImporting && impSt.message) syncBtn.title = impSt.message;
-      else if (stSyncing && prog && prog.message) syncBtn.title = prog.message;
-      else if (plSyncing && plProg && plProg.message) syncBtn.title = plProg.message;
-      else syncBtn.title = "Sync Connected Accounts (SnapTrade, Plaid OAuth) or Import CSV & PDFs (Shortcut: I)";
+      if (isImporting && impSt.message) syncBtn.title = nwTr(impSt.message);
+      else if (stSyncing && prog && prog.message) syncBtn.title = nwTr(prog.message);
+      else if (plSyncing && plProg && plProg.message) syncBtn.title = nwTr(plProg.message);
+      else syncBtn.title = nwTr("Sync Connected Accounts (SnapTrade, Plaid OAuth) or Import CSV & PDFs (Shortcut: I)");
     }
     if (quickSyncBtn) {
       quickSyncBtn.hidden = !(stRegistered || plLinked);
@@ -17083,42 +18309,42 @@
     }
     if (modeTxt) {
       if (APP.analyticsPending) {
-        modeTxt.textContent = "Computing analytics in background worker…";
+        modeTxt.textContent = nwTr("Computing analytics in background worker…");
       } else if (isImporting) {
         const pctTxt = impSt.percent ? ` (${impSt.percent}%)` : "";
-        modeTxt.textContent = `Background Import${pctTxt}: ${impSt.message || impSt.filename || "Processing file..."}`;
+        modeTxt.textContent = nwTr(`Background Import${pctTxt}: ${impSt.message || impSt.filename || "Processing file..."}`);
       } else if (APP.serverMode) {
         if (stSyncing && prog && prog.message) {
-          modeTxt.textContent = `Background Sync: ${prog.message}`;
+          modeTxt.textContent = nwTr(`Background Sync: ${prog.message}`);
         } else if (plSyncing && plProg && plProg.message) {
-          modeTxt.textContent = `Background Plaid Sync: ${plProg.message}`;
+          modeTxt.textContent = nwTr(`Background Plaid Sync: ${plProg.message}`);
         } else {
           const parts = ["Local Server"];
           if (stRegistered && plLinked) parts.push("SnapTrade + Plaid Connected");
           else if (stRegistered) parts.push("SnapTrade Connected");
           else if (plLinked) parts.push("Plaid Connected");
           if (watcherRunning) parts.push(APP.watcher.watchDownloads ? "Watcher + ~/Downloads" : "Watcher ON");
-          modeTxt.textContent = parts.join(" • ");
+          modeTxt.textContent = nwTr(parts.join(" • "));
         }
       } else {
-        modeTxt.textContent = "Standalone file:// Mode";
+        modeTxt.textContent = nwTr("Standalone file:// Mode");
       }
     }
 
     const countsEl = document.getElementById("status-counts");
     if (countsEl) {
-      countsEl.textContent = `${d.allAccounts.length} accounts • ${(APP.vault.positions || []).length} positions • ${(APP.vault.transactions || []).length} activity rows • ${(APP.vault.statements || []).length} statements`;
+      countsEl.textContent = nwTr(`${d.allAccounts.length} accounts • ${(APP.vault.positions || []).length} positions • ${(APP.vault.transactions || []).length} activity rows • ${(APP.vault.statements || []).length} statements`);
     }
 
     const lastSyncEl = document.getElementById("status-last-sync");
     if (lastSyncEl) {
       if (APP.vault.isDemo) {
-        lastSyncEl.textContent = "Sample portfolio dataset loaded";
+        lastSyncEl.textContent = nwTr("Sample portfolio dataset loaded");
       } else if (APP.vault.updatedAt) {
-        lastSyncEl.textContent = `Updated ${fmtLocalDateTime(APP.vault.updatedAt)}`;
-        lastSyncEl.title = `Local time (${fmtLocalDateTime(APP.vault.updatedAt, { includeSeconds: true })})`;
+        lastSyncEl.textContent = nwTr(`Updated ${fmtLocalDateTime(APP.vault.updatedAt)}`);
+        lastSyncEl.title = nwTr(`Local time (${fmtLocalDateTime(APP.vault.updatedAt, { includeSeconds: true })})`);
       } else {
-        lastSyncEl.textContent = "No accounts synced or imported yet";
+        lastSyncEl.textContent = nwTr("No accounts synced or imported yet");
       }
     }
   }
@@ -17133,8 +18359,8 @@
     const setTxt = (id, text, cls = null, title = null) => {
       const n = document.getElementById(id);
       if (!n) return;
-      n.textContent = text;
-      if (title !== null) n.title = title;
+      n.textContent = nwTr(String(text));
+      if (title !== null) n.title = nwTr(String(title));
       if (cls !== null) {
         n.classList.remove("pos", "neg");
         if (cls) n.classList.add(cls);
@@ -17156,10 +18382,10 @@
       const isOn = APP.includeFixedAssets !== false;
       faToggleBtn.classList.toggle("on", isOn);
       faToggleBtn.setAttribute("aria-pressed", String(isOn));
-      if (faToggleLbl) faToggleLbl.textContent = isOn ? "Fixed ON" : "Fixed OFF";
-      faToggleBtn.title = isOn
+      if (faToggleLbl) faToggleLbl.textContent = nwTr(isOn ? "Fixed ON" : "Fixed OFF");
+      faToggleBtn.title = nwTr(isOn
         ? "Fixed Assets are included in Total Net Worth — click to exclude (liquid net worth only)"
-        : "Fixed Assets are excluded from Total Net Worth — click to include";
+        : "Fixed Assets are excluded from Total Net Worth — click to include");
     }
 
     const dayCls = k.dayGain > 0 ? "pos" : (k.dayGain < 0 ? "neg" : "");
@@ -17245,7 +18471,7 @@
     const badge = document.getElementById("conc-badge");
     if (!host || !APP.derived) return;
     clearEl(host);
-    if (badge) badge.textContent = `Top 5: ${APP.derived.top5Pct.toFixed(1)}%`;
+    if (badge) badge.textContent = nwTr(`Top 5: ${APP.derived.top5Pct.toFixed(1)}%`);
 
     const top = (APP.derived.aggregatedPositions || []).slice(0, 8);
     if (!top.length) {
@@ -17280,15 +18506,15 @@
     const setTxt = (id, text, title = null) => {
       const n = document.getElementById(id);
       if (!n) return;
-      n.textContent = text;
-      if (title !== null) n.title = title;
+      n.textContent = nwTr(String(text));
+      if (title !== null) n.title = nwTr(String(title));
     };
 
     const scopePill = document.getElementById("us-rank-scope-pill");
     if (scopePill) {
       const isScoped = APP.scope && APP.scope.kind !== "all";
       scopePill.hidden = !isScoped;
-      if (isScoped) scopePill.textContent = `Scoped: ${APP.scope.label}`;
+      if (isScoped) scopePill.textContent = nwTr(`Scoped: ${APP.scope.label}`);
     }
 
     const sel = document.getElementById("us-rank-age-sel");
@@ -17324,7 +18550,7 @@
 
     const headEl = document.getElementById("us-rank-headline");
     if (headEl) {
-      headEl.textContent = r.headline;
+      headEl.textContent = nwTr(r.headline);
       headEl.classList.toggle("pos", r.percentile >= 90);
     }
     setTxt("us-rank-pct-pill", `${r.pctOrdinal} Percentile`);
@@ -17388,14 +18614,14 @@
     const totalAll = accts.reduce((s, a) => s + (a.currentValue || 0), 0);
     const totalAbs = accts.reduce((s, a) => s + Math.abs(a.currentValue || 0), 0);
     if (countEl) countEl.textContent = String(accts.length);
-    if (subEl) subEl.textContent = APP.scope.kind === "all"
+    if (subEl) subEl.textContent = nwTr(APP.scope.kind === "all"
       ? `Total ${fmtMoney(totalAll, { compact: true })} • click to isolate`
-      : `Filtered: ${APP.scope.label} (click again to clear)`;
+      : `Filtered: ${APP.scope.label} (click again to clear)`);
 
     // Build signature of rail content (excluding active selection) so clicking an account
     // toggles `.active` in-place without destroying DOM nodes or resetting scroll position!
     const grpMode = APP.railGroupBy || "tax";
-    const railSig = `${APP.privacyMode ? 1 : 0}|${APP.hideActivityOnlyRail ? 1 : 0}|${grpMode}|` + accts.map((a) => `${a.id}:${a.name}:${a.institution}:${a.taxBucket}:${a.activityOnly ? 1 : 0}:${a.clearedAt || ""}:${a.txCount || 0}:${a.currentValue}:${a.dayGain}:${(APP.derived.perAcctSpark[a.id] || []).length}`).join(";");
+    const railSig = `${APP.privacyMode ? 1 : 0}|${APP.hideActivityOnlyRail ? 1 : 0}|${grpMode}|${APP.lang || "en"}|` + accts.map((a) => `${a.id}:${a.name}:${a.institution}:${a.taxBucket}:${a.activityOnly ? 1 : 0}:${a.clearedAt || ""}:${a.txCount || 0}:${a.currentValue}:${a.dayGain}:${(APP.derived.perAcctSpark[a.id] || []).length}`).join(";");
     const existingCards = listEl.querySelectorAll(".rail-acct-card");
     const visibleCount = APP.hideActivityOnlyRail ? accts.filter((a) => !a.activityOnly).length : accts.length;
 
@@ -18322,23 +19548,128 @@
   let spendInstCacheKey = "";
   let spendInstCacheData = null;
 
-  // Return spendingIncome filtered to APP.spendInstFilter (if active) using cached kernel data
+  const SPEND_ACCT_LS_KEY = "mynetworth_spend_accts_v1";
+
+  function getSpendAccountsByInstitution(base) {
+    const map = new Map();
+    const list = (base && base.bankAccounts) || [];
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      let arr = map.get(a.institution);
+      if (!arr) { arr = []; map.set(a.institution, arr); }
+      arr.push(a);
+    }
+    return map;
+  }
+
+  function hasInstCustomSelection(instName) {
+    const sel = APP.spendAcctSelection || {};
+    return Object.prototype.hasOwnProperty.call(sel, instName) && Array.isArray(sel[instName]);
+  }
+
+  function getSelectedSetForInst(instName, instAccts) {
+    const validIds = new Set((instAccts || []).map((a) => a.id));
+    if (!hasInstCustomSelection(instName)) return validIds;
+    const chosen = new Set();
+    const arr = APP.spendAcctSelection[instName] || [];
+    for (let i = 0; i < arr.length; i++) {
+      if (validIds.has(arr[i])) chosen.add(arr[i]);
+    }
+    return chosen;
+  }
+
+  function persistSpendSelectionNow() {
+    APP.spendAcctSelectionVersion = (APP.spendAcctSelectionVersion || 0) + 1;
+    spendInstCacheKey = "";
+    spendInstCacheData = null;
+    APP.spendLimit = 150;
+    try {
+      localStorage.setItem(SPEND_ACCT_LS_KEY, JSON.stringify(APP.spendAcctSelection || {}));
+    } catch (_) {}
+    if (typeof persistVault === "function") {
+      persistVault({ replaceFull: false, settingsOnly: true });
+    } else if (typeof scheduleSettingsSave === "function") {
+      scheduleSettingsSave();
+    }
+    spendingChart.lastDrawKey = "";
+    spendDonutChart.lastDrawKey = "";
+    renderSpendingView();
+    requestAnimationFrame(() => {
+      spendingChart.draw();
+      spendDonutChart.draw();
+    });
+  }
+
+  function toggleSpendAccount(instName, acctId, instAccts) {
+    const next = getSelectedSetForInst(instName, instAccts);
+    if (next.has(acctId)) next.delete(acctId);
+    else next.add(acctId);
+    if (!APP.spendAcctSelection || typeof APP.spendAcctSelection !== "object") {
+      APP.spendAcctSelection = {};
+    }
+    if (next.size === instAccts.length) {
+      delete APP.spendAcctSelection[instName];
+    } else {
+      APP.spendAcctSelection[instName] = Array.from(next);
+    }
+    persistSpendSelectionNow();
+  }
+
+  function setSpendInstAccounts(instName, mode, instAccts) {
+    if (!APP.spendAcctSelection || typeof APP.spendAcctSelection !== "object") {
+      APP.spendAcctSelection = {};
+    }
+    if (mode === "all") {
+      delete APP.spendAcctSelection[instName];
+    } else if (mode === "none") {
+      APP.spendAcctSelection[instName] = [];
+    } else if (mode === "cards") {
+      const ids = instAccts.filter((a) => a.taxBucket === "liability").map((a) => a.id);
+      if (ids.length === instAccts.length) delete APP.spendAcctSelection[instName];
+      else APP.spendAcctSelection[instName] = ids;
+    } else if (mode === "banks") {
+      const ids = instAccts.filter((a) => a.taxBucket !== "liability").map((a) => a.id);
+      if (ids.length === instAccts.length) delete APP.spendAcctSelection[instName];
+      else APP.spendAcctSelection[instName] = ids;
+    }
+    persistSpendSelectionNow();
+  }
+
+  function resetAllSpendAccountSelections() {
+    APP.spendAcctSelection = {};
+    persistSpendSelectionNow();
+  }
+
+  // Return spendingIncome filtered to APP.spendInstFilter & per-institution APP.spendAcctSelection
   function getFilteredSpendingData() {
     const d = APP.derived;
     if (!d || !d.spendingIncome) return null;
     const base = d.spendingIncome;
     const instFilter = APP.spendInstFilter || "";
-    if (!instFilter) return base;
+    const acctsByInst = getSpendAccountsByInstitution(base);
 
-    const ck = `${APP.derivedVersion}|${instFilter}`;
+    let hasCustom = false;
+    const allowedAcctIds = new Set();
+    const target = instFilter ? normalizeInstitutionName(instFilter, instFilter) : "";
+    for (const [instName, instAccts] of acctsByInst.entries()) {
+      const selSet = getSelectedSetForInst(instName, instAccts);
+      if (selSet.size < instAccts.length) hasCustom = true;
+      if (!target || instName === target) {
+        for (const aid of selSet) allowedAcctIds.add(aid);
+      }
+    }
+
+    if (!instFilter && !hasCustom) return base;
+
+    const ck = `${APP.derivedVersion}|${instFilter}|${APP.spendAcctSelectionVersion || 0}`;
     if (ck === spendInstCacheKey && spendInstCacheData) return spendInstCacheData;
 
-    // Fast re-aggregation over only the already-filtered bank/card indices for this institution
+    // Fast re-aggregation over only the already-filtered bank/card indices matching allowed accounts
     const txs = APP.vault.transactions || [];
     const acctMap = d.accountById || {};
-    const target = normalizeInstitutionName(instFilter, instFilter);
     const monthlyMap = new Map();
     const catMap = new Map();
+    const instAggMap = new Map();
     const merchMap = new Map();
     const spendRows = [];
     const xferRows = [];
@@ -18359,22 +19690,45 @@
       const tx = txs[ti];
       if (!tx) continue;
       const acct = acctMap[tx.accountId];
-      if (!acct || acct.institution !== target) continue;
+      if (!acct) continue;
+      if (acctsByInst.size > 0) {
+        if (!allowedAcctIds.has(tx.accountId)) continue;
+      } else if (target && acct.institution !== target) {
+        continue;
+      }
       const cls = MAIN_KERNEL.classifySpendRole(tx, acct);
       const ym = (tx.date || "").slice(0, 7);
       if (!ym) continue;
       const mo = ensureMo(ym);
       const absAmt = Math.abs(Number(tx.amount || 0));
+      const instName = acct.institution || "Other";
       spendRows.push(ti);
+
+      let instRec = instAggMap.get(instName);
+      if (!instRec) {
+        instRec = {
+          institution: instName,
+          short: institutionShort(instName),
+          color: institutionColor(instName),
+          income: 0,
+          spending: 0,
+          refunds: 0,
+          count: 0,
+        };
+        instAggMap.set(instName, instRec);
+      }
+      instRec.count++;
 
       if (cls.role === "income") {
         totalIncome += absAmt;
         mo.income += absAmt;
+        instRec.income += absAmt;
       } else if (cls.role === "spending") {
         grossSpend += absAmt;
         mo.spending += absAmt;
         mo.byCategory[cls.category] = (mo.byCategory[cls.category] || 0) + absAmt;
-        mo.byInstitution[target] = (mo.byInstitution[target] || 0) + absAmt;
+        mo.byInstitution[instName] = (mo.byInstitution[instName] || 0) + absAmt;
+        instRec.spending += absAmt;
         const c = catMap.get(cls.category) || { category: cls.category, amount: 0, count: 0 };
         c.amount += absAmt; c.count++;
         catMap.set(cls.category, c);
@@ -18385,6 +19739,7 @@
       } else if (cls.role === "refund") {
         totalRefunds += absAmt;
         mo.refunds += absAmt;
+        instRec.refunds += absAmt;
         const c = catMap.get(cls.category);
         if (c) c.amount = Math.max(0, c.amount - absAmt);
         if (mo.byCategory[cls.category]) mo.byCategory[cls.category] = Math.max(0, mo.byCategory[cls.category] - absAmt);
@@ -18396,7 +19751,12 @@
       const ti = tIdx[i];
       const tx = txs[ti];
       const acct = tx && acctMap[tx.accountId];
-      if (acct && acct.institution === target) xferRows.push(ti);
+      if (!acct) continue;
+      if (acctsByInst.size > 0) {
+        if (allowedAcctIds.has(tx.accountId)) xferRows.push(ti);
+      } else if (!target || acct.institution === target) {
+        xferRows.push(ti);
+      }
     }
 
     const netSpend = Math.max(0, grossSpend - totalRefunds);
@@ -18427,6 +19787,21 @@
         pct: +((c.amount / catTot) * 100).toFixed(1), color: spendingCategoryColor(c.category),
       }));
 
+    const byInstitution = Array.from(instAggMap.values())
+      .map((r) => {
+        const ns = Math.max(0, r.spending - r.refunds);
+        return {
+          institution: r.institution,
+          short: r.short,
+          color: r.color,
+          income: +r.income.toFixed(2),
+          spending: +ns.toFixed(2),
+          netSavings: +(r.income - ns).toFixed(2),
+          count: r.count,
+        };
+      })
+      .sort((a, b) => (b.spending + b.income) - (a.spending + a.income));
+
     const topMerchants = Array.from(merchMap.values())
       .filter((m) => m.amount > 0.01)
       .sort((a, b) => b.amount - a.amount)
@@ -18453,9 +19828,10 @@
         activeMonths: monthly.length,
       },
       bankInstitutions: base.bankInstitutions,
+      bankAccounts: base.bankAccounts || [],
       monthly,
       byCategory,
-      byInstitution: base.byInstitution.filter((r) => r.institution === target),
+      byInstitution,
       topMerchants,
       spendRowIndices: Int32Array.from(spendRows),
       transferRowIndices: Int32Array.from(xferRows),
@@ -18529,19 +19905,53 @@
       APP.spendInstFilter = "";
     }
 
-    // 1. Institution quick-filter pills + pending-sync notice for institutions like Bank of America
+    // 1. Institution quick-filter pills + per-institution account multi-selector
+    const base = d.spendingIncome;
+    const acctsByInst = getSpendAccountsByInstitution(base);
     const instBar = document.getElementById("spend-inst-bar");
+    const acctPanel = document.getElementById("spend-acct-panel");
     const noticeBar = document.getElementById("spend-sync-notice");
+
+    // Compute selected account counts & selected tx counts per institution
+    let totalBankAccts = 0;
+    let totalSelectedAccts = 0;
+    let totalSelectedTx = 0;
+    const instStats = new Map();
+    for (const b of instList) {
+      const ia = acctsByInst.get(b.name) || [];
+      const selSet = getSelectedSetForInst(b.name, ia);
+      const selTx = ia.reduce((acc, a) => acc + (selSet.has(a.id) ? (a.txCount || 0) : 0), 0);
+      totalBankAccts += ia.length;
+      totalSelectedAccts += selSet.size;
+      totalSelectedTx += selTx;
+      instStats.set(b.name, {
+        accts: ia,
+        selSet,
+        customized: selSet.size < ia.length,
+        txCount: ia.length ? selTx : b.txCount,
+      });
+    }
+    const anyCustomized = totalSelectedAccts < totalBankAccts;
+
     if (instBar) {
       clearEl(instBar);
-      const mkPill = (val, label, dotColor, subCount) => el("button", {
+      const mkPill = (val, label, dotColor, subCount, selBadge = "") => el("button", {
         type: "button",
         class: `spend-inst-pill${(APP.spendInstFilter || "") === val ? " active" : ""}`,
+        dataset: { spendInst: val },
         onClick: () => {
           APP.spendInstFilter = val;
+          APP.spendAcctPanelCollapsedInst = "";
           APP.spendLimit = 150;
+          spendInstCacheKey = "";
+          spendInstCacheData = null;
           spendingChart.lastDrawKey = "";
           spendDonutChart.lastDrawKey = "";
+          if (typeof persistVault === "function") {
+            persistVault({ replaceFull: false, settingsOnly: true });
+          } else if (typeof scheduleSettingsSave === "function") {
+            scheduleSettingsSave();
+          }
           renderSpendingView();
           requestAnimationFrame(() => {
             spendingChart.draw();
@@ -18551,12 +19961,140 @@
       }, [
         dotColor ? el("span", { class: "rail-inst-dot", style: { background: dotColor } }) : null,
         el("span", { text: label }),
+        selBadge ? el("span", { class: "spend-pill-sub", text: selBadge }) : null,
         subCount !== null ? el("span", { class: "spend-pill-cnt", text: subCount }) : null,
       ]);
 
-      instBar.appendChild(mkPill("", "All Banks & Cards", null, String(d.spendingIncome.summary.txCount)));
+      const allTxDisp = totalBankAccts > 0 ? totalSelectedTx : base.summary.txCount;
+      instBar.appendChild(mkPill("", "All Banks & Cards", null, String(allTxDisp), anyCustomized ? `${totalSelectedAccts}/${totalBankAccts}` : ""));
       for (const b of instList) {
-        instBar.appendChild(mkPill(b.name, b.name, b.color, String(b.txCount)));
+        const st = instStats.get(b.name);
+        const badge = (st && st.customized) ? `${st.selSet.size}/${st.accts.length}` : "";
+        instBar.appendChild(mkPill(b.name, b.name, b.color, String(st ? st.txCount : b.txCount), badge));
+      }
+
+      if (totalBankAccts > 0) {
+        const focusedInst = APP.spendInstFilter || "";
+        const panelVisible = Boolean(
+          (focusedInst && APP.spendAcctPanelCollapsedInst !== focusedInst)
+          || (!focusedInst && APP.spendAcctPickerOpen)
+        );
+        instBar.appendChild(el("button", {
+          type: "button",
+          id: "spend-acct-toggle-btn",
+          class: `spend-acct-toggle-btn${anyCustomized ? " customized" : ""}${panelVisible ? " open" : ""}`,
+          title: "Select which accounts to include per institution (selection is saved automatically)",
+          text: anyCustomized
+            ? `Accounts (${totalSelectedAccts}/${totalBankAccts}) ${panelVisible ? "▴" : "▾"}`
+            : `Select Accounts (${totalBankAccts}) ${panelVisible ? "▴" : "▾"}`,
+          onClick: () => {
+            if (focusedInst) {
+              APP.spendAcctPanelCollapsedInst = panelVisible ? focusedInst : "";
+            } else {
+              APP.spendAcctPickerOpen = !panelVisible;
+            }
+            renderSpendingView();
+          },
+        }));
+      }
+    }
+
+    // 1b. Per-institution checkable account selector panel
+    if (acctPanel) {
+      const focusedInst = APP.spendInstFilter || "";
+      const isCollapsedForInst = focusedInst && APP.spendAcctPanelCollapsedInst === focusedInst;
+      const showPanel = totalBankAccts > 0 && (
+        (focusedInst && !isCollapsedForInst) || (!focusedInst && APP.spendAcctPickerOpen)
+      );
+      if (!showPanel) {
+        acctPanel.hidden = true;
+        clearEl(acctPanel);
+      } else {
+        acctPanel.hidden = false;
+        clearEl(acctPanel);
+        const targetInsts = focusedInst
+          ? instList.filter((b) => b.name === focusedInst)
+          : instList;
+
+        for (const b of targetInsts) {
+          const st = instStats.get(b.name);
+          const ia = (st && st.accts) || [];
+          if (!ia.length) continue;
+          const selSet = st.selSet;
+          const hasCards = ia.some((a) => a.taxBucket === "liability");
+          const hasBanks = ia.some((a) => a.taxBucket !== "liability");
+
+          const actionNodes = [
+            el("button", {
+              type: "button",
+              class: "link-btn",
+              text: "All",
+              onClick: () => setSpendInstAccounts(b.name, "all", ia),
+            }),
+            el("button", {
+              type: "button",
+              class: "link-btn",
+              text: "None",
+              onClick: () => setSpendInstAccounts(b.name, "none", ia),
+            }),
+          ];
+          if (hasCards && hasBanks) {
+            actionNodes.push(
+              el("button", {
+                type: "button",
+                class: "link-btn",
+                text: "Cards Only",
+                onClick: () => setSpendInstAccounts(b.name, "cards", ia),
+              }),
+              el("button", {
+                type: "button",
+                class: "link-btn",
+                text: "Banking Only",
+                onClick: () => setSpendInstAccounts(b.name, "banks", ia),
+              })
+            );
+          }
+          if (!focusedInst && anyCustomized && b === targetInsts[0]) {
+            actionNodes.push(el("button", {
+              type: "button",
+              class: "link-btn",
+              text: "Reset All",
+              onClick: () => resetAllSpendAccountSelections(),
+            }));
+          }
+
+          const chips = ia.map((a) => {
+            const checked = selSet.has(a.id);
+            const tagTxt = a.taxBucket === "liability" ? "Card" : "Bank";
+            const chk = el("input", {
+              type: "checkbox",
+              checked,
+              dataset: { spendAcctId: a.id, spendInst: b.name },
+              onChange: () => toggleSpendAccount(b.name, a.id, ia),
+            });
+            return el("label", {
+              class: `spend-acct-chip${checked ? " selected" : ""}`,
+              title: `${b.name} • ${a.name} (${a.type}${a.maskedNumber ? ` • ${a.maskedNumber}` : ""}) — ${a.txCount} tx(s)`,
+            }, [
+              chk,
+              el("span", { class: "spend-acct-chip-name", text: a.name, "data-no-i18n": true }),
+              el("span", { class: "spend-acct-chip-tag", text: tagTxt }),
+              el("span", { class: "spend-acct-chip-cnt", text: String(a.txCount || 0) }),
+            ]);
+          });
+
+          acctPanel.appendChild(el("div", { class: "spend-acct-group", dataset: { instGroup: b.name } }, [
+            el("div", { class: "spend-acct-group-hdr" }, [
+              el("div", { class: "spend-acct-group-title" }, [
+                el("span", { class: "rail-inst-dot", style: { background: b.color } }),
+                el("span", { text: b.name, "data-no-i18n": true }),
+                el("span", { class: "spend-acct-group-meta", text: `${selSet.size}/${ia.length} selected` }),
+              ]),
+              el("div", { class: "spend-acct-group-actions" }, actionNodes),
+            ]),
+            el("div", { class: "spend-acct-chips" }, chips),
+          ]));
+        }
       }
     }
 
@@ -19250,7 +20788,7 @@
     const setTxt = (id, text, cls = null) => {
       const n = document.getElementById(id);
       if (!n) return;
-      n.textContent = text;
+      n.textContent = nwTr(String(text));
       if (cls !== null) {
         n.classList.remove("pos", "neg");
         if (cls) n.classList.add(cls);
@@ -19776,8 +21314,8 @@
     const setTxt = (id, text, cls = null, title = null) => {
       const n = document.getElementById(id);
       if (!n) return;
-      n.textContent = text;
-      if (title !== null) n.title = title;
+      n.textContent = nwTr(String(text));
+      if (title !== null) n.title = nwTr(String(title));
       if (cls !== null) {
         n.classList.remove("pos", "neg", "warn");
         if (cls) n.classList.add(cls);
@@ -20172,6 +21710,7 @@
       switchSyncModalTab(APP.serverMode ? APP.syncModalTab : "files");
       renderSyncModalState();
     }
+    if (isZh()) translateDomTree(m);
   }
 
   function closeModal(id) {
@@ -21235,7 +22774,7 @@
   }
 
   function currentViewRenderKey() {
-    return `${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}`;
+    return `${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.lang || "en"}`;
   }
 
   function ensureActiveViewRendered(force = false) {
@@ -21284,13 +22823,26 @@
     }
     if (reason === "view") {
       ensureActiveViewRendered(false);
+      if (isZh()) {
+        const pane = document.querySelector(`.view-pane[data-view="${APP.activeView}"]`);
+        if (pane) translateDomTree(pane);
+      }
       return;
     }
-    // Data/scope/timeframe/privacy update: refresh shared shell + ONLY the currently active view!
+    // Data/scope/timeframe/privacy/lang update: refresh shared shell + ONLY the currently active view!
     renderHeaderAndStatus();
     renderKpis();
     renderAccountsRail();
     ensureActiveViewRendered(true);
+    if (reason === "lang" && typeof renderSyncModalState === "function") {
+      renderSyncModalState();
+    }
+    if (isZh()) {
+      const pane = document.querySelector(`.view-pane[data-view="${APP.activeView}"]`);
+      if (pane) translateDomTree(pane);
+      const modal = document.querySelector(".modal-backdrop:not([hidden])");
+      if (modal) translateDomTree(modal);
+    }
   }
 
   function bindKeyboardShortcuts() {
@@ -21386,6 +22938,8 @@
     const s = APP.vault.settings || {};
     applyTheme(s.theme || "system");
     applyPrivacy(Boolean(s.privacyMode));
+    const initLang = (s.language === "zh" || s.language === "en") ? s.language : readSavedLang();
+    applyLang(initLang, { silent: true });
     if (s.defaultTimeframe) {
       APP.timeframe = s.defaultTimeframe;
       document.querySelectorAll(".tf-btn").forEach((b) => b.classList.toggle("active", b.dataset.tf === APP.timeframe));
@@ -21422,11 +22976,36 @@
     const gfaChk = document.getElementById("fa-global-include-chk");
     if (gfaChk) gfaChk.checked = APP.includeFixedAssets;
 
+    // Restore persisted Spending per-institution account selection & institution filter
+    let restoredSpendSel = null;
+    if (s.spendingAccountSelection && typeof s.spendingAccountSelection === "object" && !Array.isArray(s.spendingAccountSelection)) {
+      restoredSpendSel = s.spendingAccountSelection;
+    } else {
+      try {
+        const lsSel = JSON.parse(localStorage.getItem("mynetworth_spend_accts_v1") || "null");
+        if (lsSel && typeof lsSel === "object" && !Array.isArray(lsSel)) restoredSpendSel = lsSel;
+      } catch (_) {}
+    }
+    const cleanSpendSel = {};
+    if (restoredSpendSel) {
+      for (const [instKey, ids] of Object.entries(restoredSpendSel)) {
+        if (instKey && Array.isArray(ids)) {
+          cleanSpendSel[instKey] = Array.from(new Set(ids.map((x) => String(x || "")).filter(Boolean)));
+        }
+      }
+    }
+    APP.spendAcctSelection = cleanSpendSel;
+    APP.spendAcctSelectionVersion = 1;
+    if (typeof s.spendingInstitutionFilter === "string") {
+      APP.spendInstFilter = s.spendingInstitutionFilter;
+    }
+
     // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
     window.__MYNETWORTH__ = {
       getState: () => ({
         serverMode: APP.serverMode,
         activeView: APP.activeView,
+        lang: APP.lang || "en",
         scope: APP.scope,
         timeframe: APP.timeframe,
         privacyMode: APP.privacyMode,
@@ -21438,6 +23017,8 @@
         stmtCount: (APP.vault.statements || []).length,
         fixedAssetCount: (APP.vault.fixedAssets || []).length,
         includeFixedAssets: APP.includeFixedAssets,
+        spendInstFilter: APP.spendInstFilter || "",
+        spendAcctSelection: APP.spendAcctSelection || {},
         snaptrade: APP.snaptrade,
         plaid: APP.plaid,
         importStatus: APP.importStatus,
@@ -21467,6 +23048,7 @@
         return summary;
       },
       setView,
+      setLang: (lang) => applyLang(lang),
     };
 
     notify("boot");

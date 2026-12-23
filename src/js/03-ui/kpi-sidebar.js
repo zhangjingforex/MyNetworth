@@ -7,8 +7,8 @@
     const setTxt = (id, text, cls = null, title = null) => {
       const n = document.getElementById(id);
       if (!n) return;
-      n.textContent = text;
-      if (title !== null) n.title = title;
+      n.textContent = nwTr(String(text));
+      if (title !== null) n.title = nwTr(String(title));
       if (cls !== null) {
         n.classList.remove("pos", "neg");
         if (cls) n.classList.add(cls);
@@ -30,10 +30,10 @@
       const isOn = APP.includeFixedAssets !== false;
       faToggleBtn.classList.toggle("on", isOn);
       faToggleBtn.setAttribute("aria-pressed", String(isOn));
-      if (faToggleLbl) faToggleLbl.textContent = isOn ? "Fixed ON" : "Fixed OFF";
-      faToggleBtn.title = isOn
+      if (faToggleLbl) faToggleLbl.textContent = nwTr(isOn ? "Fixed ON" : "Fixed OFF");
+      faToggleBtn.title = nwTr(isOn
         ? "Fixed Assets are included in Total Net Worth — click to exclude (liquid net worth only)"
-        : "Fixed Assets are excluded from Total Net Worth — click to include";
+        : "Fixed Assets are excluded from Total Net Worth — click to include");
     }
 
     const dayCls = k.dayGain > 0 ? "pos" : (k.dayGain < 0 ? "neg" : "");
@@ -119,7 +119,7 @@
     const badge = document.getElementById("conc-badge");
     if (!host || !APP.derived) return;
     clearEl(host);
-    if (badge) badge.textContent = `Top 5: ${APP.derived.top5Pct.toFixed(1)}%`;
+    if (badge) badge.textContent = nwTr(`Top 5: ${APP.derived.top5Pct.toFixed(1)}%`);
 
     const top = (APP.derived.aggregatedPositions || []).slice(0, 8);
     if (!top.length) {
@@ -154,15 +154,15 @@
     const setTxt = (id, text, title = null) => {
       const n = document.getElementById(id);
       if (!n) return;
-      n.textContent = text;
-      if (title !== null) n.title = title;
+      n.textContent = nwTr(String(text));
+      if (title !== null) n.title = nwTr(String(title));
     };
 
     const scopePill = document.getElementById("us-rank-scope-pill");
     if (scopePill) {
       const isScoped = APP.scope && APP.scope.kind !== "all";
       scopePill.hidden = !isScoped;
-      if (isScoped) scopePill.textContent = `Scoped: ${APP.scope.label}`;
+      if (isScoped) scopePill.textContent = nwTr(`Scoped: ${APP.scope.label}`);
     }
 
     const sel = document.getElementById("us-rank-age-sel");
@@ -198,7 +198,7 @@
 
     const headEl = document.getElementById("us-rank-headline");
     if (headEl) {
-      headEl.textContent = r.headline;
+      headEl.textContent = nwTr(r.headline);
       headEl.classList.toggle("pos", r.percentile >= 90);
     }
     setTxt("us-rank-pct-pill", `${r.pctOrdinal} Percentile`);
@@ -262,14 +262,14 @@
     const totalAll = accts.reduce((s, a) => s + (a.currentValue || 0), 0);
     const totalAbs = accts.reduce((s, a) => s + Math.abs(a.currentValue || 0), 0);
     if (countEl) countEl.textContent = String(accts.length);
-    if (subEl) subEl.textContent = APP.scope.kind === "all"
+    if (subEl) subEl.textContent = nwTr(APP.scope.kind === "all"
       ? `Total ${fmtMoney(totalAll, { compact: true })} • click to isolate`
-      : `Filtered: ${APP.scope.label} (click again to clear)`;
+      : `Filtered: ${APP.scope.label} (click again to clear)`);
 
     // Build signature of rail content (excluding active selection) so clicking an account
     // toggles `.active` in-place without destroying DOM nodes or resetting scroll position!
     const grpMode = APP.railGroupBy || "tax";
-    const railSig = `${APP.privacyMode ? 1 : 0}|${APP.hideActivityOnlyRail ? 1 : 0}|${grpMode}|` + accts.map((a) => `${a.id}:${a.name}:${a.institution}:${a.taxBucket}:${a.activityOnly ? 1 : 0}:${a.clearedAt || ""}:${a.txCount || 0}:${a.currentValue}:${a.dayGain}:${(APP.derived.perAcctSpark[a.id] || []).length}`).join(";");
+    const railSig = `${APP.privacyMode ? 1 : 0}|${APP.hideActivityOnlyRail ? 1 : 0}|${grpMode}|${APP.lang || "en"}|` + accts.map((a) => `${a.id}:${a.name}:${a.institution}:${a.taxBucket}:${a.activityOnly ? 1 : 0}:${a.clearedAt || ""}:${a.txCount || 0}:${a.currentValue}:${a.dayGain}:${(APP.derived.perAcctSpark[a.id] || []).length}`).join(";");
     const existingCards = listEl.querySelectorAll(".rail-acct-card");
     const visibleCount = APP.hideActivityOnlyRail ? accts.filter((a) => !a.activityOnly).length : accts.length;
 

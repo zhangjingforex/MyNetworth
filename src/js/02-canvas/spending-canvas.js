@@ -29,7 +29,7 @@
       if (!this.dc || APP.activeView !== "spending") return;
       this.dc.resize();
       if (!this.dc.w || !this.dc.h) return;
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.spendMode}|${APP.spendInstFilter || ""}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.spendMode}|${APP.spendInstFilter || ""}|${APP.spendAcctSelectionVersion || 0}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       this.dc.clearBase();
@@ -46,7 +46,7 @@
         ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("Sync Citi / Bank of America accounts or import BofA, Citi, or Empower CSVs to view Spending & Income", W / 2, H / 2);
+        ctx.fillText(nwTr("Sync Citi / Bank of America accounts or import BofA, Citi, or Empower CSVs to view Spending & Income"), W / 2, H / 2);
         return;
       }
 
@@ -350,7 +350,7 @@
       if (!this.dc || APP.activeView !== "spending") return;
       this.dc.resize();
       if (!this.dc.w || !this.dc.h) return;
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.spendInstFilter || ""}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.spendInstFilter || ""}|${APP.spendAcctSelectionVersion || 0}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       this.dc.clearBase();
@@ -370,7 +370,7 @@
         ctx.font = "600 12px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("No spending", this.cx, this.cy);
+        ctx.fillText(nwTr("No spending"), this.cx, this.cy);
         return;
       }
 
@@ -429,14 +429,14 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#64748b";
-      ctx.font = "600 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-      ctx.fillText(centerTop, this.cx, this.cy - 15);
+      ctx.font = `600 10.5px ${CANVAS_SANS_FONT}`;
+      ctx.fillText(nwTr(centerTop), this.cx, this.cy - 15);
       ctx.fillStyle = "#0f172a";
       ctx.font = "700 15px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillText(centerMain, this.cx, this.cy + 1);
       ctx.fillStyle = "#475569";
-      ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillText(centerSub, this.cx, this.cy + 17);
+      ctx.font = `600 10.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+      ctx.fillText(nwTr(centerSub), this.cx, this.cy + 17);
       ctx.restore();
     },
   };

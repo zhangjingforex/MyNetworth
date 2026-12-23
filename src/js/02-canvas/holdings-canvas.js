@@ -77,7 +77,7 @@
         ctx.font = "600 12px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("No holdings", this.cx, this.cy);
+        ctx.fillText(nwTr("No holdings"), this.cx, this.cy);
         return;
       }
 
@@ -138,14 +138,14 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#64748b";
-      ctx.font = "600 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-      ctx.fillText(centerTop, this.cx, this.cy - 15);
+      ctx.font = `600 10.5px ${CANVAS_SANS_FONT}`;
+      ctx.fillText(nwTr(centerTop), this.cx, this.cy - 15);
       ctx.fillStyle = "#0f172a";
       ctx.font = "700 15px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillText(centerMain, this.cx, this.cy + 1);
       ctx.fillStyle = "#475569";
-      ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillText(centerSub, this.cx, this.cy + 17);
+      ctx.font = `600 10.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+      ctx.fillText(nwTr(centerSub), this.cx, this.cy + 17);
       ctx.restore();
     },
   };
@@ -301,7 +301,7 @@
         ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("Sync connected accounts or import Positions CSV to view Holdings Map", this.dc.w / 2, this.dc.h / 2);
+        ctx.fillText(nwTr("Sync connected accounts or import Positions CSV to view Holdings Map"), this.dc.w / 2, this.dc.h / 2);
         return;
       }
 

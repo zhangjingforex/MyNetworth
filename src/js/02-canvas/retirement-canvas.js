@@ -96,12 +96,12 @@
         if (x - lastX < 58) continue;
         if (i < n - 1 && lastPos - x < 64) continue;
         ctx.textAlign = x < padL + 22 ? "left" : (x > padL + plotW - 22 ? "right" : "center");
-        ctx.fillText(`Age ${items[i].age}`, x, bottomY + 6);
+        ctx.fillText(nwTr(`Age ${items[i].age}`), x, bottomY + 6);
         lastX = x;
       }
       if (n > 1 && lastPos - lastX >= 58) {
         ctx.textAlign = "right";
-        ctx.fillText(`Age ${items[n - 1].age}`, lastPos, bottomY + 6);
+        ctx.fillText(nwTr(`Age ${items[n - 1].age}`), lastPos, bottomY + 6);
       }
       ctx.restore();
     },
@@ -128,8 +128,9 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.font = "700 10px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-        const tw = ctx.measureText(mk.label).width;
+        const mkTxt = nwTr(mk.label);
+        ctx.font = `700 10px ${CANVAS_SANS_FONT}`;
+        const tw = ctx.measureText(mkTxt).width;
         const pw = tw + 10;
         const ph = 16;
         let px = Math.max(padL + 2, Math.min(padL + plotW - pw - 2, x - pw / 2));
@@ -141,7 +142,7 @@
           ctx.fillStyle = mk.color;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText(mk.label, px + pw / 2, padT + 3 + ph / 2 + 0.5);
+          ctx.fillText(mkTxt, px + pw / 2, padT + 3 + ph / 2 + 0.5);
           lastPillRight = px + pw;
         }
       }
@@ -228,8 +229,8 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        const fiLbl = `FI Target ${fmtMoney(fiRef, { compact: true })}`;
-        ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        const fiLbl = nwTr(`FI Target ${fmtMoney(fiRef, { compact: true })}`);
+        ctx.font = `700 10px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
         const lw = ctx.measureText(fiLbl).width + 10;
         drawRoundRect(ctx, padL + 4, Math.max(padT + 20, fy - 16), lw, 15, 3);
         ctx.fillStyle = "rgba(236, 253, 245, 0.95)";
@@ -393,7 +394,7 @@
         ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("Set Plan To Age greater than Retirement Age to view Retirement Cash Flow", W / 2, H / 2);
+        ctx.fillText(nwTr("Set Plan To Age greater than Retirement Age to view Retirement Cash Flow"), W / 2, H / 2);
         return;
       }
 

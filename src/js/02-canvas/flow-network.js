@@ -258,7 +258,7 @@
         ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("Sync connected accounts or import Positions CSV to render Wealth Flow Sankey", this.dc.w / 2, this.dc.h / 2);
+        ctx.fillText(nwTr("Sync connected accounts or import Positions CSV to render Wealth Flow Sankey"), this.dc.w / 2, this.dc.h / 2);
         return;
       }
 
@@ -271,7 +271,7 @@
         const x = sk.padL + (sk.nCols > 1 ? (idx / (sk.nCols - 1)) * sk.availW : 0);
         ctx.textAlign = idx === sk.nCols - 1 ? "right" : (idx === 0 ? "left" : "center");
         const tx = idx === sk.nCols - 1 ? x + sk.nodeW : (idx === 0 ? x : x + sk.nodeW / 2);
-        ctx.fillText(lbl.toUpperCase(), tx, 12);
+        ctx.fillText(nwTr(lbl.toUpperCase()), tx, 12);
       });
       ctx.restore();
 
@@ -293,7 +293,7 @@
         ctx.fillStyle = "#0f172a";
         ctx.font = "700 11.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textBaseline = n.h >= 28 ? "bottom" : "middle";
-        ctx.fillText(n.label, labelX, n.h >= 28 ? midY : midY);
+        ctx.fillText(nwTr(n.label), labelX, n.h >= 28 ? midY : midY);
 
         if (n.h >= 28) {
           ctx.fillStyle = "#475569";
@@ -350,7 +350,7 @@
         ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("Sync connected accounts or import Positions CSV to render Account-Asset Network", this.dc.w / 2, this.dc.h / 2);
+        ctx.fillText(nwTr("Sync connected accounts or import Positions CSV to render Account-Asset Network"), this.dc.w / 2, this.dc.h / 2);
         return;
       }
 
@@ -360,9 +360,9 @@
       ctx.fillStyle = CANVAS_COLORS.muted;
       ctx.font = "700 11px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("CONNECTED ACCOUNTS", W * 0.17, 16);
-      ctx.fillText("TOP HOLDINGS (BLUE RING = MULTI-ACCOUNT OVERLAP)", W * 0.50, 16);
-      ctx.fillText("ASSET CLASSES", W * 0.83, 16);
+      ctx.fillText(nwTr("CONNECTED ACCOUNTS"), W * 0.17, 16);
+      ctx.fillText(nwTr("TOP HOLDINGS (BLUE RING = MULTI-ACCOUNT OVERLAP)"), W * 0.50, 16);
+      ctx.fillText(nwTr("ASSET CLASSES"), W * 0.83, 16);
       ctx.restore();
 
       const maxEdge = Math.max(1, ...ns.edges.map((e) => e.value || 1));
@@ -418,13 +418,13 @@
           ctx.fill();
           ctx.fillStyle = "#0f172a";
           ctx.textAlign = onRight ? "left" : "right";
-          ctx.fillText(n.label, lx, n.y + 0.5);
+          ctx.fillText(nwTr(n.label), lx, n.y + 0.5);
         } else {
           ctx.fillStyle = "#0f172a";
           ctx.textAlign = n.group === "account" ? "right" : "left";
           const lx = n.group === "account" ? n.x - n.r - 8 : n.x + n.r + 8;
           const ly = n.y - 6;
-          ctx.fillText(n.label, lx, ly);
+          ctx.fillText(nwTr(n.label), lx, ly);
           ctx.fillStyle = "#64748b";
           ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.fillText(fmtMoney(n.value, { compact: true }), lx, ly + 13);

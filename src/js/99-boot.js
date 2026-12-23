@@ -33,7 +33,7 @@
   }
 
   function currentViewRenderKey() {
-    return `${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}`;
+    return `${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.lang || "en"}`;
   }
 
   function ensureActiveViewRendered(force = false) {
@@ -82,13 +82,26 @@
     }
     if (reason === "view") {
       ensureActiveViewRendered(false);
+      if (isZh()) {
+        const pane = document.querySelector(`.view-pane[data-view="${APP.activeView}"]`);
+        if (pane) translateDomTree(pane);
+      }
       return;
     }
-    // Data/scope/timeframe/privacy update: refresh shared shell + ONLY the currently active view!
+    // Data/scope/timeframe/privacy/lang update: refresh shared shell + ONLY the currently active view!
     renderHeaderAndStatus();
     renderKpis();
     renderAccountsRail();
     ensureActiveViewRendered(true);
+    if (reason === "lang" && typeof renderSyncModalState === "function") {
+      renderSyncModalState();
+    }
+    if (isZh()) {
+      const pane = document.querySelector(`.view-pane[data-view="${APP.activeView}"]`);
+      if (pane) translateDomTree(pane);
+      const modal = document.querySelector(".modal-backdrop:not([hidden])");
+      if (modal) translateDomTree(modal);
+    }
   }
 
   function bindKeyboardShortcuts() {
@@ -184,6 +197,8 @@
     const s = APP.vault.settings || {};
     applyTheme(s.theme || "system");
     applyPrivacy(Boolean(s.privacyMode));
+    const initLang = (s.language === "zh" || s.language === "en") ? s.language : readSavedLang();
+    applyLang(initLang, { silent: true });
     if (s.defaultTimeframe) {
       APP.timeframe = s.defaultTimeframe;
       document.querySelectorAll(".tf-btn").forEach((b) => b.classList.toggle("active", b.dataset.tf === APP.timeframe));
@@ -220,11 +235,36 @@
     const gfaChk = document.getElementById("fa-global-include-chk");
     if (gfaChk) gfaChk.checked = APP.includeFixedAssets;
 
+    // Restore persisted Spending per-institution account selection & institution filter
+    let restoredSpendSel = null;
+    if (s.spendingAccountSelection && typeof s.spendingAccountSelection === "object" && !Array.isArray(s.spendingAccountSelection)) {
+      restoredSpendSel = s.spendingAccountSelection;
+    } else {
+      try {
+        const lsSel = JSON.parse(localStorage.getItem("mynetworth_spend_accts_v1") || "null");
+        if (lsSel && typeof lsSel === "object" && !Array.isArray(lsSel)) restoredSpendSel = lsSel;
+      } catch (_) {}
+    }
+    const cleanSpendSel = {};
+    if (restoredSpendSel) {
+      for (const [instKey, ids] of Object.entries(restoredSpendSel)) {
+        if (instKey && Array.isArray(ids)) {
+          cleanSpendSel[instKey] = Array.from(new Set(ids.map((x) => String(x || "")).filter(Boolean)));
+        }
+      }
+    }
+    APP.spendAcctSelection = cleanSpendSel;
+    APP.spendAcctSelectionVersion = 1;
+    if (typeof s.spendingInstitutionFilter === "string") {
+      APP.spendInstFilter = s.spendingInstitutionFilter;
+    }
+
     // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
     window.__MYNETWORTH__ = {
       getState: () => ({
         serverMode: APP.serverMode,
         activeView: APP.activeView,
+        lang: APP.lang || "en",
         scope: APP.scope,
         timeframe: APP.timeframe,
         privacyMode: APP.privacyMode,
@@ -236,6 +276,8 @@
         stmtCount: (APP.vault.statements || []).length,
         fixedAssetCount: (APP.vault.fixedAssets || []).length,
         includeFixedAssets: APP.includeFixedAssets,
+        spendInstFilter: APP.spendInstFilter || "",
+        spendAcctSelection: APP.spendAcctSelection || {},
         snaptrade: APP.snaptrade,
         plaid: APP.plaid,
         importStatus: APP.importStatus,
@@ -265,6 +307,7 @@
         return summary;
       },
       setView,
+      setLang: (lang) => applyLang(lang),
     };
 
     notify("boot");

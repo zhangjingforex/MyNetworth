@@ -1,5 +1,6 @@
 [
   "00-core/config.js",
+  "00-core/i18n.js",
   "00-core/utils.js",
   "00-core/state.js",
   "00-core/storage.js",

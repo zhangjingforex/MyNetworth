@@ -42,6 +42,7 @@
     APP.vault.settings = Object.assign({}, APP.vault.settings, {
       privacyMode: APP.privacyMode,
       theme: APP.theme,
+      language: APP.lang || "en",
       defaultTimeframe: APP.timeframe,
       chartMode: APP.nwMode,
       chartScale: APP.nwScale,
@@ -51,6 +52,8 @@
       rankBasis: APP.rankBasis,
       retirementPlan: APP.retirementPlanCustomized ? APP.retirementPlan : null,
       includeFixedAssetsInNetWorth: APP.includeFixedAssets,
+      spendingAccountSelection: APP.spendAcctSelection || {},
+      spendingInstitutionFilter: APP.spendInstFilter || "",
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);

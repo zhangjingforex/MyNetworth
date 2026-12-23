@@ -147,6 +147,7 @@
     function computeSpendingIncome(txs, txIndices, accountById, scopedAccounts) {
       const bankCardIds = new Set();
       const bankCardInstitutions = new Map(); // instName -> { name, short, color, acctCount, txCount, pendingSync }
+      const bankAccountMap = new Map(); // aid -> { id, name, institution, shortInst, type, taxBucket, maskedNumber, currentValue, txCount, transferCount }
       for (let i = 0; i < scopedAccounts.length; i++) {
         const a = scopedAccounts[i];
         if (isBankOrCardAcct(a)) {
@@ -159,6 +160,19 @@
           }
           rec.acctCount++;
           if (a.txSyncPending) rec.pendingSync = true;
+          bankAccountMap.set(a.id, {
+            id: a.id,
+            name: a.name || a.id,
+            institution: inst,
+            shortInst: institutionShort(inst),
+            color: institutionColor(inst),
+            type: a.type || "Account",
+            taxBucket: a.taxBucket || "cash",
+            maskedNumber: a.maskedNumber || "",
+            currentValue: Number(a.currentValue || 0),
+            txCount: 0,
+            transferCount: 0,
+          });
         }
       }
 
@@ -195,12 +209,16 @@
         if (cls.role === "ignore") continue;
         if (cls.role === "transfer") {
           transferRowIndices.push(ti);
+          const baXfer = bankAccountMap.get(tx.accountId);
+          if (baXfer) baXfer.transferCount++;
           continue;
         }
 
         const inst = (acct && acct.institution) || "Other";
         const bci = bankCardInstitutions.get(inst);
         if (bci) bci.txCount++;
+        const ba = bankAccountMap.get(tx.accountId);
+        if (ba) ba.txCount++;
 
         const ym = (tx.date || "").slice(0, 7);
         if (!ym) continue;
@@ -342,6 +360,8 @@
         },
         bankInstitutions: Array.from(bankCardInstitutions.values())
           .sort((a, b) => b.txCount - a.txCount || b.acctCount - a.acctCount),
+        bankAccounts: Array.from(bankAccountMap.values())
+          .sort((a, b) => b.txCount - a.txCount || a.name.localeCompare(b.name)),
         monthly,
         byCategory,
         incomeByCategory,

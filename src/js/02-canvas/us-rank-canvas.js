@@ -200,10 +200,10 @@
 
           if (x - lastTopX >= 48) {
             ctx.fillStyle = "#64748b";
-            ctx.font = "600 9.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+            ctx.font = `600 9.5px ${CANVAS_SANS_FONT}`;
             ctx.textAlign = "center";
             ctx.textBaseline = "bottom";
-            ctx.fillText(tk.top, x, plot.top - 5);
+            ctx.fillText(nwTr(tk.top), x, plot.top - 5);
             lastTopX = x;
           }
         }
@@ -232,8 +232,8 @@
           ctx.stroke();
           ctx.setLineDash([]);
 
-          const meanLbl = `Mean ${fmtPublicUsdCompact(cohort.mean)}`;
-          ctx.font = "600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          const meanLbl = nwTr(`Mean ${fmtPublicUsdCompact(cohort.mean)}`);
+          ctx.font = `600 9.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
           const lw = ctx.measureText(meanLbl).width + 8;
           drawRoundRect(ctx, plot.left + 4, meanY - 14, lw, 13, 3);
           ctx.fillStyle = "rgba(255, 251, 235, 0.94)";
@@ -353,8 +353,8 @@
       ctx.fill();
 
       // Callout pill: "You • Top X.X%"
-      const pillTxt = `You • ${rank.headline}`;
-      ctx.font = "700 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+      const pillTxt = nwTr(`You • ${rank.headline}`);
+      ctx.font = `700 10.5px ${CANVAS_SANS_FONT}`;
       const tw = ctx.measureText(pillTxt).width;
       const pw = tw + 14;
       const ph = 20;
