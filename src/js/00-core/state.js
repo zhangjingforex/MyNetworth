@@ -119,6 +119,11 @@
     } else {
       root.removeAttribute("data-theme");
     }
+    try {
+      if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.setSystemBarTheme === "function") {
+        window.MyNetWorthAndroid.setSystemBarTheme(APP.theme);
+      }
+    } catch (_) {}
   }
 
   function applyPrivacy(on) {

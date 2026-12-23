@@ -31,3 +31,13 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+# Android APK build outputs & synced HTML asset copy
+dist-apk/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/
+android/local.properties
+*.keystore
+*.jks

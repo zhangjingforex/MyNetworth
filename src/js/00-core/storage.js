@@ -15,7 +15,13 @@
 
   function loadLocalStorageVault() {
     try {
-      const raw = localStorage.getItem(LS_VAULT_KEY);
+      let raw = "";
+      if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.loadVault === "function") {
+        raw = window.MyNetWorthAndroid.loadVault() || "";
+      }
+      if (!raw) {
+        raw = localStorage.getItem(LS_VAULT_KEY) || "";
+      }
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object" && parsed.accounts) {
@@ -30,7 +36,12 @@
 
   function saveLocalStorageVault(vault) {
     try {
-      localStorage.setItem(LS_VAULT_KEY, JSON.stringify(vault));
+      const jsonStr = JSON.stringify(vault);
+      if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.saveVault === "function") {
+        const ok = window.MyNetWorthAndroid.saveVault(jsonStr);
+        if (ok) return true;
+      }
+      localStorage.setItem(LS_VAULT_KEY, jsonStr);
       return true;
     } catch (err) {
       console.warn("[MyNetWorth] localStorage quota warning:", err);

@@ -2886,6 +2886,80 @@ class WatcherBuilderServerTests(unittest.TestCase):
     self.assertAlmostEqual(pm_pos[0]["dayGain"], 0.0, places=2)
     self.assertAlmostEqual(pm_accts["PM1"]["dayGain"], 0.0, places=2)
 
+  def test_android_project_and_asset_sync(self) -> None:
+    import xml.etree.ElementTree as ET
+    from py.sync_android_assets import sync_android_assets
+
+    root = Path(__file__).resolve().parent.parent
+    android_dir = root / "android"
+    self.assertTrue(android_dir.is_dir(), "Missing android/ project directory")
+
+    required_files = [
+        android_dir / "build.gradle.kts",
+        android_dir / "settings.gradle.kts",
+        android_dir / "gradle.properties",
+        android_dir / "gradle" / "wrapper" / "gradle-wrapper.properties",
+        android_dir / "app" / "build.gradle.kts",
+        android_dir / "app" / "proguard-rules.pro",
+        android_dir / "app" / "src" / "main" / "AndroidManifest.xml",
+        android_dir / "app" / "src" / "main" / "java" / "com" / "mynetworth" / "app" / "MainActivity.kt",
+        android_dir / "app" / "src" / "main" / "res" / "xml" / "network_security_config.xml",
+        android_dir / "app" / "src" / "main" / "res" / "values" / "strings.xml",
+        android_dir / "app" / "src" / "main" / "res" / "values-zh" / "strings.xml",
+        android_dir / "app" / "src" / "main" / "res" / "values" / "colors.xml",
+        android_dir / "app" / "src" / "main" / "res" / "values-night" / "colors.xml",
+        android_dir / "app" / "src" / "main" / "res" / "values" / "themes.xml",
+        android_dir / "app" / "src" / "main" / "res" / "mipmap-anydpi-v26" / "ic_launcher.xml",
+        android_dir / "app" / "src" / "main" / "res" / "mipmap-anydpi-v26" / "ic_launcher_round.xml",
+        android_dir / "app" / "src" / "main" / "res" / "drawable" / "ic_launcher_foreground.xml",
+        android_dir / "README.md",
+        root / ".github" / "workflows" / "android-apk.yml",
+    ]
+    for p in required_files:
+      self.assertTrue(p.is_file(), f"Missing Android project file: {p}")
+
+    # Every XML manifest/resource must be strictly well-formed
+    for xml_path in [android_dir / "app" / "src" / "main" / "AndroidManifest.xml"] + sorted(
+        (android_dir / "app" / "src" / "main" / "res").rglob("*.xml")
+    ):
+      ET.parse(xml_path)
+
+    kt_src = (android_dir / "app" / "src" / "main" / "java" / "com" / "mynetworth" / "app" / "MainActivity.kt").read_text(encoding="utf-8")
+    for token in (
+        "package com.mynetworth.app",
+        "WebViewAssetLoader",
+        "networth_dashboard.html",
+        "MyNetWorthAndroid",
+        "fun loadVault()",
+        "fun saveVault(",
+        "fun loadFedBenchmarks()",
+        "fun fetchServerVault(",
+        "fun saveFile(",
+        "fun vibrateTick()",
+        "__mnwHandleBack",
+        "__mnwOnServerVault",
+        "isPrivateOrLocalHost",
+    ):
+      self.assertIn(token, kt_src, f"MainActivity.kt missing expected token: {token}")
+
+    manifest_src = (android_dir / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
+    self.assertIn('android:allowBackup="false"', manifest_src)
+    self.assertIn("@xml/network_security_config", manifest_src)
+
+    # Verify asset sync copies built networth_dashboard.html byte-for-byte
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      built_html = build_html(tmp / "networth_dashboard.html")
+      dest_assets = tmp / "assets"
+      stats = sync_android_assets(dest=dest_assets, root=tmp)
+      self.assertEqual(stats["files"], 1)
+      copied = dest_assets / "networth_dashboard.html"
+      self.assertTrue(copied.is_file())
+      self.assertEqual(copied.read_bytes(), built_html.read_bytes())
+      html_txt = copied.read_text(encoding="utf-8")
+      for marker in ("mobile-bottom-nav", "mobile-more-sheet", "mobile-tf-strip", "__mnwHandleBack", "__mnwOnServerVault", "MyNetWorthAndroid"):
+        self.assertIn(marker, html_txt, f"Built dashboard HTML missing mobile/Android marker: {marker}")
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

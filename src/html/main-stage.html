@@ -59,6 +59,18 @@
       </div>
     </section>
 
+    <!-- Mobile Scrollable Timeframe Strip (hidden on desktop) -->
+    <div class="mobile-tf-strip" id="mobile-tf-strip" role="group" aria-label="Timeframe">
+      <button type="button" class="m-tf-btn" data-tf="1M">1M</button>
+      <button type="button" class="m-tf-btn" data-tf="3M">3M</button>
+      <button type="button" class="m-tf-btn" data-tf="6M">6M</button>
+      <button type="button" class="m-tf-btn" data-tf="YTD">YTD</button>
+      <button type="button" class="m-tf-btn" data-tf="1Y">1Y</button>
+      <button type="button" class="m-tf-btn" data-tf="3Y">3Y</button>
+      <button type="button" class="m-tf-btn" data-tf="5Y">5Y</button>
+      <button type="button" class="m-tf-btn active" data-tf="ALL">ALL</button>
+    </div>
+
     <!-- View Container -->
     <div class="views-host" id="views-host">
 
@@ -1070,9 +1082,13 @@
             <button type="button" class="seg-btn" data-rail-grp="institution">By Inst</button>
           </div>
           <span class="count-pill" id="rail-acct-count">0</span>
+          <button type="button" class="rail-mobile-close" id="rail-mobile-close-btn" aria-label="Close">✕</button>
         </div>
       </div>
-      <div class="rail-sub" id="rail-total-sub">Click an account to isolate</div>
+      <div class="rail-sub-row">
+        <div class="rail-sub" id="rail-total-sub">Click an account to isolate</div>
+        <button type="button" class="link-btn rail-mobile-all-btn" id="rail-mobile-all-btn" hidden>All Accounts</button>
+      </div>
     </div>
 
     <div class="rail-accounts-list" id="rail-accounts-list"></div>

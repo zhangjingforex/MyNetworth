@@ -29,5 +29,6 @@
   "03-ui/retirement-view.js",
   "03-ui/statements-view.js",
   "03-ui/sync-modal.js",
+  "03-ui/mobile-ui.js",
   "99-boot.js"
 ]

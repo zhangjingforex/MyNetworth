@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="description" content="MyNetWorth — Local zero-dependency HTML5 Canvas Multi-Institution Net Worth, Holdings, Trading P&amp;L, Cash Flow, and Wealth Flow Dashboard.">
 <title>MyNetWorth — Personal Net Worth &amp; Multi-Account Wealth Dashboard</title>
@@ -3924,6 +3924,1266 @@
   :root[data-theme="dark"] .us-rank-headline:not(.pos) {
     color: var(--accent-hover);
   }
+
+/* === 06-mobile-android.css === */
+  /* --- Mobile & Native Android Responsive Chrome (Zero Desktop Impact) --- */
+
+  /* Hidden on desktop (>860px) */
+  .mobile-tf-strip,
+  .mobile-bottom-nav,
+  .mobile-drawer-backdrop,
+  .mobile-sheet-backdrop,
+  .rail-mobile-close,
+  .rail-mobile-all-btn {
+    display: none;
+  }
+
+  .rail-sub-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .rail-sub-row .rail-sub {
+    margin-top: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Shared Desktop LAN Sync controls (used in Android Sync Modal & Mobile More Sheet) */
+  .lan-pull-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .lan-url-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  /* Ensure touch taps feel crisp everywhere */
+  button,
+  a,
+  [role="button"] {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* =========================================================================
+     MOBILE & ANDROID PORTRAIT / LANDSCAPE PHONE LAYOUT
+     ========================================================================= */
+  @media (max-width: 860px), (max-height: 500px) and (orientation: landscape) and (max-width: 960px) {
+    html,
+    body {
+      font-size: 13.5px;
+      overscroll-behavior-y: none;
+    }
+
+    .app {
+      height: 100%;
+      height: 100dvh;
+      max-width: 100vw;
+      overflow: hidden;
+    }
+
+    /* 1. Compact Native-Style Top App Bar */
+    .topbar {
+      height: 50px;
+      min-height: 50px;
+      padding: 0 8px;
+      padding-top: env(safe-area-inset-top, 0px);
+      gap: 5px;
+      flex-wrap: nowrap;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-left {
+      gap: 5px;
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: visible;
+    }
+
+    .topbar-right {
+      gap: 4px;
+      flex: 0 0 auto;
+    }
+
+    .brand {
+      gap: 4px;
+      padding-right: 0;
+    }
+
+    .brand-title {
+      display: none;
+    }
+
+    .demo-pill {
+      height: 16px;
+      padding: 0 4px;
+      font-size: 9px;
+    }
+
+    /* Hide desktop-only header controls on mobile */
+    .view-tabs,
+    .tf-group,
+    #theme-btn,
+    #rail-toggle-btn,
+    .statusbar {
+      display: none !important;
+    }
+
+    .acct-picker-wrap {
+      flex: 1 1 auto;
+      min-width: 0;
+      max-width: 220px;
+    }
+
+    .acct-btn {
+      width: 100%;
+      max-width: 100%;
+      height: 33px;
+      padding: 0 7px;
+      gap: 4px;
+      font-size: 12px;
+      border-radius: 999px;
+      background: var(--surface);
+      border-color: var(--border);
+    }
+
+    .acct-pop {
+      position: fixed;
+      top: 54px;
+      left: 10px;
+      right: 10px;
+      width: auto;
+      max-width: none;
+      max-height: 68dvh;
+      border-radius: 12px;
+      z-index: 95;
+    }
+
+    .acct-pop-body {
+      max-height: calc(68dvh - 54px);
+    }
+
+    .acct-pop-item {
+      min-height: 44px;
+      padding: 8px 10px;
+    }
+
+    .icon-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+    }
+
+    .lang-btn {
+      min-width: 34px;
+      padding: 0 6px;
+      font-size: 11px;
+    }
+
+    .sync-cta {
+      height: 32px;
+      padding: 0 8px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      gap: 4px;
+    }
+
+    /* 2. Single Smooth Vertical Scroll Container */
+    .workspace {
+      flex: 1 1 auto;
+      min-height: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .main-col {
+      flex: 1 1 auto;
+      min-width: 0;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
+      padding-bottom: 14px;
+    }
+
+    /* 3. Hero Net Worth + 2-Column Mobile KPI Grid */
+    .kpi-strip {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+      padding: 9px 10px 6px;
+      border-bottom: 0;
+      background: var(--surface);
+    }
+
+    body.mobile-subview .kpi-strip {
+      display: none;
+    }
+
+    .kpi-card {
+      padding: 9px 11px;
+      border-radius: 10px;
+      gap: 3px;
+    }
+
+    .kpi-card.kpi-primary {
+      grid-column: 1 / -1;
+      padding: 12px 13px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, rgba(2, 132, 199, 0.09) 0%, var(--bg) 68%);
+      border-color: var(--accent-border);
+    }
+
+    .kpi-card.kpi-primary .kpi-label {
+      font-size: 12px;
+    }
+
+    .kpi-card.kpi-primary .kpi-val {
+      font-size: 26px;
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+    }
+
+    .kpi-card.kpi-primary .kpi-foot {
+      font-size: 11.5px;
+    }
+
+    .kpi-card:last-child {
+      grid-column: 1 / -1;
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 11px;
+    }
+
+    .kpi-card:last-child .kpi-val {
+      font-size: 15.5px;
+      margin-left: auto;
+    }
+
+    .kpi-card:last-child .kpi-foot {
+      flex-shrink: 0;
+    }
+
+    .kpi-val {
+      font-size: 17px;
+    }
+
+    .kpi-foot {
+      font-size: 11px;
+    }
+
+    .kpi-fa-pill {
+      height: 22px;
+      padding: 0 8px;
+      font-size: 10.5px;
+    }
+
+    /* 4. Mobile Scrollable Timeframe Pill Strip */
+    .mobile-tf-strip {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px 6px;
+      background: var(--surface);
+      overflow-x: auto;
+      scrollbar-width: none;
+      flex-shrink: 0;
+      -webkit-overflow-scrolling: touch;
+    }
+    .mobile-tf-strip::-webkit-scrollbar {
+      display: none;
+    }
+
+    body.mobile-hide-tf .mobile-tf-strip {
+      display: none;
+    }
+
+    .m-tf-btn {
+      appearance: none;
+      flex: 1 0 auto;
+      min-width: 40px;
+      height: 29px;
+      padding: 0 9px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--bg);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+
+    .m-tf-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    /* 5. Views Host & Panes — Natural Vertical Flow */
+    .views-host {
+      flex: 1 0 auto;
+      overflow: visible;
+    }
+
+    .view-pane {
+      height: auto;
+      overflow: visible;
+      padding: 6px 10px 10px;
+    }
+
+    .view-pane.active {
+      gap: 9px;
+    }
+
+    .canvas-panel,
+    .table-panel,
+    .card-panel {
+      border-radius: 11px;
+      min-width: 0;
+    }
+
+    .panel-bar {
+      padding: 8px 10px;
+      gap: 6px;
+    }
+
+    .panel-bar-left,
+    .panel-bar-right {
+      max-width: 100%;
+      min-width: 0;
+      gap: 6px;
+    }
+
+    .panel-title {
+      font-size: 13px;
+    }
+
+    /* Horizontal scroll for wide segmented controls so they never clip */
+    .seg-group {
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+      flex-wrap: nowrap;
+    }
+    .seg-group::-webkit-scrollbar {
+      display: none;
+    }
+
+    .seg-btn {
+      height: 29px;
+      padding: 0 9px;
+      font-size: 11.5px;
+      flex-shrink: 0;
+    }
+
+    .chart-legend-bar {
+      padding: 5px 10px;
+      font-size: 11px;
+      gap: 4px 10px;
+    }
+
+    /* Overview View */
+    .overview-grid {
+      min-height: 0;
+      gap: 9px;
+    }
+
+    .nw-main-panel {
+      flex: 0 0 auto;
+      min-height: 0;
+    }
+
+    .nw-stage {
+      height: 304px;
+      min-height: 304px;
+    }
+
+    .overview-bottom-row {
+      grid-template-columns: 1fr;
+      flex: 0 0 auto;
+      min-height: 0;
+      gap: 9px;
+    }
+
+    .overview-bottom-row > * {
+      min-height: 0;
+    }
+
+    .alloc-body {
+      grid-template-columns: 1fr;
+    }
+
+    .donut-stage {
+      height: 210px;
+      min-height: 210px;
+    }
+
+    .alloc-legend {
+      padding: 8px 10px 10px;
+      max-height: none;
+      border-top: 1px solid #eef2f6;
+    }
+
+    .alloc-row {
+      min-height: 32px;
+      padding: 4px 6px;
+    }
+
+    .movers-list {
+      max-height: none;
+      padding: 8px 9px;
+      gap: 6px;
+    }
+
+    .mover-row {
+      grid-template-columns: 54px minmax(0, 1fr) 74px 58px;
+      gap: 6px;
+      padding: 7px 8px;
+    }
+
+    .us-rank-panel {
+      flex: 0 0 auto;
+      min-height: 0;
+    }
+
+    .us-rank-body {
+      grid-template-columns: 1fr;
+    }
+
+    .us-rank-summary {
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+      padding: 10px 11px;
+      gap: 8px;
+    }
+
+    .us-rank-household-line {
+      white-space: normal;
+    }
+
+    .us-rank-stage {
+      height: 220px;
+      min-height: 220px;
+    }
+
+    /* Flow View */
+    .full-panel {
+      flex: 0 0 auto;
+      min-height: 0;
+    }
+
+    .flow-stage {
+      height: 430px;
+      min-height: 430px;
+    }
+
+    /* Holdings, Trading, Cash Flow, Spending, Statements */
+    .holdings-layout,
+    .trading-layout,
+    .cashflow-layout,
+    .spending-layout,
+    .assets-layout,
+    .retirement-layout,
+    .statements-layout {
+      flex: 0 0 auto;
+      min-height: 0;
+      overflow: visible;
+      gap: 9px;
+    }
+
+    .treemap-panel,
+    .holdings-table-panel,
+    .trading-chart-panel,
+    .trading-table-panel,
+    .cf-chart-panel,
+    .cf-table-panel,
+    .spend-chart-panel,
+    .spend-table-panel,
+    .fa-chart-panel,
+    .fa-list-panel,
+    .ret-chart-panel,
+    .ret-table-panel,
+    .statements-table-panel {
+      flex: 0 0 auto;
+      min-height: 0;
+    }
+
+    .treemap-stage {
+      height: 270px;
+      min-height: 270px;
+    }
+
+    .trading-stage,
+    .cf-stage,
+    .spend-stage,
+    .assets-stage {
+      height: 245px;
+      min-height: 245px;
+    }
+
+    .ret-stage {
+      height: 270px;
+      min-height: 270px;
+    }
+
+    .spend-mid-grid {
+      grid-template-columns: 1fr;
+      flex: 0 0 auto;
+      min-height: 0;
+      gap: 9px;
+    }
+
+    .spend-mid-grid > * {
+      min-height: 0;
+    }
+
+    .spend-inst-bar {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .spend-inst-bar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .spend-inst-pill,
+    .spend-acct-toggle-btn {
+      flex-shrink: 0;
+      height: 32px;
+    }
+
+    .spend-acct-chip {
+      height: 32px;
+      padding: 0 10px;
+      font-size: 12px;
+    }
+
+    .table-filters {
+      width: 100%;
+    }
+
+    .ctrl-input {
+      flex: 1 1 140px;
+      width: auto;
+      min-width: 0;
+      height: 34px;
+      font-size: 13.5px;
+    }
+
+    .ctrl-select {
+      height: 34px;
+      font-size: 13px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      overflow-y: auto;
+      max-height: 520px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .data-table {
+      font-size: 12px;
+    }
+
+    .data-table thead th {
+      padding: 8px 8px;
+      font-size: 11px;
+    }
+
+    .data-table tbody td {
+      padding: 8px 8px;
+    }
+
+    /* Sticky Symbol column on Positions Ledger for effortless horizontal swipe */
+    #holdings-table thead th:first-child,
+    #holdings-table tbody td:first-child {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background: var(--bg);
+      box-shadow: 2px 0 6px rgba(15, 23, 42, 0.06);
+    }
+    #holdings-table thead th:first-child {
+      z-index: 3;
+      background: var(--surface);
+    }
+
+    .sym-cell {
+      max-width: 130px;
+    }
+
+    /* Fixed Assets Mobile Polish */
+    .fa-kpi-strip {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+    }
+
+    .assets-workspace {
+      grid-template-columns: 1fr;
+      flex: 0 0 auto;
+      min-height: 0;
+    }
+
+    .fa-form-panel {
+      max-height: none;
+    }
+
+    .fa-form-scroll {
+      overflow: visible;
+      padding: 10px;
+      gap: 9px;
+    }
+
+    .fa-input-full {
+      height: 36px;
+      font-size: 14px;
+    }
+
+    .fa-grid-3 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .fa-est-btn,
+    .fa-save-btn {
+      height: 38px;
+      font-size: 13px;
+    }
+
+    .fa-item-card {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+    }
+
+    .fa-item-right {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid var(--border);
+      padding-top: 7px;
+    }
+
+    .fa-item-vals {
+      text-align: left;
+    }
+
+    .fa-act-btn {
+      height: 28px;
+      padding: 0 8px;
+      font-size: 11.5px;
+    }
+
+    /* Retirement Mobile Polish */
+    .ret-kpi-strip {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+    }
+
+    .ret-kpi-strip .ret-kpi-card:first-child {
+      grid-column: 1 / -1;
+      border-color: var(--accent-border);
+      background: linear-gradient(135deg, rgba(2, 132, 199, 0.08) 0%, var(--bg) 70%);
+    }
+
+    .ret-kpi-strip .ret-kpi-card:first-child .ret-kpi-v {
+      font-size: 22px;
+    }
+
+    .ret-workspace {
+      grid-template-columns: 1fr;
+      flex: 0 0 auto;
+      min-height: 0;
+    }
+
+    .ret-controls-panel {
+      max-height: none;
+    }
+
+    .ret-controls-scroll {
+      overflow: visible;
+      padding: 10px;
+      gap: 10px;
+    }
+
+    .ret-preset-seg .seg-btn {
+      height: 30px;
+      font-size: 11.5px;
+    }
+
+    .ret-num {
+      height: 32px;
+      font-size: 13.5px;
+      width: 76px;
+    }
+    .ret-num-lg {
+      width: 96px;
+    }
+
+    /* Touch-friendly range slider thumbs */
+    .ret-range {
+      height: 26px;
+    }
+    .ret-range::-webkit-slider-thumb {
+      width: 22px;
+      height: 22px;
+    }
+
+    /* 6. Slide-Over Accounts Drawer (Reuses #side-rail!) */
+    .mobile-drawer-backdrop {
+      display: block;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.5);
+      z-index: 88;
+      opacity: 1;
+      transition: opacity 0.2s ease;
+    }
+
+    .side-rail,
+    .side-rail.collapsed {
+      display: flex !important;
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(88vw, 340px);
+      flex: none;
+      z-index: 90;
+      border-left: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-lg);
+      transform: translateX(102%);
+      visibility: hidden;
+      pointer-events: none;
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.24s;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    .side-rail.mobile-open {
+      transform: translateX(0);
+      visibility: visible;
+      pointer-events: auto;
+    }
+
+    .rail-mobile-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--text-2);
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .rail-mobile-all-btn {
+      display: inline-flex;
+      flex-shrink: 0;
+      font-size: 11.5px;
+    }
+
+    .rail-acct-card {
+      padding: 10px 10px;
+      min-height: 48px;
+      border-radius: 8px;
+    }
+
+    .rail-acct-clear-btn {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .rail-acct-card.active .rail-acct-clear-btn {
+      opacity: 0.85;
+      pointer-events: auto;
+      width: 24px;
+      height: 24px;
+      font-size: 11px;
+    }
+
+    /* 7. Material 3 5-Tab Bottom Navigation Bar */
+    .mobile-bottom-nav {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      align-items: stretch;
+      flex-shrink: 0;
+      background: var(--bg);
+      border-top: 1px solid var(--border);
+      padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
+      z-index: 70;
+      box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.05);
+    }
+
+    .m-nav-item {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      min-height: 50px;
+      padding: 3px 2px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: color 0.12s ease, background 0.12s ease;
+      position: relative;
+    }
+
+    .m-nav-ic-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .m-nav-ic {
+      width: 21px;
+      height: 21px;
+      padding: 2px 10px;
+      box-sizing: content-box;
+      border-radius: 999px;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .m-nav-lbl {
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1.15;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+
+    .m-nav-item.active {
+      color: var(--accent-hover);
+    }
+
+    .m-nav-item.active .m-nav-ic {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .m-nav-badge {
+      position: absolute;
+      top: -3px;
+      right: 2px;
+      min-width: 16px;
+      height: 15px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #ffffff;
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+    }
+
+    .m-nav-dot {
+      position: absolute;
+      top: 0;
+      right: 7px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+
+    /* 8. Material "More Views & Tools" Bottom Sheet */
+    .mobile-sheet-backdrop {
+      display: flex;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.5);
+      backdrop-filter: blur(2px);
+      z-index: 92;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .mobile-sheet-card {
+      width: 100%;
+      max-height: 86dvh;
+      background: var(--bg);
+      border-top: 1px solid var(--border-strong);
+      border-radius: 18px 18px 0 0;
+      box-shadow: var(--shadow-lg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    .mobile-sheet-handle {
+      width: 38px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      margin: 9px auto 4px;
+      flex-shrink: 0;
+    }
+
+    .mobile-sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 16px 10px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .mobile-sheet-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .mobile-sheet-body {
+      overflow-y: auto;
+      padding: 12px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .mobile-more-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .m-view-tile {
+      appearance: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 68px;
+      padding: 10px 6px;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+    }
+    .m-view-tile:active {
+      transform: scale(0.97);
+    }
+    .m-view-tile.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-hover);
+    }
+
+    .mobile-sheet-sec-hdr {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: -4px;
+    }
+
+    .mobile-quick-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .m-quick-pill {
+      appearance: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-height: 44px;
+      padding: 8px 11px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .m-quick-pill.active {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--accent-hover);
+    }
+
+    .m-quick-pill.m-quick-accent {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .m-quick-pill.m-quick-accent .m-quick-v {
+      color: #e0f2fe;
+    }
+
+    .m-quick-v {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .mobile-lan-card {
+      padding: 11px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .mobile-lan-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .mobile-lan-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .mobile-lan-status {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .mobile-lan-status.ok {
+      background: var(--up-soft);
+      border-color: rgba(8, 153, 129, 0.35);
+      color: var(--up);
+    }
+    .mobile-lan-status.err {
+      background: var(--down-soft);
+      border-color: rgba(217, 45, 32, 0.35);
+      color: var(--down);
+    }
+
+    .mobile-lan-hint {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    /* 9. Full-Width Bottom-Sheet Modals on Mobile */
+    .modal-backdrop {
+      align-items: flex-end;
+      padding: 0;
+    }
+
+    .modal-card {
+      max-height: 92dvh;
+      border-radius: 16px 16px 0 0;
+      border-left: 0;
+      border-right: 0;
+      border-bottom: 0;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    #confirm-modal.modal-backdrop {
+      align-items: center;
+      padding: 16px;
+    }
+
+    #confirm-modal .modal-card {
+      border-radius: 14px;
+      border: 1px solid var(--border-strong);
+      padding-bottom: 0;
+    }
+
+    .modal-head {
+      padding: 12px 14px;
+    }
+
+    .modal-body {
+      padding: 12px 14px 18px;
+    }
+
+    .sync-mode-tabs {
+      padding: 8px 12px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .sync-mode-tabs::-webkit-scrollbar {
+      display: none;
+    }
+
+    .sync-mode-tab {
+      flex-shrink: 0;
+      height: 34px;
+      font-size: 12px;
+    }
+
+    .vault-actions-row .btn-sm {
+      flex: 1 1 44%;
+      height: 36px;
+    }
+
+    /* Position toasts neatly above the mobile bottom navigation bar */
+    .toast-stack {
+      left: 10px;
+      right: 10px;
+      bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .toast {
+      min-width: 0;
+      max-width: none;
+      width: 100%;
+    }
+  }
+
+  /* Extra-narrow phones (<= 380px) */
+  @media (max-width: 380px) {
+    .sync-cta span:last-child {
+      display: none;
+    }
+    .sync-cta {
+      padding: 0 9px;
+    }
+    .kpi-card.kpi-primary .kpi-val {
+      font-size: 23px;
+    }
+    .mover-row {
+      grid-template-columns: 48px minmax(0, 1fr) 68px 52px;
+    }
+  }
+
+  /* Landscape Phone Compact Mode (e.g. 844x390) */
+  @media (max-height: 500px) and (orientation: landscape) and (max-width: 960px) {
+    .topbar {
+      height: 42px;
+      min-height: 42px;
+      padding: 0 10px;
+    }
+
+    .acct-btn,
+    .icon-btn,
+    .sync-cta {
+      height: 30px;
+    }
+    .icon-btn {
+      width: 30px;
+    }
+
+    .kpi-strip {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      padding: 5px 10px;
+      gap: 6px;
+    }
+    .kpi-card.kpi-primary,
+    .kpi-card:last-child {
+      grid-column: auto;
+      flex-direction: column;
+      align-items: stretch;
+      padding: 6px 9px;
+    }
+    .kpi-card.kpi-primary .kpi-val {
+      font-size: 18px;
+    }
+    .kpi-card:last-child .kpi-val {
+      margin-left: 0;
+      font-size: 15px;
+    }
+    .kpi-val {
+      font-size: 15px;
+    }
+
+    .nw-stage,
+    .treemap-stage,
+    .trading-stage,
+    .cf-stage,
+    .spend-stage,
+    .ret-stage,
+    .assets-stage {
+      height: 230px;
+      min-height: 230px;
+    }
+
+    .mobile-bottom-nav {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      padding: 2px 8px calc(2px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .m-nav-item {
+      min-height: 38px;
+      flex-direction: row;
+      gap: 6px;
+    }
+
+    .m-nav-ic {
+      width: 18px;
+      height: 18px;
+      padding: 2px 6px;
+    }
+
+    .m-nav-badge {
+      top: -4px;
+      right: -3px;
+    }
+
+    .toast-stack {
+      bottom: calc(48px + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
+  /* Native Android WebView Tweaks (when running inside MyNetWorth APK) */
+  body.is-android-app .android-lan-section {
+    border-color: var(--accent-border);
+    background: linear-gradient(180deg, rgba(2, 132, 199, 0.06) 0%, var(--surface) 100%);
+  }
 </style>
 </head>
 <body>
@@ -4079,6 +5339,18 @@
         <div class="kpi-foot" id="kpi-cash-pct">0.0% of net worth</div>
       </div>
     </section>
+
+    <!-- Mobile Scrollable Timeframe Strip (hidden on desktop) -->
+    <div class="mobile-tf-strip" id="mobile-tf-strip" role="group" aria-label="Timeframe">
+      <button type="button" class="m-tf-btn" data-tf="1M">1M</button>
+      <button type="button" class="m-tf-btn" data-tf="3M">3M</button>
+      <button type="button" class="m-tf-btn" data-tf="6M">6M</button>
+      <button type="button" class="m-tf-btn" data-tf="YTD">YTD</button>
+      <button type="button" class="m-tf-btn" data-tf="1Y">1Y</button>
+      <button type="button" class="m-tf-btn" data-tf="3Y">3Y</button>
+      <button type="button" class="m-tf-btn" data-tf="5Y">5Y</button>
+      <button type="button" class="m-tf-btn active" data-tf="ALL">ALL</button>
+    </div>
 
     <!-- View Container -->
     <div class="views-host" id="views-host">
@@ -5091,9 +6363,13 @@
             <button type="button" class="seg-btn" data-rail-grp="institution">By Inst</button>
           </div>
           <span class="count-pill" id="rail-acct-count">0</span>
+          <button type="button" class="rail-mobile-close" id="rail-mobile-close-btn" aria-label="Close">✕</button>
         </div>
       </div>
-      <div class="rail-sub" id="rail-total-sub">Click an account to isolate</div>
+      <div class="rail-sub-row">
+        <div class="rail-sub" id="rail-total-sub">Click an account to isolate</div>
+        <button type="button" class="link-btn rail-mobile-all-btn" id="rail-mobile-all-btn" hidden>All Accounts</button>
+      </div>
     </div>
 
     <div class="rail-accounts-list" id="rail-accounts-list"></div>
@@ -5122,6 +6398,165 @@
       <span class="status-kbd">1-9 Views • P Privacy • I Sync • Drag to measure Δ</span>
     </div>
   </footer>
+  <!-- Mobile Accounts Drawer Backdrop (<=860px) -->
+  <div class="mobile-drawer-backdrop" id="mobile-drawer-backdrop" hidden></div>
+
+  <!-- Mobile 5-Tab Bottom Navigation Bar (<=860px) -->
+  <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Mobile navigation">
+    <button type="button" class="m-nav-item active" data-mnav="overview" aria-current="page">
+      <svg class="m-nav-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 17l6-6 4 4 8-8"/>
+        <path d="M17 7h4v4"/>
+      </svg>
+      <span class="m-nav-lbl">Overview</span>
+    </button>
+
+    <button type="button" class="m-nav-item" data-mnav="holdings">
+      <svg class="m-nav-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="8" height="8" rx="1.5"/>
+        <rect x="13" y="3" width="8" height="5" rx="1.5"/>
+        <rect x="13" y="10" width="8" height="11" rx="1.5"/>
+        <rect x="3" y="13" width="8" height="8" rx="1.5"/>
+      </svg>
+      <span class="m-nav-lbl">Holdings</span>
+    </button>
+
+    <button type="button" class="m-nav-item" data-mnav="spending">
+      <svg class="m-nav-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2" y="5" width="20" height="14" rx="2"/>
+        <line x1="2" y1="10" x2="22" y2="10"/>
+      </svg>
+      <span class="m-nav-lbl">Spending</span>
+    </button>
+
+    <button type="button" class="m-nav-item" data-mnav="accounts" id="m-nav-accounts-btn">
+      <span class="m-nav-ic-wrap">
+        <svg class="m-nav-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 21h18"/>
+          <path d="M5 21V9"/>
+          <path d="M19 21V9"/>
+          <path d="M9 21v-8"/>
+          <path d="M15 21v-8"/>
+          <path d="M2 9l10-6 10 6"/>
+        </svg>
+        <span class="m-nav-badge" id="m-nav-acct-badge" hidden>0</span>
+      </span>
+      <span class="m-nav-lbl">Accounts</span>
+    </button>
+
+    <button type="button" class="m-nav-item" data-mnav="more" id="m-nav-more-btn">
+      <span class="m-nav-ic-wrap">
+        <svg class="m-nav-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="5" cy="12" r="1.5" fill="currentColor"/>
+          <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+          <circle cx="19" cy="12" r="1.5" fill="currentColor"/>
+        </svg>
+        <span class="m-nav-dot" id="m-nav-more-dot" hidden></span>
+      </span>
+      <span class="m-nav-lbl">More</span>
+    </button>
+  </nav>
+
+  <!-- Mobile "More Views & Tools" Material Bottom Sheet -->
+  <div class="mobile-sheet-backdrop" id="mobile-more-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="mobile-more-title">
+    <div class="mobile-sheet-card">
+      <div class="mobile-sheet-handle" aria-hidden="true"></div>
+      <div class="mobile-sheet-head">
+        <h2 class="mobile-sheet-title" id="mobile-more-title">More Views &amp; Tools</h2>
+        <button type="button" class="modal-close" id="mobile-more-close" aria-label="Close">✕</button>
+      </div>
+
+      <div class="mobile-sheet-body">
+        <div class="mobile-more-grid" role="group" aria-label="Additional dashboard views">
+          <button type="button" class="m-view-tile" data-mview="trading">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 3v18h18"/>
+              <path d="M7 15l4-5 4 3 5-7"/>
+            </svg>
+            <span>Trading</span>
+          </button>
+
+          <button type="button" class="m-view-tile" data-mview="cashflow">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2v20"/>
+              <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+            </svg>
+            <span>Cash Flow</span>
+          </button>
+
+          <button type="button" class="m-view-tile" data-mview="flow">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="5" cy="6" r="2.5"/>
+              <circle cx="5" cy="18" r="2.5"/>
+              <circle cx="19" cy="12" r="2.5"/>
+              <path d="M7.5 6.8C12 7 12 11.5 16.5 11.8"/>
+              <path d="M7.5 17.2C12 17 12 12.5 16.5 12.2"/>
+            </svg>
+            <span>Wealth Flow</span>
+          </button>
+
+          <button type="button" class="m-view-tile" data-mview="assets">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 10.5L12 3l9 7.5"/>
+              <path d="M5 9.5V20h14V9.5"/>
+              <path d="M9 20v-6h6v6"/>
+            </svg>
+            <span>Fixed Assets</span>
+          </button>
+
+          <button type="button" class="m-view-tile" data-mview="retirement">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M12 7v5l3 2"/>
+            </svg>
+            <span>Retirement</span>
+          </button>
+
+          <button type="button" class="m-view-tile" data-mview="statements">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="8" y1="13" x2="16" y2="13"/>
+              <line x1="8" y1="17" x2="13" y2="17"/>
+            </svg>
+            <span>Statements</span>
+          </button>
+        </div>
+
+        <div class="mobile-sheet-sec-hdr">Quick Controls</div>
+        <div class="mobile-quick-grid">
+          <button type="button" class="m-quick-pill" id="m-quick-privacy">
+            <span class="m-quick-k">Privacy</span>
+            <span class="m-quick-v" id="m-quick-privacy-val">OFF</span>
+          </button>
+          <button type="button" class="m-quick-pill" id="m-quick-theme">
+            <span class="m-quick-k">Theme</span>
+            <span class="m-quick-v" id="m-quick-theme-val">System</span>
+          </button>
+          <button type="button" class="m-quick-pill" id="m-quick-lang" data-no-i18n>
+            <span class="m-quick-k" id="m-quick-lang-k">Language</span>
+            <span class="m-quick-v" id="m-quick-lang-val">EN / 中文</span>
+          </button>
+          <button type="button" class="m-quick-pill m-quick-accent" id="m-quick-sync">
+            <span class="m-quick-k">Sync &amp; Import</span>
+            <span class="m-quick-v">CSV / JSON</span>
+          </button>
+        </div>
+
+        <div class="mobile-lan-card" id="mobile-lan-card">
+          <div class="mobile-lan-head">
+            <span class="mobile-lan-title">Desktop Server Sync (Wi-Fi / LAN)</span>
+            <span class="mobile-lan-status" id="mobile-lan-status">Local</span>
+          </div>
+          <div class="lan-pull-row">
+            <input type="url" id="mobile-lan-url" class="ctrl-input lan-url-input" placeholder="http://192.168.1.50:8780" autocomplete="off" inputmode="url">
+            <button type="button" class="btn-primary btn-sm" id="mobile-lan-pull-btn">Pull Vault</button>
+          </div>
+          <div class="mobile-lan-hint" id="mobile-lan-hint">Run <code>python3 serve_networth.py --host 0.0.0.0</code> on your computer to sync latest SnapTrade &amp; Plaid data over Wi-Fi.</div>
+        </div>
+      </div>
+    </div>
+  </div>
   <!-- GUIDED MULTI-INSTITUTION SYNC & IMPORT MODAL -->
   <div class="modal-backdrop" id="sync-modal" hidden role="dialog" aria-modal="true" aria-labelledby="sync-modal-title">
     <div class="modal-card modal-wide">
@@ -5422,8 +6857,23 @@
 
       <!-- TAB 3: MANUAL CSV / PDF & AUTO-WATCHER -->
       <div class="modal-body sync-grid" id="sync-tab-files" hidden>
-        <!-- Left column: Guided Export + Auto-Watcher -->
+        <!-- Left column: Android LAN Pull + Guided Export + Auto-Watcher -->
         <div class="sync-col">
+          <div class="sync-section android-lan-section" id="android-lan-sync-section" hidden>
+            <div class="sync-step-head">
+              <span class="step-num">★</span>
+              <h3>Desktop Server Sync (Wi-Fi / LAN)</h3>
+              <span class="watcher-pill" id="modal-lan-pill">Android</span>
+            </div>
+            <p class="sync-help">Pull your latest synced portfolio directly from your desktop MyNetWorth server over local Wi-Fi or Tailscale. On your computer, run:</p>
+            <pre class="cmd-snippet">python3 serve_networth.py --host 0.0.0.0</pre>
+            <div class="lan-pull-row">
+              <input type="url" id="modal-lan-url" class="ctrl-input lan-url-input" placeholder="http://192.168.1.50:8780" autocomplete="off" inputmode="url">
+              <button type="button" class="btn-primary btn-sm" id="modal-lan-pull-btn">Pull Vault</button>
+            </div>
+            <div class="import-feedback" id="modal-lan-feedback" hidden></div>
+          </div>
+
           <div class="sync-section">
             <div class="sync-step-head">
               <span class="step-num">1</span>
@@ -5894,6 +7344,28 @@
     "Assets": "固定资产",
     "Retirement": "退休规划",
     "Statements": "对账单",
+    "More": "更多",
+    "More Views & Tools": "更多视图与工具",
+    "Wealth Flow": "资金流",
+    "Quick Controls": "快捷设置",
+    "Privacy": "隐私",
+    "Theme": "主题",
+    "System": "跟随系统",
+    "Light": "浅色",
+    "Dark": "深色",
+    "ON": "开",
+    "OFF": "关",
+    "Sync & Import": "同步与导入",
+    "Desktop Server Sync (Wi-Fi / LAN)": "同步电脑端数据 (Wi-Fi / 局域网)",
+    "Pull Vault": "拉取数据",
+    "Pulling…": "拉取中…",
+    "Synced": "已同步",
+    "Error": "失败",
+    "Local": "本地",
+    "Pull your latest synced portfolio directly from your desktop MyNetWorth server over local Wi-Fi or Tailscale. On your computer, run:": "通过本地 Wi-Fi 或 Tailscale 直接从电脑端 MyNetWorth 服务拉取最新同步的投资组合。在电脑上运行：",
+    "Run": "在电脑上运行",
+    "on your computer to sync latest SnapTrade & Plaid data over Wi-Fi.": "即可通过 Wi-Fi 同步最新的 SnapTrade 与 Plaid 数据。",
+    "Enter your desktop server URL (e.g. http://192.168.1.50:8780)": "请输入电脑端服务地址（例如 http://192.168.1.50:8780）",
     "1M": "1月",
     "3M": "3月",
     "6M": "6月",
@@ -6754,6 +8226,10 @@
     [/^Set retirement spend to (.+)$/, "已将退休年支出设为 $1"],
     [/^Set annual savings to (.+)$/, "已将年储蓄额设为 $1"],
     [/^Set returns to (.+)$/, "已将收益率设为 $1"],
+    [/^Pulled (\d+) account\(s\) from (.+)$/, "已从 $2 拉取 $1 个账户"],
+    [/^Synced (\d+) account\(s\) & (\d+) holding\(s\) from desktop$/, "已从电脑端同步 $1 个账户与 $2 项持仓"],
+    [/^Connecting to (.+)…$/, "正在连接 $1…"],
+    [/^Could not reach (.+): (.+)$/, "无法连接 $1：$2"],
   ];
 
   function nwTr(raw) {
@@ -7325,6 +8801,11 @@
     } else {
       root.removeAttribute("data-theme");
     }
+    try {
+      if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.setSystemBarTheme === "function") {
+        window.MyNetWorthAndroid.setSystemBarTheme(APP.theme);
+      }
+    } catch (_) {}
   }
 
   function applyPrivacy(on) {
@@ -7492,7 +8973,13 @@
 
   function loadLocalStorageVault() {
     try {
-      const raw = localStorage.getItem(LS_VAULT_KEY);
+      let raw = "";
+      if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.loadVault === "function") {
+        raw = window.MyNetWorthAndroid.loadVault() || "";
+      }
+      if (!raw) {
+        raw = localStorage.getItem(LS_VAULT_KEY) || "";
+      }
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object" && parsed.accounts) {
@@ -7507,7 +8994,12 @@
 
   function saveLocalStorageVault(vault) {
     try {
-      localStorage.setItem(LS_VAULT_KEY, JSON.stringify(vault));
+      const jsonStr = JSON.stringify(vault);
+      if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.saveVault === "function") {
+        const ok = window.MyNetWorthAndroid.saveVault(jsonStr);
+        if (ok) return true;
+      }
+      localStorage.setItem(LS_VAULT_KEY, jsonStr);
       return true;
     } catch (err) {
       console.warn("[MyNetWorth] localStorage quota warning:", err);
@@ -13602,6 +15094,9 @@
       this.dpr = 1;
       this.onResize = onResize;
 
+      if (this.overlay) {
+        enableCanvasTouch(this.overlay);
+      }
       if (this.stage && typeof ResizeObserver !== "undefined") {
         this._resizeRaf = 0;
         this._ro = new ResizeObserver(() => {
@@ -13649,6 +15144,91 @@
       if (!this.octx || !this.w || !this.h) return;
       this.octx.clearRect(0, 0, this.w, this.h);
     }
+  }
+
+  // Universal Android/mobile touch adapter for 2-layer HTML5 canvases:
+  // tap to inspect tooltip, drag horizontally to scrub crosshair, swipe vertically to scroll page naturally.
+  let _activeTouchCanvas = null;
+  let _docTouchClearBound = false;
+
+  function enableCanvasTouch(overlay) {
+    if (!overlay || overlay.dataset.touchBound === "1") return;
+    overlay.dataset.touchBound = "1";
+    overlay.style.touchAction = "pan-y";
+
+    let startX = 0;
+    let startY = 0;
+    let mode = ""; // "" | "scrub" | "scroll"
+
+    const emitMouse = (type, touch) => {
+      try {
+        overlay.dispatchEvent(new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          clientX: touch ? touch.clientX : 0,
+          clientY: touch ? touch.clientY : 0,
+        }));
+      } catch (_) {}
+    };
+
+    if (!_docTouchClearBound && typeof document !== "undefined") {
+      _docTouchClearBound = true;
+      document.addEventListener("touchstart", (ev) => {
+        if (_activeTouchCanvas && ev.target !== _activeTouchCanvas) {
+          try {
+            _activeTouchCanvas.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+          } catch (_) {}
+          _activeTouchCanvas = null;
+        }
+      }, { passive: true });
+    }
+
+    overlay.addEventListener("touchstart", (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      startX = t.clientX;
+      startY = t.clientY;
+      mode = "";
+      if (_activeTouchCanvas && _activeTouchCanvas !== overlay) {
+        try {
+          _activeTouchCanvas.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+        } catch (_) {}
+      }
+      _activeTouchCanvas = overlay;
+      emitMouse("mousemove", t);
+    }, { passive: true });
+
+    overlay.addEventListener("touchmove", (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = Math.abs(t.clientX - startX);
+      const dy = Math.abs(t.clientY - startY);
+      if (!mode) {
+        if (dy > 10 && dy > dx * 1.25) {
+          mode = "scroll";
+        } else if (dx > 6 && dx >= dy * 0.8) {
+          mode = "scrub";
+        }
+      }
+      if (mode === "scrub") {
+        if (e.cancelable) e.preventDefault();
+        emitMouse("mousemove", t);
+      }
+    }, { passive: false });
+
+    overlay.addEventListener("touchend", () => {
+      if (mode === "scroll") {
+        emitMouse("mouseleave", null);
+        if (_activeTouchCanvas === overlay) _activeTouchCanvas = null;
+      }
+      mode = "";
+    }, { passive: true });
+
+    overlay.addEventListener("touchcancel", () => {
+      emitMouse("mouseleave", null);
+      if (_activeTouchCanvas === overlay) _activeTouchCanvas = null;
+      mode = "";
+    }, { passive: true });
   }
 
   function niceTicks(minVal, maxVal, targetCount = 5) {
@@ -22129,9 +23709,15 @@
     const expBtn = document.getElementById("btn-export-vault");
     if (expBtn) {
       expBtn.addEventListener("click", () => {
-        const blob = new Blob([JSON.stringify(APP.vault, null, 2)], { type: "application/json" });
+        const filename = `mynetworth_vault_${todayIso()}.json`;
+        const jsonStr = JSON.stringify(APP.vault, null, 2);
+        if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.saveFile === "function") {
+          window.MyNetWorthAndroid.saveFile(filename, "application/json", jsonStr, false);
+          return;
+        }
+        const blob = new Blob([jsonStr], { type: "application/json" });
         const url = URL.createObjectURL(blob);
-        const a = el("a", { href: url, download: `mynetworth_vault_${todayIso()}.json` });
+        const a = el("a", { href: url, download: filename });
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -22738,6 +24324,569 @@
     }
   }
 
+  /* === 03-ui/mobile-ui.js === */
+  // --- Mobile & Native Android Navigation, Bottom Sheets, Back Handler & Desktop LAN Sync ---
+  const LAN_URL_STORAGE_KEY = "mynetworth_lan_server_url_v1";
+  const MOBILE_SECONDARY_VIEWS = new Set(["trading", "cashflow", "flow", "assets", "retirement", "statements"]);
+  const MOBILE_TF_VIEWS = new Set(["overview", "trading", "cashflow", "spending"]);
+
+  let mobileLanPulling = false;
+
+  function isAndroidApp() {
+    return Boolean(typeof window !== "undefined" && window.MyNetWorthAndroid);
+  }
+
+  function isMobileViewport() {
+    if (typeof window === "undefined") return false;
+    return window.innerWidth <= 860 || (window.innerHeight <= 500 && window.innerWidth <= 960);
+  }
+
+  function androidHapticTick() {
+    try {
+      if (window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.vibrateTick === "function") {
+        window.MyNetWorthAndroid.vibrateTick();
+      }
+    } catch (_) {}
+  }
+
+  function readSavedLanUrl() {
+    try {
+      return (localStorage.getItem(LAN_URL_STORAGE_KEY) || "").trim();
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function writeSavedLanUrl(url) {
+    try {
+      if (url) localStorage.setItem(LAN_URL_STORAGE_KEY, url);
+      else localStorage.removeItem(LAN_URL_STORAGE_KEY);
+    } catch (_) {}
+  }
+
+  function normalizeLanUrl(raw) {
+    let s = String(raw || "").trim();
+    if (!s) return "";
+    if (!/^https?:\/\//i.test(s)) {
+      s = `http://${s}`;
+    }
+    try {
+      const u = new URL(s);
+      if (!u.port && u.protocol === "http:") {
+        u.port = "8780";
+      }
+      return `${u.protocol}//${u.host}`;
+    } catch (_) {
+      return s.replace(/\/+$/, "");
+    }
+  }
+
+  function openMobileAccountsDrawer() {
+    const rail = document.getElementById("side-rail");
+    const bd = document.getElementById("mobile-drawer-backdrop");
+    closeMobileMoreSheet();
+    if (rail) rail.classList.add("mobile-open");
+    if (bd) bd.hidden = false;
+    syncMobileNavActive();
+  }
+
+  function closeMobileAccountsDrawer() {
+    const rail = document.getElementById("side-rail");
+    const bd = document.getElementById("mobile-drawer-backdrop");
+    if (rail) rail.classList.remove("mobile-open");
+    if (bd) bd.hidden = true;
+    syncMobileNavActive();
+  }
+
+  function isMobileAccountsDrawerOpen() {
+    const rail = document.getElementById("side-rail");
+    return Boolean(rail && rail.classList.contains("mobile-open"));
+  }
+
+  function openMobileMoreSheet() {
+    closeMobileAccountsDrawer();
+    const sheet = document.getElementById("mobile-more-sheet");
+    if (!sheet) return;
+    sheet.hidden = false;
+    syncMobileMoreSheetState();
+    syncMobileNavActive();
+    if (isZh()) translateDomTree(sheet);
+  }
+
+  function closeMobileMoreSheet() {
+    const sheet = document.getElementById("mobile-more-sheet");
+    if (sheet) sheet.hidden = true;
+    syncMobileNavActive();
+  }
+
+  function isMobileMoreSheetOpen() {
+    const sheet = document.getElementById("mobile-more-sheet");
+    return Boolean(sheet && !sheet.hidden);
+  }
+
+  function syncMobileNavActive() {
+    const drawerOpen = isMobileAccountsDrawerOpen();
+    const moreOpen = isMobileMoreSheetOpen();
+    const v = APP.activeView || "overview";
+
+    document.body.classList.toggle("mobile-subview", v !== "overview");
+    document.body.classList.toggle("mobile-hide-tf", !MOBILE_TF_VIEWS.has(v));
+
+    document.querySelectorAll(".m-nav-item").forEach((btn) => {
+      const target = btn.dataset.mnav;
+      let isAct = false;
+      if (drawerOpen) {
+        isAct = target === "accounts";
+      } else if (moreOpen) {
+        isAct = target === "more";
+      } else if (target === "more") {
+        isAct = MOBILE_SECONDARY_VIEWS.has(v);
+      } else {
+        isAct = target === v;
+      }
+      btn.classList.toggle("active", isAct);
+      if (isAct) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+    });
+
+    const moreDot = document.getElementById("m-nav-more-dot");
+    if (moreDot) moreDot.hidden = !MOBILE_SECONDARY_VIEWS.has(v);
+
+    const badge = document.getElementById("m-nav-acct-badge");
+    if (badge && APP.derived) {
+      const cnt = (APP.derived.allAccounts || []).length;
+      badge.hidden = cnt <= 0;
+      badge.textContent = String(cnt);
+    }
+
+    const allBtn = document.getElementById("rail-mobile-all-btn");
+    if (allBtn) {
+      allBtn.hidden = !(APP.scope && APP.scope.kind !== "all");
+    }
+
+    document.querySelectorAll(".m-tf-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.tf === APP.timeframe);
+    });
+  }
+
+  function syncMobileMoreSheetState() {
+    document.querySelectorAll(".m-view-tile").forEach((tile) => {
+      tile.classList.toggle("active", tile.dataset.mview === APP.activeView);
+    });
+
+    const privPill = document.getElementById("m-quick-privacy");
+    const privVal = document.getElementById("m-quick-privacy-val");
+    if (privPill) privPill.classList.toggle("active", Boolean(APP.privacyMode));
+    if (privVal) privVal.textContent = nwTr(APP.privacyMode ? "ON" : "OFF");
+
+    const themeVal = document.getElementById("m-quick-theme-val");
+    if (themeVal) {
+      const t = APP.theme || "system";
+      const lbl = t === "dark" ? "Dark" : (t === "light" ? "Light" : "System");
+      themeVal.textContent = nwTr(lbl);
+    }
+
+    const langK = document.getElementById("m-quick-lang-k");
+    const langV = document.getElementById("m-quick-lang-val");
+    if (langK) langK.textContent = isZh() ? "语言" : "Language";
+    if (langV) langV.textContent = isZh() ? "简体中文" : "English";
+
+    const lanCard = document.getElementById("mobile-lan-card");
+    if (lanCard) {
+      // Hide LAN pull card when already directly connected to the desktop HTTP server
+      lanCard.hidden = Boolean(APP.serverMode && !isAndroidApp());
+    }
+  }
+
+  function setLanSyncUiStatus(state, message) {
+    const mobileStatus = document.getElementById("mobile-lan-status");
+    const modalPill = document.getElementById("modal-lan-pill");
+    const modalFb = document.getElementById("modal-lan-feedback");
+    const btns = [
+      document.getElementById("mobile-lan-pull-btn"),
+      document.getElementById("modal-lan-pull-btn"),
+    ].filter(Boolean);
+
+    btns.forEach((b) => {
+      b.disabled = state === "busy";
+      b.textContent = nwTr(state === "busy" ? "Pulling…" : "Pull Vault");
+    });
+
+    if (mobileStatus) {
+      mobileStatus.classList.remove("ok", "err");
+      if (state === "ok") {
+        mobileStatus.classList.add("ok");
+        mobileStatus.textContent = nwTr("Synced");
+      } else if (state === "err") {
+        mobileStatus.classList.add("err");
+        mobileStatus.textContent = nwTr("Error");
+      } else if (state === "busy") {
+        mobileStatus.textContent = nwTr("Pulling…");
+      } else {
+        mobileStatus.textContent = nwTr("Local");
+      }
+    }
+
+    if (modalPill) {
+      modalPill.classList.remove("active", "busy");
+      if (state === "ok") {
+        modalPill.classList.add("active");
+        modalPill.textContent = nwTr("Synced");
+      } else if (state === "busy") {
+        modalPill.classList.add("busy");
+        modalPill.textContent = nwTr("Pulling…");
+      } else {
+        modalPill.textContent = "Android";
+      }
+    }
+
+    if (modalFb) {
+      if (message) {
+        modalFb.hidden = false;
+        modalFb.className = `import-feedback ${state === "err" ? "err" : "ok"}`;
+        modalFb.textContent = nwTr(message);
+      } else {
+        modalFb.hidden = true;
+      }
+    }
+  }
+
+  function applyPulledVaultPayload(pulledVault, pulledFed) {
+    const prevLang = APP.lang || "en";
+    const prevTheme = APP.theme || "system";
+    const prevPriv = Boolean(APP.privacyMode);
+    const base = createEmptyVault();
+    Object.assign(base, pulledVault);
+    base.settings = Object.assign(
+      {},
+      base.settings || {},
+      pulledVault.settings || {},
+      { language: prevLang, theme: prevTheme, privacyMode: prevPriv }
+    );
+    APP.vault = base;
+    if (typeof base.settings.includeFixedAssetsInNetWorth === "boolean") {
+      APP.includeFixedAssets = base.settings.includeFixedAssetsInNetWorth;
+      const gfaChk = document.getElementById("fa-global-include-chk");
+      if (gfaChk) gfaChk.checked = APP.includeFixedAssets;
+    }
+    if (pulledFed && typeof pulledFed === "object") {
+      APP.fedBenchmarks = pulledFed;
+      APP.fedRev = pulledFed.rev || APP.fedRev;
+    }
+    saveLocalStorageVault(APP.vault);
+    APP.scope = { kind: "all", value: "all", label: "All Accounts" };
+    notify("server-sync");
+    if (typeof renderSyncModalState === "function") renderSyncModalState();
+  }
+
+  async function pullVaultFromDesktopServer(rawInputUrl) {
+    if (mobileLanPulling) return;
+    const url = normalizeLanUrl(rawInputUrl);
+    if (!url) {
+      showToast(nwTr("Enter your desktop server URL (e.g. http://192.168.1.50:8780)"), "err", 4200);
+      return;
+    }
+    writeSavedLanUrl(url);
+    const mIn = document.getElementById("mobile-lan-url");
+    const sIn = document.getElementById("modal-lan-url");
+    if (mIn && mIn.value !== url) mIn.value = url;
+    if (sIn && sIn.value !== url) sIn.value = url;
+
+    mobileLanPulling = true;
+    setLanSyncUiStatus("busy", `Connecting to ${url}…`);
+
+    // Native Android path: CORS-free background HTTP in Kotlin + atomic private-file persistence
+    if (isAndroidApp() && typeof window.MyNetWorthAndroid.fetchServerVault === "function") {
+      try {
+        window.MyNetWorthAndroid.fetchServerVault(url);
+      } catch (err) {
+        mobileLanPulling = false;
+        const msg = err && err.message ? err.message : String(err);
+        setLanSyncUiStatus("err", msg);
+        showToast(msg, "err", 4800);
+      }
+      return;
+    }
+
+    // Browser fallback (e.g. mobile web or local testing)
+    try {
+      const resp = await fetch(`${url}/api/vault`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} from ${url}`);
+      const data = await resp.json();
+      if (!data || !data.vault || typeof data.vault !== "object") {
+        throw new Error("Server returned an unexpected vault payload.");
+      }
+      let fed = null;
+      try {
+        const fResp = await fetch(`${url}/api/fed/benchmarks`);
+        if (fResp.ok) {
+          const fData = await fResp.json();
+          if (fData && fData.ok && fData.fedBenchmarks) fed = fData.fedBenchmarks;
+        }
+      } catch (_) {}
+      applyPulledVaultPayload(data.vault, fed);
+      const accts = Object.keys(APP.vault.accounts || {}).length;
+      const msg = `Pulled ${accts} account(s) from ${url}`;
+      setLanSyncUiStatus("ok", msg);
+      showToast(nwTr(msg), "ok", 4200);
+    } catch (err) {
+      const msg = `Could not reach ${url}: ${(err && err.message) || err}`;
+      setLanSyncUiStatus("err", msg);
+      showToast(nwTr(msg), "err", 5200);
+    } finally {
+      mobileLanPulling = false;
+    }
+  }
+
+  // Native Kotlin callback once background LAN fetch finishes
+  window.__mnwOnServerVault = function (ok, detailMsg) {
+    mobileLanPulling = false;
+    if (!ok) {
+      const msg = String(detailMsg || "Could not pull vault from desktop server.");
+      setLanSyncUiStatus("err", msg);
+      showToast(nwTr(msg), "err", 5200);
+      return;
+    }
+    try {
+      const rawVault = window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.loadVault === "function"
+        ? window.MyNetWorthAndroid.loadVault()
+        : "";
+      if (!rawVault) throw new Error("Saved vault file was empty.");
+      const parsedVault = JSON.parse(rawVault);
+      let parsedFed = null;
+      if (window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.loadFedBenchmarks === "function") {
+        const rawFed = window.MyNetWorthAndroid.loadFedBenchmarks();
+        if (rawFed) {
+          try { parsedFed = JSON.parse(rawFed); } catch (_) {}
+        }
+      }
+      applyPulledVaultPayload(parsedVault, parsedFed);
+      const accts = Object.keys(APP.vault.accounts || {}).length;
+      const pos = (APP.vault.positions || []).length;
+      const msg = detailMsg || `Synced ${accts} account(s) & ${pos} holding(s) from desktop`;
+      setLanSyncUiStatus("ok", msg);
+      showToast(nwTr(msg), "ok", 4200);
+      if (isMobileMoreSheetOpen()) closeMobileMoreSheet();
+    } catch (err) {
+      const msg = (err && err.message) || String(err);
+      setLanSyncUiStatus("err", msg);
+      showToast(nwTr(msg), "err", 5200);
+    }
+  };
+
+  // Android system Back button / gesture stack unwinding
+  window.__mnwHandleBack = function () {
+    const openModalEl = document.querySelector(".modal-backdrop:not([hidden])");
+    if (openModalEl) {
+      openModalEl.hidden = true;
+      return true;
+    }
+    const acctPop = document.getElementById("acct-pop");
+    if (acctPop && !acctPop.hidden) {
+      acctPop.hidden = true;
+      const pBtn = document.getElementById("acct-picker-btn");
+      if (pBtn) pBtn.setAttribute("aria-expanded", "false");
+      return true;
+    }
+    if (isMobileMoreSheetOpen()) {
+      closeMobileMoreSheet();
+      return true;
+    }
+    if (isMobileAccountsDrawerOpen()) {
+      closeMobileAccountsDrawer();
+      return true;
+    }
+    if (APP.activeView && APP.activeView !== "overview") {
+      setView("overview");
+      const mainCol = document.getElementById("main-col");
+      if (mainCol) mainCol.scrollTop = 0;
+      syncMobileNavActive();
+      return true;
+    }
+    return false;
+  };
+
+  function syncMobileChrome() {
+    syncMobileNavActive();
+    if (isMobileMoreSheetOpen()) syncMobileMoreSheetState();
+  }
+
+  function initMobileUI() {
+    if (isAndroidApp()) {
+      document.body.classList.add("is-android-app");
+      const lanSec = document.getElementById("android-lan-sync-section");
+      if (lanSec) lanSec.hidden = false;
+    }
+
+    const savedUrl = readSavedLanUrl();
+    const mLanIn = document.getElementById("mobile-lan-url");
+    const sLanIn = document.getElementById("modal-lan-url");
+    if (mLanIn && savedUrl) mLanIn.value = savedUrl;
+    if (sLanIn && savedUrl) sLanIn.value = savedUrl;
+
+    // 5-Tab Bottom Navigation
+    document.querySelectorAll(".m-nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        androidHapticTick();
+        const target = btn.dataset.mnav;
+        if (target === "accounts") {
+          if (isMobileAccountsDrawerOpen()) closeMobileAccountsDrawer();
+          else openMobileAccountsDrawer();
+          return;
+        }
+        if (target === "more") {
+          if (isMobileMoreSheetOpen()) closeMobileMoreSheet();
+          else openMobileMoreSheet();
+          return;
+        }
+        closeMobileAccountsDrawer();
+        closeMobileMoreSheet();
+        setView(target);
+        const mainCol = document.getElementById("main-col");
+        if (mainCol) mainCol.scrollTop = 0;
+        syncMobileNavActive();
+      });
+    });
+
+    // Mobile Timeframe Strip (bidirectional sync with desktop #tf-group)
+    document.querySelectorAll(".m-tf-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        androidHapticTick();
+        const tf = btn.dataset.tf;
+        if (!tf) return;
+        APP.timeframe = tf;
+        document.querySelectorAll(".tf-btn").forEach((b) => b.classList.toggle("active", b.dataset.tf === tf));
+        document.querySelectorAll(".m-tf-btn").forEach((b) => b.classList.toggle("active", b.dataset.tf === tf));
+        scheduleSettingsSave();
+        notify("timeframe");
+      });
+    });
+
+    // Mobile Accounts Drawer backdrop, close button, "All Accounts" reset & auto-close on selection
+    const drawerBd = document.getElementById("mobile-drawer-backdrop");
+    const drawerClose = document.getElementById("rail-mobile-close-btn");
+    const drawerAllBtn = document.getElementById("rail-mobile-all-btn");
+    const railList = document.getElementById("rail-accounts-list");
+
+    if (drawerBd) drawerBd.addEventListener("click", closeMobileAccountsDrawer);
+    if (drawerClose) drawerClose.addEventListener("click", closeMobileAccountsDrawer);
+    if (drawerAllBtn) {
+      drawerAllBtn.addEventListener("click", () => {
+        androidHapticTick();
+        setScope("all", "all", "All Accounts");
+        closeMobileAccountsDrawer();
+      });
+    }
+    if (railList) {
+      railList.addEventListener("click", (e) => {
+        if (!isMobileViewport() || !isMobileAccountsDrawerOpen()) return;
+        if (e.target.closest(".rail-acct-clear-btn") || e.target.closest(".link-btn")) return;
+        if (e.target.closest(".rail-acct-card") || e.target.closest(".rail-group-hdr.clickable")) {
+          androidHapticTick();
+          setTimeout(() => closeMobileAccountsDrawer(), 90);
+        }
+      });
+    }
+
+    // Mobile "More Views & Tools" Bottom Sheet
+    const moreSheet = document.getElementById("mobile-more-sheet");
+    const moreClose = document.getElementById("mobile-more-close");
+    if (moreClose) moreClose.addEventListener("click", closeMobileMoreSheet);
+    if (moreSheet) {
+      moreSheet.addEventListener("click", (e) => {
+        if (e.target === moreSheet) closeMobileMoreSheet();
+      });
+    }
+
+    document.querySelectorAll(".m-view-tile").forEach((tile) => {
+      tile.addEventListener("click", () => {
+        androidHapticTick();
+        const v = tile.dataset.mview;
+        closeMobileMoreSheet();
+        setView(v);
+        const mainCol = document.getElementById("main-col");
+        if (mainCol) mainCol.scrollTop = 0;
+        syncMobileNavActive();
+      });
+    });
+
+    const qPriv = document.getElementById("m-quick-privacy");
+    if (qPriv) {
+      qPriv.addEventListener("click", () => {
+        androidHapticTick();
+        applyPrivacy(!APP.privacyMode);
+        scheduleSettingsSave();
+        notify("privacy");
+        syncMobileMoreSheetState();
+      });
+    }
+
+    const qTheme = document.getElementById("m-quick-theme");
+    if (qTheme) {
+      qTheme.addEventListener("click", () => {
+        androidHapticTick();
+        const order = ["system", "light", "dark"];
+        const next = order[(order.indexOf(APP.theme) + 1) % order.length];
+        applyTheme(next);
+        scheduleSettingsSave();
+        syncMobileMoreSheetState();
+        showToast(nwTr(`Theme: ${next.charAt(0).toUpperCase() + next.slice(1)}`), "info", 1800);
+      });
+    }
+
+    const qLang = document.getElementById("m-quick-lang");
+    if (qLang) {
+      qLang.addEventListener("click", () => {
+        androidHapticTick();
+        const next = APP.lang === "zh" ? "en" : "zh";
+        applyLang(next);
+        scheduleSettingsSave();
+        syncMobileMoreSheetState();
+        showToast(next === "zh" ? "已切换为简体中文" : "Switched to English", "info", 1800);
+      });
+    }
+
+    const qSync = document.getElementById("m-quick-sync");
+    if (qSync) {
+      qSync.addEventListener("click", () => {
+        androidHapticTick();
+        closeMobileMoreSheet();
+        openModal("sync-modal");
+      });
+    }
+
+    // Desktop Server LAN Sync buttons (More sheet & Sync Modal)
+    const mPullBtn = document.getElementById("mobile-lan-pull-btn");
+    const sPullBtn = document.getElementById("modal-lan-pull-btn");
+    if (mPullBtn && mLanIn) {
+      mPullBtn.addEventListener("click", () => {
+        androidHapticTick();
+        pullVaultFromDesktopServer(mLanIn.value);
+      });
+    }
+    if (sPullBtn && sLanIn) {
+      sPullBtn.addEventListener("click", () => {
+        androidHapticTick();
+        pullVaultFromDesktopServer(sLanIn.value);
+      });
+    }
+
+    // Redraw active canvas cleanly after mobile orientation / viewport resize
+    let resizeTimer = null;
+    window.addEventListener("resize", () => {
+      if (!isMobileViewport() && isMobileAccountsDrawerOpen()) {
+        closeMobileAccountsDrawer();
+      }
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        resizeTimer = null;
+        if (typeof scheduleActiveCanvasRedraw === "function") scheduleActiveCanvasRedraw();
+      }, 120);
+    });
+
+    syncMobileNavActive();
+  }
+
   /* === 99-boot.js === */
   // --- Bootstrap, Canvas Redraw Coordinator & Keyboard Shortcuts ---
   function redrawActiveCanvases() {
@@ -22823,6 +24972,7 @@
     }
     if (reason === "view") {
       ensureActiveViewRendered(false);
+      if (typeof syncMobileChrome === "function") syncMobileChrome();
       if (isZh()) {
         const pane = document.querySelector(`.view-pane[data-view="${APP.activeView}"]`);
         if (pane) translateDomTree(pane);
@@ -22834,6 +24984,7 @@
     renderKpis();
     renderAccountsRail();
     ensureActiveViewRendered(true);
+    if (typeof syncMobileChrome === "function") syncMobileChrome();
     if (reason === "lang" && typeof renderSyncModalState === "function") {
       renderSyncModalState();
     }
@@ -22890,6 +25041,7 @@
     initRetirementView();
     initStatementsView();
     initSyncModal();
+    initMobileUI();
     bindKeyboardShortcuts();
 
     subscribe((reason) => renderUIForReason(reason));
@@ -22926,6 +25078,18 @@
       } catch (_) {}
     } else {
       APP.fedBenchmarks = (SCHEMA && SCHEMA.fedBenchmarks) || null;
+      if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.loadFedBenchmarks === "function") {
+        try {
+          const rawFed = window.MyNetWorthAndroid.loadFedBenchmarks();
+          if (rawFed) {
+            const parsedFed = JSON.parse(rawFed);
+            if (parsedFed && typeof parsedFed === "object") {
+              APP.fedBenchmarks = parsedFed;
+              APP.fedRev = parsedFed.rev || 0;
+            }
+          }
+        } catch (_) {}
+      }
       const saved = loadLocalStorageVault();
       if (saved) {
         APP.vault = saved;
@@ -22942,7 +25106,7 @@
     applyLang(initLang, { silent: true });
     if (s.defaultTimeframe) {
       APP.timeframe = s.defaultTimeframe;
-      document.querySelectorAll(".tf-btn").forEach((b) => b.classList.toggle("active", b.dataset.tf === APP.timeframe));
+      document.querySelectorAll(".tf-btn, .m-tf-btn").forEach((b) => b.classList.toggle("active", b.dataset.tf === APP.timeframe));
     }
     if (s.chartMode) {
       APP.nwMode = s.chartMode;
@@ -23049,6 +25213,7 @@
       },
       setView,
       setLang: (lang) => applyLang(lang),
+      mobileBack: () => (typeof window.__mnwHandleBack === "function" ? window.__mnwHandleBack() : false),
     };
 
     notify("boot");

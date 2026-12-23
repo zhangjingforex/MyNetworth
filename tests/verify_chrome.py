@@ -1236,6 +1236,149 @@ def main() -> int:
         mock_pl.shutdown()
         mock_pl.server_close()
 
+    # === 17. Android Mobile UI (412x915 Portrait & 844x390 Landscape), Touch Scrubbing & Back Stack E2E ===
+    cdp.call("Emulation.setDeviceMetricsOverride", {
+        "width": 412, "height": 915, "deviceScaleFactor": 2.625, "mobile": True,
+    })
+    cdp.call("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
+    cdp.call("Page.navigate", {"url": html_path.as_uri()})
+    wait_ms(600)
+    # Ensure clean demo portfolio on mobile test
+    cdp.eval("localStorage.clear();")
+    cdp.call("Page.reload", {"ignoreCache": True})
+    wait_ms(600)
+
+    mob_ov = cdp.eval("""(() => {
+      const nav = document.getElementById('mobile-bottom-nav');
+      const tabs = document.getElementById('view-tabs');
+      const tfStrip = document.getElementById('mobile-tf-strip');
+      const nwCard = document.querySelector('.kpi-card.kpi-primary');
+      const nwRect = nwCard ? nwCard.getBoundingClientRect() : { width: 0 };
+      const navRect = nav ? nav.getBoundingClientRect() : { height: 0 };
+      return {
+        navVisible: nav ? getComputedStyle(nav).display !== 'none' : false,
+        navHeight: Math.round(navRect.height),
+        desktopTabsHidden: tabs ? getComputedStyle(tabs).display === 'none' : false,
+        tfStripVisible: tfStrip ? getComputedStyle(tfStrip).display !== 'none' : false,
+        heroWidth: Math.round(nwRect.width),
+        overflowX: document.documentElement.scrollWidth - window.innerWidth,
+        nwCanvasH: Math.round(document.getElementById('nw-canvas-base')?.getBoundingClientRect().height || 0),
+      };
+    })()""")
+    assert mob_ov["navVisible"] and mob_ov["navHeight"] >= 50, f"Mobile bottom nav missing: {mob_ov}"
+    assert mob_ov["desktopTabsHidden"], f"Desktop tabs should hide on mobile: {mob_ov}"
+    assert mob_ov["tfStripVisible"], f"Mobile timeframe strip missing: {mob_ov}"
+    assert mob_ov["heroWidth"] >= 360, f"Hero Net Worth card should span full width: {mob_ov}"
+    assert mob_ov["overflowX"] <= 1, f"Horizontal overflow on mobile Overview: {mob_ov}"
+    assert mob_ov["nwCanvasH"] >= 240, f"Net Worth mobile canvas too small: {mob_ov}"
+
+    # Verify touch scrubbing on Net Worth canvas draws overlay tooltip without errors
+    touch_ok = cdp.eval("""(() => {
+      const ov = document.getElementById('nw-canvas-overlay');
+      const r = ov.getBoundingClientRect();
+      const mkTouch = (x, y) => new Touch({ identifier: 1, target: ov, clientX: x, clientY: y, pageX: x, pageY: y });
+      const x1 = r.left + r.width * 0.45, y1 = r.top + r.height * 0.45;
+      const x2 = r.left + r.width * 0.65, y2 = y1;
+      ov.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [mkTouch(x1, y1)], changedTouches: [mkTouch(x1, y1)] }));
+      ov.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches: [mkTouch(x2, y2)], changedTouches: [mkTouch(x2, y2)] }));
+      ov.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [], changedTouches: [mkTouch(x2, y2)] }));
+      const ctx = ov.getContext('2d');
+      const img = ctx.getImageData(0, 0, ov.width, ov.height).data;
+      let nonZero = 0;
+      for (let i = 3; i < img.length; i += 16) if (img[i] > 0) nonZero++;
+      return { nonZero, w: ov.width, h: ov.height };
+    })()""")
+    assert touch_ok["nonZero"] > 40, f"Touch scrub did not render crosshair/tooltip on Net Worth overlay: {touch_ok}"
+
+    # Switch to Holdings via mobile bottom nav -> KPI strip hides, zero overflow, treemap renders
+    cdp.eval("document.querySelector('[data-mnav=\"holdings\"]').click()")
+    wait_ms(260)
+    mob_hold = cdp.eval("""(() => ({
+      view: window.__MYNETWORTH__.getState().activeView,
+      kpiHidden: getComputedStyle(document.getElementById('kpi-strip')).display === 'none',
+      overflowX: document.documentElement.scrollWidth - window.innerWidth,
+      tmH: Math.round(document.getElementById('tm-canvas-base')?.getBoundingClientRect().height || 0),
+    }))()""")
+    assert mob_hold["view"] == "holdings" and mob_hold["kpiHidden"] and mob_hold["overflowX"] <= 1 and mob_hold["tmH"] >= 220, mob_hold
+
+    # Open Accounts slide-over drawer -> verify open -> tap first account -> auto-closes & filters scope!
+    cdp.eval("document.querySelector('[data-mnav=\"accounts\"]').click()")
+    wait_ms(200)
+    drawer_open = cdp.eval("document.getElementById('side-rail').classList.contains('mobile-open') && !document.getElementById('mobile-drawer-backdrop').hidden")
+    assert drawer_open, "Accounts mobile drawer did not open"
+    cdp.eval("document.querySelector('#rail-accounts-list .rail-acct-card')?.click()")
+    wait_ms(260)
+    after_acct_tap = cdp.eval("""(() => ({
+      drawerClosed: !document.getElementById('side-rail').classList.contains('mobile-open'),
+      scopeKind: window.__MYNETWORTH__.getState().scope.kind,
+    }))()""")
+    assert after_acct_tap["drawerClosed"] and after_acct_tap["scopeKind"] == "account", f"Expected drawer auto-close + account filter, got {after_acct_tap}"
+    # Reset scope to All Accounts
+    cdp.eval("document.querySelector('[data-mnav=\"accounts\"]').click()")
+    wait_ms(140)
+    cdp.eval("document.getElementById('rail-mobile-all-btn')?.click()")
+    wait_ms(200)
+
+    # Open More bottom sheet -> navigate to Retirement -> test Android Back handler unwinding!
+    cdp.eval("document.querySelector('[data-mnav=\"more\"]').click()")
+    wait_ms(180)
+    more_open = cdp.eval("!document.getElementById('mobile-more-sheet').hidden")
+    assert more_open, "More bottom sheet did not open"
+    # Back #1 closes More sheet
+    assert cdp.eval("window.__MYNETWORTH__.mobileBack()") is True
+    assert cdp.eval("document.getElementById('mobile-more-sheet').hidden") is True
+    # Reopen More -> switch to Retirement -> check zero overflow
+    cdp.eval("document.querySelector('[data-mnav=\"more\"]').click()")
+    wait_ms(120)
+    cdp.eval("document.querySelector('[data-mview=\"retirement\"]').click()")
+    wait_ms(280)
+    mob_ret = cdp.eval("""(() => ({
+      view: window.__MYNETWORTH__.getState().activeView,
+      moreDotVisible: !document.getElementById('m-nav-more-dot').hidden,
+      overflowX: document.documentElement.scrollWidth - window.innerWidth,
+      retH: Math.round(document.getElementById('ret-canvas-base')?.getBoundingClientRect().height || 0),
+    }))()""")
+    assert mob_ret["view"] == "retirement" and mob_ret["moreDotVisible"] and mob_ret["overflowX"] <= 1 and mob_ret["retH"] >= 220, mob_ret
+    # Back #2 returns from Retirement to Overview; Back #3 on Overview returns False (exit app)
+    assert cdp.eval("window.__MYNETWORTH__.mobileBack()") is True
+    wait_ms(160)
+    assert cdp.eval("window.__MYNETWORTH__.getState().activeView") == "overview"
+    assert cdp.eval("window.__MYNETWORTH__.mobileBack()") is False
+
+    # Test Chinese bilingual labels on mobile bottom nav + More sheet
+    cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+    wait_ms(180)
+    mob_zh = cdp.eval("""(() => ({
+      ov: document.querySelector('[data-mnav="overview"] .m-nav-lbl')?.textContent,
+      hold: document.querySelector('[data-mnav="holdings"] .m-nav-lbl')?.textContent,
+      spend: document.querySelector('[data-mnav="spending"] .m-nav-lbl')?.textContent,
+      accts: document.querySelector('[data-mnav="accounts"] .m-nav-lbl')?.textContent,
+      more: document.querySelector('[data-mnav="more"] .m-nav-lbl')?.textContent,
+    }))()""")
+    assert mob_zh == {"ov": "总览", "hold": "持仓", "spend": "收支", "accts": "账户", "more": "更多"}, f"Mobile ZH nav mismatch: {mob_zh}"
+    cdp.eval("window.__MYNETWORTH__.setLang('en')")
+    wait_ms(120)
+
+    # Test Landscape phone viewport (844x390)
+    cdp.call("Emulation.setDeviceMetricsOverride", {
+        "width": 844, "height": 390, "deviceScaleFactor": 2.625, "mobile": True,
+    })
+    wait_ms(260)
+    mob_land = cdp.eval("""(() => ({
+      navVisible: getComputedStyle(document.getElementById('mobile-bottom-nav')).display !== 'none',
+      navH: Math.round(document.getElementById('mobile-bottom-nav').getBoundingClientRect().height),
+      overflowX: document.documentElement.scrollWidth - window.innerWidth,
+      nwH: Math.round(document.getElementById('nw-canvas-base')?.getBoundingClientRect().height || 0),
+    }))()""")
+    assert mob_land["navVisible"] and mob_land["navH"] <= 50 and mob_land["overflowX"] <= 1 and mob_land["nwH"] >= 200, mob_land
+
+    # Restore desktop viewport
+    cdp.call("Emulation.setTouchEmulationEnabled", {"enabled": False})
+    cdp.call("Emulation.setDeviceMetricsOverride", {
+        "width": 1480, "height": 920, "deviceScaleFactor": 1, "mobile": False,
+    })
+    print(f"[PASS] 17. Android Mobile UI (412x915 & 844x390), Touch Scrubbing, Drawer, More Sheet & Back Stack E2E OK")
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

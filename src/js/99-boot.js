@@ -82,6 +82,7 @@
     }
     if (reason === "view") {
       ensureActiveViewRendered(false);
+      if (typeof syncMobileChrome === "function") syncMobileChrome();
       if (isZh()) {
         const pane = document.querySelector(`.view-pane[data-view="${APP.activeView}"]`);
         if (pane) translateDomTree(pane);
@@ -93,6 +94,7 @@
     renderKpis();
     renderAccountsRail();
     ensureActiveViewRendered(true);
+    if (typeof syncMobileChrome === "function") syncMobileChrome();
     if (reason === "lang" && typeof renderSyncModalState === "function") {
       renderSyncModalState();
     }
@@ -149,6 +151,7 @@
     initRetirementView();
     initStatementsView();
     initSyncModal();
+    initMobileUI();
     bindKeyboardShortcuts();
 
     subscribe((reason) => renderUIForReason(reason));
@@ -185,6 +188,18 @@
       } catch (_) {}
     } else {
       APP.fedBenchmarks = (SCHEMA && SCHEMA.fedBenchmarks) || null;
+      if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.loadFedBenchmarks === "function") {
+        try {
+          const rawFed = window.MyNetWorthAndroid.loadFedBenchmarks();
+          if (rawFed) {
+            const parsedFed = JSON.parse(rawFed);
+            if (parsedFed && typeof parsedFed === "object") {
+              APP.fedBenchmarks = parsedFed;
+              APP.fedRev = parsedFed.rev || 0;
+            }
+          }
+        } catch (_) {}
+      }
       const saved = loadLocalStorageVault();
       if (saved) {
         APP.vault = saved;
@@ -201,7 +216,7 @@
     applyLang(initLang, { silent: true });
     if (s.defaultTimeframe) {
       APP.timeframe = s.defaultTimeframe;
-      document.querySelectorAll(".tf-btn").forEach((b) => b.classList.toggle("active", b.dataset.tf === APP.timeframe));
+      document.querySelectorAll(".tf-btn, .m-tf-btn").forEach((b) => b.classList.toggle("active", b.dataset.tf === APP.timeframe));
     }
     if (s.chartMode) {
       APP.nwMode = s.chartMode;
@@ -308,6 +323,7 @@
       },
       setView,
       setLang: (lang) => applyLang(lang),
+      mobileBack: () => (typeof window.__mnwHandleBack === "function" ? window.__mnwHandleBack() : false),
     };
 
     notify("boot");

@@ -1,0 +1,159 @@
+  <!-- Mobile Accounts Drawer Backdrop (<=860px) -->
+  <div class="mobile-drawer-backdrop" id="mobile-drawer-backdrop" hidden></div>
+
+  <!-- Mobile 5-Tab Bottom Navigation Bar (<=860px) -->
+  <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Mobile navigation">
+    <button type="button" class="m-nav-item active" data-mnav="overview" aria-current="page">
+      <svg class="m-nav-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 17l6-6 4 4 8-8"/>
+        <path d="M17 7h4v4"/>
+      </svg>
+      <span class="m-nav-lbl">Overview</span>
+    </button>
+
+    <button type="button" class="m-nav-item" data-mnav="holdings">
+      <svg class="m-nav-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="8" height="8" rx="1.5"/>
+        <rect x="13" y="3" width="8" height="5" rx="1.5"/>
+        <rect x="13" y="10" width="8" height="11" rx="1.5"/>
+        <rect x="3" y="13" width="8" height="8" rx="1.5"/>
+      </svg>
+      <span class="m-nav-lbl">Holdings</span>
+    </button>
+
+    <button type="button" class="m-nav-item" data-mnav="spending">
+      <svg class="m-nav-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2" y="5" width="20" height="14" rx="2"/>
+        <line x1="2" y1="10" x2="22" y2="10"/>
+      </svg>
+      <span class="m-nav-lbl">Spending</span>
+    </button>
+
+    <button type="button" class="m-nav-item" data-mnav="accounts" id="m-nav-accounts-btn">
+      <span class="m-nav-ic-wrap">
+        <svg class="m-nav-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 21h18"/>
+          <path d="M5 21V9"/>
+          <path d="M19 21V9"/>
+          <path d="M9 21v-8"/>
+          <path d="M15 21v-8"/>
+          <path d="M2 9l10-6 10 6"/>
+        </svg>
+        <span class="m-nav-badge" id="m-nav-acct-badge" hidden>0</span>
+      </span>
+      <span class="m-nav-lbl">Accounts</span>
+    </button>
+
+    <button type="button" class="m-nav-item" data-mnav="more" id="m-nav-more-btn">
+      <span class="m-nav-ic-wrap">
+        <svg class="m-nav-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="5" cy="12" r="1.5" fill="currentColor"/>
+          <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+          <circle cx="19" cy="12" r="1.5" fill="currentColor"/>
+        </svg>
+        <span class="m-nav-dot" id="m-nav-more-dot" hidden></span>
+      </span>
+      <span class="m-nav-lbl">More</span>
+    </button>
+  </nav>
+
+  <!-- Mobile "More Views & Tools" Material Bottom Sheet -->
+  <div class="mobile-sheet-backdrop" id="mobile-more-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="mobile-more-title">
+    <div class="mobile-sheet-card">
+      <div class="mobile-sheet-handle" aria-hidden="true"></div>
+      <div class="mobile-sheet-head">
+        <h2 class="mobile-sheet-title" id="mobile-more-title">More Views &amp; Tools</h2>
+        <button type="button" class="modal-close" id="mobile-more-close" aria-label="Close">✕</button>
+      </div>
+
+      <div class="mobile-sheet-body">
+        <div class="mobile-more-grid" role="group" aria-label="Additional dashboard views">
+          <button type="button" class="m-view-tile" data-mview="trading">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 3v18h18"/>
+              <path d="M7 15l4-5 4 3 5-7"/>
+            </svg>
+            <span>Trading</span>
+          </button>
+
+          <button type="button" class="m-view-tile" data-mview="cashflow">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2v20"/>
+              <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+            </svg>
+            <span>Cash Flow</span>
+          </button>
+
+          <button type="button" class="m-view-tile" data-mview="flow">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="5" cy="6" r="2.5"/>
+              <circle cx="5" cy="18" r="2.5"/>
+              <circle cx="19" cy="12" r="2.5"/>
+              <path d="M7.5 6.8C12 7 12 11.5 16.5 11.8"/>
+              <path d="M7.5 17.2C12 17 12 12.5 16.5 12.2"/>
+            </svg>
+            <span>Wealth Flow</span>
+          </button>
+
+          <button type="button" class="m-view-tile" data-mview="assets">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 10.5L12 3l9 7.5"/>
+              <path d="M5 9.5V20h14V9.5"/>
+              <path d="M9 20v-6h6v6"/>
+            </svg>
+            <span>Fixed Assets</span>
+          </button>
+
+          <button type="button" class="m-view-tile" data-mview="retirement">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M12 7v5l3 2"/>
+            </svg>
+            <span>Retirement</span>
+          </button>
+
+          <button type="button" class="m-view-tile" data-mview="statements">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="8" y1="13" x2="16" y2="13"/>
+              <line x1="8" y1="17" x2="13" y2="17"/>
+            </svg>
+            <span>Statements</span>
+          </button>
+        </div>
+
+        <div class="mobile-sheet-sec-hdr">Quick Controls</div>
+        <div class="mobile-quick-grid">
+          <button type="button" class="m-quick-pill" id="m-quick-privacy">
+            <span class="m-quick-k">Privacy</span>
+            <span class="m-quick-v" id="m-quick-privacy-val">OFF</span>
+          </button>
+          <button type="button" class="m-quick-pill" id="m-quick-theme">
+            <span class="m-quick-k">Theme</span>
+            <span class="m-quick-v" id="m-quick-theme-val">System</span>
+          </button>
+          <button type="button" class="m-quick-pill" id="m-quick-lang" data-no-i18n>
+            <span class="m-quick-k" id="m-quick-lang-k">Language</span>
+            <span class="m-quick-v" id="m-quick-lang-val">EN / 中文</span>
+          </button>
+          <button type="button" class="m-quick-pill m-quick-accent" id="m-quick-sync">
+            <span class="m-quick-k">Sync &amp; Import</span>
+            <span class="m-quick-v">CSV / JSON</span>
+          </button>
+        </div>
+
+        <div class="mobile-lan-card" id="mobile-lan-card">
+          <div class="mobile-lan-head">
+            <span class="mobile-lan-title">Desktop Server Sync (Wi-Fi / LAN)</span>
+            <span class="mobile-lan-status" id="mobile-lan-status">Local</span>
+          </div>
+          <div class="lan-pull-row">
+            <input type="url" id="mobile-lan-url" class="ctrl-input lan-url-input" placeholder="http://192.168.1.50:8780" autocomplete="off" inputmode="url">
+            <button type="button" class="btn-primary btn-sm" id="mobile-lan-pull-btn">Pull Vault</button>
+          </div>
+          <div class="mobile-lan-hint" id="mobile-lan-hint">Run <code>python3 serve_networth.py --host 0.0.0.0</code> on your computer to sync latest SnapTrade &amp; Plaid data over Wi-Fi.</div>
+        </div>
+      </div>
+    </div>
+  </div>

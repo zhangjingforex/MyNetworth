@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Rounded sky-blue badge inside safe zone -->
+    <path
+        android:fillColor="#0284C7"
+        android:pathData="M34,26 L74,26 C78.4,26 82,29.6 82,34 L82,74 C82,78.4 78.4,82 74,82 L34,82 C29.6,82 26,78.4 26,74 L26,34 C26,29.6 29.6,26 34,26 Z" />
+
+    <!-- Subtle inner area glow under wealth trajectory -->
+    <path
+        android:fillColor="#26FFFFFF"
+        android:pathData="M34,68 L47,53 L58,60 L74,40 L74,72 L34,72 Z" />
+
+    <!-- Subtle baseline bars representing multi-account wealth pillars -->
+    <path
+        android:fillColor="#40E0F2FE"
+        android:pathData="M36,64 L41,64 L41,72 L36,72 Z M47,57 L52,57 L52,72 L47,72 Z M58,61 L63,61 L63,72 L58,72 Z M68,46 L73,46 L73,72 L68,72 Z" />
+
+    <!-- Bold ascending net worth line -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,66 L47,52 L58,59 L74,39"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="5.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Bright emerald/cyan growth peak dot -->
+    <path
+        android:fillColor="#34D399"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.0"
+        android:pathData="M74,34.5 A4.5,4.5 0 1,1 73.99,34.5 Z" />
+</vector>

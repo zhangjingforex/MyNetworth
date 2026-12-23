@@ -443,9 +443,15 @@
     const expBtn = document.getElementById("btn-export-vault");
     if (expBtn) {
       expBtn.addEventListener("click", () => {
-        const blob = new Blob([JSON.stringify(APP.vault, null, 2)], { type: "application/json" });
+        const filename = `mynetworth_vault_${todayIso()}.json`;
+        const jsonStr = JSON.stringify(APP.vault, null, 2);
+        if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.saveFile === "function") {
+          window.MyNetWorthAndroid.saveFile(filename, "application/json", jsonStr, false);
+          return;
+        }
+        const blob = new Blob([jsonStr], { type: "application/json" });
         const url = URL.createObjectURL(blob);
-        const a = el("a", { href: url, download: `mynetworth_vault_${todayIso()}.json` });
+        const a = el("a", { href: url, download: filename });
         document.body.appendChild(a);
         a.click();
         a.remove();

@@ -11,6 +11,9 @@
       this.dpr = 1;
       this.onResize = onResize;
 
+      if (this.overlay) {
+        enableCanvasTouch(this.overlay);
+      }
       if (this.stage && typeof ResizeObserver !== "undefined") {
         this._resizeRaf = 0;
         this._ro = new ResizeObserver(() => {
@@ -58,6 +61,91 @@
       if (!this.octx || !this.w || !this.h) return;
       this.octx.clearRect(0, 0, this.w, this.h);
     }
+  }
+
+  // Universal Android/mobile touch adapter for 2-layer HTML5 canvases:
+  // tap to inspect tooltip, drag horizontally to scrub crosshair, swipe vertically to scroll page naturally.
+  let _activeTouchCanvas = null;
+  let _docTouchClearBound = false;
+
+  function enableCanvasTouch(overlay) {
+    if (!overlay || overlay.dataset.touchBound === "1") return;
+    overlay.dataset.touchBound = "1";
+    overlay.style.touchAction = "pan-y";
+
+    let startX = 0;
+    let startY = 0;
+    let mode = ""; // "" | "scrub" | "scroll"
+
+    const emitMouse = (type, touch) => {
+      try {
+        overlay.dispatchEvent(new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          clientX: touch ? touch.clientX : 0,
+          clientY: touch ? touch.clientY : 0,
+        }));
+      } catch (_) {}
+    };
+
+    if (!_docTouchClearBound && typeof document !== "undefined") {
+      _docTouchClearBound = true;
+      document.addEventListener("touchstart", (ev) => {
+        if (_activeTouchCanvas && ev.target !== _activeTouchCanvas) {
+          try {
+            _activeTouchCanvas.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+          } catch (_) {}
+          _activeTouchCanvas = null;
+        }
+      }, { passive: true });
+    }
+
+    overlay.addEventListener("touchstart", (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      startX = t.clientX;
+      startY = t.clientY;
+      mode = "";
+      if (_activeTouchCanvas && _activeTouchCanvas !== overlay) {
+        try {
+          _activeTouchCanvas.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+        } catch (_) {}
+      }
+      _activeTouchCanvas = overlay;
+      emitMouse("mousemove", t);
+    }, { passive: true });
+
+    overlay.addEventListener("touchmove", (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = Math.abs(t.clientX - startX);
+      const dy = Math.abs(t.clientY - startY);
+      if (!mode) {
+        if (dy > 10 && dy > dx * 1.25) {
+          mode = "scroll";
+        } else if (dx > 6 && dx >= dy * 0.8) {
+          mode = "scrub";
+        }
+      }
+      if (mode === "scrub") {
+        if (e.cancelable) e.preventDefault();
+        emitMouse("mousemove", t);
+      }
+    }, { passive: false });
+
+    overlay.addEventListener("touchend", () => {
+      if (mode === "scroll") {
+        emitMouse("mouseleave", null);
+        if (_activeTouchCanvas === overlay) _activeTouchCanvas = null;
+      }
+      mode = "";
+    }, { passive: true });
+
+    overlay.addEventListener("touchcancel", () => {
+      emitMouse("mouseleave", null);
+      if (_activeTouchCanvas === overlay) _activeTouchCanvas = null;
+      mode = "";
+    }, { passive: true });
   }
 
   function niceTicks(minVal, maxVal, targetCount = 5) {

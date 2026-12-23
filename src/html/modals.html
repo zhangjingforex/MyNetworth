@@ -298,8 +298,23 @@
 
       <!-- TAB 3: MANUAL CSV / PDF & AUTO-WATCHER -->
       <div class="modal-body sync-grid" id="sync-tab-files" hidden>
-        <!-- Left column: Guided Export + Auto-Watcher -->
+        <!-- Left column: Android LAN Pull + Guided Export + Auto-Watcher -->
         <div class="sync-col">
+          <div class="sync-section android-lan-section" id="android-lan-sync-section" hidden>
+            <div class="sync-step-head">
+              <span class="step-num">★</span>
+              <h3>Desktop Server Sync (Wi-Fi / LAN)</h3>
+              <span class="watcher-pill" id="modal-lan-pill">Android</span>
+            </div>
+            <p class="sync-help">Pull your latest synced portfolio directly from your desktop MyNetWorth server over local Wi-Fi or Tailscale. On your computer, run:</p>
+            <pre class="cmd-snippet">python3 serve_networth.py --host 0.0.0.0</pre>
+            <div class="lan-pull-row">
+              <input type="url" id="modal-lan-url" class="ctrl-input lan-url-input" placeholder="http://192.168.1.50:8780" autocomplete="off" inputmode="url">
+              <button type="button" class="btn-primary btn-sm" id="modal-lan-pull-btn">Pull Vault</button>
+            </div>
+            <div class="import-feedback" id="modal-lan-feedback" hidden></div>
+          </div>
+
           <div class="sync-section">
             <div class="sync-step-head">
               <span class="step-num">1</span>
