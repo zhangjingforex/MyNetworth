@@ -332,6 +332,23 @@
       });
     }
 
+    const clearAcctSel = document.getElementById("clear-acct-select");
+    const clearOneBtn = document.getElementById("btn-clear-one-acct");
+    if (clearAcctSel && clearOneBtn) {
+      clearAcctSel.addEventListener("change", () => {
+        clearOneBtn.disabled = !clearAcctSel.value;
+      });
+      clearOneBtn.addEventListener("click", async () => {
+        const aid = clearAcctSel.value;
+        if (!aid) return;
+        const acct = (APP.vault && APP.vault.accounts && APP.vault.accounts[aid]) || null;
+        if (!acct) return;
+        const done = await confirmAndClearAccount(acct);
+        if (done) clearAcctSel.value = "";
+        clearOneBtn.disabled = !clearAcctSel.value;
+      });
+    }
+
     const clrBtn = document.getElementById("btn-clear-vault");
     if (clrBtn) {
       clrBtn.addEventListener("click", async () => {
@@ -344,6 +361,35 @@
         renderSyncModalState();
         showToast("Cleared all local portfolio data", "info");
       });
+    }
+  }
+
+  async function confirmAndClearAccount(acct) {
+    if (!acct || !acct.id) return false;
+    const aid = acct.id;
+    const posCnt = (APP.vault.positions || []).filter((p) => p && p.accountId === aid).length;
+    const txCnt = (APP.vault.transactions || []).filter((t) => t && t.accountId === aid).length;
+    const bhCnt = (APP.vault.balanceHistory || []).filter((pt) => pt && pt.accountId === aid).length;
+    const instTxt = acct.institution ? `${acct.institution} • ` : "";
+    const maskTxt = acct.maskedNumber ? ` (${acct.maskedNumber})` : "";
+    const yes = await askConfirm(
+      `Clear Data for "${acct.name}"?`,
+      `Removes ${posCnt} holding(s), ${txCnt.toLocaleString("en-US")} activity row(s), and ${bhCnt.toLocaleString("en-US")} balance history point(s) for ${instTxt}${acct.name}${maskTxt}. All other accounts remain untouched, and the next Sync will reload fresh data for this blank account.`
+    );
+    if (!yes) return false;
+    try {
+      const res = await clearAccountDataUniversal(aid, { removeAccount: false });
+      renderSyncModalState();
+      const parts = [];
+      if (res && res.removedPositions) parts.push(`${res.removedPositions} pos`);
+      if (res && res.removedTransactions) parts.push(`${res.removedTransactions.toLocaleString("en-US")} txs`);
+      if (res && res.removedBalancePoints) parts.push(`${res.removedBalancePoints.toLocaleString("en-US")} history pts`);
+      const detail = parts.length ? ` (${parts.join(", ")})` : "";
+      showToast(`Cleared "${acct.name}"${detail} — click Sync Accounts to pull fresh data`, "ok", 5200);
+      return true;
+    } catch (err) {
+      showToast(err.message || "Failed to clear account", "err", 4800);
+      return false;
     }
   }
 
@@ -664,5 +710,30 @@
           ]));
         }
       }
+    }
+
+    // Populate single-account clear picker inside Vault Tools
+    const clearAcctSel = document.getElementById("clear-acct-select");
+    const clearOneBtn = document.getElementById("btn-clear-one-acct");
+    if (clearAcctSel) {
+      const prevVal = clearAcctSel.value;
+      const accts = Object.values((APP.vault && APP.vault.accounts) || {})
+        .filter((a) => a && a.id && !String(a.id).startsWith("FA_"))
+        .sort((a, b) => {
+          const ia = normalizeInstitutionName(a.institution, "Other");
+          const ib = normalizeInstitutionName(b.institution, "Other");
+          return ia.localeCompare(ib) || String(a.name || "").localeCompare(String(b.name || ""));
+        });
+      clearEl(clearAcctSel);
+      clearAcctSel.appendChild(el("option", { value: "", text: accts.length ? "Clear single account (keeps others)…" : "No accounts loaded" }));
+      for (const a of accts) {
+        const inst = normalizeInstitutionName(a.institution, "");
+        const tag = a.clearedAt ? " [Cleared]" : ` — ${fmtMoney(a.currentValue || 0, { compact: true })}`;
+        const label = `${inst ? `${inst} • ` : ""}${a.name}${a.maskedNumber ? ` (${a.maskedNumber})` : ""}${tag}`;
+        clearAcctSel.appendChild(el("option", { value: a.id, text: label }));
+      }
+      clearAcctSel.value = accts.some((a) => a.id === prevVal) ? prevVal : "";
+      clearAcctSel.disabled = accts.length === 0;
+      if (clearOneBtn) clearOneBtn.disabled = !clearAcctSel.value;
     }
   }

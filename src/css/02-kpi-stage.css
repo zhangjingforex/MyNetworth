@@ -861,10 +861,24 @@
     opacity: 1;
     border-style: solid;
   }
+  .rail-acct-card.cleared {
+    border-style: dashed;
+    border-color: rgba(217, 119, 6, 0.45);
+  }
   .rail-tx-pill {
     font-size: 11px;
     font-weight: 600;
     color: var(--muted);
+  }
+  .rail-cleared-pill {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--warn-soft);
+    border: 1px solid rgba(217, 119, 6, 0.35);
+    color: var(--warn);
+    font-family: var(--font);
   }
 
   .rail-acct-top {
@@ -872,6 +886,44 @@
     align-items: center;
     justify-content: space-between;
     gap: 6px;
+  }
+
+  .rail-acct-top-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .rail-acct-clear-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  }
+  .rail-acct-card:hover .rail-acct-clear-btn,
+  .rail-acct-card.active .rail-acct-clear-btn,
+  .rail-acct-card:focus-within .rail-acct-clear-btn {
+    opacity: 0.78;
+  }
+  .rail-acct-clear-btn:hover,
+  .rail-acct-clear-btn:focus-visible {
+    opacity: 1 !important;
+    background: var(--down-soft);
+    border-color: rgba(217, 45, 32, 0.4);
+    color: var(--down);
+    outline: none;
   }
 
   .rail-acct-name {

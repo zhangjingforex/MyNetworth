@@ -264,6 +264,128 @@
     notify("reset");
   }
 
+  async function clearAccountDataUniversal(accountId, { removeAccount = false } = {}) {
+    const aid = String(accountId || "").trim();
+    if (!aid) throw new Error("Missing account ID");
+
+    if (APP.serverMode) {
+      const resp = await fetch("/api/account/clear", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountId: aid, removeAccount: Boolean(removeAccount) }),
+      });
+      const res = await resp.json();
+      if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to clear account data");
+      if (res.vault) {
+        APP.vault = res.vault;
+        APP.serverRev = res.rev || APP.serverRev;
+      }
+      if ((removeAccount || aid.startsWith("FA_")) && APP.scope && APP.scope.kind === "account" && APP.scope.value === aid) {
+        APP.scope = { kind: "all", value: "all", label: "All Accounts" };
+      }
+      notify("update");
+      return res.cleared;
+    }
+
+    // Standalone file:// mode parity
+    const accts = APP.vault.accounts || {};
+    const acct = accts[aid];
+    if (!acct) throw new Error(`Account not found: ${aid}`);
+    const acctName = String(acct.name || aid);
+
+    const oldPos = APP.vault.positions || [];
+    APP.vault.positions = oldPos.filter((p) => !p || p.accountId !== aid);
+    const removedPositions = oldPos.length - APP.vault.positions.length;
+
+    const oldTxs = APP.vault.transactions || [];
+    APP.vault.transactions = oldTxs.filter((t) => !t || t.accountId !== aid);
+    const removedTransactions = oldTxs.length - APP.vault.transactions.length;
+
+    const oldOrd = APP.vault.orders || [];
+    APP.vault.orders = oldOrd.filter((o) => !o || o.accountId !== aid);
+    const removedOrders = oldOrd.length - APP.vault.orders.length;
+
+    const oldBh = APP.vault.balanceHistory || [];
+    APP.vault.balanceHistory = oldBh.filter((pt) => !pt || pt.accountId !== aid);
+    const removedBalancePoints = oldBh.length - APP.vault.balanceHistory.length;
+
+    const newSnaps = [];
+    for (const snap of (APP.vault.positionSnapshots || [])) {
+      if (!snap || typeof snap !== "object") continue;
+      if (snap.accounts && Object.prototype.hasOwnProperty.call(snap.accounts, aid)) {
+        const rem = {};
+        let tot = 0;
+        for (const [k, v] of Object.entries(snap.accounts)) {
+          if (k !== aid) { rem[k] = v; tot += Number(v || 0); }
+        }
+        const keys = Object.keys(rem).sort();
+        if (keys.length) {
+          newSnaps.push(Object.assign({}, snap, { accounts: rem, totalValue: +tot.toFixed(2), key: `${snap.date || ""}|${keys.join(",")}` }));
+        }
+      } else {
+        newSnaps.push(snap);
+      }
+    }
+    APP.vault.positionSnapshots = newSnaps;
+
+    let removedStatements = 0;
+    const newStmts = [];
+    for (const st of (APP.vault.statements || [])) {
+      if (!st || !Array.isArray(st.accounts)) { newStmts.push(st); continue; }
+      if (st.accounts.some((sa) => sa && sa.accountId === aid)) {
+        const remSa = st.accounts.filter((sa) => !sa || sa.accountId !== aid);
+        if (remSa.length) {
+          const beg = remSa.reduce((s, sa) => s + Number(sa.beginningValue || 0), 0);
+          const end = remSa.reduce((s, sa) => s + Number(sa.endingValue || 0), 0);
+          newStmts.push(Object.assign({}, st, { accounts: remSa, beginningValue: +beg.toFixed(2), endingValue: +end.toFixed(2) }));
+        } else {
+          removedStatements++;
+        }
+      } else {
+        newStmts.push(st);
+      }
+    }
+    APP.vault.statements = newStmts;
+
+    let keptShell = true;
+    if (aid.startsWith("FA_")) {
+      APP.vault.fixedAssets = (APP.vault.fixedAssets || []).filter((a) => !a || a.id !== aid);
+      if (typeof syncFixedAssetsIntoVaultClient === "function") syncFixedAssetsIntoVaultClient(APP.vault);
+      keptShell = false;
+    } else if (removeAccount) {
+      delete accts[aid];
+      keptShell = false;
+    } else {
+      acct.currentValue = 0;
+      acct.cashValue = 0;
+      acct.investedValue = 0;
+      acct.costBasis = 0;
+      acct.dayGain = 0;
+      acct.totalGain = 0;
+      acct.asOf = "";
+      delete acct.dayPrevDate;
+      delete acct.dayGainSource;
+      delete acct.valuationSource;
+      acct.clearedAt = new Date().toISOString();
+    }
+
+    if (!keptShell && APP.scope && APP.scope.kind === "account" && APP.scope.value === aid) {
+      APP.scope = { kind: "all", value: "all", label: "All Accounts" };
+    }
+    saveLocalStorageVault(APP.vault);
+    notify("update");
+    return {
+      accountId: aid,
+      accountName: acctName,
+      removedPositions,
+      removedTransactions,
+      removedOrders,
+      removedBalancePoints,
+      removedStatements,
+      keptShell,
+    };
+  }
+
   async function saveSnapTradeConfig(payload) {
     const resp = await fetch("/api/snaptrade/config", {
       method: "POST",

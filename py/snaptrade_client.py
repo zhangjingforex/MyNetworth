@@ -44,7 +44,11 @@ import urllib.request
 from zoneinfo import ZoneInfo
 
 from py.io_utils import write_json_atomic
-from py.market_quotes import enrich_positions_with_quotes, reconcile_stale_position_prices
+from py.market_quotes import (
+    _order_trade_date,
+    enrich_positions_with_quotes,
+    reconcile_stale_position_prices,
+)
 from py.state_schema import (
     MONEY_MARKET_SYMBOLS,
     OPTION_SYMBOL_RE,
@@ -644,7 +648,7 @@ def _map_snaptrade_activity_type(raw_type: str, symbol: str, amount: float, desc
 
   if t in ("BUY", "PURCHASE", "BUY_TO_OPEN"):
     return ("sweep_buy" if is_mm else "trade_buy", is_mm)
-  if t in ("SELL", "SALE", "SELL_TO_CLOSE"):
+  if t in ("SELL", "SALE", "SELL_TO_CLOSE", "REDEMPTION", "MATURITY"):
     return ("sweep_sell" if is_mm else "trade_sell", is_mm)
   if t in ("SHORT", "SELL_SHORT", "SELL_TO_OPEN"):
     return ("trade_short", False)
@@ -747,8 +751,12 @@ def _sanitize_account_balance_history(
     sym_txs = sorted(
         [
             t for t in acct_txs
-            if str(t.get("symbol") or "").strip().upper() == sym
-            and t.get("category") in ("trade_buy", "trade_sell")
+            if not t.get("isSweep")
+            and str(t.get("symbol") or "").strip().upper() == sym
+            and (
+                t.get("category") in ("trade_buy", "trade_sell")
+                or abs(float(t.get("quantity") or 0.0)) > 1e-6
+            )
         ],
         key=lambda t: t.get("date") or "",
     )
@@ -758,8 +766,18 @@ def _sanitize_account_balance_history(
       d = str(t.get("date") or "")
       if not d:
         continue
-      q = abs(float(t.get("quantity") or 0.0))
-      signed_q = q if t["category"] == "trade_buy" else -q
+      raw_q = float(t.get("quantity") or 0.0)
+      q = abs(raw_q)
+      if q <= 1e-8:
+        continue
+      cat = t.get("category")
+      if cat == "trade_buy":
+        signed_q = q
+      elif cat == "trade_sell":
+        signed_q = -q
+      else:
+        # Handle CD maturity/redemption or transfer events carrying signed quantity
+        signed_q = raw_q if raw_q != 0.0 else (-q if float(t.get("amount") or 0.0) > 0.0 else q)
       qty_changes[d] = qty_changes.get(d, 0.0) + signed_q
       raw_px = float(t.get("_rawPrice") or t.get("price") or 0.0)
       amt = abs(float(t.get("amount") or 0.0))
@@ -789,6 +807,74 @@ def _sanitize_account_balance_history(
 
   if not sym_events:
     return 0
+
+  # When running offline repair (no explicit unclamped final_anchor_date) on an open CD whose
+  # SnapTrade UTC+1 date was pruned after 4 PM PST / 7 PM EST, self-calibrate the terminal ramp
+  # endpoint between last_bh_date and last_bh_date + 1 day using the observed raw ramp point.
+  if not final_anchor_date and last_bh_date and any(ev[3] for ev in sym_events.values()):
+    try:
+      next_day_iso = (dt.date.fromisoformat(last_bh_date) + dt.timedelta(days=1)).isoformat()
+    except ValueError:
+      next_day_iso = ""
+    raw_open_pts = [
+        pt for pt in bh_sorted
+        if pt.get("source") == "snaptrade_api"
+        and pt.get("cash") is None
+        and not pt.get("eodSnapshot")
+        and not pt.get("parAdjusted")
+        and str(pt.get("date") or "") < last_bh_date
+    ]
+    ref_pts = [
+        float(pt["balance"]) for pt in bh_sorted
+        if str(pt.get("date") or "") >= last_bh_date and pt.get("balance") is not None
+    ]
+    if next_day_iso and raw_open_pts and ref_pts:
+      probe_pt = raw_open_pts[-1]
+      probe_d = str(probe_pt.get("date") or "")
+      probe_raw = float(probe_pt.get("balance") or 0.0)
+      ref_bal = ref_pts[-1]
+
+      def _cand_excess(term_d: str) -> float:
+        tot_ex = 0.0
+        for sym, (qchg, anchors, _, has_term) in sym_events.items():
+          rq = sum(v for dt_k, v in qchg.items() if dt_k <= probe_d)
+          if rq <= 1e-6:
+            continue
+          cand_a = dict(anchors)
+          if has_term and last_bh_date in cand_a and term_d != last_bh_date:
+            cand_a[term_d] = cand_a.pop(last_bh_date)
+          cdates = sorted(cand_a.keys())
+          if probe_d <= cdates[0]:
+            b, tr = cand_a[cdates[0]]
+            ex_px = b - tr
+          elif probe_d >= cdates[-1]:
+            b, tr = cand_a[cdates[-1]]
+            ex_px = b - tr
+          else:
+            ex_px = 0.0
+            for i in range(len(cdates) - 1):
+              d0, d1 = cdates[i], cdates[i + 1]
+              if d0 <= probe_d <= d1:
+                b0, t0 = cand_a[d0]
+                b1, t1 = cand_a[d1]
+                sp = (dt.date.fromisoformat(d1) - dt.date.fromisoformat(d0)).days
+                frac = ((dt.date.fromisoformat(probe_d) - dt.date.fromisoformat(d0)).days / sp) if sp > 0 else 1.0
+                ex_px = (b0 + (b1 - b0) * frac) - (t0 + (t1 - t0) * frac)
+                break
+          tot_ex += rq * ex_px
+        return tot_ex
+
+      ex_same = _cand_excess(last_bh_date)
+      ex_next = _cand_excess(next_day_iso)
+      if ex_next > ex_same + 1000.0 and probe_raw > ex_next * 0.8:
+        err_same = abs((probe_raw - ex_same) - ref_bal)
+        err_next = abs((probe_raw - ex_next) - ref_bal)
+        margin = max(500.0, (ex_next - ex_same) * 0.25)
+        if err_next + margin < err_same and (probe_raw - ex_next) > 0.0:
+          for sym, (qchg, anchors, _, has_term) in list(sym_events.items()):
+            if has_term and last_bh_date in anchors:
+              anchors[next_day_iso] = anchors.pop(last_bh_date)
+              sym_events[sym] = (qchg, anchors, sorted(anchors.keys()), True)
 
   def _interp_excess_px(d_iso: str, anchors: dict[str, tuple[float, float]], adates: list[str]) -> float:
     if d_iso <= adates[0]:
@@ -856,6 +942,87 @@ def _sanitize_account_balance_history(
       adjusted += 1
 
   return adjusted
+
+
+def _sanitize_cd_interest_xfr_balance_history(
+    bh_points: list[dict[str, Any]],
+    acct_txs: list[dict[str, Any]],
+) -> tuple[int, int]:
+  """Repair bank CD accounts where SnapTrade reports interest transfer-outs with a positive sign.
+
+  Citi bank CDs emit same-day pairs:
+    - `INTEREST PAYMENT` (+$X)
+    - `INTEREST XFR TO OTHER ACCOUNT` (+$X — positive sign instead of -$X!)
+  Because SnapTrade's backwards /balanceHistory walk treats both as inflows (+$2X),
+  it understates historical CD balances by $2X per month (e.g. -$16,336 on a $250k CD).
+
+  We fix the outflow transaction sign/category (`transfer_out`, `-abs(X)`, `signCorrected=True`)
+  and add back `+2 * abs(X)` on positive historical `/balanceHistory` points strictly prior to
+  each matched pair date. Returns `(bh_points_fixed, txs_fixed)`.
+  """
+  if not acct_txs:
+    return (0, 0)
+
+  txs_by_date: dict[str, list[dict[str, Any]]] = {}
+  for t in acct_txs:
+    d = str(t.get("date") or "")
+    if d:
+      txs_by_date.setdefault(d, []).append(t)
+
+  matched_pairs: list[tuple[str, float]] = []
+  txs_fixed = 0
+  for d, dtxs in sorted(txs_by_date.items()):
+    int_amts: list[float] = []
+    xfr_txs: list[dict[str, Any]] = []
+    for t in dtxs:
+      txt = f"{t.get('action') or ''} {t.get('description') or ''}".upper()
+      amt = float(t.get("amount") or 0.0)
+      if "INTEREST XFR" in txt and ("OTHER ACCOUNT" in txt or "TO " in txt):
+        if amt > 0.005 or t.get("signCorrected"):
+          xfr_txs.append(t)
+      elif ("INTEREST PAYMENT" in txt or t.get("category") == "interest") and amt > 0.005:
+        int_amts.append(round(amt, 2))
+    if not int_amts or not xfr_txs:
+      continue
+    remaining = list(int_amts)
+    for xf in xfr_txs:
+      a_abs = round(abs(float(xf.get("amount") or 0.0)), 2)
+      match_idx = next((i for i, v in enumerate(remaining) if abs(v - a_abs) <= 0.02), None)
+      if match_idx is None:
+        continue
+      remaining.pop(match_idx)
+      matched_pairs.append((d, a_abs))
+      if float(xf.get("amount") or 0.0) > 0.0 or xf.get("category") != "transfer_out" or not xf.get("signCorrected"):
+        xf["amount"] = -a_abs
+        xf["category"] = "transfer_out"
+        xf["signCorrected"] = True
+        txs_fixed += 1
+
+  if not matched_pairs or not bh_points:
+    return (0, txs_fixed)
+
+  bh_fixed = 0
+  for pt in bh_points:
+    if (
+        pt.get("source") != "snaptrade_api"
+        or pt.get("cash") is not None
+        or pt.get("eodSnapshot")
+        or pt.get("cdIntXfrAdjusted")
+    ):
+      continue
+    cur_bal = float(pt.get("balance") or 0.0)
+    if cur_bal <= 0.0:
+      continue
+    d = str(pt.get("date") or "")
+    if not d:
+      continue
+    add_back = sum(2.0 * amt for p_date, amt in matched_pairs if d < p_date)
+    if add_back > 0.005:
+      pt["balance"] = round(cur_bal + add_back, 2)
+      pt["cdIntXfrAdjusted"] = True
+      bh_fixed += 1
+
+  return (bh_fixed, txs_fixed)
 
 
 _SPLIT_STOP_WORDS = {
@@ -960,6 +1127,7 @@ def _repair_split_corrupted_balance_history(
     acct_txs: list[dict[str, Any]],
     acct_positions: list[dict[str, Any]],
     global_price_map: dict[str, list[tuple[str, float]]],
+    acct_orders: list[dict[str, Any]] | None = None,
 ) -> int:
   """Repair SnapTrade /balanceHistory corrupted by reverse/forward split CUSIP changes.
 
@@ -970,17 +1138,28 @@ def _repair_split_corrupted_balance_history(
   turning positive accounts deeply negative (e.g. -$1M+).
 
   We detect paired CUSIP split events, verify that an unlinked phantom short
-  actually occurs, and reconstruct daily balances strictly prior to the split
-  date via a split-aware backwards walk from current cash & positions.
+  actually occurs, undo any unsettled intraday executed orders not yet in
+  /transactions, and reconstruct daily balances strictly prior to the split
+  date via a split-aware backwards walk from settled cash & positions.
   """
   if not acct_obj or not acct_bh_points or not acct_txs:
     return 0
 
   tx_by_date: dict[str, list[dict[str, Any]]] = {}
+  max_trade_tx_date = ""
+  max_tx_by_sym: dict[str, str] = {}
   for t in acct_txs:
     d = str(t.get("date") or "")
     if d:
       tx_by_date.setdefault(d, []).append(t)
+      if not t.get("isSweep") and t.get("category") in (
+          "trade_buy", "trade_sell", "trade_short", "trade_cover", "reinvestment"
+      ):
+        if d > max_trade_tx_date:
+          max_trade_tx_date = d
+        tsym = str(t.get("symbol") or "").strip().upper()
+        if tsym and d > max_tx_by_sym.get(tsym, ""):
+          max_tx_by_sym[tsym] = d
 
   def _desc_tokens(t: dict[str, Any]) -> set[str]:
     txt = f"{t.get('action') or ''} {t.get('description') or ''}".upper()
@@ -1030,7 +1209,9 @@ def _repair_split_corrupted_balance_history(
   if not split_cusip_to_sym or not max_split_date:
     return 0
 
-  # Verify that without the CUSIP link, at least one affected symbol actually goes phantom-short (< -1 share)
+  # Start from current cash & positions, undoing any unsettled executed orders strictly newer
+  # than /transactions so intraday fills never leak phantom shares across historical dates!
+  cur_cash_init = float(acct_obj.get("cashValue") or 0.0)
   cur_shares_init: dict[str, float] = {}
   for p in acct_positions:
     sym = str(p.get("symbol") or "").strip().upper()
@@ -1038,6 +1219,32 @@ def _repair_split_corrupted_balance_history(
       continue
     cur_shares_init[sym] = cur_shares_init.get(sym, 0.0) + float(p.get("quantity") or 0.0)
 
+  for o in acct_orders or []:
+    if not isinstance(o, dict):
+      continue
+    if str(o.get("status") or "").upper() not in ("EXECUTED", "FILLED", "PARTIALLY_FILLED"):
+      continue
+    od = _order_trade_date(o.get("timeUpdated") or o.get("timePlaced"))
+    osym = str(o.get("symbol") or "").strip().upper()
+    if not od or not osym or _is_non_security_cash_sym(osym):
+      continue
+    if max_trade_tx_date and od < max_trade_tx_date:
+      continue
+    if od <= max_tx_by_sym.get(osym, ""):
+      continue
+    oq = abs(float(o.get("filledQuantity") or o.get("totalQuantity") or 0.0))
+    opx = float(o.get("executionPrice") or 0.0)
+    oact = str(o.get("action") or "").upper()
+    if oq <= 1e-8 or opx <= 0.0:
+      continue
+    if oact in ("BUY", "BUY_TO_OPEN", "BUY_TO_COVER"):
+      cur_shares_init[osym] = cur_shares_init.get(osym, 0.0) - oq
+      cur_cash_init += oq * opx
+    elif oact in ("SELL", "SELL_TO_CLOSE", "SELL_SHORT"):
+      cur_shares_init[osym] = cur_shares_init.get(osym, 0.0) + oq
+      cur_cash_init -= oq * opx
+
+  # Verify that without the CUSIP link, at least one affected symbol actually goes phantom-short (< -1 share)
   unlinked_shares = dict(cur_shares_init)
   has_phantom_short = False
   for d in sorted(tx_by_date.keys(), reverse=True):
@@ -1065,7 +1272,7 @@ def _repair_split_corrupted_balance_history(
   if not has_phantom_short:
     return 0
 
-  # Check if any pre-split SnapTrade point still needs repair (fast idempotency exit)
+  # Check if any pre-split SnapTrade point still needs v2 repair (fast idempotency exit)
   bh_by_date: dict[str, dict[str, Any]] = {}
   needs_work = False
   for pt in acct_bh_points:
@@ -1078,14 +1285,14 @@ def _repair_split_corrupted_balance_history(
         and pt.get("source") == "snaptrade_api"
         and pt.get("cash") is None
         and not pt.get("eodSnapshot")
-        and not pt.get("splitAdjusted")
+        and pt.get("splitRepairVersion") != 2
     ):
       needs_work = True
   if not needs_work:
     return 0
 
-  # Reconstruct daily balance backwards from today's exact cash & positions with split CUSIPs paired
-  cur_cash = float(acct_obj.get("cashValue") or 0.0)
+  # Reconstruct daily balance backwards from settled cash & positions with split CUSIPs paired
+  cur_cash = cur_cash_init
   cur_shares = dict(cur_shares_init)
   all_dates = sorted(set(bh_by_date.keys()) | set(tx_by_date.keys()), reverse=True)
 
@@ -1098,7 +1305,7 @@ def _repair_split_corrupted_balance_history(
         and pt.get("source") == "snaptrade_api"
         and pt.get("cash") is None
         and not pt.get("eodSnapshot")
-        and not pt.get("splitAdjusted")
+        and pt.get("splitRepairVersion") != 2
     ):
       pos_val = 0.0
       for sym, q in cur_shares.items():
@@ -1110,6 +1317,7 @@ def _repair_split_corrupted_balance_history(
       new_bal = round(cur_cash + pos_val, 2)
       pt["balance"] = new_bal
       pt["splitAdjusted"] = True
+      pt["splitRepairVersion"] = 2
       adjusted += 1
 
     # Undo date d transactions to step backwards to end of day d-1
@@ -1141,6 +1349,7 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
   txs = vault.get("transactions") or []
   bh = vault.get("balanceHistory") or []
   positions = vault.get("positions") or []
+  orders = vault.get("orders") or []
   accts = vault.get("accounts") or {}
 
   # 0. Prune any bogus future UTC date points (> today local) emitted by SnapTrade after 00:00 UTC
@@ -1178,10 +1387,20 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
     if aid:
       pos_by_aid.setdefault(aid, []).append(p)
 
-  # 1. De-inflate 100x par-quoted CD/bond spikes in /balanceHistory BEFORE normalizing tx prices
+  ord_by_aid: dict[str, list[dict[str, Any]]] = {}
+  for o in orders:
+    aid = o.get("accountId")
+    if aid:
+      ord_by_aid.setdefault(aid, []).append(o)
+
+  # 1. De-inflate 100x par-quoted CD/bond spikes & bank CD positive-signed interest transfers
   bh_fixed = future_pruned
+  cd_xfr_tx_fixed = 0
   for aid, pts in bh_by_aid.items():
     bh_fixed += _sanitize_account_balance_history(pts, txs_by_aid.get(aid, []), pos_by_aid.get(aid, []))
+    xfr_bh_n, xfr_tx_n = _sanitize_cd_interest_xfr_balance_history(pts, txs_by_aid.get(aid, []))
+    bh_fixed += xfr_bh_n
+    cd_xfr_tx_fixed += xfr_tx_n
 
   # 2. Normalize par-quoted CD/bond tx prices (100.00 -> 1.00) & tag FDIC* sweeps as isSweep=True
   par_tx_fixed = 0
@@ -1212,6 +1431,7 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
         txs_by_aid.get(aid, []),
         pos_by_aid.get(aid, []),
         global_px_map,
+        ord_by_aid.get(aid, []),
     )
 
   # 3. Normalize institution aliases across existing accounts (e.g. "Schwab" -> "Charles Schwab")
@@ -1225,7 +1445,7 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
         inst_fixed += 1
 
   # 4. Upgrade banking/credit-card SnapTrade transactions & masked credit-card accounts idempotently
-  banking_fixed = 0
+  banking_fixed = cd_xfr_tx_fixed
   cc_aids: set[str] = set()
   for t in txs:
     if t.get("accountTypeFlag") != "SnapTrade":
@@ -1639,7 +1859,9 @@ def fetch_and_normalize_snaptrade(
       h_val = _safe_float(item.get("total_value"), None)
       if not h_dt or h_val is None:
         continue
-      if h_dt > raw_bh_max_date and h_dt <= snap_date:
+      # Track SnapTrade's true unclamped max date (including UTC+1 after 4 PM PST / 7 PM EST)
+      # so open par-quoted CD ramps match SnapTrade's exact interpolation denominator!
+      if h_dt > raw_bh_max_date:
         raw_bh_max_date = h_dt
       if h_dt < snap_date:
         acct_bh_points.append({
@@ -1788,7 +2010,8 @@ def fetch_and_normalize_snaptrade(
         tx_obj["_rawPrice"] = raw_price
       acct_transactions.append(tx_obj)
 
-    # Sanitize SnapTrade /balanceHistory against 100x par-quoted CD/bond price artifacts!
+    # Sanitize SnapTrade /balanceHistory against 100x par-quoted CD/bond price artifacts
+    # and bank CD positive-signed interest transfer-out pairs!
     # If /transactions failed (e.g. HTTP 429 throttle), never emit raw unsanitized historical
     # /balanceHistory points — keep only live EOD snapshots so existing clean history is preserved!
     if txs_fetch_failed:
@@ -1800,6 +2023,7 @@ def fetch_and_normalize_snaptrade(
           acct_positions,
           final_anchor_date=raw_bh_max_date,
       )
+      _sanitize_cd_interest_xfr_balance_history(acct_bh_points, acct_transactions)
     for tx_obj in acct_transactions:
       tx_obj.pop("_rawPrice", None)
     balance_history.extend(acct_bh_points)
@@ -1820,6 +2044,9 @@ def fetch_and_normalize_snaptrade(
   pos_by_aid: dict[str, list[dict[str, Any]]] = {}
   for pos in positions:
     pos_by_aid.setdefault(pos["accountId"], []).append(pos)
+  ord_by_aid: dict[str, list[dict[str, Any]]] = {}
+  for o in orders:
+    ord_by_aid.setdefault(o["accountId"], []).append(o)
   for aid, acct_obj in accounts.items():
     acct_pts = bh_by_aid.get(aid, [])
     _repair_split_corrupted_balance_history(
@@ -1828,6 +2055,7 @@ def fetch_and_normalize_snaptrade(
         txs_by_aid.get(aid, []),
         pos_by_aid.get(aid, []),
         global_px_map,
+        ord_by_aid.get(aid, []),
     )
     dg, prev_dt = _compute_account_day_gain_from_history(
         float(acct_obj.get("currentValue") or 0.0),

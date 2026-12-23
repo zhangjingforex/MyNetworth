@@ -1163,6 +1163,9 @@
           for (const k of ["currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "dayGainSource", "dayPrevDate", "totalGain", "asOf"]) {
             if (acct[k] !== undefined) cur[k] = acct[k];
           }
+          delete cur.clearedAt;
+        } else if (cur.clearedAt) {
+          delete cur.clearedAt;
         }
       }
     }

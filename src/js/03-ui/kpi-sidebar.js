@@ -261,7 +261,7 @@
     // Build signature of rail content (excluding active selection) so clicking an account
     // toggles `.active` in-place without destroying DOM nodes or resetting scroll position!
     const grpMode = APP.railGroupBy || "tax";
-    const railSig = `${APP.privacyMode ? 1 : 0}|${APP.hideActivityOnlyRail ? 1 : 0}|${grpMode}|` + accts.map((a) => `${a.id}:${a.name}:${a.institution}:${a.taxBucket}:${a.activityOnly ? 1 : 0}:${a.txCount || 0}:${a.currentValue}:${a.dayGain}:${(APP.derived.perAcctSpark[a.id] || []).length}`).join(";");
+    const railSig = `${APP.privacyMode ? 1 : 0}|${APP.hideActivityOnlyRail ? 1 : 0}|${grpMode}|` + accts.map((a) => `${a.id}:${a.name}:${a.institution}:${a.taxBucket}:${a.activityOnly ? 1 : 0}:${a.clearedAt || ""}:${a.txCount || 0}:${a.currentValue}:${a.dayGain}:${(APP.derived.perAcctSpark[a.id] || []).length}`).join(";");
     const existingCards = listEl.querySelectorAll(".rail-acct-card");
     const visibleCount = APP.hideActivityOnlyRail ? accts.filter((a) => !a.activityOnly).length : accts.length;
 
@@ -281,52 +281,86 @@
 
       const buildCard = (a) => {
         const isAct = APP.scope.kind === "account" && APP.scope.value === a.id;
+        const isCleared = Boolean(a.clearedAt);
+        const isFixedAsset = String(a.id || "").startsWith("FA_");
         const share = totalAbs > 0 ? (Math.abs(a.currentValue || 0) / totalAbs) * 100 : 0;
         const spark = el("canvas", { class: "rail-spark", width: 64, height: 18 });
         const instShort = institutionShort(a.institution);
-        const balText = a.activityOnly
-          ? `${(a.txCount || 0).toLocaleString("en-US")} txs`
-          : fmtMoney(a.currentValue || 0, { compact: true });
+        const balText = isCleared
+          ? "Cleared"
+          : (a.activityOnly
+              ? `${(a.txCount || 0).toLocaleString("en-US")} txs`
+              : fmtMoney(a.currentValue || 0, { compact: true }));
         const midLeft = a.activityOnly
           ? `${a.type} • ${a.maskedNumber}`
           : (grpMode === "institution"
               ? `${a.type} • ${a.maskedNumber}`
               : `${instShort} • ${a.maskedNumber}`);
-        const midRight = a.activityOnly
-          ? instShort
-          : (a.dayGain ? fmtMoney(a.dayGain, { compact: true, signed: true }) : `${share.toFixed(1)}%`);
-        const midRightCls = a.activityOnly
+        const midRight = isCleared
+          ? "Sync to reload"
+          : (a.activityOnly
+              ? instShort
+              : (a.dayGain ? fmtMoney(a.dayGain, { compact: true, signed: true }) : `${share.toFixed(1)}%`));
+        const midRightCls = isCleared
           ? "muted"
-          : (a.dayGain ? `mono ${a.dayGain >= 0 ? "pos" : "neg"}` : "mono muted");
+          : (a.activityOnly
+              ? "muted"
+              : (a.dayGain ? `mono ${a.dayGain >= 0 ? "pos" : "neg"}` : "mono muted"));
 
-        const card = el("button", {
+        const toggleSelect = () => {
+          if (APP.scope.kind === "account" && APP.scope.value === a.id) {
+            setScope("all", "all", "All Accounts");
+          } else {
+            setScope("account", a.id, a.name);
+          }
+        };
+
+        const clearBtn = !isFixedAsset ? el("button", {
           type: "button",
-          class: `rail-acct-card${a.activityOnly ? " activity-only" : ""}${isAct ? " active" : ""}`,
+          class: "rail-acct-clear-btn",
+          title: `Clear all stored data for ${a.name} (other accounts stay unchanged; next sync reloads fresh data)`,
+          "aria-label": `Clear data for ${a.name}`,
+          text: "✕",
+          onClick: (e) => {
+            e.stopPropagation();
+            if (typeof confirmAndClearAccount === "function") {
+              confirmAndClearAccount(a);
+            }
+          },
+        }) : null;
+
+        const card = el("div", {
+          role: "button",
+          tabindex: "0",
+          class: `rail-acct-card${a.activityOnly ? " activity-only" : ""}${isCleared ? " cleared" : ""}${isAct ? " active" : ""}`,
           dataset: { acctId: a.id },
-          onClick: () => {
-            if (APP.scope.kind === "account" && APP.scope.value === a.id) {
-              setScope("all", "all", "All Accounts");
-            } else {
-              setScope("account", a.id, a.name);
+          onClick: toggleSelect,
+          onKeydown: (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              toggleSelect();
             }
           },
         }, [
           el("div", { class: "rail-acct-top" }, [
             el("span", { class: "rail-acct-name", text: a.name, title: `${a.name} (${a.institution || "Account"})` }),
-            el("span", { class: `rail-acct-bal${a.activityOnly ? " rail-tx-pill" : ""}`, text: balText }),
+            el("div", { class: "rail-acct-top-right" }, [
+              el("span", { class: `rail-acct-bal${isCleared ? " rail-cleared-pill" : (a.activityOnly ? " rail-tx-pill" : "")}`, text: balText }),
+              clearBtn,
+            ]),
           ]),
           el("div", { class: "rail-acct-mid" }, [
             el("span", { text: midLeft }),
             el("span", { class: midRightCls, text: midRight }),
           ]),
-          !a.activityOnly ? el("div", { class: "rail-spark-row" }, [
+          (!a.activityOnly && !isCleared) ? el("div", { class: "rail-spark-row" }, [
             el("div", { class: "rail-share-bar" }, [
               el("div", { class: "rail-share-fill", style: { width: `${Math.max(0, Math.min(100, share))}%`, background: grpMode === "institution" ? institutionColor(a.institution) : a.color } }),
             ]),
             spark,
           ]) : null,
         ]);
-        if (!a.activityOnly) {
+        if (!a.activityOnly && !isCleared) {
           const pts = (APP.derived.perAcctSpark && APP.derived.perAcctSpark[a.id]) || [];
           sparkQueue.push([spark, pts, grpMode === "institution" ? institutionColor(a.institution) : a.color]);
         }

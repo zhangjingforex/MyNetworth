@@ -1523,10 +1523,24 @@
     opacity: 1;
     border-style: solid;
   }
+  .rail-acct-card.cleared {
+    border-style: dashed;
+    border-color: rgba(217, 119, 6, 0.45);
+  }
   .rail-tx-pill {
     font-size: 11px;
     font-weight: 600;
     color: var(--muted);
+  }
+  .rail-cleared-pill {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--warn-soft);
+    border: 1px solid rgba(217, 119, 6, 0.35);
+    color: var(--warn);
+    font-family: var(--font);
   }
 
   .rail-acct-top {
@@ -1534,6 +1548,44 @@
     align-items: center;
     justify-content: space-between;
     gap: 6px;
+  }
+
+  .rail-acct-top-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .rail-acct-clear-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  }
+  .rail-acct-card:hover .rail-acct-clear-btn,
+  .rail-acct-card.active .rail-acct-clear-btn,
+  .rail-acct-card:focus-within .rail-acct-clear-btn {
+    opacity: 0.78;
+  }
+  .rail-acct-clear-btn:hover,
+  .rail-acct-clear-btn:focus-visible {
+    opacity: 1 !important;
+    background: var(--down-soft);
+    border-color: rgba(217, 45, 32, 0.4);
+    color: var(--down);
+    outline: none;
   }
 
   .rail-acct-name {
@@ -3369,6 +3421,41 @@
     font-size: 11.5px;
   }
 
+  .vault-clear-acct-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+
+  .clear-acct-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 27px;
+    padding: 0 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 11.5px;
+    outline: none;
+  }
+  .clear-acct-select:focus {
+    border-color: var(--accent);
+  }
+
+  .btn-danger-outline {
+    flex-shrink: 0;
+    border-color: rgba(217, 45, 32, 0.4);
+    color: var(--down);
+  }
+  .btn-danger-outline:hover:not(:disabled) {
+    background: var(--down-soft);
+    border-color: var(--down);
+    color: var(--down);
+  }
+
   .vault-actions-row {
     display: flex;
     flex-wrap: wrap;
@@ -5009,6 +5096,12 @@
               <h3>Import Log &amp; Vault Tools</h3>
             </div>
             <div class="import-history-box" id="modal-import-history"></div>
+            <div class="vault-clear-acct-row" id="vault-clear-acct-row">
+              <select id="clear-acct-select" class="clear-acct-select" aria-label="Select single account to clear">
+                <option value="">Clear single account (keeps others)…</option>
+              </select>
+              <button type="button" class="btn-secondary btn-sm btn-danger-outline" id="btn-clear-one-acct" disabled>Clear Account</button>
+            </div>
             <div class="vault-actions-row">
               <button type="button" class="btn-secondary btn-sm" id="btn-load-demo">Load Sample Portfolio</button>
               <button type="button" class="btn-secondary btn-sm" id="btn-export-vault">Export Vault JSON</button>
@@ -6195,6 +6288,128 @@
     }
     APP.scope = { kind: "all", value: "all", label: "All Accounts" };
     notify("reset");
+  }
+
+  async function clearAccountDataUniversal(accountId, { removeAccount = false } = {}) {
+    const aid = String(accountId || "").trim();
+    if (!aid) throw new Error("Missing account ID");
+
+    if (APP.serverMode) {
+      const resp = await fetch("/api/account/clear", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountId: aid, removeAccount: Boolean(removeAccount) }),
+      });
+      const res = await resp.json();
+      if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to clear account data");
+      if (res.vault) {
+        APP.vault = res.vault;
+        APP.serverRev = res.rev || APP.serverRev;
+      }
+      if ((removeAccount || aid.startsWith("FA_")) && APP.scope && APP.scope.kind === "account" && APP.scope.value === aid) {
+        APP.scope = { kind: "all", value: "all", label: "All Accounts" };
+      }
+      notify("update");
+      return res.cleared;
+    }
+
+    // Standalone file:// mode parity
+    const accts = APP.vault.accounts || {};
+    const acct = accts[aid];
+    if (!acct) throw new Error(`Account not found: ${aid}`);
+    const acctName = String(acct.name || aid);
+
+    const oldPos = APP.vault.positions || [];
+    APP.vault.positions = oldPos.filter((p) => !p || p.accountId !== aid);
+    const removedPositions = oldPos.length - APP.vault.positions.length;
+
+    const oldTxs = APP.vault.transactions || [];
+    APP.vault.transactions = oldTxs.filter((t) => !t || t.accountId !== aid);
+    const removedTransactions = oldTxs.length - APP.vault.transactions.length;
+
+    const oldOrd = APP.vault.orders || [];
+    APP.vault.orders = oldOrd.filter((o) => !o || o.accountId !== aid);
+    const removedOrders = oldOrd.length - APP.vault.orders.length;
+
+    const oldBh = APP.vault.balanceHistory || [];
+    APP.vault.balanceHistory = oldBh.filter((pt) => !pt || pt.accountId !== aid);
+    const removedBalancePoints = oldBh.length - APP.vault.balanceHistory.length;
+
+    const newSnaps = [];
+    for (const snap of (APP.vault.positionSnapshots || [])) {
+      if (!snap || typeof snap !== "object") continue;
+      if (snap.accounts && Object.prototype.hasOwnProperty.call(snap.accounts, aid)) {
+        const rem = {};
+        let tot = 0;
+        for (const [k, v] of Object.entries(snap.accounts)) {
+          if (k !== aid) { rem[k] = v; tot += Number(v || 0); }
+        }
+        const keys = Object.keys(rem).sort();
+        if (keys.length) {
+          newSnaps.push(Object.assign({}, snap, { accounts: rem, totalValue: +tot.toFixed(2), key: `${snap.date || ""}|${keys.join(",")}` }));
+        }
+      } else {
+        newSnaps.push(snap);
+      }
+    }
+    APP.vault.positionSnapshots = newSnaps;
+
+    let removedStatements = 0;
+    const newStmts = [];
+    for (const st of (APP.vault.statements || [])) {
+      if (!st || !Array.isArray(st.accounts)) { newStmts.push(st); continue; }
+      if (st.accounts.some((sa) => sa && sa.accountId === aid)) {
+        const remSa = st.accounts.filter((sa) => !sa || sa.accountId !== aid);
+        if (remSa.length) {
+          const beg = remSa.reduce((s, sa) => s + Number(sa.beginningValue || 0), 0);
+          const end = remSa.reduce((s, sa) => s + Number(sa.endingValue || 0), 0);
+          newStmts.push(Object.assign({}, st, { accounts: remSa, beginningValue: +beg.toFixed(2), endingValue: +end.toFixed(2) }));
+        } else {
+          removedStatements++;
+        }
+      } else {
+        newStmts.push(st);
+      }
+    }
+    APP.vault.statements = newStmts;
+
+    let keptShell = true;
+    if (aid.startsWith("FA_")) {
+      APP.vault.fixedAssets = (APP.vault.fixedAssets || []).filter((a) => !a || a.id !== aid);
+      if (typeof syncFixedAssetsIntoVaultClient === "function") syncFixedAssetsIntoVaultClient(APP.vault);
+      keptShell = false;
+    } else if (removeAccount) {
+      delete accts[aid];
+      keptShell = false;
+    } else {
+      acct.currentValue = 0;
+      acct.cashValue = 0;
+      acct.investedValue = 0;
+      acct.costBasis = 0;
+      acct.dayGain = 0;
+      acct.totalGain = 0;
+      acct.asOf = "";
+      delete acct.dayPrevDate;
+      delete acct.dayGainSource;
+      delete acct.valuationSource;
+      acct.clearedAt = new Date().toISOString();
+    }
+
+    if (!keptShell && APP.scope && APP.scope.kind === "account" && APP.scope.value === aid) {
+      APP.scope = { kind: "all", value: "all", label: "All Accounts" };
+    }
+    saveLocalStorageVault(APP.vault);
+    notify("update");
+    return {
+      accountId: aid,
+      accountName: acctName,
+      removedPositions,
+      removedTransactions,
+      removedOrders,
+      removedBalancePoints,
+      removedStatements,
+      keptShell,
+    };
   }
 
   async function saveSnapTradeConfig(payload) {
@@ -7725,6 +7940,9 @@
           for (const k of ["currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "dayGainSource", "dayPrevDate", "totalGain", "asOf"]) {
             if (acct[k] !== undefined) cur[k] = acct[k];
           }
+          delete cur.clearedAt;
+        } else if (cur.clearedAt) {
+          delete cur.clearedAt;
         }
       }
     }
@@ -16135,7 +16353,7 @@
     // Build signature of rail content (excluding active selection) so clicking an account
     // toggles `.active` in-place without destroying DOM nodes or resetting scroll position!
     const grpMode = APP.railGroupBy || "tax";
-    const railSig = `${APP.privacyMode ? 1 : 0}|${APP.hideActivityOnlyRail ? 1 : 0}|${grpMode}|` + accts.map((a) => `${a.id}:${a.name}:${a.institution}:${a.taxBucket}:${a.activityOnly ? 1 : 0}:${a.txCount || 0}:${a.currentValue}:${a.dayGain}:${(APP.derived.perAcctSpark[a.id] || []).length}`).join(";");
+    const railSig = `${APP.privacyMode ? 1 : 0}|${APP.hideActivityOnlyRail ? 1 : 0}|${grpMode}|` + accts.map((a) => `${a.id}:${a.name}:${a.institution}:${a.taxBucket}:${a.activityOnly ? 1 : 0}:${a.clearedAt || ""}:${a.txCount || 0}:${a.currentValue}:${a.dayGain}:${(APP.derived.perAcctSpark[a.id] || []).length}`).join(";");
     const existingCards = listEl.querySelectorAll(".rail-acct-card");
     const visibleCount = APP.hideActivityOnlyRail ? accts.filter((a) => !a.activityOnly).length : accts.length;
 
@@ -16155,52 +16373,86 @@
 
       const buildCard = (a) => {
         const isAct = APP.scope.kind === "account" && APP.scope.value === a.id;
+        const isCleared = Boolean(a.clearedAt);
+        const isFixedAsset = String(a.id || "").startsWith("FA_");
         const share = totalAbs > 0 ? (Math.abs(a.currentValue || 0) / totalAbs) * 100 : 0;
         const spark = el("canvas", { class: "rail-spark", width: 64, height: 18 });
         const instShort = institutionShort(a.institution);
-        const balText = a.activityOnly
-          ? `${(a.txCount || 0).toLocaleString("en-US")} txs`
-          : fmtMoney(a.currentValue || 0, { compact: true });
+        const balText = isCleared
+          ? "Cleared"
+          : (a.activityOnly
+              ? `${(a.txCount || 0).toLocaleString("en-US")} txs`
+              : fmtMoney(a.currentValue || 0, { compact: true }));
         const midLeft = a.activityOnly
           ? `${a.type} • ${a.maskedNumber}`
           : (grpMode === "institution"
               ? `${a.type} • ${a.maskedNumber}`
               : `${instShort} • ${a.maskedNumber}`);
-        const midRight = a.activityOnly
-          ? instShort
-          : (a.dayGain ? fmtMoney(a.dayGain, { compact: true, signed: true }) : `${share.toFixed(1)}%`);
-        const midRightCls = a.activityOnly
+        const midRight = isCleared
+          ? "Sync to reload"
+          : (a.activityOnly
+              ? instShort
+              : (a.dayGain ? fmtMoney(a.dayGain, { compact: true, signed: true }) : `${share.toFixed(1)}%`));
+        const midRightCls = isCleared
           ? "muted"
-          : (a.dayGain ? `mono ${a.dayGain >= 0 ? "pos" : "neg"}` : "mono muted");
+          : (a.activityOnly
+              ? "muted"
+              : (a.dayGain ? `mono ${a.dayGain >= 0 ? "pos" : "neg"}` : "mono muted"));
 
-        const card = el("button", {
+        const toggleSelect = () => {
+          if (APP.scope.kind === "account" && APP.scope.value === a.id) {
+            setScope("all", "all", "All Accounts");
+          } else {
+            setScope("account", a.id, a.name);
+          }
+        };
+
+        const clearBtn = !isFixedAsset ? el("button", {
           type: "button",
-          class: `rail-acct-card${a.activityOnly ? " activity-only" : ""}${isAct ? " active" : ""}`,
+          class: "rail-acct-clear-btn",
+          title: `Clear all stored data for ${a.name} (other accounts stay unchanged; next sync reloads fresh data)`,
+          "aria-label": `Clear data for ${a.name}`,
+          text: "✕",
+          onClick: (e) => {
+            e.stopPropagation();
+            if (typeof confirmAndClearAccount === "function") {
+              confirmAndClearAccount(a);
+            }
+          },
+        }) : null;
+
+        const card = el("div", {
+          role: "button",
+          tabindex: "0",
+          class: `rail-acct-card${a.activityOnly ? " activity-only" : ""}${isCleared ? " cleared" : ""}${isAct ? " active" : ""}`,
           dataset: { acctId: a.id },
-          onClick: () => {
-            if (APP.scope.kind === "account" && APP.scope.value === a.id) {
-              setScope("all", "all", "All Accounts");
-            } else {
-              setScope("account", a.id, a.name);
+          onClick: toggleSelect,
+          onKeydown: (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              toggleSelect();
             }
           },
         }, [
           el("div", { class: "rail-acct-top" }, [
             el("span", { class: "rail-acct-name", text: a.name, title: `${a.name} (${a.institution || "Account"})` }),
-            el("span", { class: `rail-acct-bal${a.activityOnly ? " rail-tx-pill" : ""}`, text: balText }),
+            el("div", { class: "rail-acct-top-right" }, [
+              el("span", { class: `rail-acct-bal${isCleared ? " rail-cleared-pill" : (a.activityOnly ? " rail-tx-pill" : "")}`, text: balText }),
+              clearBtn,
+            ]),
           ]),
           el("div", { class: "rail-acct-mid" }, [
             el("span", { text: midLeft }),
             el("span", { class: midRightCls, text: midRight }),
           ]),
-          !a.activityOnly ? el("div", { class: "rail-spark-row" }, [
+          (!a.activityOnly && !isCleared) ? el("div", { class: "rail-spark-row" }, [
             el("div", { class: "rail-share-bar" }, [
               el("div", { class: "rail-share-fill", style: { width: `${Math.max(0, Math.min(100, share))}%`, background: grpMode === "institution" ? institutionColor(a.institution) : a.color } }),
             ]),
             spark,
           ]) : null,
         ]);
-        if (!a.activityOnly) {
+        if (!a.activityOnly && !isCleared) {
           const pts = (APP.derived.perAcctSpark && APP.derived.perAcctSpark[a.id]) || [];
           sparkQueue.push([spark, pts, grpMode === "institution" ? institutionColor(a.institution) : a.color]);
         }
@@ -19071,6 +19323,23 @@
       });
     }
 
+    const clearAcctSel = document.getElementById("clear-acct-select");
+    const clearOneBtn = document.getElementById("btn-clear-one-acct");
+    if (clearAcctSel && clearOneBtn) {
+      clearAcctSel.addEventListener("change", () => {
+        clearOneBtn.disabled = !clearAcctSel.value;
+      });
+      clearOneBtn.addEventListener("click", async () => {
+        const aid = clearAcctSel.value;
+        if (!aid) return;
+        const acct = (APP.vault && APP.vault.accounts && APP.vault.accounts[aid]) || null;
+        if (!acct) return;
+        const done = await confirmAndClearAccount(acct);
+        if (done) clearAcctSel.value = "";
+        clearOneBtn.disabled = !clearAcctSel.value;
+      });
+    }
+
     const clrBtn = document.getElementById("btn-clear-vault");
     if (clrBtn) {
       clrBtn.addEventListener("click", async () => {
@@ -19083,6 +19352,35 @@
         renderSyncModalState();
         showToast("Cleared all local portfolio data", "info");
       });
+    }
+  }
+
+  async function confirmAndClearAccount(acct) {
+    if (!acct || !acct.id) return false;
+    const aid = acct.id;
+    const posCnt = (APP.vault.positions || []).filter((p) => p && p.accountId === aid).length;
+    const txCnt = (APP.vault.transactions || []).filter((t) => t && t.accountId === aid).length;
+    const bhCnt = (APP.vault.balanceHistory || []).filter((pt) => pt && pt.accountId === aid).length;
+    const instTxt = acct.institution ? `${acct.institution} • ` : "";
+    const maskTxt = acct.maskedNumber ? ` (${acct.maskedNumber})` : "";
+    const yes = await askConfirm(
+      `Clear Data for "${acct.name}"?`,
+      `Removes ${posCnt} holding(s), ${txCnt.toLocaleString("en-US")} activity row(s), and ${bhCnt.toLocaleString("en-US")} balance history point(s) for ${instTxt}${acct.name}${maskTxt}. All other accounts remain untouched, and the next Sync will reload fresh data for this blank account.`
+    );
+    if (!yes) return false;
+    try {
+      const res = await clearAccountDataUniversal(aid, { removeAccount: false });
+      renderSyncModalState();
+      const parts = [];
+      if (res && res.removedPositions) parts.push(`${res.removedPositions} pos`);
+      if (res && res.removedTransactions) parts.push(`${res.removedTransactions.toLocaleString("en-US")} txs`);
+      if (res && res.removedBalancePoints) parts.push(`${res.removedBalancePoints.toLocaleString("en-US")} history pts`);
+      const detail = parts.length ? ` (${parts.join(", ")})` : "";
+      showToast(`Cleared "${acct.name}"${detail} — click Sync Accounts to pull fresh data`, "ok", 5200);
+      return true;
+    } catch (err) {
+      showToast(err.message || "Failed to clear account", "err", 4800);
+      return false;
     }
   }
 
@@ -19403,6 +19701,31 @@
           ]));
         }
       }
+    }
+
+    // Populate single-account clear picker inside Vault Tools
+    const clearAcctSel = document.getElementById("clear-acct-select");
+    const clearOneBtn = document.getElementById("btn-clear-one-acct");
+    if (clearAcctSel) {
+      const prevVal = clearAcctSel.value;
+      const accts = Object.values((APP.vault && APP.vault.accounts) || {})
+        .filter((a) => a && a.id && !String(a.id).startsWith("FA_"))
+        .sort((a, b) => {
+          const ia = normalizeInstitutionName(a.institution, "Other");
+          const ib = normalizeInstitutionName(b.institution, "Other");
+          return ia.localeCompare(ib) || String(a.name || "").localeCompare(String(b.name || ""));
+        });
+      clearEl(clearAcctSel);
+      clearAcctSel.appendChild(el("option", { value: "", text: accts.length ? "Clear single account (keeps others)…" : "No accounts loaded" }));
+      for (const a of accts) {
+        const inst = normalizeInstitutionName(a.institution, "");
+        const tag = a.clearedAt ? " [Cleared]" : ` — ${fmtMoney(a.currentValue || 0, { compact: true })}`;
+        const label = `${inst ? `${inst} • ` : ""}${a.name}${a.maskedNumber ? ` (${a.maskedNumber})` : ""}${tag}`;
+        clearAcctSel.appendChild(el("option", { value: a.id, text: label }));
+      }
+      clearAcctSel.value = accts.some((a) => a.id === prevVal) ? prevVal : "";
+      clearAcctSel.disabled = accts.length === 0;
+      if (clearOneBtn) clearOneBtn.disabled = !clearAcctSel.value;
     }
   }
 

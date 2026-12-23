@@ -514,6 +514,41 @@
     font-size: 11.5px;
   }
 
+  .vault-clear-acct-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+
+  .clear-acct-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 27px;
+    padding: 0 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 11.5px;
+    outline: none;
+  }
+  .clear-acct-select:focus {
+    border-color: var(--accent);
+  }
+
+  .btn-danger-outline {
+    flex-shrink: 0;
+    border-color: rgba(217, 45, 32, 0.4);
+    color: var(--down);
+  }
+  .btn-danger-outline:hover:not(:disabled) {
+    background: var(--down-soft);
+    border-color: var(--down);
+    color: var(--down);
+  }
+
   .vault-actions-row {
     display: flex;
     flex-wrap: wrap;

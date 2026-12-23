@@ -2130,6 +2130,12 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
               cur[k] = acct[k]
           if "valuationSource" not in acct:
             cur.pop("valuationSource", None)
+          cur.pop("clearedAt", None)
+      elif cur.get("clearedAt") and (
+          any(acct_map.get(t.get("accountId", ""), t.get("accountId", "")) == aid for t in (parsed.get("transactions") or []))
+          or any(acct_map.get(pt.get("accountId", ""), pt.get("accountId", "")) == aid for pt in (parsed.get("balanceHistory") or []))
+      ):
+        cur.pop("clearedAt", None)
 
   # 3. Positions merge (replace positions for accounts present in this newer/equal snapshot)
   if kind in ("positions_csv", "snaptrade_api"):

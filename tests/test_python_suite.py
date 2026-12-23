@@ -2046,6 +2046,336 @@ class WatcherBuilderServerTests(unittest.TestCase):
       msrv.shutdown()
       msrv.server_close()
 
+  def test_clear_single_account_data_and_resync_isolation(self) -> None:
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      html_path = build_html(tmp / "dash.html")
+      vpath = tmp / "vault.json"
+      v = empty_vault()
+      v["accounts"] = {
+          "ACC_A": {
+              "id": "ACC_A", "snapTradeId": "st-a", "name": "JING IRA", "maskedNumber": "•••1111",
+              "type": "Traditional IRA", "taxBucket": "tax_deferred", "institution": "Fidelity",
+              "currentValue": 100000.0, "cashValue": 5000.0, "investedValue": 95000.0,
+              "costBasis": 80000.0, "dayGain": 1200.0, "totalGain": 20000.0, "asOf": "2026-12-22",
+          },
+          "ACC_B": {
+              "id": "ACC_B", "snapTradeId": "st-b", "name": "SCHWAB 401K", "maskedNumber": "•••2222",
+              "type": "401(k)", "taxBucket": "tax_deferred", "institution": "Charles Schwab",
+              "currentValue": 50000.0, "cashValue": 1000.0, "investedValue": 49000.0,
+              "costBasis": 40000.0, "dayGain": 500.0, "totalGain": 10000.0, "asOf": "2026-12-22",
+          },
+      }
+      v["positions"] = [
+          {"accountId": "ACC_A", "symbol": "VOO", "quantity": 190.0, "lastPrice": 500.0, "currentValue": 95000.0, "asOf": "2026-12-22"},
+          {"accountId": "ACC_B", "symbol": "QQQ", "quantity": 100.0, "lastPrice": 490.0, "currentValue": 49000.0, "asOf": "2026-12-22"},
+      ]
+      v["transactions"] = [
+          {"id": "tx_a1", "date": "2026-12-01", "accountId": "ACC_A", "category": "trade_buy", "symbol": "VOO", "amount": -95000.0},
+          {"id": "tx_b1", "date": "2026-12-01", "accountId": "ACC_B", "category": "trade_buy", "symbol": "QQQ", "amount": -49000.0},
+      ]
+      v["orders"] = [
+          {"id": "ord_a1", "accountId": "ACC_A", "symbol": "VOO", "action": "BUY", "status": "EXECUTED"},
+          {"id": "ord_b1", "accountId": "ACC_B", "symbol": "QQQ", "action": "BUY", "status": "EXECUTED"},
+      ]
+      v["balanceHistory"] = [
+          {"date": "2026-12-21", "accountId": "ACC_A", "balance": 98800.0, "source": "snaptrade_api"},
+          {"date": "2026-12-22", "accountId": "ACC_A", "balance": 100000.0, "cash": 5000.0, "source": "snaptrade_api"},
+          {"date": "2026-12-21", "accountId": "ACC_B", "balance": 49500.0, "source": "snaptrade_api"},
+          {"date": "2026-12-22", "accountId": "ACC_B", "balance": 50000.0, "cash": 1000.0, "source": "snaptrade_api"},
+      ]
+      v["positionSnapshots"] = [
+          {"key": "2026-12-22|ACC_A,ACC_B", "date": "2026-12-22", "accounts": {"ACC_A": 100000.0, "ACC_B": 50000.0}, "totalValue": 150000.0},
+      ]
+      v["statements"] = [
+          {"id": "stmt_a_only", "periodEnd": "2026-11-30", "beginningValue": 90000.0, "endingValue": 95000.0, "accounts": [{"accountId": "ACC_A", "beginningValue": 90000.0, "endingValue": 95000.0}]},
+          {"id": "stmt_multi", "periodEnd": "2026-11-30", "beginningValue": 135000.0, "endingValue": 145000.0, "accounts": [{"accountId": "ACC_A", "beginningValue": 90000.0, "endingValue": 95000.0}, {"accountId": "ACC_B", "beginningValue": 45000.0, "endingValue": 50000.0}]},
+      ]
+      vpath.write_text(json.dumps(v), encoding="utf-8")
+
+      srv = create_server(
+          host="127.0.0.1",
+          port=0,
+          html_path=html_path,
+          vault_path=vpath,
+          imports_dir=tmp / "imp",
+          archive_dir=tmp / "arch",
+          snaptrade_config_path=tmp / "st.json",
+      )
+      port = srv.server_address[1]
+      threading.Thread(target=srv.serve_forever, daemon=True).start()
+      base = f"http://127.0.0.1:{port}"
+      try:
+        # 1. Clear ACC_A via POST /api/account/clear -> ACC_A wiped to blank shell, ACC_B 100% untouched!
+        req = urllib.request.Request(
+            f"{base}/api/account/clear",
+            data=json.dumps({"accountId": "ACC_A"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as r:
+          res = json.loads(r.read().decode("utf-8"))
+        self.assertTrue(res["ok"])
+        clr = res["cleared"]
+        self.assertEqual(clr["accountId"], "ACC_A")
+        self.assertEqual(clr["removedPositions"], 1)
+        self.assertEqual(clr["removedTransactions"], 1)
+        self.assertEqual(clr["removedOrders"], 1)
+        self.assertEqual(clr["removedBalancePoints"], 2)
+        self.assertEqual(clr["removedStatements"], 1)
+        self.assertTrue(clr["keptShell"])
+
+        nv = res["vault"]
+        # Blank shell preserved for ACC_A with clearedAt & zeroed balances
+        self.assertIn("ACC_A", nv["accounts"])
+        self.assertEqual(nv["accounts"]["ACC_A"]["currentValue"], 0.0)
+        self.assertEqual(nv["accounts"]["ACC_A"]["asOf"], "")
+        self.assertTrue(nv["accounts"]["ACC_A"].get("clearedAt"))
+        self.assertEqual(nv["accounts"]["ACC_A"]["snapTradeId"], "st-a")
+        # ACC_B 100% unchanged!
+        self.assertEqual(nv["accounts"]["ACC_B"]["currentValue"], 50000.0)
+        self.assertEqual([p["accountId"] for p in nv["positions"]], ["ACC_B"])
+        self.assertEqual([t["accountId"] for t in nv["transactions"]], ["ACC_B"])
+        self.assertEqual([o["accountId"] for o in nv["orders"]], ["ACC_B"])
+        self.assertEqual({pt["accountId"] for pt in nv["balanceHistory"]}, {"ACC_B"})
+        self.assertEqual(nv["positionSnapshots"][0]["accounts"], {"ACC_B": 50000.0})
+        self.assertAlmostEqual(nv["positionSnapshots"][0]["totalValue"], 50000.0)
+        self.assertEqual(len(nv["statements"]), 1)
+        self.assertEqual(nv["statements"][0]["id"], "stmt_multi")
+        self.assertEqual([sa["accountId"] for sa in nv["statements"][0]["accounts"]], ["ACC_B"])
+
+        # 2. Fresh sync for ACC_A cleanly repopulates ACC_A & clears clearedAt without touching ACC_B!
+        fresh_sync = {
+            "kind": "snaptrade_api",
+            "filename": "SnapTrade Sync (2026-12-22)",
+            "sha256": "fresh1",
+            "sizeBytes": 0,
+            "asOf": "2026-12-22",
+            "accounts": {
+                "ACC_A": {
+                    "id": "ACC_A", "snapTradeId": "st-a", "name": "JING IRA", "institution": "Fidelity",
+                    "currentValue": 112000.0, "cashValue": 2000.0, "investedValue": 110000.0,
+                    "costBasis": 80000.0, "dayGain": 3000.0, "totalGain": 32000.0, "asOf": "2026-12-22",
+                }
+            },
+            "positions": [
+                {"accountId": "ACC_A", "symbol": "VOO", "quantity": 200.0, "lastPrice": 550.0, "currentValue": 110000.0, "asOf": "2026-12-22"},
+            ],
+            "transactions": [
+                {"id": "tx_a_new", "date": "2026-12-22", "accountId": "ACC_A", "category": "trade_buy", "symbol": "VOO", "amount": -110000.0},
+            ],
+            "orders": [
+                {"id": "ord_a_new", "accountId": "ACC_A", "symbol": "VOO", "action": "BUY", "status": "EXECUTED"},
+            ],
+            "balanceHistory": [
+                {"date": "2026-12-21", "accountId": "ACC_A", "balance": 109000.0, "source": "snaptrade_api"},
+                {"date": "2026-12-22", "accountId": "ACC_A", "balance": 112000.0, "cash": 2000.0, "source": "snaptrade_api"},
+            ],
+        }
+        srv.vault_store.ingest_parsed(fresh_sync)
+        _, after_sync = srv.vault_store.snapshot()
+        self.assertAlmostEqual(after_sync["accounts"]["ACC_A"]["currentValue"], 112000.0)
+        self.assertNotIn("clearedAt", after_sync["accounts"]["ACC_A"])
+        self.assertAlmostEqual(after_sync["accounts"]["ACC_B"]["currentValue"], 50000.0)
+        self.assertEqual(sorted(t["id"] for t in after_sync["transactions"]), ["tx_a_new", "tx_b1"])
+
+        # 3. Unknown accountId returns HTTP 400
+        bad_req = urllib.request.Request(
+            f"{base}/api/account/clear",
+            data=json.dumps({"accountId": "NO_SUCH_ACCT"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+          urllib.request.urlopen(bad_req, timeout=5)
+        self.assertEqual(ctx.exception.code, 400)
+      finally:
+        srv.shutdown()
+        srv.server_close()
+
+  def test_cd_open_utc_ramp_maturity_citi_interest_xfr_and_unsettled_split_repair(self) -> None:
+    import datetime as dt
+    from py.snaptrade_client import (
+        _map_snaptrade_activity_type,
+        _sanitize_account_balance_history,
+        fetch_and_normalize_snaptrade,
+    )
+
+    today = dt.date.today()
+    tomorrow = today + dt.timedelta(days=1)
+    buy_dt = today - dt.timedelta(days=120)
+    mid_dt = today - dt.timedelta(days=60)
+    two_days_ago = today - dt.timedelta(days=2)
+    span_utc = (tomorrow - buy_dt).days  # 121 days (SnapTrade UTC+1 ramp after 4 PM PST!)
+
+    def _raw_open_cd_val(d: dt.date, principal: float, true_other: float, end_px: float = 0.97) -> float:
+      frac = (d - buy_dt).days / span_utc
+      raw_px = 100.0 + (end_px - 100.0) * frac
+      return round(true_other + principal * raw_px, 2)
+
+    # 1a. Live SnapTrade sync after 4 PM PST (UTC+1) with open $950k par-quoted CD:
+    #     unclamped raw_bh_max_date = tomorrow must de-inflate EVERY date cleanly (zero +$750k error!)
+    class OpenCdUtcClient:
+      def list_authorizations(self, uid, usec):
+        return [{"id": "c1", "brokerage": {"name": "Fidelity"}}]
+      def list_accounts(self, uid, usec):
+        return [{
+            "id": "a1", "connection_id": "c1", "kind": "investment",
+            "display_name": "JING IRA", "institution_account_id": "Z11112222",
+            "net_value": {"amount": "1021500.00"},
+            "sync_status": {"balances": f"{today.isoformat()}T20:00:00"},
+        }]
+      def get_account_balances(self, aid, uid, usec):
+        return {"net_value": {"amount": "1021500.00"}, "cash": [{"currency": "USD", "amount": "100000.00"}]}
+      def get_account_positions(self, aid, uid, usec):
+        return [{
+            "instrument": {"kind": "bond", "symbol": "46661FJ34", "description": "JPMORGAN CD 4.7%"},
+            "units": "950000", "price": "0.97", "cost_basis": "1.00", "cash_equivalent": False,
+        }]
+      def get_account_balance_history(self, aid, uid, usec):
+        return [
+            {"date": tomorrow.isoformat(), "total_value": "1021500.00"},
+            {"date": today.isoformat(), "total_value": f"{_raw_open_cd_val(today, 950000.0, 100000.0):.2f}"},
+            {"date": two_days_ago.isoformat(), "total_value": f"{_raw_open_cd_val(two_days_ago, 950000.0, 100000.0):.2f}"},
+            {"date": mid_dt.isoformat(), "total_value": f"{_raw_open_cd_val(mid_dt, 950000.0, 100000.0):.2f}"},
+            {"date": buy_dt.isoformat(), "total_value": f"{_raw_open_cd_val(buy_dt, 950000.0, 100000.0):.2f}"},
+        ]
+      def get_account_orders(self, aid, uid, usec):
+        return []
+      def get_account_transactions(self, aid, uid, usec):
+        return [{
+            "transaction_id": "cd_buy_1", "type": "BUY", "date": f"{buy_dt.isoformat()}T04:00:00Z",
+            "units": "950000", "price": "100.00", "amount": "-950000.00", "fee": "0",
+            "description": "YOU BOUGHT JPMORGAN CHASE CD",
+            "instrument": {"kind": "bond", "symbol": "46661FJ34"},
+        }]
+
+    parsed_live = fetch_and_normalize_snaptrade(OpenCdUtcClient(), enrich_quotes=False)
+    live_bh = {pt["date"]: pt for pt in parsed_live["balanceHistory"]}
+    self.assertNotIn(tomorrow.isoformat(), live_bh)
+    # True interpolated value on buy_dt = 100k + 950k*1.00 = 1,050,000; on mid_dt = ~1,035,868; on two_days_ago = ~1,022,207
+    self.assertAlmostEqual(live_bh[buy_dt.isoformat()]["balance"], 1050000.0, delta=5.0)
+    self.assertAlmostEqual(live_bh[two_days_ago.isoformat()]["balance"], 100000.0 + 950000.0 * (1.0 - 0.03 * ((two_days_ago - buy_dt).days / span_utc)), delta=5.0)
+    self.assertTrue(live_bh[two_days_ago.isoformat()].get("parAdjusted"))
+
+    # 1b. Offline repair self-calibrates UTC+1 ramp endpoint even after tomorrow was pruned (including small $20k CD!)
+    v_off = empty_vault()
+    v_off["accounts"]["SM_CD"] = {"id": "SM_CD", "name": "Small CD", "currentValue": 29400.0, "asOf": today.isoformat()}
+    v_off["positions"] = [{"accountId": "SM_CD", "symbol": "46661SM01", "quantity": 20000.0, "lastPrice": 0.97, "currentValue": 19400.0}]
+    v_off["transactions"] = [{
+        "id": "sm_buy", "date": buy_dt.isoformat(), "accountId": "SM_CD", "category": "trade_buy",
+        "symbol": "46661SM01", "quantity": 20000.0, "price": 1.0, "amount": -20000.0, "parQuoted": True,
+    }]
+    v_off["balanceHistory"] = [
+        {"date": buy_dt.isoformat(), "accountId": "SM_CD", "balance": _raw_open_cd_val(buy_dt, 20000.0, 10000.0), "source": "snaptrade_api"},
+        {"date": two_days_ago.isoformat(), "accountId": "SM_CD", "balance": _raw_open_cd_val(two_days_ago, 20000.0, 10000.0), "source": "snaptrade_api"},
+        {"date": today.isoformat(), "accountId": "SM_CD", "balance": 29400.0, "cash": 10000.0, "source": "snaptrade_api"},
+    ]
+    rep_sm = repair_snaptrade_vault_anomalies(v_off)
+    self.assertEqual(rep_sm["balancePointsFixed"], 2)
+    sm_by_d = {pt["date"]: pt["balance"] for pt in v_off["balanceHistory"]}
+    self.assertAlmostEqual(sm_by_d[buy_dt.isoformat()], 30000.0, delta=2.0)
+    self.assertAlmostEqual(sm_by_d[two_days_ago.isoformat()], 10000.0 + 20000.0 * (1.0 - 0.03 * ((two_days_ago - buy_dt).days / span_utc)), delta=2.0)
+    self.assertEqual(repair_snaptrade_vault_anomalies(v_off)["balancePointsFixed"], 0)
+
+    # 2. CD MATURITY & REDEMPTION map to trade_sell and close par-quoted CD quantity on maturity date
+    self.assertEqual(_map_snaptrade_activity_type("MATURITY", "46661FJ34", 200000.0, "CD MATURITY"), ("trade_sell", False))
+    self.assertEqual(_map_snaptrade_activity_type("REDEMPTION", "46661FJ34", 200000.0, "CD REDEMPTION"), ("trade_sell", False))
+    mat_txs = [
+        {"date": "2026-08-01", "category": "trade_buy", "symbol": "46661MAT1", "quantity": 100000.0, "price": 1.0, "amount": -100000.0, "parQuoted": True},
+        {"date": "2026-08-31", "category": "other", "symbol": "46661MAT1", "quantity": -100000.0, "price": 1.0, "amount": 100000.0, "parQuoted": True},
+    ]
+    mat_bh = [
+        {"date": "2026-08-01", "accountId": "M1", "balance": 10010000.0, "source": "snaptrade_api"},
+        {"date": "2026-08-15", "accountId": "M1", "balance": 10010000.0, "source": "snaptrade_api"},
+        {"date": "2026-08-31", "accountId": "M1", "balance": 110000.0, "source": "snaptrade_api"},
+        {"date": "2026-09-05", "accountId": "M1", "balance": 110500.0, "source": "snaptrade_api"},
+    ]
+    n_mat = _sanitize_account_balance_history(mat_bh, mat_txs, [])
+    self.assertEqual(n_mat, 2)
+    mat_by_d = {pt["date"]: pt for pt in mat_bh}
+    self.assertAlmostEqual(mat_by_d["2026-08-01"]["balance"], 110000.0, places=2)
+    self.assertAlmostEqual(mat_by_d["2026-08-15"]["balance"], 110000.0, places=2)
+    self.assertAlmostEqual(mat_by_d["2026-09-05"]["balance"], 110500.0, places=2)
+    self.assertFalse(mat_by_d["2026-09-05"].get("parAdjusted"))
+
+    # 3. Citi Bank CD positive-signed INTEREST XFR TO OTHER ACCOUNT pairs
+    v_citi = empty_vault()
+    v_citi["accounts"]["CITI_CD1"] = {
+        "id": "CITI_CD1", "name": "XXXXXXX8522", "institution": "Citi",
+        "type": "Cash & Banking", "taxBucket": "cash", "currentValue": 250000.0, "asOf": "2026-04-10",
+    }
+    v_citi["transactions"] = [
+        {"id": "c1", "date": "2026-03-02", "accountId": "CITI_CD1", "category": "interest", "amount": 900.0, "description": "INTEREST PAYMENT", "accountTypeFlag": "SnapTrade"},
+        {"id": "c2", "date": "2026-03-02", "accountId": "CITI_CD1", "category": "other", "amount": 900.0, "description": "INTEREST XFR TO OTHER ACCOUNT", "accountTypeFlag": "SnapTrade"},
+        {"id": "c3", "date": "2026-04-02", "accountId": "CITI_CD1", "category": "interest", "amount": 950.0, "description": "INTEREST PAYMENT", "accountTypeFlag": "SnapTrade"},
+        {"id": "c4", "date": "2026-04-02", "accountId": "CITI_CD1", "category": "other", "amount": 950.0, "description": "INTEREST XFR TO OTHER ACCOUNT", "accountTypeFlag": "SnapTrade"},
+    ]
+    v_citi["balanceHistory"] = [
+        {"date": "2026-02-01", "accountId": "CITI_CD1", "balance": 0.0, "source": "snaptrade_api"},
+        {"date": "2026-02-02", "accountId": "CITI_CD1", "balance": 246300.0, "source": "snaptrade_api"},  # missing +1800 +1900 = +3700
+        {"date": "2026-03-02", "accountId": "CITI_CD1", "balance": 248100.0, "source": "snaptrade_api"},  # missing +1900
+        {"date": "2026-04-02", "accountId": "CITI_CD1", "balance": 250000.0, "source": "snaptrade_api"},
+        {"date": "2026-04-10", "accountId": "CITI_CD1", "balance": 250000.0, "cash": 250000.0, "source": "snaptrade_api"},
+    ]
+    rep_citi = repair_snaptrade_vault_anomalies(v_citi)
+    self.assertEqual(rep_citi["balancePointsFixed"], 2)
+    self.assertEqual(rep_citi["bankingFixed"], 2)
+    citi_bh = {pt["date"]: pt["balance"] for pt in v_citi["balanceHistory"]}
+    self.assertAlmostEqual(citi_bh["2026-02-01"], 0.0, places=2)       # pre-opening stays $0!
+    self.assertAlmostEqual(citi_bh["2026-02-02"], 250000.0, places=2)  # exact principal restored!
+    self.assertAlmostEqual(citi_bh["2026-03-02"], 250000.0, places=2)  # exact principal restored!
+    self.assertAlmostEqual(citi_bh["2026-04-02"], 250000.0, places=2)
+    citi_tx = {t["id"]: t for t in v_citi["transactions"]}
+    self.assertEqual(citi_tx["c2"]["category"], "transfer_out")
+    self.assertAlmostEqual(citi_tx["c2"]["amount"], -900.0, places=2)
+    self.assertTrue(citi_tx["c2"].get("signCorrected"))
+    self.assertEqual(citi_tx["c4"]["amount"], -950.0)
+    # 100% idempotent on 2nd pass!
+    self.assertEqual(repair_snaptrade_vault_anomalies(v_citi), {
+        "balancePointsFixed": 0, "parTxPricesFixed": 0, "fdicSweepsFixed": 0,
+        "institutionsFixed": 0, "bankingFixed": 0, "dayGainsFixed": 0,
+    })
+
+    # 4. Reverse-split repair undoes unsettled intraday orders (+ same-day interest!) & upgrades v1 -> v2
+    v_sp = empty_vault()
+    v_sp["accounts"]["SP_401K"] = {
+        "id": "SP_401K", "name": "401K", "institution": "Charles Schwab",
+        "currentValue": 250000.0, "cashValue": 0.0, "investedValue": 250000.0, "asOf": "2026-12-22",
+    }
+    # Settled state on Dec 21 was $200k cash + 1,000 XYZ ($50k); on Dec 22 an unsettled order bought 5,000 SOXL @ $40 ($200k)!
+    v_sp["positions"] = [
+        {"accountId": "SP_401K", "symbol": "XYZ", "quantity": 1000.0, "lastPrice": 50.0, "currentValue": 50000.0},
+        {"accountId": "SP_401K", "symbol": "SOXL", "quantity": 5000.0, "lastPrice": 40.0, "currentValue": 200000.0},
+    ]
+    v_sp["orders"] = [{
+        "id": "ord_unsettled_soxl", "accountId": "SP_401K", "symbol": "SOXL", "action": "BUY",
+        "status": "EXECUTED", "filledQuantity": 5000.0, "executionPrice": 40.0, "timeUpdated": "2026-12-22T15:00:00Z",
+    }]
+    v_sp["transactions"] = [
+        {"id": "sp1", "date": "2026-01-01", "accountId": "SP_401K", "category": "trade_buy", "symbol": "XYZ", "quantity": 10000.0, "price": 5.0, "amount": -50000.0},
+        {"id": "sp2", "date": "2026-06-29", "accountId": "SP_401K", "category": "corporate_action", "symbol": "XYZ", "quantity": 1000.0, "price": 0.0, "amount": 0.0, "description": "XYZ REVERSE SPLIT"},
+        {"id": "sp3", "date": "2026-06-29", "accountId": "SP_401K", "category": "corporate_action", "symbol": "53656TEST", "quantity": -10000.0, "price": 0.0, "amount": 0.0, "description": "XYZ REVERSE SPLIT OLD CUSIP"},
+        {"id": "sp4", "date": "2026-12-21", "accountId": "SP_401K", "category": "trade_buy", "symbol": "SOXL", "quantity": 100.0, "price": 100.0, "amount": -10000.0},
+        {"id": "sp5", "date": "2026-12-21", "accountId": "SP_401K", "category": "trade_sell", "symbol": "SOXL", "quantity": -100.0, "price": 100.0, "amount": 10000.0},
+        # Non-trade interest on Dec 22 must NOT suppress undoing the unsettled Dec 22 SOXL order!
+        {"id": "sp6", "date": "2026-12-22", "accountId": "SP_401K", "category": "interest", "symbol": "", "quantity": 0.0, "price": 0.0, "amount": 0.05},
+    ]
+    v_sp["balanceHistory"] = [
+        # Legacy v1 splitAdjusted=True point that was inflated by phantom 5,000 SOXL @ $100 = +$500k!
+        {"date": "2026-06-28", "accountId": "SP_401K", "balance": 750000.0, "source": "snaptrade_api", "splitAdjusted": True},
+        {"date": "2026-06-29", "accountId": "SP_401K", "balance": 250000.0, "source": "snaptrade_api"},
+        {"date": "2026-12-22", "accountId": "SP_401K", "balance": 250000.0, "cash": 0.0, "source": "snaptrade_api"},
+    ]
+    rep_sp = repair_snaptrade_vault_anomalies(v_sp)
+    self.assertEqual(rep_sp["balancePointsFixed"], 1)
+    pt_jun28 = next(pt for pt in v_sp["balanceHistory"] if pt["date"] == "2026-06-28")
+    # Reconstructed without phantom 5,000 SOXL shares: $200k settled cash + 10,000 pre-split XYZ @ $5 = $250k (minus $0.05 Dec 22 interest)
+    self.assertAlmostEqual(pt_jun28["balance"], 249999.95, places=2)
+    self.assertEqual(pt_jun28.get("splitRepairVersion"), 2)
+    # 100% idempotent on 2nd pass!
+    self.assertEqual(repair_snaptrade_vault_anomalies(v_sp)["balancePointsFixed"], 0)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

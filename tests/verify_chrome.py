@@ -956,6 +956,37 @@ def main() -> int:
         assert perf_check["afterTf"]["cacheHits"] >= 1, perf_check
         assert perf_check["switch4Ms"] < 250, perf_check
         print(f"[PASS] 12. Zero-Recompute Tab Switch, Pagination & Web Worker E2E OK (4 switches={perf_check['switch4Ms']}ms, domRows={perf_check['activityDomRows']}, workerComputes={perf_check['afterTf']['workerComputes']}, cacheHits={perf_check['afterTf']['cacheHits']})")
+
+        # === 13. Clear Single Account Data (Rail Clear Button) & Fresh Re-Sync Isolation E2E ===
+        cdp.eval("document.querySelector('.rail-acct-card[data-acct-id=\"Z88888888\"] .rail-acct-clear-btn').click()")
+        wait_ms(120)
+        confirm_title = cdp.eval("document.getElementById('confirm-title')?.textContent || ''")
+        assert "Individual - TOD" in confirm_title, f"Expected single-account confirm modal, got {confirm_title!r}"
+        cdp.eval("document.getElementById('confirm-ok').click()")
+        wait_ms(350)
+        after_clr = cdp.eval("""(() => ({
+          nw: window.__MYNETWORTH__.getState().totalNetWorth,
+          txCount: window.__MYNETWORTH__.getState().txCount,
+          hasClearedPill: Boolean(document.querySelector('.rail-acct-card[data-acct-id="Z88888888"] .rail-cleared-pill')),
+        }))()""")
+        assert after_clr["nw"] == 0 and after_clr["txCount"] >= 3000 and after_clr["hasClearedPill"], after_clr
+        # Re-sync -> Z88888888 repopulates cleanly ($42,000) & Cleared pill disappears while Discover 3,000 txs stay intact!
+        cdp.eval("document.getElementById('quick-snap-sync-btn').click()")
+        deadline_resync = time.time() + 6.0
+        resynced_nw = 0
+        while time.time() < deadline_resync:
+          st = cdp.eval("window.__MYNETWORTH__.getState()")
+          resynced_nw = st["totalNetWorth"]
+          if not (st["snaptrade"] and st["snaptrade"]["syncing"]) and resynced_nw == 42000:
+            break
+          wait_ms(200)
+        after_resync = cdp.eval("""(() => ({
+          nw: window.__MYNETWORTH__.getState().totalNetWorth,
+          txCount: window.__MYNETWORTH__.getState().txCount,
+          hasClearedPill: Boolean(document.querySelector('.rail-acct-card[data-acct-id="Z88888888"] .rail-cleared-pill')),
+        }))()""")
+        assert after_resync["nw"] == 42000 and after_resync["txCount"] >= 3000 and not after_resync["hasClearedPill"], after_resync
+        print(f"[PASS] 13. Clear Single Account & Fresh Re-Sync Isolation E2E OK (cleared=$0/txs={after_clr['txCount']} -> resynced=${after_resync['nw']:,.0f}/txs={after_resync['txCount']})")
       finally:
         srv2.shutdown()
         srv2.server_close()

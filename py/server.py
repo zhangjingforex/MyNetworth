@@ -312,6 +312,128 @@ class VaultStore:
       self._save_locked()
       return self._rev
 
+  def clear_account_data(
+      self,
+      account_id: str,
+      *,
+      remove_account: bool = False,
+  ) -> tuple[dict[str, object], int]:
+    """Clear holdings, transactions, orders, history & snapshots for ONE account only.
+
+    By default (`remove_account=False`), retains a blank account shell (identity,
+    institution, type, snapTradeId) marked with `clearedAt` and zeroed balances so
+    the next SnapTrade sync or CSV/PDF import repopulates it with completely fresh
+    data while leaving every other account untouched.
+    """
+    aid = str(account_id or "").strip()
+    if not aid:
+      raise ValueError("Missing accountId")
+    with self._lock:
+      accts = self._vault.get("accounts")
+      if not isinstance(accts, dict) or aid not in accts:
+        raise ValueError(f"Account not found: {aid}")
+      acct = accts[aid]
+      acct_name = str(acct.get("name") or aid) if isinstance(acct, dict) else aid
+
+      # 1. Remove positions, transactions, orders, and balanceHistory for this account only
+      old_pos = self._vault.get("positions") or []
+      new_pos = [p for p in old_pos if not (isinstance(p, dict) and p.get("accountId") == aid)]
+      removed_pos = len(old_pos) - len(new_pos)
+      self._vault["positions"] = new_pos
+
+      old_txs = self._vault.get("transactions") or []
+      new_txs = [t for t in old_txs if not (isinstance(t, dict) and t.get("accountId") == aid)]
+      removed_txs = len(old_txs) - len(new_txs)
+      self._vault["transactions"] = new_txs
+
+      old_ord = self._vault.get("orders") or []
+      new_ord = [o for o in old_ord if not (isinstance(o, dict) and o.get("accountId") == aid)]
+      removed_ord = len(old_ord) - len(new_ord)
+      self._vault["orders"] = new_ord
+
+      old_bh = self._vault.get("balanceHistory") or []
+      new_bh = [pt for pt in old_bh if not (isinstance(pt, dict) and pt.get("accountId") == aid)]
+      removed_bh = len(old_bh) - len(new_bh)
+      self._vault["balanceHistory"] = new_bh
+
+      # 2. Strip this account from positionSnapshots without disturbing other accounts
+      new_snaps: list[dict[str, object]] = []
+      for snap in self._vault.get("positionSnapshots") or []:
+        if not isinstance(snap, dict):
+          continue
+        snap_accts = snap.get("accounts")
+        if isinstance(snap_accts, dict) and aid in snap_accts:
+          rem_accts = {k: v for k, v in snap_accts.items() if k != aid}
+          if rem_accts:
+            s_copy = dict(snap)
+            s_copy["accounts"] = rem_accts
+            s_copy["totalValue"] = round(sum(float(v or 0.0) for v in rem_accts.values()), 2)
+            s_copy["key"] = f"{s_copy.get('date', '')}|" + ",".join(sorted(rem_accts.keys()))
+            new_snaps.append(s_copy)
+        else:
+          new_snaps.append(snap)
+      self._vault["positionSnapshots"] = new_snaps
+
+      # 3. Strip this account from statement account breakdowns (drop only single-account statements for aid)
+      old_stmts = self._vault.get("statements") or []
+      new_stmts: list[dict[str, object]] = []
+      removed_stmts = 0
+      for st in old_stmts:
+        if not isinstance(st, dict):
+          continue
+        sa_list = st.get("accounts")
+        if isinstance(sa_list, list) and any(isinstance(sa, dict) and sa.get("accountId") == aid for sa in sa_list):
+          rem_sa = [sa for sa in sa_list if not (isinstance(sa, dict) and sa.get("accountId") == aid)]
+          if rem_sa:
+            st_copy = dict(st)
+            st_copy["accounts"] = rem_sa
+            st_copy["beginningValue"] = round(sum(float(sa.get("beginningValue") or 0.0) for sa in rem_sa if isinstance(sa, dict)), 2)
+            st_copy["endingValue"] = round(sum(float(sa.get("endingValue") or 0.0) for sa in rem_sa if isinstance(sa, dict)), 2)
+            new_stmts.append(st_copy)
+          else:
+            removed_stmts += 1
+        else:
+          new_stmts.append(st)
+      self._vault["statements"] = new_stmts
+
+      # 4. Reset account shell (or remove completely if fixed asset / remove_account=True)
+      if aid.startswith("FA_"):
+        fa_list = self._vault.get("fixedAssets")
+        if isinstance(fa_list, list):
+          self._vault["fixedAssets"] = [a for a in fa_list if not (isinstance(a, dict) and a.get("id") == aid)]
+        sync_fixed_assets_into_vault(self._vault)
+        kept_shell = False
+      elif remove_account:
+        accts.pop(aid, None)
+        kept_shell = False
+      else:
+        if isinstance(acct, dict):
+          acct["currentValue"] = 0.0
+          acct["cashValue"] = 0.0
+          acct["investedValue"] = 0.0
+          acct["costBasis"] = 0.0
+          acct["dayGain"] = 0.0
+          acct["totalGain"] = 0.0
+          acct["asOf"] = ""
+          acct.pop("dayPrevDate", None)
+          acct.pop("dayGainSource", None)
+          acct.pop("valuationSource", None)
+          acct["clearedAt"] = _now_iso()
+        kept_shell = True
+
+      self._save_locked()
+      summary: dict[str, object] = {
+          "accountId": aid,
+          "accountName": acct_name,
+          "removedPositions": removed_pos,
+          "removedTransactions": removed_txs,
+          "removedOrders": removed_ord,
+          "removedBalancePoints": removed_bh,
+          "removedStatements": removed_stmts,
+          "keptShell": kept_shell,
+      }
+      return (summary, self._rev)
+
   def enrich_market_quotes(self, fetcher: object = None, *, force: bool = False) -> tuple[int, int]:
     """Fetch live daily market returns outside the lock and apply atomically to vault positions."""
     with self._lock:
@@ -1018,6 +1140,25 @@ class NetWorthHandler(BaseHTTPRequestHandler):
     if path == "/api/snaptrade/disconnect":
       st = self.server.snaptrade_mgr.disconnect()
       self._send_json(HTTPStatus.OK, {"ok": True, "snaptrade": st})
+      return
+
+    if path == "/api/account/clear":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict) or not payload.get("accountId"):
+          raise ValueError("Missing accountId")
+        summary, rev = self.server.vault_store.clear_account_data(
+            str(payload["accountId"]),
+            remove_account=bool(payload.get("removeAccount", False)),
+        )
+        _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+        self._send_json_with_vault_bytes(
+            HTTPStatus.OK,
+            {"ok": True, "cleared": summary, "rev": rev},
+            vault_bytes,
+        )
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
       return
 
     if path == "/api/reset":

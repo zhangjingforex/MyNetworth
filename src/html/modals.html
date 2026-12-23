@@ -278,6 +278,12 @@
               <h3>Import Log &amp; Vault Tools</h3>
             </div>
             <div class="import-history-box" id="modal-import-history"></div>
+            <div class="vault-clear-acct-row" id="vault-clear-acct-row">
+              <select id="clear-acct-select" class="clear-acct-select" aria-label="Select single account to clear">
+                <option value="">Clear single account (keeps others)…</option>
+              </select>
+              <button type="button" class="btn-secondary btn-sm btn-danger-outline" id="btn-clear-one-acct" disabled>Clear Account</button>
+            </div>
             <div class="vault-actions-row">
               <button type="button" class="btn-secondary btn-sm" id="btn-load-demo">Load Sample Portfolio</button>
               <button type="button" class="btn-secondary btn-sm" id="btn-export-vault">Export Vault JSON</button>
