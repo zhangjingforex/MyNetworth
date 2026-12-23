@@ -1234,6 +1234,16 @@
           if (p.costBasis > 0) {
             p.dayGainPct = +(((p.dayGain || 0) / p.costBasis) * 100).toFixed(2);
           }
+          // Today's profit strictly vs yesterday's close price (used in Holdings hover popup)
+          const curPxClose = (p.marketQuotePrice > 0) ? p.marketQuotePrice : (p.lastPrice || 0);
+          const prevCloseVal = (p.prevClose > 0 && p.quantity > 0)
+            ? (p.quantity * p.prevClose)
+            : Math.max(0, (p.currentValue || 0) - (p.dayGain || 0));
+          p.prevCloseValue = +prevCloseVal.toFixed(2);
+          p.dayGainClose = (p.prevClose > 0 && p.quantity > 0 && curPxClose > 0)
+            ? +(p.quantity * (curPxClose - p.prevClose)).toFixed(2)
+            : +(p.dayGain || 0).toFixed(2);
+          p.dayGainClosePct = prevCloseVal > 0 ? +((p.dayGainClose / prevCloseVal) * 100).toFixed(2) : 0;
           const symUp = String(p.symbol || "").trim().toUpperCase();
           const om = idx.openMetaByKey ? idx.openMetaByKey.get(`${p.accountId}|${symUp}`) : null;
           p.openTime = (om && om.openTime) || p.openTime || null;
@@ -1260,6 +1270,8 @@
             currentValue: 0,
             costBasis: 0,
             dayGain: 0,
+            dayGainClose: 0,
+            prevCloseValue: 0,
             prevDayValue: 0,
             totalGain: 0,
             openTime: null,
@@ -1272,6 +1284,8 @@
         cur.currentValue = +(cur.currentValue + (p.currentValue || 0)).toFixed(2);
         cur.costBasis = +(cur.costBasis + (p.costBasis || 0)).toFixed(2);
         cur.dayGain = +(cur.dayGain + (p.dayGain || 0)).toFixed(2);
+        cur.dayGainClose = +(cur.dayGainClose + (p.dayGainClose || 0)).toFixed(2);
+        cur.prevCloseValue = +(cur.prevCloseValue + (p.prevCloseValue || 0)).toFixed(2);
         const pPrevVal = (p.prevClose > 0 && p.quantity > 0)
           ? (p.quantity * p.prevClose)
           : Math.max(0, (p.currentValue || 0) - (p.dayGain || 0));
@@ -1300,6 +1314,7 @@
             dayGainPct: g.costBasis > 0
               ? +((g.dayGain / g.costBasis) * 100).toFixed(2)
               : (g.prevDayValue > 0 ? +((g.dayGain / g.prevDayValue) * 100).toFixed(2) : 0),
+            dayGainClosePct: g.prevCloseValue > 0 ? +((g.dayGainClose / g.prevCloseValue) * 100).toFixed(2) : 0,
             totalGainPct: g.costBasis > 0 ? +((g.totalGain / g.costBasis) * 100).toFixed(2) : 0,
             weight: totalNetWorth > 0 ? +((g.currentValue / totalNetWorth) * 100).toFixed(2) : 0,
           });

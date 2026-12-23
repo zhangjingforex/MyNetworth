@@ -159,27 +159,34 @@ def _parse_yahoo_chart_quote(symbol: str, payload: dict[str, Any]) -> dict[str, 
 
 
 def _fetch_single_yahoo_quote(symbol: str, timeout: float = 5.0) -> tuple[dict[str, Any] | None, bool]:
-  """Return (quote_dict_or_none, cacheable_miss). Only 404 misses are negative-cached."""
+  """Return (quote_dict_or_none, cacheable_miss). Only 404 misses are negative-cached.
+
+  Uses range=1d&interval=5m first because Yahoo Finance reliably includes exact
+  prior trading-day `meta.previousClose` (and `chartPreviousClose` for mutual funds)
+  even on days when the 5d/1d daily bar for yesterday is temporarily null.
+  Falls back to range=5d&interval=1d if 1d/5m fails to yield a quote.
+  """
   yahoo_sym = symbol.replace(".", "-")
   enc = urllib.parse.quote(yahoo_sym, safe="-^")
-  for attempt, host in enumerate(YAHOO_HOSTS):
-    url = f"https://{host}/v8/finance/chart/{enc}?range=5d&interval=1d"
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-    try:
-      with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = json.loads(resp.read().decode("utf-8", errors="replace"))
-        parsed = _parse_yahoo_chart_quote(symbol, data)
-        if parsed is not None:
-          return (parsed, True)
-        return (None, True)
-    except urllib.error.HTTPError as exc:
-      if exc.code == 404:
-        return (None, True)
-      if exc.code == 429 and attempt == 0:
-        time.sleep(0.35)
-      continue
-    except Exception:
-      continue
+  for qs in ("range=1d&interval=5m", "range=5d&interval=1d"):
+    for attempt, host in enumerate(YAHOO_HOSTS):
+      url = f"https://{host}/v8/finance/chart/{enc}?{qs}"
+      req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+      try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+          data = json.loads(resp.read().decode("utf-8", errors="replace"))
+          parsed = _parse_yahoo_chart_quote(symbol, data)
+          if parsed is not None:
+            return (parsed, True)
+          break  # try fallback query string
+      except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+          return (None, True)
+        if exc.code == 429 and attempt == 0:
+          time.sleep(0.35)
+        continue
+      except Exception:
+        continue
   return (None, False)
 
 

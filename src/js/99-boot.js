@@ -250,6 +250,7 @@
         trailingYear: APP.derived ? APP.derived.trailingYear : null,
         sampleHoldings: APP.derived ? (APP.derived.aggregatedPositions || []).slice(0, 5).map((p) => ({
           symbol: p.symbol, openTime: p.openTime, openPrice: p.openPrice,
+          dayGainClose: p.dayGainClose, dayGainClosePct: p.dayGainClosePct, dayGainPct: p.dayGainPct,
         })) : [],
       }),
       importCsvText: (filename, text) => {

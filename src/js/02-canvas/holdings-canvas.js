@@ -286,6 +286,8 @@
           totalGainPct: p.totalGainPct,
           dayGain: p.dayGain,
           dayGainPct: p.dayGainPct,
+          dayGainClose: p.dayGainClose !== undefined ? p.dayGainClose : p.dayGain,
+          dayGainClosePct: p.dayGainClosePct !== undefined ? p.dayGainClosePct : p.dayGainPct,
           weight: p.weight,
           openTime: p.openTime || null,
           openPrice: p.openPrice || 0,
@@ -390,7 +392,7 @@
         { k: "Open Time", v: fmtOpenTime(r.openTime) },
         { k: "Open Price", v: r.openPrice > 0 ? fmtPrice(r.openPrice) : "--" },
         { k: "Total P&L", v: `${fmtMoney(r.totalGain, { signed: true })} (${fmtPct(r.totalGainPct)})`, vColor: r.totalGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
-        { k: "Today (vs Cost)", v: `${fmtMoney(r.dayGain, { signed: true })} (${fmtPct(r.dayGainPct)})`, vColor: r.dayGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
+        { k: "Today's Profit", v: `${fmtMoney(r.dayGainClose, { signed: true })} (${fmtPct(r.dayGainClosePct)})`, vColor: r.dayGainClose >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
         { k: "Asset Class", v: r.assetClass, color: assetClassColor(r.assetClass) },
       ]);
     },

@@ -1221,6 +1221,27 @@ class WatcherBuilderServerTests(unittest.TestCase):
     self.assertAlmostEqual(q["change"], 0.515, places=4)
     self.assertAlmostEqual(q["changePct"], 2.74, places=2)
 
+    # 2b. Yahoo v8 1d/5m intraday payload uses meta.previousClose accurately (even if 5d/1d yesterday bar is None!)
+    sample_yahoo_1d = {
+        "chart": {
+            "result": [{
+                "meta": {
+                    "regularMarketPrice": 38.58,
+                    "regularMarketTime": 1798054011,
+                    "previousClose": 38.15,
+                    "chartPreviousClose": 38.15,
+                },
+                "timestamp": [1798053900],
+                "indicators": {"quote": [{"close": [38.58]}]},
+            }]
+        }
+    }
+    q_1d = _parse_yahoo_chart_quote("SOXL", sample_yahoo_1d)
+    assert q_1d is not None
+    self.assertAlmostEqual(q_1d["prevClose"], 38.15, places=4)
+    self.assertAlmostEqual(q_1d["change"], 0.43, places=4)
+    self.assertAlmostEqual(q_1d["changePct"], 1.13, places=2)
+
     # 3. Position enrichment computes Today's P&L vs holdings costBasis (NOT ticker price %)
     #    and uses intraday buy fill prices for shares bought today!
     positions = [

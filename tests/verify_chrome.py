@@ -394,6 +394,8 @@ def main() -> int:
     assert rows_cnt >= 20, f"Expected >=20 position rows, got {rows_cnt}"
     sample_h = cdp.eval("window.__MYNETWORTH__.getState().sampleHoldings")
     assert sample_h and all(h.get("openTime") and h.get("openPrice", 0) > 0 for h in sample_h), f"Missing openTime/openPrice on holdings: {sample_h}"
+    # Verify Today's Profit vs yesterday's close differs from vs-cost % on holdings with non-zero unrealized gain!
+    assert any(abs(h["dayGainClosePct"] - h["dayGainPct"]) > 0.05 for h in sample_h), f"Expected dayGainClosePct (vs prev close) to differ from dayGainPct (vs cost): {sample_h}"
     tmbox = cdp.eval("(() => { const r = document.getElementById('tm-canvas-overlay').getBoundingClientRect(); return {x: r.left + r.width*0.25, y: r.top + r.height*0.35}; })()")
     tm_ov_modes = {}
     for m_key in ("totalGainPct", "dayGainPct", "assetClass"):
