@@ -1260,9 +1260,13 @@
 
       // 1. Scoped positions (only touch scoped accounts)
       const positions = [];
+      let totalHoldingsDayGain = 0;
+      let totalHoldingsAcctDayGain = 0;
       for (let i = 0; i < scopedAccounts.length; i++) {
-        const list = idx.positionsByAcct.get(scopedAccounts[i].id);
+        const acctObj = scopedAccounts[i];
+        const list = idx.positionsByAcct.get(acctObj.id);
         if (!list) continue;
+        const acctIncludedInDay = Boolean(acctObj.dayGainSource === "broker" || !asOf || acctObj.asOf === asOf);
         for (let j = 0; j < list.length; j++) {
           const p = Object.assign({}, list[j]);
           const symUp = String(p.symbol || "").trim().toUpperCase();
@@ -1272,7 +1276,20 @@
           // sub-penny adjustments & stale 2-day-old prevClose before server restart)
           const curPxClose = (p.marketQuotePrice > 0) ? Number(p.marketQuotePrice) : Number(p.lastPrice || 0);
           let effPrevClose = (p.prevClose > 0) ? Number(p.prevClose) : 0;
-          if (!p.isCoreCash && p.dayGainSource !== "broker" && symUp) {
+          const isPreOpenNewDay = Boolean(
+            !p.isCoreCash
+            && p.dayGainSource === "market_quote"
+            && p.quoteTradeDate
+            && acctObj.asOf
+            && acctObj.asOf > p.quoteTradeDate
+            && acctObj.dayPrevDate
+            && acctObj.dayPrevDate >= p.quoteTradeDate
+            && !(p.todayBuyQty > 1e-8)
+            && curPxClose > 0
+          );
+          if (isPreOpenNewDay) {
+            effPrevClose = curPxClose;
+          } else if (!p.isCoreCash && p.dayGainSource !== "broker" && symUp) {
             const refDate = p.quoteTradeDate || p.asOf || "";
             const snapPx = refDate ? lookupSnapPrevClose(symUp, refDate) : 0;
             if (snapPx > 0) {
@@ -1314,6 +1331,10 @@
             ? +(p.quantity * (curPxClose - effPrevClose)).toFixed(2)
             : +(p.dayGain || 0).toFixed(2);
           p.dayGainClosePct = prevCloseVal > 0 ? +((p.dayGainClose / prevCloseVal) * 100).toFixed(2) : 0;
+          if (acctIncludedInDay && !p.isCoreCash) {
+            totalHoldingsDayGain += (p.dayGainClose || 0);
+            totalHoldingsAcctDayGain += (p.dayGain || 0);
+          }
 
           const om = idx.openMetaByKey ? idx.openMetaByKey.get(`${p.accountId}|${symUp}`) : null;
           p.openTime = (om && om.openTime) || p.openTime || null;
@@ -1322,6 +1343,9 @@
           positions.push(p);
         }
       }
+      totalHoldingsDayGain = +totalHoldingsDayGain.toFixed(2);
+      totalHoldingsAcctDayGain = +totalHoldingsAcctDayGain.toFixed(2);
+      const nonHoldingsDayGain = +(totalDayGain - totalHoldingsAcctDayGain).toFixed(2);
 
       // Cross-account aggregated positions by ticker
       const aggMap = new Map();
@@ -1823,6 +1847,8 @@
           dayGain: totalDayGain,
           dayPct,
           dayPrevDate: dayPrevDate || null,
+          holdingsDayGain: totalHoldingsDayGain,
+          nonHoldingsDayGain,
           periodDelta,
           periodPct,
           periodCagr,

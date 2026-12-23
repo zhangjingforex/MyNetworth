@@ -1490,6 +1490,8 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
       accts,
       positions,
       bh,
+      orders=vault.get("orders") or [],
+      transactions=vault.get("transactions") or [],
       price_snapshots=vault.setdefault("priceSnapshots", {}),
   )
   bh_fixed += stale_rep["accountsAdjusted"]
@@ -2095,7 +2097,13 @@ def fetch_and_normalize_snaptrade(
           fetcher=quote_fetcher,
           force=True,
       )
-      reconcile_stale_position_prices(accounts, positions, balance_history)
+      reconcile_stale_position_prices(
+          accounts,
+          positions,
+          balance_history,
+          orders=orders,
+          transactions=transactions,
+      )
     except Exception:
       pass
 

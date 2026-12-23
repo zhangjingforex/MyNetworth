@@ -503,6 +503,8 @@ class VaultStore:
           self._vault.get("accounts") or {},
           self._vault.get("positions") or [],
           self._vault.get("balanceHistory") or [],
+          orders=self._vault.get("orders") or [],
+          transactions=self._vault.get("transactions") or [],
           price_snapshots=self._vault.setdefault("priceSnapshots", {}),
       )
       changed = applied + rec["positionsAdjusted"] + rec["accountsAdjusted"]

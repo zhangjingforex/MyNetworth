@@ -2777,6 +2777,115 @@ class WatcherBuilderServerTests(unittest.TestCase):
     self.assertAlmostEqual(legacy_pos[0]["lastPrice"], 5.4774, places=4)
     self.assertAlmostEqual(legacy_snaps["2026-12-23"]["ETHT"], 5.4774, places=4)
 
+  def test_cross_brokerage_networth_and_holdings_day_change_consistency(self) -> None:
+    from py.market_quotes import enrich_positions_with_quotes, reconcile_stale_position_prices
+
+    # 1. Cross-brokerage price-timestamp alignment:
+    #    Fidelity lags at yesterday's close (ETHT=5.55), Schwab lags at earlier intraday sync (ETHT=5.485, SOXL=38.74),
+    #    while live Yahoo quote is ETHT=5.465, SOXL=38.89. BOTH brokerages must mark to the same live quote so
+    #    Total Net Worth Today's Change == sum(Holdings Today's Profit) + Cash changes!
+    accounts = {
+        "FID1": {
+            "id": "FID1", "snapTradeId": "st-fid", "name": "FID IRA", "institution": "Fidelity",
+            "currentValue": 55500.0, "cashValue": 0.0, "investedValue": 55500.0, "costBasis": 52000.0,
+            "totalGain": 3500.0, "dayGain": 0.0, "asOf": "2026-12-23",
+        },
+        "SCH1": {
+            "id": "SCH1", "snapTradeId": "st-sch", "name": "SCHWAB 401K", "institution": "Charles Schwab",
+            "currentValue": 94332.66, "cashValue": 742.66, "investedValue": 93590.0, "costBasis": 90000.0,
+            "totalGain": 3590.0, "dayGain": 240.93, "asOf": "2026-12-23",
+        },
+        # Account whose yesterday snapshot was captured intraday at 11 AM (ETHT=5.30 -> $53,000 instead of close $55,500)
+        "INTRADAY_YEST": {
+            "id": "INTRADAY_YEST", "snapTradeId": "st-iy", "name": "FID ROTH", "institution": "Fidelity",
+            "currentValue": 55600.0, "cashValue": 100.0, "investedValue": 55500.0, "costBasis": 50000.0,
+            "totalGain": 5500.0, "dayGain": 2500.0, "asOf": "2026-12-23",
+        },
+        # Account with a real trade today must NOT have yesterday's balanceHistory calibrated
+        "TRADED_TODAY": {
+            "id": "TRADED_TODAY", "snapTradeId": "st-tt", "name": "FID TRADE", "institution": "Fidelity",
+            "currentValue": 55500.0, "cashValue": 0.0, "investedValue": 55500.0, "costBasis": 52000.0,
+            "totalGain": 3500.0, "dayGain": 2500.0, "asOf": "2026-12-23",
+        },
+    }
+    positions = [
+        {"accountId": "FID1", "symbol": "ETHT", "quantity": 10000.0, "lastPrice": 5.55, "currentValue": 55500.0, "costBasis": 52000.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": "2026-12-23"},
+        {"accountId": "SCH1", "symbol": "ETHT", "quantity": 10000.0, "lastPrice": 5.485, "currentValue": 54850.0, "costBasis": 52000.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": "2026-12-23"},
+        {"accountId": "SCH1", "symbol": "SOXL", "quantity": 1000.0, "lastPrice": 38.74, "currentValue": 38740.0, "costBasis": 38000.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": "2026-12-23"},
+        {"accountId": "INTRADAY_YEST", "symbol": "ETHT", "quantity": 10000.0, "lastPrice": 5.55, "currentValue": 55500.0, "costBasis": 50000.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": "2026-12-23"},
+        {"accountId": "TRADED_TODAY", "symbol": "ETHT", "quantity": 10000.0, "lastPrice": 5.55, "currentValue": 55500.0, "costBasis": 52000.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": "2026-12-23"},
+    ]
+    bh = [
+        {"date": "2026-12-22", "accountId": "FID1", "balance": 55500.0, "cash": 0.0, "invested": 55500.0, "source": "snaptrade_api"},
+        {"date": "2026-12-23", "accountId": "FID1", "balance": 55500.0, "cash": 0.0, "invested": 55500.0, "source": "snaptrade_api"},
+        # Schwab 401K had $441.73 cash yesterday and $742.66 cash today (+$300.93 dividend)
+        {"date": "2026-12-22", "accountId": "SCH1", "balance": 94091.73, "cash": 441.73, "invested": 93650.0, "source": "snaptrade_api"},
+        {"date": "2026-12-23", "accountId": "SCH1", "balance": 94332.66, "cash": 742.66, "invested": 93590.0, "source": "snaptrade_api"},
+        # INTRADAY_YEST had intraday 11 AM snapshot ($53,000 invested + $100 cash) instead of $55,500 close
+        {"date": "2026-12-22", "accountId": "INTRADAY_YEST", "balance": 53100.0, "cash": 100.0, "invested": 53000.0, "source": "snaptrade_api"},
+        {"date": "2026-12-23", "accountId": "INTRADAY_YEST", "balance": 55600.0, "cash": 100.0, "invested": 55500.0, "source": "snaptrade_api"},
+        # TRADED_TODAY had a trade today so yesterday's $53,000 must stay untouched
+        {"date": "2026-12-22", "accountId": "TRADED_TODAY", "balance": 53000.0, "cash": 0.0, "invested": 53000.0, "source": "snaptrade_api"},
+        {"date": "2026-12-23", "accountId": "TRADED_TODAY", "balance": 55500.0, "cash": 0.0, "invested": 55500.0, "source": "snaptrade_api"},
+    ]
+    orders = [{
+        "accountId": "TRADED_TODAY", "symbol": "ETHT", "action": "BUY", "status": "EXECUTED",
+        "filledQuantity": 500.0, "executionPrice": 5.50, "timePlaced": "2026-12-23T14:30:00Z",
+    }]
+    quotes = {
+        "ETHT": {"symbol": "ETHT", "price": 5.465, "prevClose": 5.55, "prevCloseSource": "yahoo_1d", "change": -0.085, "changePct": -1.53, "tradeDate": "2026-12-23"},
+        "SOXL": {"symbol": "SOXL", "price": 38.89, "prevClose": 38.15, "prevCloseSource": "yahoo_1d", "change": 0.74, "changePct": 1.94, "tradeDate": "2026-12-23"},
+    }
+    enrich_positions_with_quotes(positions, orders=orders, fetcher=lambda syms: quotes, force=True)
+    rec = reconcile_stale_position_prices(accounts, positions, bh, orders=orders)
+    self.assertEqual(rec["positionsAdjusted"], 5)
+    self.assertEqual(rec["accountsAdjusted"], 4)
+
+    # Fidelity AND Schwab now share exact live price 5.465 for ETHT and 38.89 for SOXL!
+    self.assertAlmostEqual(positions[0]["lastPrice"], 5.465, places=4)
+    self.assertAlmostEqual(positions[1]["lastPrice"], 5.465, places=4)
+    self.assertAlmostEqual(positions[2]["lastPrice"], 38.89, places=4)
+    # FID1 Today's Change == Holdings Today's Profit (-$850.00)
+    self.assertAlmostEqual(accounts["FID1"]["dayGain"], -850.0, places=2)
+    # SCH1 Today's Change == Holdings (-$850 + $740 = -$110) + Cash dividend (+$300.93) == +$190.93!
+    self.assertAlmostEqual(accounts["SCH1"]["currentValue"], 94282.66, places=2)
+    self.assertAlmostEqual(accounts["SCH1"]["dayGain"], 190.93, places=2)
+    # INTRADAY_YEST yesterday BH calibrated from $53,100 -> $55,600 so Today's Change == -$850.00!
+    iy_prev = next(pt for pt in bh if pt["accountId"] == "INTRADAY_YEST" and pt["date"] == "2026-12-22")
+    self.assertAlmostEqual(iy_prev["balance"], 55600.0, places=2)
+    self.assertTrue(iy_prev.get("prevCloseCalibrated"))
+    self.assertAlmostEqual(accounts["INTRADAY_YEST"]["dayGain"], -850.0, places=2)
+    # TRADED_TODAY yesterday BH stays untouched ($53,000) because of today's BUY order!
+    tt_prev = next(pt for pt in bh if pt["accountId"] == "TRADED_TODAY" and pt["date"] == "2026-12-22")
+    self.assertAlmostEqual(tt_prev["balance"], 53000.0, places=2)
+    self.assertFalse(tt_prev.get("prevCloseCalibrated"))
+
+    # 2. Pre-market / weekend alignment: synced on Dec 24 before market open (quoteTradeDate=Dec 23, prevDate=Dec 23)
+    #    must roll Holdings prevClose to Dec 23 close ($5.465) so Today's Profit == $0.00 (matching Account Today's Change)!
+    pm_accts = {
+        "PM1": {
+            "id": "PM1", "snapTradeId": "st-pm", "name": "PM IRA", "institution": "Fidelity",
+            "currentValue": 54650.0, "cashValue": 0.0, "investedValue": 54650.0, "costBasis": 52000.0,
+            "totalGain": 2650.0, "dayGain": 0.0, "asOf": "2026-12-24",
+        }
+    }
+    pm_pos = [{
+        "accountId": "PM1", "symbol": "ETHT", "quantity": 10000.0, "lastPrice": 5.465,
+        "currentValue": 54650.0, "costBasis": 52000.0, "dayGain": 0.0, "dayGainPct": 0.0,
+        "isCoreCash": False, "asOf": "2026-12-24",
+    }]
+    pm_bh = [
+        {"date": "2026-12-23", "accountId": "PM1", "balance": 54650.0, "cash": 0.0, "invested": 54650.0, "source": "snaptrade_api"},
+        {"date": "2026-12-24", "accountId": "PM1", "balance": 54650.0, "cash": 0.0, "invested": 54650.0, "source": "snaptrade_api"},
+    ]
+    enrich_positions_with_quotes(pm_pos, fetcher=lambda syms: quotes, force=True)
+    self.assertAlmostEqual(pm_pos[0]["dayGain"], -850.0, places=2)  # raw Yahoo still reports Dec 23's move
+    reconcile_stale_position_prices(pm_accts, pm_pos, pm_bh)
+    self.assertAlmostEqual(pm_pos[0]["prevClose"], 5.465, places=4)
+    self.assertEqual(pm_pos[0]["prevCloseSource"], "prior_session_close")
+    self.assertAlmostEqual(pm_pos[0]["dayGain"], 0.0, places=2)
+    self.assertAlmostEqual(pm_accts["PM1"]["dayGain"], 0.0, places=2)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)
