@@ -48,8 +48,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build networth_dashboard.html, run Python tests & sync Android assets
+      - name: Build networth_dashboard.html, run Python tests & sync Android assets + embedded Python
+        id: pybuild
+        shell: bash
         run: |
+          PY_BIN="$(which python3)"
+          echo "python_bin=${PY_BIN}" >> "$GITHUB_OUTPUT"
+          python3 --version
           python3 -m py.builder
           python3 tests/test_python_suite.py
           python3 py/sync_android_assets.py
@@ -91,9 +96,10 @@ jobs:
             echo "path=${RUNNER_TEMP}/release.keystore" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Android APK
+      - name: Build Standalone Android APK (Embedded Python 3.12)
         working-directory: android
         env:
+          CHAQUOPY_BUILD_PYTHON: ${{ steps.pybuild.outputs.python_bin }}
           ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.path }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -133,7 +139,7 @@ jobs:
             gh release upload "${{ github.ref_name }}" dist-apk/*.apk --clobber
           else
             gh release create "$TAG" dist-apk/*.apk \
-              --title "MyNetWorth Android v${{ steps.ver.outputs.name }}" \
-              --notes "Automated Android APK build for MyNetWorth (commit ${GITHUB_SHA::7}). Download **MyNetWorth.apk** and install on Android 8.0+ (enable 'Install unknown apps' if prompted)." \
+              --title "MyNetWorth Standalone Android v${{ steps.ver.outputs.name }}" \
+              --notes "Automated standalone Android APK build for MyNetWorth (commit ${GITHUB_SHA::7}) with embedded Python 3.12 engine — zero desktop server required. Download **MyNetWorth.apk** and install on Android 8.0+ (enable 'Install unknown apps' if prompted)." \
               --latest || gh release upload "$TAG" dist-apk/*.apk --clobber
           fi

@@ -1,12 +1,9 @@
-  // --- Mobile & Native Android Navigation, Bottom Sheets, Back Handler & Desktop LAN Sync ---
-  const LAN_URL_STORAGE_KEY = "mynetworth_lan_server_url_v1";
+  // --- Mobile & Standalone Android Navigation, Bottom Sheets, Back Handler & OAuth Resume ---
   const MOBILE_SECONDARY_VIEWS = new Set(["trading", "cashflow", "flow", "assets", "retirement", "statements"]);
   const MOBILE_TF_VIEWS = new Set(["overview", "trading", "cashflow", "spending"]);
 
-  let mobileLanPulling = false;
-
   function isAndroidApp() {
-    return Boolean(typeof window !== "undefined" && window.MyNetWorthAndroid);
+    return Boolean((typeof window !== "undefined" && window.MyNetWorthAndroid) || APP.androidMode);
   }
 
   function isMobileViewport() {
@@ -20,38 +17,6 @@
         window.MyNetWorthAndroid.vibrateTick();
       }
     } catch (_) {}
-  }
-
-  function readSavedLanUrl() {
-    try {
-      return (localStorage.getItem(LAN_URL_STORAGE_KEY) || "").trim();
-    } catch (_) {
-      return "";
-    }
-  }
-
-  function writeSavedLanUrl(url) {
-    try {
-      if (url) localStorage.setItem(LAN_URL_STORAGE_KEY, url);
-      else localStorage.removeItem(LAN_URL_STORAGE_KEY);
-    } catch (_) {}
-  }
-
-  function normalizeLanUrl(raw) {
-    let s = String(raw || "").trim();
-    if (!s) return "";
-    if (!/^https?:\/\//i.test(s)) {
-      s = `http://${s}`;
-    }
-    try {
-      const u = new URL(s);
-      if (!u.port && u.protocol === "http:") {
-        u.port = "8780";
-      }
-      return `${u.protocol}//${u.host}`;
-    } catch (_) {
-      return s.replace(/\/+$/, "");
-    }
   }
 
   function openMobileAccountsDrawer() {
@@ -104,6 +69,9 @@
 
     document.body.classList.toggle("mobile-subview", v !== "overview");
     document.body.classList.toggle("mobile-hide-tf", !MOBILE_TF_VIEWS.has(v));
+    if (isAndroidApp()) {
+      document.body.classList.add("is-android-app");
+    }
 
     document.querySelectorAll(".m-nav-item").forEach((btn) => {
       const target = btn.dataset.mnav;
@@ -163,187 +131,21 @@
     const langV = document.getElementById("m-quick-lang-val");
     if (langK) langK.textContent = isZh() ? "语言" : "Language";
     if (langV) langV.textContent = isZh() ? "简体中文" : "English";
-
-    const lanCard = document.getElementById("mobile-lan-card");
-    if (lanCard) {
-      // Hide LAN pull card when already directly connected to the desktop HTTP server
-      lanCard.hidden = Boolean(APP.serverMode && !isAndroidApp());
-    }
   }
 
-  function setLanSyncUiStatus(state, message) {
-    const mobileStatus = document.getElementById("mobile-lan-status");
-    const modalPill = document.getElementById("modal-lan-pill");
-    const modalFb = document.getElementById("modal-lan-feedback");
-    const btns = [
-      document.getElementById("mobile-lan-pull-btn"),
-      document.getElementById("modal-lan-pull-btn"),
-    ].filter(Boolean);
-
-    btns.forEach((b) => {
-      b.disabled = state === "busy";
-      b.textContent = nwTr(state === "busy" ? "Pulling…" : "Pull Vault");
-    });
-
-    if (mobileStatus) {
-      mobileStatus.classList.remove("ok", "err");
-      if (state === "ok") {
-        mobileStatus.classList.add("ok");
-        mobileStatus.textContent = nwTr("Synced");
-      } else if (state === "err") {
-        mobileStatus.classList.add("err");
-        mobileStatus.textContent = nwTr("Error");
-      } else if (state === "busy") {
-        mobileStatus.textContent = nwTr("Pulling…");
-      } else {
-        mobileStatus.textContent = nwTr("Local");
-      }
-    }
-
-    if (modalPill) {
-      modalPill.classList.remove("active", "busy");
-      if (state === "ok") {
-        modalPill.classList.add("active");
-        modalPill.textContent = nwTr("Synced");
-      } else if (state === "busy") {
-        modalPill.classList.add("busy");
-        modalPill.textContent = nwTr("Pulling…");
-      } else {
-        modalPill.textContent = "Android";
-      }
-    }
-
-    if (modalFb) {
-      if (message) {
-        modalFb.hidden = false;
-        modalFb.className = `import-feedback ${state === "err" ? "err" : "ok"}`;
-        modalFb.textContent = nwTr(message);
-      } else {
-        modalFb.hidden = true;
-      }
-    }
-  }
-
-  function applyPulledVaultPayload(pulledVault, pulledFed) {
-    const prevLang = APP.lang || "en";
-    const prevTheme = APP.theme || "system";
-    const prevPriv = Boolean(APP.privacyMode);
-    const base = createEmptyVault();
-    Object.assign(base, pulledVault);
-    base.settings = Object.assign(
-      {},
-      base.settings || {},
-      pulledVault.settings || {},
-      { language: prevLang, theme: prevTheme, privacyMode: prevPriv }
-    );
-    APP.vault = base;
-    if (typeof base.settings.includeFixedAssetsInNetWorth === "boolean") {
-      APP.includeFixedAssets = base.settings.includeFixedAssetsInNetWorth;
-      const gfaChk = document.getElementById("fa-global-include-chk");
-      if (gfaChk) gfaChk.checked = APP.includeFixedAssets;
-    }
-    if (pulledFed && typeof pulledFed === "object") {
-      APP.fedBenchmarks = pulledFed;
-      APP.fedRev = pulledFed.rev || APP.fedRev;
-    }
-    saveLocalStorageVault(APP.vault);
-    APP.scope = { kind: "all", value: "all", label: "All Accounts" };
-    notify("server-sync");
-    if (typeof renderSyncModalState === "function") renderSyncModalState();
-  }
-
-  async function pullVaultFromDesktopServer(rawInputUrl) {
-    if (mobileLanPulling) return;
-    const url = normalizeLanUrl(rawInputUrl);
-    if (!url) {
-      showToast(nwTr("Enter your desktop server URL (e.g. http://192.168.1.50:8780)"), "err", 4200);
-      return;
-    }
-    writeSavedLanUrl(url);
-    const mIn = document.getElementById("mobile-lan-url");
-    const sIn = document.getElementById("modal-lan-url");
-    if (mIn && mIn.value !== url) mIn.value = url;
-    if (sIn && sIn.value !== url) sIn.value = url;
-
-    mobileLanPulling = true;
-    setLanSyncUiStatus("busy", `Connecting to ${url}…`);
-
-    // Native Android path: CORS-free background HTTP in Kotlin + atomic private-file persistence
-    if (isAndroidApp() && typeof window.MyNetWorthAndroid.fetchServerVault === "function") {
-      try {
-        window.MyNetWorthAndroid.fetchServerVault(url);
-      } catch (err) {
-        mobileLanPulling = false;
-        const msg = err && err.message ? err.message : String(err);
-        setLanSyncUiStatus("err", msg);
-        showToast(msg, "err", 4800);
+  // Called by MainActivity.onResume / onNewIntent (e.g. returning from SnapTrade/Plaid OAuth browser)
+  window.__mnwOnResume = function (source) {
+    if (!APP.serverMode) return;
+    if (source === "snaptrade" && APP.snaptrade && APP.snaptrade.registered) {
+      if (!APP.snaptrade.syncing && typeof runSnapTradeSyncUI === "function") {
+        runSnapTradeSyncUI();
+      } else if (typeof scheduleFastPoll === "function") {
+        scheduleFastPoll(800);
       }
       return;
     }
-
-    // Browser fallback (e.g. mobile web or local testing)
-    try {
-      const resp = await fetch(`${url}/api/vault`);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status} from ${url}`);
-      const data = await resp.json();
-      if (!data || !data.vault || typeof data.vault !== "object") {
-        throw new Error("Server returned an unexpected vault payload.");
-      }
-      let fed = null;
-      try {
-        const fResp = await fetch(`${url}/api/fed/benchmarks`);
-        if (fResp.ok) {
-          const fData = await fResp.json();
-          if (fData && fData.ok && fData.fedBenchmarks) fed = fData.fedBenchmarks;
-        }
-      } catch (_) {}
-      applyPulledVaultPayload(data.vault, fed);
-      const accts = Object.keys(APP.vault.accounts || {}).length;
-      const msg = `Pulled ${accts} account(s) from ${url}`;
-      setLanSyncUiStatus("ok", msg);
-      showToast(nwTr(msg), "ok", 4200);
-    } catch (err) {
-      const msg = `Could not reach ${url}: ${(err && err.message) || err}`;
-      setLanSyncUiStatus("err", msg);
-      showToast(nwTr(msg), "err", 5200);
-    } finally {
-      mobileLanPulling = false;
-    }
-  }
-
-  // Native Kotlin callback once background LAN fetch finishes
-  window.__mnwOnServerVault = function (ok, detailMsg) {
-    mobileLanPulling = false;
-    if (!ok) {
-      const msg = String(detailMsg || "Could not pull vault from desktop server.");
-      setLanSyncUiStatus("err", msg);
-      showToast(nwTr(msg), "err", 5200);
-      return;
-    }
-    try {
-      const rawVault = window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.loadVault === "function"
-        ? window.MyNetWorthAndroid.loadVault()
-        : "";
-      if (!rawVault) throw new Error("Saved vault file was empty.");
-      const parsedVault = JSON.parse(rawVault);
-      let parsedFed = null;
-      if (window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.loadFedBenchmarks === "function") {
-        const rawFed = window.MyNetWorthAndroid.loadFedBenchmarks();
-        if (rawFed) {
-          try { parsedFed = JSON.parse(rawFed); } catch (_) {}
-        }
-      }
-      applyPulledVaultPayload(parsedVault, parsedFed);
-      const accts = Object.keys(APP.vault.accounts || {}).length;
-      const pos = (APP.vault.positions || []).length;
-      const msg = detailMsg || `Synced ${accts} account(s) & ${pos} holding(s) from desktop`;
-      setLanSyncUiStatus("ok", msg);
-      showToast(nwTr(msg), "ok", 4200);
-      if (isMobileMoreSheetOpen()) closeMobileMoreSheet();
-    } catch (err) {
-      const msg = (err && err.message) || String(err);
-      setLanSyncUiStatus("err", msg);
-      showToast(nwTr(msg), "err", 5200);
+    if (typeof pollServerOnce === "function") {
+      pollServerOnce();
     }
   };
 
@@ -387,15 +189,7 @@
   function initMobileUI() {
     if (isAndroidApp()) {
       document.body.classList.add("is-android-app");
-      const lanSec = document.getElementById("android-lan-sync-section");
-      if (lanSec) lanSec.hidden = false;
     }
-
-    const savedUrl = readSavedLanUrl();
-    const mLanIn = document.getElementById("mobile-lan-url");
-    const sLanIn = document.getElementById("modal-lan-url");
-    if (mLanIn && savedUrl) mLanIn.value = savedUrl;
-    if (sLanIn && savedUrl) sLanIn.value = savedUrl;
 
     // 5-Tab Bottom Navigation
     document.querySelectorAll(".m-nav-item").forEach((btn) => {
@@ -525,22 +319,6 @@
         androidHapticTick();
         closeMobileMoreSheet();
         openModal("sync-modal");
-      });
-    }
-
-    // Desktop Server LAN Sync buttons (More sheet & Sync Modal)
-    const mPullBtn = document.getElementById("mobile-lan-pull-btn");
-    const sPullBtn = document.getElementById("modal-lan-pull-btn");
-    if (mPullBtn && mLanIn) {
-      mPullBtn.addEventListener("click", () => {
-        androidHapticTick();
-        pullVaultFromDesktopServer(mLanIn.value);
-      });
-    }
-    if (sPullBtn && sLanIn) {
-      sPullBtn.addEventListener("click", () => {
-        androidHapticTick();
-        pullVaultFromDesktopServer(sLanIn.value);
       });
     }
 

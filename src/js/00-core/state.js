@@ -42,6 +42,7 @@
     viewRenderKeys: {},
     analyticsPending: false,
     serverMode: false,
+    androidMode: false,
     serverRev: 0,
     watcher: null,
     snaptrade: null,

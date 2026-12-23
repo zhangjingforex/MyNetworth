@@ -1372,12 +1372,55 @@ def main() -> int:
     }))()""")
     assert mob_land["navVisible"] and mob_land["navH"] <= 50 and mob_land["overflowX"] <= 1 and mob_land["nwH"] >= 200, mob_land
 
+    # Verify Standalone Android On-Device Engine Mode (android_mode=True) — SnapTrade/Plaid enabled natively,
+    # zero desktop LAN sync UI, and desktop Folder Watcher hidden!
+    with tempfile.TemporaryDirectory() as td_and:
+      tmp_and = Path(td_and)
+      srv_and = create_server(
+          host="127.0.0.1",
+          port=0,
+          html_path=html_path,
+          vault_path=tmp_and / "vault.json",
+          imports_dir=tmp_and / "imports",
+          archive_dir=tmp_and / "archive",
+          snaptrade_config_path=tmp_and / "snaptrade_config.json",
+          plaid_config_path=tmp_and / "plaid_config.json",
+          fed_cache_path=tmp_and / "fed_benchmarks.json",
+          android_mode=True,
+      )
+      port_and = srv_and.server_address[1]
+      t_and = threading.Thread(target=srv_and.serve_forever, daemon=True)
+      t_and.start()
+      try:
+        cdp.call("Emulation.setDeviceMetricsOverride", {
+            "width": 412, "height": 915, "deviceScaleFactor": 2.625, "mobile": True,
+        })
+        cdp.call("Page.navigate", {"url": f"http://127.0.0.1:{port_and}/"})
+        wait_ms(550)
+        cdp.eval("document.getElementById('open-sync-btn').click()")
+        wait_ms(200)
+        and_check = cdp.eval("""(() => ({
+          serverMode: window.__MYNETWORTH__.getState().serverMode,
+          androidMode: window.__MYNETWORTH__.getState().androidMode,
+          hasAndroidCls: document.body.classList.contains('is-android-app'),
+          snapTradeLive: !document.getElementById('st-server-grid').hidden && document.getElementById('st-standalone-note').hidden,
+          watcherHidden: getComputedStyle(document.getElementById('watcher-section')).display === 'none',
+          noLanCard: !document.getElementById('mobile-lan-card') && !document.getElementById('android-lan-sync-section'),
+          modeTxt: document.getElementById('status-mode-text')?.textContent || '',
+        }))()""")
+        assert and_check["serverMode"] and and_check["androidMode"] and and_check["hasAndroidCls"], and_check
+        assert and_check["snapTradeLive"] and and_check["watcherHidden"] and and_check["noLanCard"], and_check
+        assert "On-Device Engine" in and_check["modeTxt"], and_check
+      finally:
+        srv_and.shutdown()
+        srv_and.server_close()
+
     # Restore desktop viewport
     cdp.call("Emulation.setTouchEmulationEnabled", {"enabled": False})
     cdp.call("Emulation.setDeviceMetricsOverride", {
         "width": 1480, "height": 920, "deviceScaleFactor": 1, "mobile": False,
     })
-    print(f"[PASS] 17. Android Mobile UI (412x915 & 844x390), Touch Scrubbing, Drawer, More Sheet & Back Stack E2E OK")
+    print(f"[PASS] 17. Standalone Android App (412x915 & 844x390), On-Device Engine, Touch Scrubbing, Drawer, More Sheet & Back Stack E2E OK")
 
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"

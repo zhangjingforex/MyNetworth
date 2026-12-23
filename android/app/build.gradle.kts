@@ -3,6 +3,7 @@ import java.io.File
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("com.chaquo.python")
 }
 
 val appVersionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
@@ -18,6 +19,10 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
     }
 
     val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
@@ -73,9 +78,25 @@ android {
     }
 }
 
+chaquopy {
+    defaultConfig {
+        version = "3.12"
+        val pyBin = System.getenv("CHAQUOPY_BUILD_PYTHON")?.takeIf { it.isNotBlank() }
+        if (pyBin != null) {
+            buildPython(pyBin)
+        } else {
+            buildPython("python3")
+        }
+        pip {
+            install("tzdata")
+            install("certifi")
+            install("pypdf")
+        }
+    }
+}
+
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
-    implementation("androidx.webkit:webkit:1.12.1")
 }

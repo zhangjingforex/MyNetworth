@@ -1182,12 +1182,36 @@ def parse_empower_wide_balances_csv(text: str, filename: str = "") -> dict[str, 
   }
 
 
+def _extract_pdf_with_pypdf(pdf_bytes: bytes) -> tuple[str, int] | None:
+  """Pure-Python PDF text extraction fallback (used on Android where pdftotext is absent)."""
+  try:
+    from pypdf import PdfReader  # type: ignore[import-not-found]
+  except ImportError:
+    return None
+  try:
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+  except Exception as exc:
+    raise ValueError(f"Failed to read PDF text: {exc}") from exc
+  pages = len(reader.pages)
+  chunks: list[str] = []
+  for page in reader.pages:
+    try:
+      txt = page.extract_text(extraction_mode="layout") or ""
+    except TypeError:
+      txt = page.extract_text() or ""
+    chunks.append(txt)
+  return ("\n\f\n".join(chunks), pages)
+
+
 def _extract_pdf_text_and_pages(pdf_bytes: bytes) -> tuple[str, int]:
-  """Extract layout-preserving text and page count using pdftotext/pdfinfo."""
+  """Extract layout-preserving text and page count using pdftotext/pdfinfo (or pypdf fallback)."""
   pdftotext = shutil.which("pdftotext")
   pdfinfo = shutil.which("pdfinfo")
   if not pdftotext:
-    raise RuntimeError("pdftotext is not installed on this system.")
+    pypdf_res = _extract_pdf_with_pypdf(pdf_bytes)
+    if pypdf_res is not None:
+      return pypdf_res
+    raise RuntimeError("Neither pdftotext nor pypdf is installed on this system.")
 
   with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tf:
     tf.write(pdf_bytes)

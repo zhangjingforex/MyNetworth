@@ -657,6 +657,7 @@ class NetWorthServer(ThreadingHTTPServer):
       quote_fetcher: object = None,
       fixed_asset_fetcher: object = None,
       fixed_asset_stream_opener: object = None,
+      android_mode: bool = False,
   ) -> None:
     super().__init__(server_address, NetWorthHandler)
     self.html_path = html_path.resolve()
@@ -669,6 +670,7 @@ class NetWorthServer(ThreadingHTTPServer):
     self.quote_fetcher = quote_fetcher
     self.fixed_asset_fetcher = fixed_asset_fetcher
     self.fixed_asset_stream_opener = fixed_asset_stream_opener
+    self.android_mode = bool(android_mode)
     self.import_mgr = ImportJobManager(vault_store, self.archive_dir)
 
 
@@ -739,12 +741,38 @@ class NetWorthHandler(BaseHTTPRequestHandler):
     qs = parse_qs(parsed_url.query)
 
     if path in ("/", "/index.html", "/networth_dashboard.html"):
+      # When returning from an external Android OAuth browser tab to 127.0.0.1/?snaptrade=connected,
+      # trigger background sync immediately and deep-link straight back into the MyNetWorth Android app!
+      if self.server.android_mode and (qs.get("snaptrade") or [""])[0] == "connected":
+        try:
+          if self.server.snaptrade_mgr.public_status().get("registered"):
+            self.server.snaptrade_mgr.start_sync_async()
+        except Exception:
+          pass
+        trampoline = (
+            "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+            "<title>Returning to MyNetWorth</title>"
+            "<style>body{font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;"
+            "justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#0f172a;padding:24px;text-align:center}"
+            ".card{max-width:360px;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:24px;box-shadow:0 8px 24px rgba(15,23,42,.08)}"
+            "a{display:inline-block;margin-top:14px;padding:11px 20px;background:#0284c7;color:#fff;text-decoration:none;border-radius:8px;font-weight:700}</style>"
+            "</head><body><div class='card'><h2>Account Connected</h2>"
+            "<p>Background sync has started. Returning to the MyNetWorth app…</p>"
+            "<a href='mynetworth://open?snaptrade=connected'>Open MyNetWorth</a></div>"
+            "<script>window.location.replace('mynetworth://open?snaptrade=connected');</script>"
+            "</body></html>"
+        ).encode("utf-8")
+        self._send_bytes(HTTPStatus.OK, "text/html; charset=utf-8", trampoline)
+        return
+
       if not self.server.html_path.is_file():
         build_html(self.server.html_path)
       html_bytes = self.server.html_path.read_bytes()
       rev, vault_bytes = self.server.vault_store.snapshot_json_bytes()
       meta_bytes = _safe_inline_json({
           "serverMode": True,
+          "androidMode": bool(self.server.android_mode),
           "rev": rev,
           "watcher": self.server.watcher.status(),
           "snaptrade": self.server.snaptrade_mgr.public_status(),
@@ -1332,17 +1360,25 @@ def create_server(
     quote_fetcher: object = None,
     fixed_asset_fetcher: object = None,
     fixed_asset_stream_opener: object = None,
+    android_mode: bool = False,
 ) -> NetWorthServer:
   store = VaultStore(vault_path)
   _, init_vault = store.snapshot()
-  saved_watch_dl = bool((init_vault.get("settings") or {}).get("watchDownloads", False))
-  saved_extra = (init_vault.get("settings") or {}).get("watchDirs") or []
+  saved_watch_dl = False if android_mode else bool((init_vault.get("settings") or {}).get("watchDownloads", False))
+  saved_extra = [] if android_mode else ((init_vault.get("settings") or {}).get("watchDirs") or [])
+  extra_paths: list[Path] = []
+  for p in saved_extra:
+    if isinstance(p, str) and p.strip():
+      try:
+        extra_paths.append(Path(p).expanduser())
+      except (RuntimeError, OSError):
+        pass
   watcher = FidelityFolderWatcher(
       imports_dir=imports_dir,
       archive_dir=archive_dir,
       on_parsed=lambda parsed: store.ingest_parsed(parsed)[0],
-      watch_downloads=bool(watch_downloads or saved_watch_dl),
-      extra_dirs=[Path(p).expanduser() for p in saved_extra if isinstance(p, str) and p.strip()],
+      watch_downloads=bool((not android_mode) and (watch_downloads or saved_watch_dl)),
+      extra_dirs=extra_paths,
       interval_sec=watch_interval,
   )
   snaptrade_mgr = SnapTradeManager(
@@ -1373,6 +1409,7 @@ def create_server(
       quote_fetcher=quote_fetcher,
       fixed_asset_fetcher=fixed_asset_fetcher,
       fixed_asset_stream_opener=fixed_asset_stream_opener,
+      android_mode=android_mode,
   )
 
 

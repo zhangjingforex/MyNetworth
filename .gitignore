@@ -38,6 +38,7 @@ android/.gradle/
 android/build/
 android/app/build/
 android/app/src/main/assets/
+android/app/src/main/python/
 android/local.properties
 *.keystore
 *.jks

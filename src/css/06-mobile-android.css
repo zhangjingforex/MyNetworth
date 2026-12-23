@@ -25,20 +25,6 @@
     white-space: nowrap;
   }
 
-  /* Shared Desktop LAN Sync controls (used in Android Sync Modal & Mobile More Sheet) */
-  .lan-pull-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .lan-url-input {
-    flex: 1 1 auto;
-    min-width: 0;
-    width: auto;
-    font-family: var(--mono);
-    font-size: 12px;
-  }
-
   /* Ensure touch taps feel crisp everywhere */
   button,
   a,
@@ -1037,56 +1023,6 @@
       flex-shrink: 0;
     }
 
-    .mobile-lan-card {
-      padding: 11px 12px;
-      border-radius: 11px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .mobile-lan-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    .mobile-lan-title {
-      font-size: 12.5px;
-      font-weight: 700;
-      color: var(--text);
-    }
-
-    .mobile-lan-status {
-      font-family: var(--mono);
-      font-size: 10.5px;
-      font-weight: 700;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      color: var(--muted);
-    }
-    .mobile-lan-status.ok {
-      background: var(--up-soft);
-      border-color: rgba(8, 153, 129, 0.35);
-      color: var(--up);
-    }
-    .mobile-lan-status.err {
-      background: var(--down-soft);
-      border-color: rgba(217, 45, 32, 0.35);
-      color: var(--down);
-    }
-
-    .mobile-lan-hint {
-      font-size: 11px;
-      color: var(--muted);
-      line-height: 1.4;
-    }
-
     /* 9. Full-Width Bottom-Sheet Modals on Mobile */
     .modal-backdrop {
       align-items: flex-end;
@@ -1251,8 +1187,8 @@
     }
   }
 
-  /* Native Android WebView Tweaks (when running inside MyNetWorth APK) */
-  body.is-android-app .android-lan-section {
-    border-color: var(--accent-border);
-    background: linear-gradient(180deg, rgba(2, 132, 199, 0.06) 0%, var(--surface) 100%);
+  /* Standalone Android App Tweaks (hide desktop ~/Downloads folder watcher UI) */
+  body.is-android-app #watcher-section,
+  body.is-android-app #rail-scan-btn {
+    display: none !important;
   }

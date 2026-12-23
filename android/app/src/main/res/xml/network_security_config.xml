@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Cleartext HTTP is permitted so users can pull vault.json over private Wi-Fi/LAN or
-         Tailscale from their desktop serve_networth.py; MainActivity enforces private/local
-         host checks for http:// and requires https:// for all public hosts. -->
-    <base-config cleartextTrafficPermitted="true">
+    <!-- All external network traffic must use HTTPS. Only the on-device 127.0.0.1 loopback
+         engine embedded inside this app communicates over local HTTP. -->
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
 </network-security-config>

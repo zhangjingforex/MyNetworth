@@ -2887,6 +2887,7 @@ class WatcherBuilderServerTests(unittest.TestCase):
     self.assertAlmostEqual(pm_accts["PM1"]["dayGain"], 0.0, places=2)
 
   def test_android_project_and_asset_sync(self) -> None:
+    import shutil
     import xml.etree.ElementTree as ET
     from py.sync_android_assets import sync_android_assets
 
@@ -2903,6 +2904,7 @@ class WatcherBuilderServerTests(unittest.TestCase):
         android_dir / "app" / "proguard-rules.pro",
         android_dir / "app" / "src" / "main" / "AndroidManifest.xml",
         android_dir / "app" / "src" / "main" / "java" / "com" / "mynetworth" / "app" / "MainActivity.kt",
+        android_dir / "app" / "src" / "main" / "java" / "com" / "mynetworth" / "app" / "EmbeddedServerManager.kt",
         android_dir / "app" / "src" / "main" / "res" / "xml" / "network_security_config.xml",
         android_dir / "app" / "src" / "main" / "res" / "values" / "strings.xml",
         android_dir / "app" / "src" / "main" / "res" / "values-zh" / "strings.xml",
@@ -2913,6 +2915,7 @@ class WatcherBuilderServerTests(unittest.TestCase):
         android_dir / "app" / "src" / "main" / "res" / "mipmap-anydpi-v26" / "ic_launcher_round.xml",
         android_dir / "app" / "src" / "main" / "res" / "drawable" / "ic_launcher_foreground.xml",
         android_dir / "README.md",
+        root / "py" / "android_server.py",
         root / ".github" / "workflows" / "android-apk.yml",
     ]
     for p in required_files:
@@ -2924,41 +2927,139 @@ class WatcherBuilderServerTests(unittest.TestCase):
     ):
       ET.parse(xml_path)
 
+    app_gradle = (android_dir / "app" / "build.gradle.kts").read_text(encoding="utf-8")
+    for token in (
+        'id("com.chaquo.python")',
+        '"arm64-v8a"',
+        '"x86_64"',
+        'version = "3.12"',
+        'install("tzdata")',
+        'install("certifi")',
+        'install("pypdf")',
+    ):
+      self.assertIn(token, app_gradle, f"app/build.gradle.kts missing expected token: {token}")
+    # Python 3.12 on Chaquopy requires 64-bit ABIs only
+    self.assertNotIn("armeabi-v7a", app_gradle)
+
     kt_src = (android_dir / "app" / "src" / "main" / "java" / "com" / "mynetworth" / "app" / "MainActivity.kt").read_text(encoding="utf-8")
     for token in (
         "package com.mynetworth.app",
-        "WebViewAssetLoader",
-        "networth_dashboard.html",
+        "EmbeddedServerManager.ensureStarted",
         "MyNetWorthAndroid",
-        "fun loadVault()",
-        "fun saveVault(",
-        "fun loadFedBenchmarks()",
-        "fun fetchServerVault(",
         "fun saveFile(",
         "fun vibrateTick()",
         "__mnwHandleBack",
-        "__mnwOnServerVault",
-        "isPrivateOrLocalHost",
+        "__mnwOnResume",
     ):
       self.assertIn(token, kt_src, f"MainActivity.kt missing expected token: {token}")
+    self.assertNotIn("fetchServerVault", kt_src, "Standalone Android app must not depend on desktop LAN sync")
+
+    mgr_src = (android_dir / "app" / "src" / "main" / "java" / "com" / "mynetworth" / "app" / "EmbeddedServerManager.kt").read_text(encoding="utf-8")
+    for token in ("AndroidPlatform", "android_server", "start_embedded_server", "PackageInfoCompat.getLongVersionCode"):
+      self.assertIn(token, mgr_src, f"EmbeddedServerManager.kt missing token: {token}")
 
     manifest_src = (android_dir / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
     self.assertIn('android:allowBackup="false"', manifest_src)
     self.assertIn("@xml/network_security_config", manifest_src)
+    self.assertIn('android:scheme="mynetworth"', manifest_src)
 
-    # Verify asset sync copies built networth_dashboard.html byte-for-byte
+    net_sec = (android_dir / "app" / "src" / "main" / "res" / "xml" / "network_security_config.xml").read_text(encoding="utf-8")
+    self.assertIn('cleartextTrafficPermitted="false"', net_sec)
+    self.assertIn(">127.0.0.1<", net_sec)
+
+    # Verify asset sync copies built networth_dashboard.html AND embedded Python backend
     with tempfile.TemporaryDirectory() as td:
       tmp = Path(td)
       built_html = build_html(tmp / "networth_dashboard.html")
-      dest_assets = tmp / "assets"
+      shutil.copytree(root / "py", tmp / "py")
+      dest_assets = tmp / "main" / "assets"
       stats = sync_android_assets(dest=dest_assets, root=tmp)
-      self.assertEqual(stats["files"], 1)
       copied = dest_assets / "networth_dashboard.html"
       self.assertTrue(copied.is_file())
       self.assertEqual(copied.read_bytes(), built_html.read_bytes())
+      self.assertGreaterEqual(stats["python_files"], 10)
+      py_dest = tmp / "main" / "python"
+      self.assertTrue((py_dest / "android_server.py").is_file())
+      self.assertTrue((py_dest / "py" / "server.py").is_file())
+      self.assertTrue((py_dest / "py" / "snaptrade_client.py").is_file())
+      self.assertTrue((py_dest / "py" / "plaid_client.py").is_file())
+      self.assertFalse((py_dest / "py" / "sync_android_assets.py").exists())
       html_txt = copied.read_text(encoding="utf-8")
-      for marker in ("mobile-bottom-nav", "mobile-more-sheet", "mobile-tf-strip", "__mnwHandleBack", "__mnwOnServerVault", "MyNetWorthAndroid"):
+      for marker in ("mobile-bottom-nav", "mobile-more-sheet", "mobile-tf-strip", "__mnwHandleBack", "__mnwOnResume", "MyNetWorthAndroid"):
         self.assertIn(marker, html_txt, f"Built dashboard HTML missing mobile/Android marker: {marker}")
+      self.assertNotIn("mobile-lan-card", html_txt)
+      self.assertNotIn("android-lan-sync-section", html_txt)
+
+  def test_android_embedded_server_and_pypdf_fallback(self) -> None:
+    import types
+    from unittest import mock
+    from py import android_server
+    from py.fidelity_parser import _extract_pdf_text_and_pages
+
+    # 1. Verify standalone embedded server boots on 127.0.0.1, serves androidMode=true,
+    #    handles OAuth deep-link trampoline, and writes vault.json privately on-device.
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      html_file = build_html(tmp / "networth_dashboard.html")
+      data_dir = tmp / "android_data"
+      android_server.stop_embedded_server()
+      try:
+        port = android_server.start_embedded_server(
+            str(data_dir), str(html_file), start_background_jobs=False
+        )
+        self.assertGreater(port, 0)
+        # Idempotent second call returns same port
+        self.assertEqual(
+            android_server.start_embedded_server(str(data_dir), str(html_file), start_background_jobs=False),
+            port,
+        )
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r:
+          page_html = r.read().decode("utf-8")
+        self.assertIn('"serverMode":true', page_html)
+        self.assertIn('"androidMode":true', page_html)
+
+        # OAuth return trampoline bounces cleanly back to mynetworth://open
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/?snaptrade=connected", timeout=5) as r:
+          tramp_html = r.read().decode("utf-8")
+        self.assertIn("mynetworth://open?snaptrade=connected", tramp_html)
+
+        # Persists settings directly into data_dir/vault.json
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/vault",
+            data=json.dumps({"settingsOnly": True, "settings": {"language": "zh"}}).encode("utf-8"),
+            method="POST",
+            headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as r:
+          res = json.loads(r.read().decode("utf-8"))
+        self.assertTrue(res.get("ok"))
+        self.assertTrue((data_dir / "vault.json").is_file())
+        saved_v = json.loads((data_dir / "vault.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved_v["settings"]["language"], "zh")
+      finally:
+        android_server.stop_embedded_server()
+
+    # 2. Verify pure-Python pypdf fallback when pdftotext binary is absent (as on Android)
+    fake_pypdf = types.ModuleType("pypdf")
+
+    class _FakePage:
+      def __init__(self, txt: str) -> None:
+        self._txt = txt
+
+      def extract_text(self, extraction_mode: str = "plain") -> str:
+        return f"[{extraction_mode}] {self._txt}"
+
+    class _FakeReader:
+      def __init__(self, _stream: object) -> None:
+        self.pages = [_FakePage("Page One"), _FakePage("Page Two")]
+
+    fake_pypdf.PdfReader = _FakeReader  # type: ignore[attr-defined]
+    with mock.patch("py.fidelity_parser.shutil.which", return_value=None):
+      with mock.patch.dict(sys.modules, {"pypdf": fake_pypdf}):
+        txt, pages = _extract_pdf_text_and_pages(b"%PDF-1.4 fake")
+    self.assertEqual(pages, 2)
+    self.assertIn("[layout] Page One", txt)
+    self.assertIn("[layout] Page Two", txt)
 
 
 if __name__ == "__main__":

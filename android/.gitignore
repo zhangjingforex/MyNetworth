@@ -2,6 +2,7 @@
 build/
 app/build/
 app/src/main/assets/
+app/src/main/python/
 local.properties
 .idea/
 *.iml

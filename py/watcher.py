@@ -63,6 +63,13 @@ def is_candidate_file(path: Path, *, strict_downloads_filter: bool) -> bool:
   return True
 
 
+def _safe_home_dir(fallback: Path) -> Path:
+  try:
+    return Path.home()
+  except (RuntimeError, OSError):
+    return fallback
+
+
 class FidelityFolderWatcher:
   """Background polling watcher that auto-ingests new Fidelity exports."""
 
@@ -78,7 +85,7 @@ class FidelityFolderWatcher:
   ) -> None:
     self.imports_dir = imports_dir.resolve()
     self.archive_dir = archive_dir.resolve()
-    self.downloads_dir = (Path.home() / "Downloads").resolve()
+    self.downloads_dir = (_safe_home_dir(self.imports_dir.parent) / "Downloads").resolve()
     self._on_parsed = on_parsed
     self._interval = max(1.0, float(interval_sec))
     self._lock = threading.Lock()
@@ -102,7 +109,10 @@ class FidelityFolderWatcher:
           s = str(raw or "").strip()
           if not s:
             continue
-          p = Path(s).expanduser().resolve()
+          try:
+            p = Path(s).expanduser().resolve()
+          except (RuntimeError, OSError):
+            continue
           if p.is_dir():
             cleaned.append(p)
         self._extra_dirs = cleaned

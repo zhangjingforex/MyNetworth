@@ -160,6 +160,8 @@
     const srvBoot = readServerBoot();
     if (srvBoot && srvBoot.serverMode) {
       APP.serverMode = true;
+      APP.androidMode = Boolean(srvBoot.androidMode);
+      if (APP.androidMode) document.body.classList.add("is-android-app");
       APP.serverRev = srvBoot.rev || 1;
       APP.watcher = srvBoot.watcher || null;
       APP.snaptrade = srvBoot.snaptrade || null;
@@ -188,18 +190,6 @@
       } catch (_) {}
     } else {
       APP.fedBenchmarks = (SCHEMA && SCHEMA.fedBenchmarks) || null;
-      if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.loadFedBenchmarks === "function") {
-        try {
-          const rawFed = window.MyNetWorthAndroid.loadFedBenchmarks();
-          if (rawFed) {
-            const parsedFed = JSON.parse(rawFed);
-            if (parsedFed && typeof parsedFed === "object") {
-              APP.fedBenchmarks = parsedFed;
-              APP.fedRev = parsedFed.rev || 0;
-            }
-          }
-        } catch (_) {}
-      }
       const saved = loadLocalStorageVault();
       if (saved) {
         APP.vault = saved;
@@ -278,6 +268,7 @@
     window.__MYNETWORTH__ = {
       getState: () => ({
         serverMode: APP.serverMode,
+        androidMode: APP.androidMode,
         activeView: APP.activeView,
         lang: APP.lang || "en",
         scope: APP.scope,

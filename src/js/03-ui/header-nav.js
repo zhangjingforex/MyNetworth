@@ -368,11 +368,11 @@
         } else if (plSyncing && plProg && plProg.message) {
           modeTxt.textContent = nwTr(`Background Plaid Sync: ${plProg.message}`);
         } else {
-          const parts = ["Local Server"];
+          const parts = [APP.androidMode ? "On-Device Engine" : "Local Server"];
           if (stRegistered && plLinked) parts.push("SnapTrade + Plaid Connected");
           else if (stRegistered) parts.push("SnapTrade Connected");
           else if (plLinked) parts.push("Plaid Connected");
-          if (watcherRunning) parts.push(APP.watcher.watchDownloads ? "Watcher + ~/Downloads" : "Watcher ON");
+          if (watcherRunning && !APP.androidMode) parts.push(APP.watcher.watchDownloads ? "Watcher + ~/Downloads" : "Watcher ON");
           modeTxt.textContent = nwTr(parts.join(" • "));
         }
       } else {
