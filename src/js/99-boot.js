@@ -248,6 +248,9 @@
         retirementPlan: APP.retirementPlan,
         retirementEstimate: APP.retHistEstimate || null,
         trailingYear: APP.derived ? APP.derived.trailingYear : null,
+        sampleHoldings: APP.derived ? (APP.derived.aggregatedPositions || []).slice(0, 5).map((p) => ({
+          symbol: p.symbol, openTime: p.openTime, openPrice: p.openPrice,
+        })) : [],
       }),
       importCsvText: (filename, text) => {
         const parsed = parseFidelityCsvClient(filename, text);

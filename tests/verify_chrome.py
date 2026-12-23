@@ -385,16 +385,29 @@ def main() -> int:
     assert cap_px > 300, f"Capital flow Sankey blank ({cap_px})"
     print(f"[PASS] 3. Accounts & Flow canvases OK (sankey={sankey_px}, inst_flow={inst_flow_px}, network={net_px}, capital={cap_px})")
 
-    # === 4. Holdings View (Squarified Treemap + Table) ===
+    # === 4. Holdings View (Squarified Treemap + Table + Hover Open Time/Price across all 3 modes) ===
     cdp.eval("window.__MYNETWORTH__.setView('holdings')")
     wait_ms(300)
     tm_px = count_non_white_pixels(cdp, "tm-canvas-base")
     rows_cnt = cdp.eval("document.querySelectorAll('#holdings-tbody tr').length")
     assert tm_px > 500, f"Treemap canvas blank ({tm_px})"
     assert rows_cnt >= 20, f"Expected >=20 position rows, got {rows_cnt}"
+    sample_h = cdp.eval("window.__MYNETWORTH__.getState().sampleHoldings")
+    assert sample_h and all(h.get("openTime") and h.get("openPrice", 0) > 0 for h in sample_h), f"Missing openTime/openPrice on holdings: {sample_h}"
+    tmbox = cdp.eval("(() => { const r = document.getElementById('tm-canvas-overlay').getBoundingClientRect(); return {x: r.left + r.width*0.25, y: r.top + r.height*0.35}; })()")
+    tm_ov_modes = {}
+    for m_key in ("totalGainPct", "dayGainPct", "assetClass"):
+      cdp.eval(f"document.querySelector('#tm-color-group [data-metric=\"{m_key}\"]').click()")
+      wait_ms(100)
+      cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": tmbox["x"], "y": tmbox["y"]})
+      wait_ms(80)
+      tm_ov_modes[m_key] = count_non_white_pixels(cdp, "tm-canvas-overlay")
+      assert tm_ov_modes[m_key] > 200, f"Treemap hover popup blank in mode {m_key}: {tm_ov_modes[m_key]}"
+    cdp.eval("document.querySelector('#tm-color-group [data-metric=\"totalGainPct\"]').click()")
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 5, "y": 5})
     if args.screenshots_dir:
       cdp.screenshot(args.screenshots_dir / "04_holdings.png")
-    print(f"[PASS] 4. Holdings Treemap & Ledger OK (tm_px={tm_px}, rows={rows_cnt})")
+    print(f"[PASS] 4. Holdings Treemap & Ledger OK (tm_px={tm_px}, rows={rows_cnt}, hover_ov={tm_ov_modes})")
 
     # === 5. Trading & Orders View ===
     cdp.eval("window.__MYNETWORTH__.setView('trading')")

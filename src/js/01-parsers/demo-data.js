@@ -335,6 +335,8 @@
           percentOfAccount: +(wt * 100).toFixed(1),
           costBasis: cost,
           avgCost: qty ? +(cost / qty).toFixed(2) : 0,
+          openTime: months[Math.min(months.length - 1, (idx * 3 + 1) % 12)].midIso,
+          openPrice: qty ? +(cost / qty).toFixed(2) : lastPx,
           holdingType: "Cash",
           assetClass: cls,
           isCoreCash: isCore,

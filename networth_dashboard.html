@@ -8798,6 +8798,8 @@
           percentOfAccount: +(wt * 100).toFixed(1),
           costBasis: cost,
           avgCost: qty ? +(cost / qty).toFixed(2) : 0,
+          openTime: months[Math.min(months.length - 1, (idx * 3 + 1) % 12)].midIso,
+          openPrice: qty ? +(cost / qty).toFixed(2) : lastPx,
           holdingType: "Cash",
           assetClass: cls,
           isCoreCash: isCore,
@@ -9258,9 +9260,10 @@
         }
       }
 
-      // 2. Single scan over positions -> group by accountId
+      // 2. Single scan over positions -> group by accountId & collect held (aid|sym) keys for open-lot lookup
       const posCountByAcct = {};
       const positionsByAcct = new Map();
+      const heldKeys = new Set();
       for (let i = 0; i < positions.length; i++) {
         const p = positions[i];
         const aid = p.accountId;
@@ -9268,7 +9271,28 @@
         let arr = positionsByAcct.get(aid);
         if (!arr) { arr = []; positionsByAcct.set(aid, arr); }
         arr.push(p);
+        const symUp = String(p.symbol || "").trim().toUpperCase();
+        if (aid && symUp) heldKeys.add(`${aid}|${symUp}`);
       }
+
+      // Helper: identify real intraday order timestamps vs date-only midnight UTC/ET placeholders
+      const _hasRealClockTime = (ts) => {
+        const s = String(ts || "").trim();
+        if (s.length < 16 || !s.includes("T")) return false;
+        const m = /T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(s);
+        if (!m) return false;
+        const hh = Number(m[1]), mm = Number(m[2]), ss = Number(m[3] || 0);
+        if (mm === 0 && ss === 0 && (hh === 0 || hh === 4 || hh === 5)) return false;
+        return true;
+      };
+      const _normOrderTime = (rawTs) => {
+        const s = String(rawTs || "").trim();
+        if (!s) return "";
+        return _hasRealClockTime(s) ? s : s.slice(0, 10);
+      };
+
+      const heldTradeEvents = new Map(); // "aid|SYM" -> Array<{date, cat, qty, px, id}>
+      const heldEarliestDate = new Map(); // "aid|SYM" -> earliest non-sweep date
 
       // 3. Single scan over transactions -> counts, trade index, per-account monthly cash flow, contrib events
       const txCountByAcct = {};
@@ -9282,6 +9306,23 @@
         txCountByAcct[aid] = (txCountByAcct[aid] || 0) + 1;
 
         const cat = tx.category;
+        const symUp = tx.symbol ? String(tx.symbol).trim().toUpperCase() : "";
+        const hKey = (aid && symUp) ? `${aid}|${symUp}` : "";
+        if (hKey && heldKeys.has(hKey) && !tx.isSweep) {
+          const td = tx.date || "";
+          if (td) {
+            const prevEarliest = heldEarliestDate.get(hKey);
+            if (!prevEarliest || td < prevEarliest) heldEarliestDate.set(hKey, td);
+          }
+          if ((cat === "trade_buy" || cat === "trade_sell" || cat === "reinvestment") && Math.abs(tx.quantity || 0) > 1e-8) {
+            let evs = heldTradeEvents.get(hKey);
+            if (!evs) { evs = []; heldTradeEvents.set(hKey, evs); }
+            const q = Math.abs(Number(tx.quantity || 0));
+            let px = Number(tx.price || 0);
+            if (px <= 0 && q > 0) px = Math.abs(Number(tx.amount || 0)) / q;
+            evs.push({ date: td, cat, qty: q, px, id: tx.id || String(i) });
+          }
+        }
         // Pre-filter trade rows & stock-split corporate actions for FIFO so computeFifoTrading touches only real fills/splits
         if (
           !tx.isSweep
@@ -9289,10 +9330,9 @@
             cat === "trade_buy" || cat === "trade_sell" || cat === "trade_short" || cat === "trade_cover"
             || cat === "corporate_action"
           )
-          && tx.symbol
+          && symUp
           && Math.abs(tx.quantity) > 1e-8
         ) {
-          const symUp = String(tx.symbol).toUpperCase();
           if (!MONEY_MARKET_SET.has(symUp) && !symUp.startsWith("FDIC")) {
             tradeIdxList.push(i);
           }
@@ -9432,12 +9472,109 @@
         perAcctSpark[aid] = downsampleArray(rawSpark[aid], 96);
       }
 
+      // 5b. Compute FIFO open/creation time & open price for currently held positions (txs + unsettled orders)
+      const orders = (vault && vault.orders) || [];
+      const ordByKey = new Map();
+      const realClockByKeyDate = new Map(); // "aid|SYM|YYYY-MM-DD" -> earliest real intraday timestamp
+      for (let i = 0; i < orders.length; i++) {
+        const o = orders[i];
+        if (!o) continue;
+        const stUp = String(o.status || "").toUpperCase();
+        if (stUp !== "EXECUTED" && stUp !== "FILLED" && stUp !== "PARTIALLY_FILLED") continue;
+        const actUp = String(o.action || "").toUpperCase();
+        if (actUp !== "BUY" && actUp !== "BUY_TO_OPEN" && actUp !== "SELL" && actUp !== "SELL_TO_CLOSE") continue;
+        const symUp = String(o.symbol || "").trim().toUpperCase();
+        const hKey = (o.accountId && symUp) ? `${o.accountId}|${symUp}` : "";
+        if (!hKey || !heldKeys.has(hKey)) continue;
+        const rawTs = o.timeUpdated || o.timePlaced || "";
+        const od = String(rawTs).slice(0, 10);
+        if (od.length < 10) continue;
+        if ((actUp === "BUY" || actUp === "BUY_TO_OPEN") && _hasRealClockTime(rawTs)) {
+          const dk = `${hKey}|${od}`;
+          const prevTs = realClockByKeyDate.get(dk);
+          if (!prevTs || rawTs < prevTs) realClockByKeyDate.set(dk, rawTs);
+        }
+        let olist = ordByKey.get(hKey);
+        if (!olist) { olist = []; ordByKey.set(hKey, olist); }
+        olist.push({
+          date: od,
+          time: _normOrderTime(rawTs),
+          isBuy: actUp === "BUY" || actUp === "BUY_TO_OPEN",
+          qty: Math.abs(Number(o.filledQuantity || o.totalQuantity || 0)),
+          px: Number(o.executionPrice || 0),
+          id: o.id || String(i),
+        });
+      }
+
+      const openMetaByKey = new Map();
+      for (const hKey of heldKeys) {
+        const evs = (heldTradeEvents.get(hKey) || []).slice().sort((a, b) => {
+          if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+          const aBuy = a.cat === "trade_sell" ? 1 : 0;
+          const bBuy = b.cat === "trade_sell" ? 1 : 0;
+          if (aBuy !== bBuy) return aBuy - bBuy;
+          return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+        });
+        const maxTxDate = evs.length ? evs[evs.length - 1].date : "";
+        const lots = [];
+        for (let i = 0; i < evs.length; i++) {
+          const ev = evs[i];
+          if (ev.cat === "trade_buy" || ev.cat === "reinvestment") {
+            const exactTs = realClockByKeyDate.get(`${hKey}|${ev.date}`) || ev.date;
+            lots.push({ date: ev.date, time: exactTs, qty: ev.qty, px: ev.px });
+          } else if (ev.cat === "trade_sell") {
+            let rem = ev.qty;
+            while (rem > 1e-6 && lots.length) {
+              const take = Math.min(lots[0].qty, rem);
+              lots[0].qty -= take;
+              rem -= take;
+              if (lots[0].qty <= 1e-6) lots.shift();
+            }
+          }
+        }
+        // Append unsettled executed orders strictly newer than latest trade transaction for this position
+        const olist = (ordByKey.get(hKey) || []).filter((o) => o.date > maxTxDate && o.qty > 1e-8)
+          .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : (a.isBuy === b.isBuy ? 0 : (a.isBuy ? -1 : 1))));
+        for (let i = 0; i < olist.length; i++) {
+          const o = olist[i];
+          if (o.isBuy) {
+            lots.push({ date: o.date, time: o.time, qty: o.qty, px: o.px });
+          } else {
+            let rem = o.qty;
+            while (rem > 1e-6 && lots.length) {
+              const take = Math.min(lots[0].qty, rem);
+              lots[0].qty -= take;
+              rem -= take;
+              if (lots[0].qty <= 1e-6) lots.shift();
+            }
+          }
+        }
+        if (lots.length) {
+          let totQ = 0;
+          let totNotional = 0;
+          for (let i = 0; i < lots.length; i++) {
+            totQ += lots[i].qty;
+            totNotional += lots[i].qty * lots[i].px;
+          }
+          openMetaByKey.set(hKey, {
+            openTime: lots[0].time,
+            openPrice: totQ > 1e-8 ? +(totNotional / totQ).toFixed(4) : 0,
+          });
+        } else if (heldEarliestDate.has(hKey)) {
+          openMetaByKey.set(hKey, {
+            openTime: heldEarliestDate.get(hKey),
+            openPrice: 0,
+          });
+        }
+      }
+
       return {
         allAccounts,
         accountById,
         institutions,
         perAcctSpark,
         positionsByAcct,
+        openMetaByKey,
         allBalEvents,
         tradeIndices: Int32Array.from(tradeIdxList),
         monthlyCfByAcct,
@@ -9937,6 +10074,11 @@
           if (p.costBasis > 0) {
             p.dayGainPct = +(((p.dayGain || 0) / p.costBasis) * 100).toFixed(2);
           }
+          const symUp = String(p.symbol || "").trim().toUpperCase();
+          const om = idx.openMetaByKey ? idx.openMetaByKey.get(`${p.accountId}|${symUp}`) : null;
+          p.openTime = (om && om.openTime) || p.openTime || null;
+          const fallbackPx = p.isCoreCash ? (p.lastPrice || 1.0) : (p.avgCost > 0 ? p.avgCost : (p.lastPrice || 0));
+          p.openPrice = (om && om.openPrice > 0) ? om.openPrice : (p.openPrice > 0 ? p.openPrice : fallbackPx);
           positions.push(p);
         }
       }
@@ -9960,6 +10102,9 @@
             dayGain: 0,
             prevDayValue: 0,
             totalGain: 0,
+            openTime: null,
+            openNotional: 0,
+            openQty: 0,
           };
           aggMap.set(p.symbol, cur);
         }
@@ -9973,18 +10118,32 @@
         cur.prevDayValue = +(cur.prevDayValue + pPrevVal).toFixed(2);
         cur.totalGain = +(cur.totalGain + (p.totalGain || 0)).toFixed(2);
         cur.lastPrice = p.lastPrice || cur.lastPrice;
+        if (p.openTime && (!cur.openTime || p.openTime < cur.openTime)) {
+          cur.openTime = p.openTime;
+        }
+        if (p.openPrice > 0 && p.quantity > 0) {
+          cur.openNotional += p.quantity * p.openPrice;
+          cur.openQty += p.quantity;
+        }
         if (!cur.accounts.includes(p.accountName)) cur.accounts.push(p.accountName);
       }
       const aggregatedPositions = Array.from(aggMap.values())
-        .map((g) => Object.assign(g, {
-          accountName: g.accounts.length > 1 ? `${g.accounts.length} Accounts` : (g.accounts[0] || ""),
-          avgCost: g.quantity ? +(g.costBasis / g.quantity).toFixed(4) : 0,
-          dayGainPct: g.costBasis > 0
-            ? +((g.dayGain / g.costBasis) * 100).toFixed(2)
-            : (g.prevDayValue > 0 ? +((g.dayGain / g.prevDayValue) * 100).toFixed(2) : 0),
-          totalGainPct: g.costBasis > 0 ? +((g.totalGain / g.costBasis) * 100).toFixed(2) : 0,
-          weight: totalNetWorth > 0 ? +((g.currentValue / totalNetWorth) * 100).toFixed(2) : 0,
-        }))
+        .map((g) => {
+          const avgCost = g.quantity ? +(g.costBasis / g.quantity).toFixed(4) : 0;
+          const openPrice = g.openQty > 1e-8
+            ? +(g.openNotional / g.openQty).toFixed(4)
+            : (g.isCoreCash ? (g.lastPrice || 1.0) : (avgCost > 0 ? avgCost : (g.lastPrice || 0)));
+          return Object.assign(g, {
+            accountName: g.accounts.length > 1 ? `${g.accounts.length} Accounts` : (g.accounts[0] || ""),
+            avgCost,
+            openPrice,
+            dayGainPct: g.costBasis > 0
+              ? +((g.dayGain / g.costBasis) * 100).toFixed(2)
+              : (g.prevDayValue > 0 ? +((g.dayGain / g.prevDayValue) * 100).toFixed(2) : 0),
+            totalGainPct: g.costBasis > 0 ? +((g.totalGain / g.costBasis) * 100).toFixed(2) : 0,
+            weight: totalNetWorth > 0 ? +((g.currentValue / totalNetWorth) * 100).toFixed(2) : 0,
+          });
+        })
         .sort((a, b) => b.currentValue - a.currentValue);
       const top5Pct = aggregatedPositions.slice(0, 5).reduce((s, g) => s + g.weight, 0);
 
@@ -13900,6 +14059,8 @@
           dayGain: p.dayGain,
           dayGainPct: p.dayGainPct,
           weight: p.weight,
+          openTime: p.openTime || null,
+          openPrice: p.openPrice || 0,
         }));
 
       const ctx = this.dc.bctx;
@@ -13980,9 +14141,26 @@
       ctx.stroke();
       ctx.restore();
 
+      const fmtOpenTime = (raw) => {
+        if (!raw) return "--";
+        const s = String(raw).trim();
+        if (!s) return "--";
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return fmtShortDate(s);
+        const m = /T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(s);
+        if (m) {
+          const hh = Number(m[1]), mm = Number(m[2]), ss = Number(m[3] || 0);
+          if (mm === 0 && ss === 0 && (hh === 0 || hh === 4 || hh === 5)) {
+            return fmtShortDate(s.slice(0, 10));
+          }
+        }
+        return fmtLocalDateTime(s);
+      };
+
       drawCanvasTooltip(ctx, this.mx, this.my, this.dc.w, this.dc.h, `${r.symbol} — ${r.accountName}`, [
         { k: "Market Value", v: fmtMoney(r.value) },
         { k: "Portfolio Weight", v: `${r.weight.toFixed(2)}%` },
+        { k: "Open Time", v: fmtOpenTime(r.openTime) },
+        { k: "Open Price", v: r.openPrice > 0 ? fmtPrice(r.openPrice) : "--" },
         { k: "Total P&L", v: `${fmtMoney(r.totalGain, { signed: true })} (${fmtPct(r.totalGainPct)})`, vColor: r.totalGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
         { k: "Today (vs Cost)", v: `${fmtMoney(r.dayGain, { signed: true })} (${fmtPct(r.dayGainPct)})`, vColor: r.dayGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
         { k: "Asset Class", v: r.assetClass, color: assetClassColor(r.assetClass) },
@@ -21112,6 +21290,9 @@
         retirementPlan: APP.retirementPlan,
         retirementEstimate: APP.retHistEstimate || null,
         trailingYear: APP.derived ? APP.derived.trailingYear : null,
+        sampleHoldings: APP.derived ? (APP.derived.aggregatedPositions || []).slice(0, 5).map((p) => ({
+          symbol: p.symbol, openTime: p.openTime, openPrice: p.openPrice,
+        })) : [],
       }),
       importCsvText: (filename, text) => {
         const parsed = parseFidelityCsvClient(filename, text);
