@@ -68,7 +68,15 @@ def _parse_yahoo_chart_quote(symbol: str, payload: dict[str, Any]) -> dict[str, 
   quote_arr = indicators.get("quote") or []
   closes = (quote_arr[0].get("close") if (isinstance(quote_arr, list) and quote_arr and isinstance(quote_arr[0], dict)) else []) or []
 
-  # Deduplicate valid daily bars by UTC trading date (US exchange 14:30 UTC maps 1:1 to trading date)
+  reg_time = meta.get("regularMarketTime")
+  reg_date: str | None = None
+  if reg_time is not None:
+    try:
+      reg_date = dt.datetime.fromtimestamp(int(reg_time), _US_EASTERN).date().isoformat()
+    except (TypeError, ValueError, OSError):
+      reg_date = None
+
+  # Deduplicate valid daily bars by US Eastern trading date
   bars_by_date: dict[str, float] = {}
   for ts, cl in zip(timestamps, closes):
     if ts is None or cl is None:
@@ -77,7 +85,7 @@ def _parse_yahoo_chart_quote(symbol: str, payload: dict[str, Any]) -> dict[str, 
       c_val = float(cl)
       if c_val <= 0.0 or c_val != c_val:
         continue
-      d_iso = dt.datetime.fromtimestamp(int(ts), dt.timezone.utc).date().isoformat()
+      d_iso = dt.datetime.fromtimestamp(int(ts), _US_EASTERN).date().isoformat()
       bars_by_date[d_iso] = c_val
     except (TypeError, ValueError, OSError):
       continue
@@ -97,18 +105,32 @@ def _parse_yahoo_chart_quote(symbol: str, payload: dict[str, Any]) -> dict[str, 
   if price is None or price <= 0.0:
     return None
 
-  prev_close: float | None = None
-  meta_prev = meta.get("previousClose")
-  if meta_prev is not None:
-    try:
-      f = float(meta_prev)
-      if f > 0.0 and f == f:
-        prev_close = f
-    except (TypeError, ValueError):
-      pass
+  # Prefer exchange regularMarketTime date so an after-hours None bar for today
+  # never shifts trade_date back by 1 trading day (and prev_close back by 2 days!).
+  trade_date = reg_date or (bars[-1][0] if bars else dt.datetime.now(_US_EASTERN).date().isoformat())
+  prior_bars = [(d, c) for d, c in bars if d < trade_date]
 
-  if prev_close is None and len(bars) >= 2:
-    prev_close = bars[-2][1]
+  prev_close: float | None = None
+  prev_date: str | None = None
+  for meta_key in ("regularMarketPreviousClose", "previousClose"):
+    meta_prev = meta.get(meta_key)
+    if meta_prev is not None:
+      try:
+        f = float(meta_prev)
+        if f > 0.0 and f == f:
+          prev_close = f
+          break
+      except (TypeError, ValueError):
+        pass
+
+  if prior_bars:
+    prev_date = prior_bars[-1][0]
+    if prev_close is None:
+      prev_close = prior_bars[-1][1]
+  elif len(bars) >= 2:
+    prev_date = bars[-2][0]
+    if prev_close is None:
+      prev_close = bars[-2][1]
 
   if prev_close is None:
     chart_prev = meta.get("chartPreviousClose")
@@ -125,8 +147,6 @@ def _parse_yahoo_chart_quote(symbol: str, payload: dict[str, Any]) -> dict[str, 
 
   change = round(price - prev_close, 4)
   change_pct = round((change / prev_close) * 100.0, 2)
-  trade_date = bars[-1][0] if bars else dt.date.today().isoformat()
-  prev_date = bars[-2][0] if len(bars) >= 2 else None
   return {
       "symbol": symbol,
       "price": round(price, 4),
@@ -366,6 +386,8 @@ def enrich_positions_with_quotes(
         or abs(prev_close - old_prev) > 0.0001
         or abs(eff_today_qty - old_tbq) > 1e-5
         or p.get("dayGainSource") != "market_quote"
+        or p.get("quoteTradeDate") != trade_date
+        or abs(mkt_px - float(p.get("marketQuotePrice") or 0.0)) > 0.0001
     ):
       p["prevClose"] = round(prev_close, 4)
       p["lastPriceChange"] = round(change, 4)
@@ -373,6 +395,7 @@ def enrich_positions_with_quotes(
       p["dayGainPct"] = new_day_pct
       p["dayGainSource"] = "market_quote"
       p["marketQuotePrice"] = round(mkt_px, 4)
+      p["quoteTradeDate"] = trade_date
       if eff_today_qty > 1e-8:
         p["todayBuyQty"] = round(eff_today_qty, 6)
         p["todayBuyAvgPrice"] = round(avg_today_px, 4)
@@ -382,3 +405,189 @@ def enrich_positions_with_quotes(
       updated += 1
 
   return updated
+
+
+def reconcile_stale_position_prices(
+    accounts: dict[str, dict[str, Any]],
+    positions: list[dict[str, Any]],
+    balance_history: list[dict[str, Any]] | None = None,
+) -> dict[str, int]:
+  """Mark stale SnapTrade equity/ETF positions to fresh daily market close / live quote.
+
+  Some brokerage aggregators (notably Fidelity via SnapTrade) continue returning
+  prior trading-day closing prices intraday and for hours after market close, while
+  other brokerages (e.g. Charles Schwab, Citi) update immediately to today's close.
+  When a SnapTrade position's broker-reported price is proven stale at prior close
+  (`prevClose`) while today's live market quote (`marketQuotePrice`) has moved,
+  we mark the position and its parent account's `currentValue`, `investedValue`,
+  `totalGain`, today's `balanceHistory` snapshot, and `dayGain` to market.
+
+  Safety guards:
+    - Only applies to SnapTrade-connected accounts (`acct.snapTradeId` truthy).
+    - Never touches broker CSV/PDF positions (`dayGainSource == 'broker'`), core cash,
+      bonds/CDs, options, or unquoted mutual funds.
+    - Requires quote tradeDate within [-1, +4] days of position `asOf`.
+    - Anti-split ratio guard: requires `0.5 <= (mkt_px / broker_px) <= 2.0`.
+    - Idempotent: preserves original `brokerPrice` so repeated calls converge cleanly.
+  """
+  if not accounts or not positions:
+    return {"positionsAdjusted": 0, "accountsAdjusted": 0}
+
+  def _quote_date_fresh(pos_asof: str, quote_date: str) -> bool:
+    if not quote_date:
+      return False
+    if not pos_asof:
+      return True
+    try:
+      gap = (dt.date.fromisoformat(pos_asof[:10]) - dt.date.fromisoformat(quote_date[:10])).days
+      return 0 <= gap <= 4
+    except ValueError:
+      return False
+
+  # Pass 1: identify SnapTrade institutions that have at least one position frozen at prevClose
+  stale_institutions: set[str] = set()
+  for p in positions:
+    if not is_quotable_position(p) or p.get("dayGainSource") != "market_quote":
+      continue
+    aid = str(p.get("accountId") or "")
+    acct = accounts.get(aid)
+    if not isinstance(acct, dict) or not acct.get("snapTradeId") or acct.get("dayGainSource") == "broker":
+      continue
+    mkt_px = float(p.get("marketQuotePrice") or 0.0)
+    prev_cl = float(p.get("prevClose") or 0.0)
+    broker_px = float(p.get("brokerPrice") or p.get("lastPrice") or 0.0)
+    if mkt_px <= 0.0 or prev_cl <= 0.0 or broker_px <= 0.0:
+      continue
+    if not _quote_date_fresh(str(p.get("asOf") or acct.get("asOf") or ""), str(p.get("quoteTradeDate") or "")):
+      continue
+    broker_matches_prev = abs(broker_px - prev_cl) <= max(0.015, prev_cl * 0.0025)
+    mkt_moved = abs(mkt_px - prev_cl) >= max(0.01, prev_cl * 0.002)
+    if broker_matches_prev and mkt_moved:
+      inst = str(acct.get("institution") or "").strip().lower()
+      if inst:
+        stale_institutions.add(inst)
+
+  # Pass 2: mark stale positions to market and accumulate exact per-account value deltas
+  acct_deltas: dict[str, float] = {}
+  pos_adjusted = 0
+  pos_by_aid: dict[str, list[dict[str, Any]]] = {}
+  for p in positions:
+    aid = str(p.get("accountId") or "")
+    if aid:
+      pos_by_aid.setdefault(aid, []).append(p)
+
+  for p in positions:
+    if not is_quotable_position(p) or p.get("dayGainSource") != "market_quote":
+      continue
+    aid = str(p.get("accountId") or "")
+    acct = accounts.get(aid)
+    if not isinstance(acct, dict) or not acct.get("snapTradeId") or acct.get("dayGainSource") == "broker":
+      continue
+    qty = float(p.get("quantity") or 0.0)
+    mkt_px = float(p.get("marketQuotePrice") or 0.0)
+    prev_cl = float(p.get("prevClose") or 0.0)
+    if qty <= 1e-8 or mkt_px <= 0.0 or prev_cl <= 0.0:
+      continue
+    if not _quote_date_fresh(str(p.get("asOf") or acct.get("asOf") or ""), str(p.get("quoteTradeDate") or "")):
+      continue
+
+    broker_px = float(p.get("brokerPrice") or p.get("lastPrice") or 0.0)
+    if broker_px <= 0.0:
+      continue
+    ratio = mkt_px / broker_px
+    if not (0.5 <= ratio <= 2.0):
+      continue
+
+    inst = str(acct.get("institution") or "").strip().lower()
+    broker_matches_prev = abs(broker_px - prev_cl) <= max(0.015, prev_cl * 0.0025)
+    mkt_moved = abs(mkt_px - prev_cl) >= max(0.01, prev_cl * 0.002)
+    is_stale = (broker_matches_prev and mkt_moved) or (
+        inst in stale_institutions and abs(broker_px - mkt_px) >= max(0.01, mkt_px * 0.002)
+    )
+    if not is_stale:
+      continue
+
+    cur_last = float(p.get("lastPrice") or 0.0)
+    old_val = float(p.get("currentValue") or 0.0)
+    new_val = round(qty * mkt_px, 2)
+    delta_val = round(new_val - old_val, 2)
+
+    if abs(cur_last - mkt_px) <= 0.0001 and abs(delta_val) <= 0.005 and p.get("priceSource") == "market_quote":
+      continue
+
+    if "brokerPrice" not in p:
+      p["brokerPrice"] = round(broker_px, 4)
+    p["priceSource"] = "market_quote"
+    p["lastPrice"] = round(mkt_px, 4)
+    p["currentValue"] = new_val
+    cb = float(p.get("costBasis") or 0.0)
+    if cb > 0.0:
+      tot_gl = round(new_val - cb, 2)
+      p["totalGain"] = tot_gl
+      p["totalGainPct"] = round((tot_gl / abs(cb)) * 100.0, 2)
+    acct_deltas[aid] = round(acct_deltas.get(aid, 0.0) + delta_val, 2)
+    pos_adjusted += 1
+
+  if not acct_deltas:
+    return {"positionsAdjusted": pos_adjusted, "accountsAdjusted": 0}
+
+  # Index balanceHistory by accountId for O(1) today-point update & dayGain recomputation
+  bh_by_aid: dict[str, list[dict[str, Any]]] = {}
+  if balance_history:
+    for pt in balance_history:
+      aid = str(pt.get("accountId") or "")
+      if aid:
+        bh_by_aid.setdefault(aid, []).append(pt)
+
+  accts_adjusted = 0
+  for aid, delta in acct_deltas.items():
+    acct = accounts.get(aid)
+    if not isinstance(acct, dict):
+      continue
+    if abs(delta) > 0.005:
+      new_total = round(float(acct.get("currentValue") or 0.0) + delta, 2)
+      new_inv = round(max(0.0, float(acct.get("investedValue") or 0.0) + delta), 2)
+      new_tg = round(float(acct.get("totalGain") or 0.0) + delta, 2)
+      acct["currentValue"] = new_total
+      acct["investedValue"] = new_inv
+      acct["totalGain"] = new_tg
+      acct["valuationSource"] = "market_quote"
+
+      for p in pos_by_aid.get(aid, []):
+        p["percentOfAccount"] = round((float(p.get("currentValue") or 0.0) / new_total) * 100.0, 2) if new_total else 0.0
+
+      as_of = str(acct.get("asOf") or "")
+      acct_pts = bh_by_aid.get(aid, [])
+      if as_of and acct_pts:
+        for pt in acct_pts:
+          if pt.get("date") == as_of and pt.get("source") == "snaptrade_api":
+            pt["balance"] = new_total
+            if pt.get("invested") is not None:
+              pt["invested"] = new_inv
+            pt["marketAdjusted"] = True
+
+        # Recompute balance_history-derived dayGain against the latest prior date within 7 days
+        try:
+          cur_d = dt.date.fromisoformat(as_of)
+        except ValueError:
+          cur_d = None
+        if cur_d is not None and acct.get("dayGainSource") != "broker":
+          best_prev: dict[str, Any] | None = None
+          best_d = ""
+          for pt in acct_pts:
+            d = str(pt.get("date") or "")
+            if d and d < as_of and pt.get("balance") is not None and d > best_d:
+              best_d = d
+              best_prev = pt
+          if best_prev is not None and best_d:
+            try:
+              gap = (cur_d - dt.date.fromisoformat(best_d)).days
+            except ValueError:
+              gap = 99
+            if 1 <= gap <= 7:
+              acct["dayGain"] = round(new_total - float(best_prev["balance"]), 2)
+              acct["dayPrevDate"] = best_d
+              acct["dayGainSource"] = "balance_history"
+      accts_adjusted += 1
+
+  return {"positionsAdjusted": pos_adjusted, "accountsAdjusted": accts_adjusted}

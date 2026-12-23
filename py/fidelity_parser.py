@@ -2125,9 +2125,11 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
         cur_asof = cur.get("asOf") or ""
         new_asof = acct.get("asOf") or ""
         if new_asof >= cur_asof:
-          for k in ("currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "dayGainSource", "dayPrevDate", "totalGain", "asOf", "snapTradeId"):
+          for k in ("currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "dayGainSource", "dayPrevDate", "totalGain", "asOf", "snapTradeId", "valuationSource"):
             if k in acct:
               cur[k] = acct[k]
+          if "valuationSource" not in acct:
+            cur.pop("valuationSource", None)
 
   # 3. Positions merge (replace positions for accounts present in this newer/equal snapshot)
   if kind in ("positions_csv", "snaptrade_api"):
@@ -2213,19 +2215,26 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
     keep_dates = sorted(price_snaps.keys())[-10:]
     vault["priceSnapshots"] = {d: price_snaps[d] for d in keep_dates}
 
-    # Record snapshot summary for historical tracking
+    # Record/update snapshot summary for historical tracking (same-day re-syncs replace earlier total)
     snaps = list(vault.get("positionSnapshots") or [])
     snap_key = f"{snap_date}|" + ",".join(sorted(touched_set))
-    if not any(s.get("key") == snap_key for s in snaps):
-      snaps.append({
-          "key": snap_key,
-          "date": snap_date,
-          "accounts": {
-              acct_map.get(orig_aid, orig_aid): acct["currentValue"]
-              for orig_aid, acct in (parsed.get("accounts") or {}).items()
-          },
-          "totalValue": round(sum(acct["currentValue"] for acct in (parsed.get("accounts") or {}).values()), 2),
-      })
+    new_snap = {
+        "key": snap_key,
+        "date": snap_date,
+        "accounts": {
+            acct_map.get(orig_aid, orig_aid): acct["currentValue"]
+            for orig_aid, acct in (parsed.get("accounts") or {}).items()
+        },
+        "totalValue": round(sum(acct["currentValue"] for acct in (parsed.get("accounts") or {}).values()), 2),
+    }
+    replaced_snap = False
+    for idx_s, s in enumerate(snaps):
+      if s.get("key") == snap_key:
+        snaps[idx_s] = new_snap
+        replaced_snap = True
+        break
+    if not replaced_snap:
+      snaps.append(new_snap)
       snaps.sort(key=lambda s: s["date"])
     vault["positionSnapshots"] = snaps
 
@@ -2363,6 +2372,17 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
         if is_bal_import:
           added += 1
       else:
+        # Guard against an unsanitized raw /balanceHistory par-inflation spike overwriting
+        # an already-sanitized historical balance point on the same date.
+        if (
+            prev.get("parAdjusted")
+            and not pt_copy.get("parAdjusted")
+            and pt_copy.get("source") == "snaptrade_api"
+            and pt_copy.get("cash") is None
+            and not pt_copy.get("eodSnapshot")
+            and float(pt_copy.get("balance") or 0.0) > max(abs(float(prev.get("balance") or 0.0)) * 5.0, 1_000_000.0)
+        ):
+          continue
         p_new = _bal_priority(pt_copy)
         p_old = _bal_priority(prev)
         if p_new >= p_old:

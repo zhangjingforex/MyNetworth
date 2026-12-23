@@ -16516,7 +16516,13 @@
           el("span", { class: "cat-badge", style: { borderColor: assetClassColor(p.assetClass) + "66" }, text: p.assetClass }),
         ]),
         el("td", { class: "num", text: fmtQty(p.quantity) }),
-        el("td", { class: "num", text: fmtPrice(p.lastPrice) }),
+        el("td", {
+          class: "num",
+          text: fmtPrice(p.lastPrice),
+          title: (p.priceSource === "market_quote" && p.brokerPrice)
+            ? `Live market quote (broker feed lagged at ${fmtPrice(p.brokerPrice)})`
+            : "",
+        }),
         el("td", { class: "num", text: p.isCoreCash ? "$1.00" : fmtPrice(p.avgCost) }),
         el("td", { class: "num", style: { fontWeight: "700" }, text: fmtMoney(p.currentValue) }),
         el("td", {

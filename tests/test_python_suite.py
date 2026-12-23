@@ -1832,6 +1832,220 @@ class WatcherBuilderServerTests(unittest.TestCase):
         srv.shutdown()
         srv.server_close()
 
+  def test_after_hours_yahoo_null_bar_stale_broker_reconcile_and_429_guard(self) -> None:
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    from py.market_quotes import (
+        _parse_yahoo_chart_quote,
+        enrich_positions_with_quotes,
+        reconcile_stale_position_prices,
+    )
+    from py.snaptrade_client import SnapTradeClient, fetch_and_normalize_snaptrade
+
+    et = ZoneInfo("America/New_York")
+    # 1. Yahoo v8 after-hours payload with trailing None close bar for today (2026-12-22):
+    #    must use regularMarketTime for tradeDate ('2026-12-22') and Dec 21 close (NOT Fri Dec 18!).
+    ts_dec18 = int(dt.datetime(2026, 12, 18, 9, 30, tzinfo=et).timestamp())
+    ts_dec21 = int(dt.datetime(2026, 12, 21, 9, 30, tzinfo=et).timestamp())
+    ts_dec22 = int(dt.datetime(2026, 12, 22, 9, 30, tzinfo=et).timestamp())
+    reg_dec22_close = int(dt.datetime(2026, 12, 22, 16, 0, tzinfo=et).timestamp())
+
+    ah_etht = {
+        "chart": {
+            "result": [{
+                "meta": {
+                    "regularMarketPrice": 5.55,
+                    "regularMarketTime": reg_dec22_close,
+                    "chartPreviousClose": 4.78,
+                },
+                "timestamp": [ts_dec18, ts_dec21, ts_dec22],
+                "indicators": {"quote": [{"close": [5.38, 5.16, None]}]},
+            }]
+        }
+    }
+    q_etht = _parse_yahoo_chart_quote("ETHT", ah_etht)
+    self.assertIsNotNone(q_etht)
+    assert q_etht is not None
+    self.assertEqual(q_etht["tradeDate"], "2026-12-22")
+    self.assertEqual(q_etht["prevDate"], "2026-12-21")
+    self.assertAlmostEqual(q_etht["prevClose"], 5.16, places=4)
+    self.assertAlmostEqual(q_etht["price"], 5.55, places=4)
+    self.assertAlmostEqual(q_etht["change"], 0.39, places=4)
+
+    ah_soxl = {
+        "chart": {
+            "result": [{
+                "meta": {"regularMarketPrice": 38.15, "regularMarketTime": reg_dec22_close, "chartPreviousClose": 30.14},
+                "timestamp": [ts_dec18, ts_dec21, ts_dec22],
+                "indicators": {"quote": [{"close": [45.27, 44.24, None]}]},
+            }]
+        }
+    }
+    q_soxl = _parse_yahoo_chart_quote("SOXL", ah_soxl)
+    assert q_soxl is not None
+    self.assertEqual(q_soxl["tradeDate"], "2026-12-22")
+    self.assertAlmostEqual(q_soxl["prevClose"], 44.24, places=4)
+
+    # 2. Stale brokerage pricing reconciliation (Fidelity lagging at Dec 21 close while Schwab is at Dec 22 close):
+    today_s = "2026-12-22"
+    yest_s = "2026-12-21"
+    accounts = {
+        "FID1": {
+            "id": "FID1", "snapTradeId": "st-fid-1", "name": "FID IRA", "institution": "Fidelity",
+            "currentValue": 51600.0, "cashValue": 0.0, "investedValue": 51600.0, "costBasis": 52000.0,
+            "totalGain": -400.0, "dayGain": 0.0, "dayGainSource": "balance_history", "asOf": today_s,
+        },
+        "SCH1": {
+            "id": "SCH1", "snapTradeId": "st-sch-1", "name": "SCHWAB 401K", "institution": "Charles Schwab",
+            "currentValue": 93650.0, "cashValue": 0.0, "investedValue": 93650.0, "costBasis": 90000.0,
+            "totalGain": 3650.0, "dayGain": 3900.0, "dayGainSource": "balance_history", "asOf": today_s,
+        },
+        "OLD1": {
+            "id": "OLD1", "snapTradeId": "st-old-1", "name": "UNSYNCED YESTERDAY", "institution": "Fidelity",
+            "currentValue": 5160.0, "cashValue": 0.0, "investedValue": 5160.0, "costBasis": 5000.0,
+            "totalGain": 160.0, "dayGain": 0.0, "dayGainSource": "balance_history", "asOf": yest_s,
+        },
+    }
+    positions = [
+        {"accountId": "FID1", "accountName": "FID IRA", "symbol": "ETHT", "quantity": 10000.0, "lastPrice": 5.16, "currentValue": 51600.0, "costBasis": 52000.0, "totalGain": -400.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": today_s},
+        {"accountId": "SCH1", "accountName": "SCHWAB 401K", "symbol": "ETHT", "quantity": 10000.0, "lastPrice": 5.55, "currentValue": 55500.0, "costBasis": 51850.0, "totalGain": 3650.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": today_s},
+        {"accountId": "SCH1", "accountName": "SCHWAB 401K", "symbol": "SOXL", "quantity": 1000.0, "lastPrice": 38.15, "currentValue": 38150.0, "costBasis": 38150.0, "totalGain": 0.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": today_s},
+        {"accountId": "OLD1", "accountName": "UNSYNCED YESTERDAY", "symbol": "ETHT", "quantity": 1000.0, "lastPrice": 5.16, "currentValue": 5160.0, "costBasis": 5000.0, "totalGain": 160.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": yest_s},
+    ]
+    bh = [
+        {"date": yest_s, "accountId": "FID1", "balance": 51600.0, "source": "snaptrade_api", "eodSnapshot": True},
+        {"date": today_s, "accountId": "FID1", "balance": 51600.0, "cash": 0.0, "invested": 51600.0, "source": "snaptrade_api"},
+        {"date": yest_s, "accountId": "SCH1", "balance": 89750.0, "source": "snaptrade_api", "eodSnapshot": True},
+        {"date": today_s, "accountId": "SCH1", "balance": 93650.0, "cash": 0.0, "invested": 93650.0, "source": "snaptrade_api"},
+        {"date": yest_s, "accountId": "OLD1", "balance": 5160.0, "cash": 0.0, "invested": 5160.0, "source": "snaptrade_api"},
+    ]
+    orders = [{
+        "accountId": "SCH1", "symbol": "SOXL", "action": "BUY", "status": "EXECUTED",
+        "filledQuantity": 1000.0, "executionPrice": 38.15, "timePlaced": "2026-12-22T00:00:00Z",
+    }]
+    enrich_positions_with_quotes(positions, orders=orders, fetcher=lambda syms: {"ETHT": q_etht, "SOXL": q_soxl}, force=True)
+    # Today's SOXL buy in SCH1 gets exact $0.00 dayGain (not -$6,090 or -$7,120!)
+    self.assertAlmostEqual(positions[2]["dayGain"], 0.0, places=2)
+    self.assertEqual(positions[2]["todayBuyQty"], 1000.0)
+
+    rec1 = reconcile_stale_position_prices(accounts, positions, bh)
+    self.assertEqual(rec1, {"positionsAdjusted": 1, "accountsAdjusted": 1})
+    # FID1 marked from 5.16 -> 5.55 (+$3,900) across position, account, balanceHistory & dayGain!
+    self.assertAlmostEqual(positions[0]["lastPrice"], 5.55, places=4)
+    self.assertAlmostEqual(positions[0]["brokerPrice"], 5.16, places=4)
+    self.assertAlmostEqual(positions[0]["currentValue"], 55500.0, places=2)
+    self.assertAlmostEqual(accounts["FID1"]["currentValue"], 55500.0, places=2)
+    self.assertAlmostEqual(accounts["FID1"]["dayGain"], 3900.0, places=2)
+    self.assertEqual(accounts["FID1"]["valuationSource"], "market_quote")
+    fid_today_bh = next(pt for pt in bh if pt["accountId"] == "FID1" and pt["date"] == today_s)
+    self.assertAlmostEqual(fid_today_bh["balance"], 55500.0, places=2)
+    # SCH1 (already current) & OLD1 (synced yesterday, pos.asOf < quoteTradeDate) must be untouched!
+    self.assertAlmostEqual(accounts["SCH1"]["currentValue"], 93650.0, places=2)
+    self.assertAlmostEqual(accounts["OLD1"]["currentValue"], 5160.0, places=2)
+    self.assertAlmostEqual(positions[3]["lastPrice"], 5.16, places=4)
+    # Idempotency check
+    rec2 = reconcile_stale_position_prices(accounts, positions, bh)
+    self.assertEqual(rec2, {"positionsAdjusted": 0, "accountsAdjusted": 0})
+
+    # 3. SnapTrade HTTP 429 throttle retry ("Expected available in 12 seconds.") + permanent-failure BH guard
+    tx_state = {"calls": 0, "fail_until": 2}
+
+    class ThrottleSnapTrade(BaseHTTPRequestHandler):
+      def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        pass
+
+      def do_GET(self) -> None:  # noqa: N802
+        if self.path.startswith("/authorizations"):
+          payload = [{"id": "c1", "brokerage": {"name": "Fidelity"}}]
+        elif self.path.startswith("/accounts/all"):
+          payload = {"results": [{"kind": "investment", "id": "a1", "connection_id": "c1", "display_name": "CD IRA", "institution_account_id": "Z88888888", "status": "open", "net_value": {"amount": "100000.00"}}]}
+        elif self.path.startswith("/accounts/a1/balances/v2"):
+          payload = {"net_value": {"amount": "100000.00"}, "cash": [{"currency": "USD", "amount": "100000.00"}]}
+        elif self.path.startswith("/accounts/a1/positions/all"):
+          payload = {"results": []}
+        elif self.path.startswith("/accounts/a1/balanceHistory"):
+          payload = {"history": [
+              {"date": "2026-08-20", "total_value": "99100000.00"},  # 100x par-inflated raw CD history!
+              {"date": "2026-08-19", "total_value": "100000.00"},
+          ]}
+        elif self.path.startswith("/accounts/a1/transactions"):
+          tx_state["calls"] += 1
+          if tx_state["calls"] <= tx_state["fail_until"]:
+            self.send_response(429)
+            self.send_header("Content-Type", "application/json")
+            raw = b'{"detail":"Request was throttled. Expected available in 12 seconds."}'
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+          payload = {
+              "data": [
+                  {"transaction_id": "cd1", "type": "BUY", "date": "2026-08-20T04:00:00Z", "units": "100000", "price": "100", "amount": "-100000.00", "fee": "0", "description": "CD", "instrument": {"kind": "bond", "symbol": "46661TEST"}},
+                  {"transaction_id": "cd2", "type": "SELL", "date": "2026-08-21T04:00:00Z", "units": "-100000", "price": "99", "amount": "99000.00", "fee": "0", "description": "CD", "instrument": {"kind": "bond", "symbol": "46661TEST"}},
+              ],
+              "pagination": {"offset": 0, "limit": 1000, "total": 2},
+          }
+        else:
+          payload = {"results": []}
+        raw = json.dumps(payload).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    msrv = ThreadingHTTPServer(("127.0.0.1", 0), ThrottleSnapTrade)
+    mport = msrv.server_address[1]
+    threading.Thread(target=msrv.serve_forever, daemon=True).start()
+    try:
+      cli = SnapTradeClient("CID", "CKEY", base_url=f"http://127.0.0.1:{mport}", timeout=2.0, max_retries=2, retry_backoff_sec=0.02)
+      # (a) Recovers on 3rd attempt after two HTTP 429 throttles!
+      p_ok = fetch_and_normalize_snaptrade(cli, enrich_quotes=False)
+      self.assertEqual(tx_state["calls"], 3)
+      self.assertEqual(len(p_ok["warnings"]), 0)
+      bh_aug20 = next(pt for pt in p_ok["balanceHistory"] if pt["date"] == "2026-08-20")
+      self.assertTrue(bh_aug20.get("parAdjusted"))
+
+      # (b) Even if HTTP 429 persists past all retries, raw unsanitized $99.1M point is NOT emitted
+      #     and cannot clobber clean vault history!
+      tx_state["calls"] = 0
+      tx_state["fail_until"] = 99
+      p_fail = fetch_and_normalize_snaptrade(cli, enrich_quotes=False)
+      self.assertTrue(any("throttled" in w.lower() for w in p_fail["warnings"]))
+      self.assertFalse(any(pt["date"] == "2026-08-20" for pt in p_fail["balanceHistory"]))
+
+      # (c) merge_parsed_into_vault also refuses to overwrite parAdjusted point with raw 100x spike
+      #     AND updates same-day positionSnapshots on re-sync!
+      v = empty_vault()
+      v["balanceHistory"] = [
+          {"date": "2026-08-20", "accountId": "Z88888888", "balance": 100000.0, "source": "snaptrade_api", "parAdjusted": True},
+      ]
+      bad_parsed = {
+          "kind": "snaptrade_api",
+          "filename": "SnapTrade Sync (2026-12-22)",
+          "sha256": "abc1",
+          "sizeBytes": 0,
+          "asOf": today_s,
+          "accounts": {"Z88888888": {"id": "Z88888888", "name": "CD IRA", "currentValue": 105000.0, "asOf": today_s}},
+          "positions": [],
+          "transactions": [],
+          "balanceHistory": [
+              {"date": "2026-08-20", "accountId": "Z88888888", "balance": 99100000.0, "source": "snaptrade_api"},
+              {"date": today_s, "accountId": "Z88888888", "balance": 105000.0, "cash": 105000.0, "source": "snaptrade_api"},
+          ],
+      }
+      merge_parsed_into_vault(v, bad_parsed)
+      aug20_v = next(pt for pt in v["balanceHistory"] if pt["date"] == "2026-08-20")
+      self.assertAlmostEqual(aug20_v["balance"], 100000.0, places=2)
+      self.assertAlmostEqual(v["positionSnapshots"][-1]["totalValue"], 105000.0, places=2)
+      # Second same-day sync updates positionSnapshots instead of keeping stale earlier value
+      bad_parsed2 = dict(bad_parsed, sha256="abc2", accounts={"Z88888888": {"id": "Z88888888", "name": "CD IRA", "currentValue": 108500.0, "asOf": today_s}})
+      merge_parsed_into_vault(v, bad_parsed2)
+      self.assertAlmostEqual(v["positionSnapshots"][-1]["totalValue"], 108500.0, places=2)
+    finally:
+      msrv.shutdown()
+      msrv.server_close()
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

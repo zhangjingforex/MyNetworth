@@ -44,7 +44,7 @@ import urllib.request
 from zoneinfo import ZoneInfo
 
 from py.io_utils import write_json_atomic
-from py.market_quotes import enrich_positions_with_quotes
+from py.market_quotes import enrich_positions_with_quotes, reconcile_stale_position_prices
 from py.state_schema import (
     MONEY_MARKET_SYMBOLS,
     OPTION_SYMBOL_RE,
@@ -326,9 +326,10 @@ class SnapTradeClient:
       data_bytes = json.dumps(body, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
     attempts = (self.max_retries + 1) if retry_on_429 else 1
+    max_429_attempts = max(attempts, 4) if retry_on_429 else 1
     last_err: SnapTradeApiError | None = None
 
-    for attempt in range(attempts):
+    for attempt in range(max_429_attempts):
       # Re-sign on every attempt with a fresh timestamp so retries never expire HMAC signatures
       params: dict[str, str] = {
           "clientId": self.client_id,
@@ -357,16 +358,26 @@ class SnapTradeClient:
           raw = resp.read().decode("utf-8", errors="replace")
           return json.loads(raw) if raw.strip() else {}
       except urllib.error.HTTPError as exc:
-        if exc.code in _RETRYABLE_HTTP_CODES and attempt < attempts - 1:
-          if exc.code == 429:
-            retry_after = _safe_float(exc.headers.get("Retry-After"), 2.0) or 2.0
-            sleep_s = min(retry_after, 6.0)
+        raw_err = exc.read().decode("utf-8", errors="replace")
+        if exc.code == 429 and attempt < max_429_attempts - 1:
+          retry_after = _safe_float(exc.headers.get("Retry-After"), None)
+          if retry_after is None:
+            m_wait = re.search(r"available\s+in\s+(\d+(?:\.\d+)?)\s+sec", raw_err, re.IGNORECASE)
+            if m_wait:
+              retry_after = _safe_float(m_wait.group(1), None)
+          if self.retry_backoff_sec < 0.2:
+            sleep_s = self.retry_backoff_sec
           else:
-            sleep_s = self.retry_backoff_sec * (2 ** attempt)
+            wait_s = (retry_after + 0.5) if (retry_after is not None and retry_after > 0.0) else (2.5 * (attempt + 1))
+            sleep_s = min(max(wait_s, 1.5), 25.0)
           if sleep_s > 0.0:
             time.sleep(sleep_s)
           continue
-        raw_err = exc.read().decode("utf-8", errors="replace")
+        if exc.code in _RETRYABLE_HTTP_CODES and exc.code != 429 and attempt < attempts - 1:
+          sleep_s = self.retry_backoff_sec * (2 ** attempt)
+          if sleep_s > 0.0:
+            time.sleep(sleep_s)
+          continue
         detail: Any = raw_err
         msg = f"SnapTrade HTTP {exc.code}"
         try:
@@ -1247,8 +1258,12 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
       a["taxBucket"] = "liability"
       banking_fixed += 1
 
+  # 4b. Reconcile stale SnapTrade position prices already enriched with fresh daily market quotes
+  stale_rep = reconcile_stale_position_prices(accts, positions, bh)
+  bh_fixed += stale_rep["accountsAdjusted"]
+
   # 5. Backfill daily change (dayGain) from sanitized balanceHistory for accounts without broker dayGain
-  day_gains_fixed = 0
+  day_gains_fixed = stale_rep["positionsAdjusted"]
   for aid, a in accts.items():
     if not isinstance(a, dict) or a.get("dayGainSource") == "broker":
       continue
@@ -1713,11 +1728,13 @@ def fetch_and_normalize_snaptrade(
 
     # 5. Transactions (paginated active v2 endpoint)
     _prog(f"Syncing {acct_idx}/{total_accts}: {acct_name} (transactions & history)...", acct_idx - 1, total_accts)
+    txs_fetch_failed = False
     try:
       raw_txs = client.get_account_transactions(st_acct_id, user_id, user_secret)
     except SnapTradeApiError as exc:
       raw_txs = []
       if exc.status not in (400, 404):
+        txs_fetch_failed = True
         warnings.append(f"Transactions ({acct_name}): {exc}")
 
     acct_transactions: list[dict[str, Any]] = []
@@ -1772,12 +1789,17 @@ def fetch_and_normalize_snaptrade(
       acct_transactions.append(tx_obj)
 
     # Sanitize SnapTrade /balanceHistory against 100x par-quoted CD/bond price artifacts!
-    _sanitize_account_balance_history(
-        acct_bh_points,
-        acct_transactions,
-        acct_positions,
-        final_anchor_date=raw_bh_max_date,
-    )
+    # If /transactions failed (e.g. HTTP 429 throttle), never emit raw unsanitized historical
+    # /balanceHistory points — keep only live EOD snapshots so existing clean history is preserved!
+    if txs_fetch_failed:
+      acct_bh_points = [pt for pt in acct_bh_points if pt.get("eodSnapshot")]
+    else:
+      _sanitize_account_balance_history(
+          acct_bh_points,
+          acct_transactions,
+          acct_positions,
+          final_anchor_date=raw_bh_max_date,
+      )
     for tx_obj in acct_transactions:
       tx_obj.pop("_rawPrice", None)
     balance_history.extend(acct_bh_points)
@@ -1833,6 +1855,7 @@ def fetch_and_normalize_snaptrade(
           fetcher=quote_fetcher,
           force=True,
       )
+      reconcile_stale_position_prices(accounts, positions, balance_history)
     except Exception:
       pass
 

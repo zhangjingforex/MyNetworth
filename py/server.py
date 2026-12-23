@@ -34,7 +34,11 @@ from py.fixed_assets import (
     sync_fixed_assets_into_vault,
 )
 from py.io_utils import write_bytes_atomic, write_json_atomic
-from py.market_quotes import enrich_positions_with_quotes, fetch_market_quotes
+from py.market_quotes import (
+    enrich_positions_with_quotes,
+    fetch_market_quotes,
+    reconcile_stale_position_prices,
+)
 from py.snaptrade_client import (
     DEFAULT_SNAPTRADE_BASE_URL,
     SnapTradeApiError,
@@ -142,6 +146,8 @@ class VaultStore:
   def ingest_parsed(self, parsed: dict[str, object]) -> tuple[dict[str, object], int]:
     with self._lock:
       summary = merge_parsed_into_vault(self._vault, parsed)
+      if parsed.get("kind") == "snaptrade_api":
+        repair_snaptrade_vault_anomalies(self._vault)
       self._save_locked()
       return (summary, self._rev)
 
@@ -322,8 +328,6 @@ class VaultStore:
         fetcher=fetcher,  # type: ignore[arg-type]
         force=force,
     )
-    if not updated:
-      return (0, self.rev())
 
     # Key enriched results per (accountId, symbol) so intraday-buy P&L stays exact per account
     by_acct_sym: dict[tuple[str, str], dict[str, object]] = {}
@@ -333,35 +337,43 @@ class VaultStore:
         sym = str(p.get("symbol") or "").strip().upper()
         if aid and sym:
           by_acct_sym[(aid, sym)] = p
-    if not by_acct_sym:
-      return (0, self.rev())
 
     with self._lock:
       applied = 0
-      for p in self._vault.get("positions") or []:
-        if not isinstance(p, dict) or p.get("isCoreCash") or p.get("dayGainSource") == "broker":
-          continue
-        aid = str(p.get("accountId") or "")
-        sym = str(p.get("symbol") or "").strip().upper()
-        ep = by_acct_sym.get((aid, sym))
-        if not ep:
-          continue
-        p["prevClose"] = ep.get("prevClose")
-        p["lastPriceChange"] = ep.get("lastPriceChange")
-        p["dayGain"] = ep.get("dayGain")
-        p["dayGainPct"] = ep.get("dayGainPct")
-        p["dayGainSource"] = "market_quote"
-        p["marketQuotePrice"] = ep.get("marketQuotePrice")
-        if ep.get("todayBuyQty"):
-          p["todayBuyQty"] = ep.get("todayBuyQty")
-          p["todayBuyAvgPrice"] = ep.get("todayBuyAvgPrice")
-        else:
-          p.pop("todayBuyQty", None)
-          p.pop("todayBuyAvgPrice", None)
-        applied += 1
-      if applied:
+      if updated and by_acct_sym:
+        for p in self._vault.get("positions") or []:
+          if not isinstance(p, dict) or p.get("isCoreCash") or p.get("dayGainSource") == "broker":
+            continue
+          aid = str(p.get("accountId") or "")
+          sym = str(p.get("symbol") or "").strip().upper()
+          ep = by_acct_sym.get((aid, sym))
+          if not ep:
+            continue
+          p["prevClose"] = ep.get("prevClose")
+          p["lastPriceChange"] = ep.get("lastPriceChange")
+          p["dayGain"] = ep.get("dayGain")
+          p["dayGainPct"] = ep.get("dayGainPct")
+          p["dayGainSource"] = "market_quote"
+          p["marketQuotePrice"] = ep.get("marketQuotePrice")
+          if ep.get("quoteTradeDate"):
+            p["quoteTradeDate"] = ep.get("quoteTradeDate")
+          if ep.get("todayBuyQty"):
+            p["todayBuyQty"] = ep.get("todayBuyQty")
+            p["todayBuyAvgPrice"] = ep.get("todayBuyAvgPrice")
+          else:
+            p.pop("todayBuyQty", None)
+            p.pop("todayBuyAvgPrice", None)
+          applied += 1
+
+      rec = reconcile_stale_position_prices(
+          self._vault.get("accounts") or {},
+          self._vault.get("positions") or [],
+          self._vault.get("balanceHistory") or [],
+      )
+      changed = applied + rec["positionsAdjusted"] + rec["accountsAdjusted"]
+      if changed:
         self._save_locked()
-      return (applied, self._rev)
+      return (max(applied, rec["positionsAdjusted"]), self._rev)
 
 
 class ImportJobManager:
