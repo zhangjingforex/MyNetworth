@@ -2,15 +2,17 @@
   let confirmResolver = null;
 
   function switchSyncModalTab(tabName) {
-    APP.syncModalTab = tabName === "files" ? "files" : "snaptrade";
+    APP.syncModalTab = (tabName === "files" || tabName === "plaid") ? tabName : "snaptrade";
     document.querySelectorAll(".sync-mode-tab").forEach((btn) => {
       const act = btn.dataset.syncTab === APP.syncModalTab;
       btn.classList.toggle("active", act);
       btn.setAttribute("aria-selected", String(act));
     });
     const stTab = document.getElementById("sync-tab-snaptrade");
+    const plTab = document.getElementById("sync-tab-plaid");
     const fiTab = document.getElementById("sync-tab-files");
     if (stTab) stTab.hidden = APP.syncModalTab !== "snaptrade";
+    if (plTab) plTab.hidden = APP.syncModalTab !== "plaid";
     if (fiTab) fiTab.hidden = APP.syncModalTab !== "files";
   }
 
@@ -76,7 +78,12 @@
     const quickSyncBtn = document.getElementById("quick-snap-sync-btn");
     if (openBtn) openBtn.addEventListener("click", () => openModal("sync-modal"));
     if (emptySyncBtn) emptySyncBtn.addEventListener("click", () => openModal("sync-modal"));
-    if (quickSyncBtn) quickSyncBtn.addEventListener("click", () => runSnapTradeSyncUI());
+    if (quickSyncBtn) {
+      quickSyncBtn.addEventListener("click", () => {
+        if (APP.snaptrade && APP.snaptrade.registered) runSnapTradeSyncUI();
+        if (APP.plaid && APP.plaid.linkedItemsCount > 0) runPlaidSyncUI(false);
+      });
+    }
 
     // Sync modal tab switchers
     document.querySelectorAll(".sync-mode-tab").forEach((btn) => {
@@ -194,6 +201,148 @@
         document.getElementById("st-consumer-key").value = "";
         setSnapTradeFeedback("SnapTrade credentials cleared from local disk.", "ok");
         renderSyncModalState();
+      });
+    }
+
+    // Plaid Trial OAuth Form & Actions (Bank of America & Retail Banks)
+    const plForm = document.getElementById("pl-config-form");
+    if (plForm) {
+      plForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const saveBtn = document.getElementById("pl-save-btn");
+        const env = (document.getElementById("pl-env").value || "production").trim();
+        const cid = (document.getElementById("pl-client-id").value || "").trim();
+        const sec = (document.getElementById("pl-secret").value || "").trim();
+        const autoSyncHours = Number((document.getElementById("pl-auto-hours") || {}).value || 6);
+
+        if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Verifying..."; }
+        try {
+          const pl = await savePlaidConfig({
+            env,
+            clientId: cid,
+            secret: sec || undefined,
+            autoSyncHours,
+          });
+          document.getElementById("pl-secret").value = "";
+          const hint = pl.linkedItemsCount > 0
+            ? ` ${pl.linkedItemsCount} linked bank(s) ready — click "Sync Plaid Accounts Now" in Step 3.`
+            : ` Now click Step 2 ("Connect Bank of America / Bank") to authorize via Plaid Hosted Link.`;
+          setPlaidFeedback(`Plaid ${pl.env === "sandbox" ? "Sandbox" : "Production / Trial"} keys verified & saved locally (0600).${hint}`, "ok");
+          showToast("Plaid keys verified & saved locally!", "ok");
+        } catch (err) {
+          setPlaidFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        } finally {
+          if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Save & Verify Keys"; }
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const openPlaidHostedLink = async (relinkItemId = "") => {
+      const btn = document.getElementById("pl-connect-btn");
+      if (btn && !relinkItemId) btn.disabled = true;
+      try {
+        const res = await startPlaidHostedLink(relinkItemId);
+        setPlaidFeedback("Opened Plaid Hosted Link in a new tab. Complete Bank of America OAuth there — MyNetWorth will automatically detect completion and sync!", "ok");
+        window.open(res.hostedLinkUrl, "_blank", "noopener,noreferrer");
+      } catch (err) {
+        setPlaidFeedback(err.message, "err");
+        showToast(err.message, "err", 5500);
+      } finally {
+        renderSyncModalState();
+      }
+    };
+
+    const plConnBtn = document.getElementById("pl-connect-btn");
+    if (plConnBtn) plConnBtn.addEventListener("click", () => openPlaidHostedLink(""));
+
+    const plPollBtn = document.getElementById("pl-poll-btn");
+    if (plPollBtn) {
+      plPollBtn.addEventListener("click", async () => {
+        plPollBtn.disabled = true;
+        try {
+          const res = await pollPlaidLinkNow();
+          if (res.completed) {
+            setPlaidFeedback("Plaid connection detected! Pulling Bank of America balances & transactions in the background…", "ok");
+            showToast("Plaid bank linked! Syncing transactions now…", "ok", 4800);
+          } else {
+            setPlaidFeedback("Still waiting for Plaid Hosted Link completion — finish logging in on the Plaid tab, then click again.", "ok");
+          }
+        } catch (err) {
+          setPlaidFeedback(err.message, "err");
+          showToast(err.message, "err", 5000);
+        } finally {
+          plPollBtn.disabled = false;
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const plSyncBtn = document.getElementById("pl-sync-now-btn");
+    const plFullSyncBtn = document.getElementById("pl-full-sync-btn");
+    if (plSyncBtn) plSyncBtn.addEventListener("click", () => runPlaidSyncUI(false));
+    if (plFullSyncBtn) plFullSyncBtn.addEventListener("click", () => runPlaidSyncUI(true));
+
+    const plAutoSel = document.getElementById("pl-auto-hours");
+    if (plAutoSel) {
+      plAutoSel.addEventListener("change", async () => {
+        try {
+          const hrs = Number(plAutoSel.value || 0);
+          await savePlaidConfig({ autoSyncHours: hrs });
+          showToast(hrs > 0 ? `Plaid auto-sync set to every ${hrs} hours` : "Plaid auto-sync set to manual only", "info");
+          renderSyncModalState();
+        } catch (err) {
+          showToast(err.message, "err");
+        }
+      });
+    }
+
+    const plDiscBtn = document.getElementById("pl-disconnect-btn");
+    if (plDiscBtn) {
+      plDiscBtn.addEventListener("click", async () => {
+        const yes = await askConfirm(
+          "Clear Plaid API Credentials?",
+          "Removes local plaid_config.json keys and linked Plaid tokens. Your already-synced accounts & transactions in vault.json stay intact."
+        );
+        if (!yes) return;
+        await disconnectPlaid();
+        document.getElementById("pl-client-id").value = "";
+        document.getElementById("pl-secret").value = "";
+        setPlaidFeedback("Plaid credentials cleared from local disk.", "ok");
+        renderSyncModalState();
+      });
+    }
+
+    // Delegated Re-link / Unlink handlers for linked Plaid items
+    const plItemsEl = document.getElementById("pl-items-list");
+    if (plItemsEl) {
+      plItemsEl.addEventListener("click", async (e) => {
+        const relinkBtn = e.target.closest("[data-pl-relink]");
+        if (relinkBtn) {
+          await openPlaidHostedLink(relinkBtn.dataset.plRelink || "");
+          return;
+        }
+        const rmBtn = e.target.closest("[data-pl-remove]");
+        if (rmBtn) {
+          const iid = rmBtn.dataset.plRemove || "";
+          const inm = rmBtn.dataset.plName || "this institution";
+          const yes = await askConfirm(
+            `Unlink ${inm} from Plaid?`,
+            `Revokes the Plaid access token for ${inm}. Your already-synced transactions and balances in vault.json remain untouched.`
+          );
+          if (!yes) return;
+          try {
+            await removePlaidItem(iid);
+            setPlaidFeedback(`Unlinked ${inm} from Plaid.`, "ok");
+            showToast(`Unlinked ${inm}`, "info");
+          } catch (err) {
+            setPlaidFeedback(err.message, "err");
+            showToast(err.message, "err", 4800);
+          } finally {
+            renderSyncModalState();
+          }
+        }
       });
     }
 
@@ -485,6 +634,37 @@
     }
   }
 
+  function setPlaidFeedback(msg, kind = "ok") {
+    const fb = document.getElementById("pl-feedback");
+    if (!fb) return;
+    if (!msg) { fb.hidden = true; return; }
+    fb.hidden = false;
+    fb.className = `import-feedback ${kind}`;
+    fb.textContent = msg;
+  }
+
+  async function runPlaidSyncUI(fullResync = false) {
+    try {
+      const res = await syncPlaidNow(fullResync);
+      if (res && res.syncing) {
+        const msg = (res.plaid && res.plaid.syncProgress && res.plaid.syncProgress.message)
+          || "Syncing Plaid bank accounts in the background — you can close this dialog anytime.";
+        setPlaidFeedback(msg, "ok");
+        showToast(fullResync ? "Full Plaid history re-sync started in background" : "Background Plaid sync started", "info", 3200);
+      } else if (res && res.summary) {
+        const s = res.summary;
+        const msg = `Plaid synced ${s.accountCount} account(s), ${s.transactionCount} transaction(s).`;
+        setPlaidFeedback(msg, "ok");
+        showToast(msg, "ok", 4500);
+      }
+    } catch (err) {
+      setPlaidFeedback(err.message, "err");
+      showToast(err.message, "err", 5200);
+    } finally {
+      renderSyncModalState();
+    }
+  }
+
   function renderSyncModalState() {
     const srvPanel = document.getElementById("watcher-server-panel");
     const standNote = document.getElementById("watcher-standalone-note");
@@ -656,6 +836,139 @@
       if (stStandNote) stStandNote.hidden = false;
       if (stGrid) stGrid.hidden = true;
       if (stTabPill) { stTabPill.textContent = "Server Only"; stTabPill.classList.remove("active"); }
+    }
+
+    // Plaid Trial Direct OAuth Sync panel state
+    const plStandNote = document.getElementById("pl-standalone-note");
+    const plGrid = document.getElementById("pl-server-grid");
+    const plTabPill = document.getElementById("pl-tab-pill");
+    const plBadge = document.getElementById("pl-conn-badge");
+    const plEnvSel = document.getElementById("pl-env");
+    const plCidIn = document.getElementById("pl-client-id");
+    const plConnBtn = document.getElementById("pl-connect-btn");
+    const plPollBtn = document.getElementById("pl-poll-btn");
+    const plPendBox = document.getElementById("pl-pending-box");
+    const plPendTxt = document.getElementById("pl-pending-text");
+    const plReopenLink = document.getElementById("pl-reopen-link");
+    const plItemsEl = document.getElementById("pl-items-list");
+    const plSyncBtn = document.getElementById("pl-sync-now-btn");
+    const plFullBtn = document.getElementById("pl-full-sync-btn");
+    const plAutoSel = document.getElementById("pl-auto-hours");
+    const plDiscBtn = document.getElementById("pl-disconnect-btn");
+    const plMetaEnv = document.getElementById("pl-meta-env");
+    const plMetaAccts = document.getElementById("pl-meta-accts");
+    const plMetaInsts = document.getElementById("pl-meta-insts");
+    const plMetaLast = document.getElementById("pl-meta-last");
+
+    if (APP.serverMode) {
+      if (plStandNote) plStandNote.hidden = true;
+      if (plGrid) plGrid.hidden = false;
+      const pl = APP.plaid || {};
+      const cfgd = Boolean(pl.configured);
+      const isPlSync = Boolean(pl.syncing);
+      const pend = (pl.pendingLink && pl.pendingLink.active) ? pl.pendingLink : null;
+      const items = Array.isArray(pl.items) ? pl.items : [];
+      const hasItems = items.length > 0;
+
+      if (plEnvSel && pl.env) plEnvSel.value = pl.env;
+      if (plCidIn && !plCidIn.value && pl.clientId) plCidIn.value = pl.clientId;
+      if (plConnBtn) plConnBtn.disabled = !cfgd || isPlSync;
+      if (plPollBtn) plPollBtn.hidden = !pend;
+      if (plPendBox) {
+        plPendBox.hidden = !pend;
+        if (pend) {
+          if (plPendTxt) {
+            plPendTxt.textContent = pend.mode === "update"
+              ? `Waiting for ${pend.institutionName || "bank"} re-authentication in the Plaid tab…`
+              : "Waiting for you to finish Bank of America OAuth in the Plaid tab…";
+          }
+          if (plReopenLink && pend.hostedLinkUrl) plReopenLink.href = pend.hostedLinkUrl;
+        }
+      }
+      if (plSyncBtn) {
+        plSyncBtn.disabled = !cfgd || !hasItems || isPlSync;
+        plSyncBtn.textContent = isPlSync ? "Syncing Plaid in Background…" : "Sync Plaid Accounts Now";
+      }
+      if (plFullBtn) plFullBtn.disabled = !cfgd || !hasItems || isPlSync;
+      if (plAutoSel) {
+        plAutoSel.value = String(pl.autoSyncHours !== undefined ? pl.autoSyncHours : 6);
+        plAutoSel.disabled = !cfgd;
+      }
+      if (plDiscBtn) plDiscBtn.hidden = !cfgd || isPlSync;
+
+      if (plTabPill) {
+        plTabPill.classList.toggle("busy", isPlSync || Boolean(pend));
+        plTabPill.classList.toggle("active", cfgd && hasItems && !isPlSync && !pend);
+        if (isPlSync) plTabPill.textContent = "Syncing…";
+        else if (pend) plTabPill.textContent = "Linking…";
+        else if (hasItems) plTabPill.textContent = "Connected";
+        else if (cfgd) plTabPill.textContent = "Ready";
+        else plTabPill.textContent = "Setup";
+      }
+      if (plBadge) {
+        plBadge.classList.toggle("busy", isPlSync || Boolean(pend));
+        plBadge.classList.toggle("active", cfgd && hasItems && !isPlSync);
+        if (isPlSync) plBadge.textContent = "Background Sync Running";
+        else if (pend) plBadge.textContent = "Awaiting OAuth";
+        else if (hasItems) plBadge.textContent = `${pl.connectedAccountsCount || 0} Account(s) Linked`;
+        else if (cfgd) plBadge.textContent = "Keys Saved • Ready to Link";
+        else plBadge.textContent = "Not Configured";
+      }
+
+      if (plItemsEl) {
+        clearEl(plItemsEl);
+        for (const it of items) {
+          const acCnt = Number(it.accountCount || (it.accounts && it.accounts.length) || 0);
+          const subTxt = it.needsRelink
+            ? "Needs OAuth re-authentication"
+            : `${acCnt} account${acCnt === 1 ? "" : "s"}${it.lastSyncAt ? ` • Synced ${fmtLocalDateTime(it.lastSyncAt)}` : ""}`;
+          plItemsEl.appendChild(el("div", { class: "pl-item-row" }, [
+            el("div", { class: "pl-item-info" }, [
+              el("span", { class: "pl-item-name", text: it.institutionName || "Linked Bank" }),
+              el("span", { class: `pl-item-meta${it.needsRelink ? " neg" : ""}`, text: subTxt }),
+            ]),
+            el("div", { class: "pl-item-actions" }, [
+              el("button", {
+                type: "button",
+                class: "btn-secondary btn-sm",
+                "data-pl-relink": it.itemId,
+                text: it.needsRelink ? "Re-link ↗" : "Reconnect ↗",
+              }),
+              el("button", {
+                type: "button",
+                class: "btn-danger btn-sm",
+                "data-pl-remove": it.itemId,
+                "data-pl-name": it.institutionName || "Bank",
+                text: "Unlink",
+              }),
+            ]),
+          ]));
+        }
+      }
+
+      if (plMetaEnv) plMetaEnv.textContent = pl.env === "sandbox" ? "sandbox (mock)" : "production (Trial)";
+      if (plMetaAccts) plMetaAccts.textContent = String(pl.connectedAccountsCount || 0);
+      if (plMetaInsts) {
+        const instStr = (pl.connectedInstitutions && pl.connectedInstitutions.length) ? pl.connectedInstitutions.join(", ") : "--";
+        plMetaInsts.textContent = instStr;
+        plMetaInsts.title = instStr;
+      }
+      if (plMetaLast) {
+        const lastTxt = pl.lastSyncAt ? fmtLocalDateTime(pl.lastSyncAt) : "Never";
+        const nextTxt = pl.nextAutoSyncAt ? ` • Next: ${fmtLocalDateTime(pl.nextAutoSyncAt)}` : "";
+        plMetaLast.textContent = `${lastTxt}${nextTxt}`;
+      }
+      if (isPlSync && pl.syncProgress && pl.syncProgress.message) {
+        setPlaidFeedback(`${pl.syncProgress.message} (Running in background — you can close this dialog anytime.)`, "ok");
+      } else if (pl.lastSyncError) {
+        setPlaidFeedback(pl.lastSyncError, "err");
+      } else if (pl.lastSyncSummary && Array.isArray(pl.lastSyncSummary.warnings) && pl.lastSyncSummary.warnings.length) {
+        setPlaidFeedback(`Synced with warning: ${pl.lastSyncSummary.warnings[0]}`, "ok");
+      }
+    } else {
+      if (plStandNote) plStandNote.hidden = false;
+      if (plGrid) plGrid.hidden = true;
+      if (plTabPill) { plTabPill.textContent = "Server Only"; plTabPill.classList.remove("active"); }
     }
 
     if (APP.serverMode && APP.watcher) {

@@ -11,11 +11,15 @@
 
       <div class="sync-mode-tabs" id="sync-mode-tabs" role="tablist">
         <button type="button" class="sync-mode-tab active" data-sync-tab="snaptrade" role="tab" aria-selected="true">
-          <span>Direct API Sync (SnapTrade OAuth)</span>
+          <span>SnapTrade (Brokerages)</span>
           <span class="watcher-pill" id="st-tab-pill">Setup</span>
         </button>
+        <button type="button" class="sync-mode-tab" data-sync-tab="plaid" role="tab" aria-selected="false">
+          <span>Plaid OAuth (Banks &amp; Cards)</span>
+          <span class="watcher-pill" id="pl-tab-pill">Setup</span>
+        </button>
         <button type="button" class="sync-mode-tab" data-sync-tab="files" role="tab" aria-selected="false">
-          <span>CSV / PDF Import &amp; Folder Watcher</span>
+          <span>CSV / PDF &amp; Watcher</span>
           <span class="watcher-pill" id="files-tab-pill" hidden>Ready</span>
         </button>
       </div>
@@ -173,7 +177,126 @@
         </div>
       </div>
 
-      <!-- TAB 2: MANUAL CSV / PDF & AUTO-WATCHER -->
+      <!-- TAB 2: DIRECT PLAID TRIAL OAUTH SYNC (BANK OF AMERICA & RETAIL BANKS) -->
+      <div class="modal-body" id="sync-tab-plaid" hidden>
+        <div id="pl-standalone-note" class="standalone-callout" hidden>
+          <strong>Local server required for Plaid OAuth Sync:</strong> Start the local loopback server to link Bank of America (checking, savings &amp; credit cards) via Plaid's free Trial plan:
+          <pre class="cmd-snippet">python3 serve_networth.py --open</pre>
+        </div>
+
+        <div class="sync-grid" id="pl-server-grid">
+          <!-- Left: Step 1 (Plaid Keys) & Step 2 (Hosted Link OAuth + Linked Items) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">1</span>
+                <h3>Plaid Trial API Keys (Free — Up to 10 Live Banks)</h3>
+                <a class="link-btn" style="margin-left:auto" href="https://dashboard.plaid.com/signup" target="_blank" rel="noopener noreferrer">Get Free Keys ↗</a>
+              </div>
+              <p class="sync-help">Sign up for Plaid's free <strong>Trial Plan</strong> (no business verification required), copy your <strong>Client ID</strong> and <strong>Production Secret</strong> from Developers → Keys. Stored strictly locally in <code>plaid_config.json</code> (<code>0600</code>, gitignored).</p>
+              <form class="form-stack" id="pl-config-form">
+                <div class="form-row-2">
+                  <label class="field">
+                    <span>Environment</span>
+                    <select id="pl-env">
+                      <option value="production" selected>Production / Trial (Real Banks)</option>
+                      <option value="sandbox">Sandbox (Mock Test Data)</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Client ID</span>
+                    <input type="text" id="pl-client-id" placeholder="Plaid client_id" autocomplete="off" required>
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Secret (Production or Sandbox matching above)</span>
+                  <input type="password" id="pl-secret" placeholder="Leave blank if already saved" autocomplete="off">
+                </label>
+                <div class="st-btn-row">
+                  <button type="submit" class="btn-primary btn-sm" id="pl-save-btn">Save &amp; Verify Keys</button>
+                  <button type="button" class="btn-danger btn-sm" id="pl-disconnect-btn" hidden>Clear Keys</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">2</span>
+                <h3>Link Bank of America (Official OAuth)</h3>
+              </div>
+              <p class="sync-help">Opens <strong>Plaid Hosted Link</strong> (HTTPS) so Bank of America's official OAuth completes cleanly with zero local SSL setup. Once you finish in the browser tab, MyNetWorth detects the connection automatically and pulls up to 24 months of transactions.</p>
+              <div class="st-btn-row">
+                <button type="button" class="btn-primary" id="pl-connect-btn" disabled>Connect Bank of America / Bank ↗</button>
+                <button type="button" class="btn-secondary btn-sm" id="pl-poll-btn" hidden>Check Connection Now</button>
+              </div>
+              <div class="pl-pending-box" id="pl-pending-box" hidden>
+                <span class="st-mkt-dot open"></span>
+                <span id="pl-pending-text">Waiting for you to finish Bank of America OAuth in the Plaid tab…</span>
+                <a class="link-btn" id="pl-reopen-link" href="#" target="_blank" rel="noopener noreferrer" style="margin-left:auto">Reopen ↗</a>
+              </div>
+              <div class="pl-items-list" id="pl-items-list"></div>
+            </div>
+          </div>
+
+          <!-- Right: Step 3 (Sync Now + Auto-Sync + Summary) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">3</span>
+                <h3>Sync Bank Balances &amp; Transactions</h3>
+                <span class="watcher-pill" id="pl-conn-badge">Not Configured</span>
+              </div>
+              <p class="sync-help">Fetches live balances, up to 24 months of categorized transactions (<code>/transactions/sync</code>), and daily historical balances. Automatically merges onto existing Bank of America accounts by last-4 digits with zero duplicates.</p>
+
+              <div class="st-sync-box">
+                <button type="button" class="btn-primary st-sync-cta-full" id="pl-sync-now-btn" disabled>Sync Plaid Accounts Now</button>
+                <div class="pl-sync-row">
+                  <button type="button" class="btn-secondary btn-sm" id="pl-full-sync-btn" disabled title="Reset incremental cursor and re-fetch full transaction history">Full History Re-Sync</button>
+                  <label class="field st-auto-field" style="flex:1">
+                    <span>Auto-Sync Interval</span>
+                    <select id="pl-auto-hours" disabled>
+                      <option value="0">Manual only</option>
+                      <option value="6" selected>Every 6 hours</option>
+                      <option value="12">Every 12 hours</option>
+                      <option value="24">Every 24 hours</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              <div class="import-feedback" id="pl-feedback" hidden></div>
+
+              <div class="st-meta-grid">
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">Environment</span>
+                  <span class="st-meta-v mono" id="pl-meta-env">production</span>
+                </div>
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">Synced Accounts</span>
+                  <span class="st-meta-v mono" id="pl-meta-accts">0</span>
+                </div>
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Linked Institutions</span>
+                  <span class="st-meta-v" id="pl-meta-insts">--</span>
+                </div>
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Last Sync</span>
+                  <span class="st-meta-v mono" id="pl-meta-last">Never</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <h3>How SnapTrade &amp; Plaid Combine Cleanly</h3>
+              </div>
+              <p class="sync-help">Use <strong>SnapTrade</strong> for Fidelity, Charles Schwab &amp; Citi brokerage/CD accounts, and <strong>Plaid Trial</strong> for Bank of America checking, savings &amp; credit card transactions. Matching accounts merge automatically by institution + last-4 digits, unlocking full <strong>Spending &amp; Income</strong> analytics and daily historical net worth.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: MANUAL CSV / PDF & AUTO-WATCHER -->
       <div class="modal-body sync-grid" id="sync-tab-files" hidden>
         <!-- Left column: Guided Export + Auto-Watcher -->
         <div class="sync-col">

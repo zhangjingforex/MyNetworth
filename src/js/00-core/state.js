@@ -42,6 +42,7 @@
     serverRev: 0,
     watcher: null,
     snaptrade: null,
+    plaid: null,
     importStatus: null,
     fedBenchmarks: null,
     fedRev: 0,
@@ -125,6 +126,9 @@
     "snaptrade-config",
     "snaptrade-sync-start",
     "snaptrade-disconnect",
+    "plaid-config",
+    "plaid-sync-start",
+    "plaid-disconnect",
   ]);
 
   const DATA_MUTATION_REASONS = new Set([

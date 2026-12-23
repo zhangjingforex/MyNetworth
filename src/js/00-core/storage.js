@@ -436,6 +436,93 @@
     return APP.snaptrade;
   }
 
+  async function savePlaidConfig(payload) {
+    const resp = await fetch("/api/plaid/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const res = await resp.json();
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to save Plaid config");
+    APP.plaid = res.plaid;
+    notify("plaid-config");
+    return res.plaid;
+  }
+
+  async function startPlaidHostedLink(relinkItemId = "") {
+    const body = relinkItemId ? { relinkItemId } : {};
+    const resp = await fetch("/api/plaid/link/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const res = await resp.json();
+    if (res && res.plaid) APP.plaid = res.plaid;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to start Plaid Hosted Link");
+    notify("plaid-config");
+    wasPlaidLinking = true;
+    scheduleFastPoll(2000);
+    return res;
+  }
+
+  async function pollPlaidLinkNow() {
+    const resp = await fetch("/api/plaid/link/poll", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ autoSync: true }),
+    });
+    const res = await resp.json();
+    if (res && res.plaid) APP.plaid = res.plaid;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to check Plaid link status");
+    notify("plaid-config");
+    if (APP.plaid && (APP.plaid.syncing || (APP.plaid.pendingLink && APP.plaid.pendingLink.active))) {
+      scheduleFastPoll(1000);
+    }
+    return res;
+  }
+
+  async function syncPlaidNow(fullResync = false) {
+    const resp = await fetch("/api/plaid/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fullResync: Boolean(fullResync) }),
+    });
+    const res = await resp.json();
+    if (res && res.plaid) APP.plaid = res.plaid;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Plaid sync failed");
+    if (res.vault) {
+      APP.vault = res.vault;
+      APP.serverRev = res.rev || APP.serverRev;
+    }
+    notify("plaid-sync-start");
+    if (APP.plaid && APP.plaid.syncing) {
+      wasPlaidSyncing = true;
+      scheduleFastPoll(1000);
+    }
+    return res;
+  }
+
+  async function removePlaidItem(itemId) {
+    const resp = await fetch("/api/plaid/item/remove", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ itemId }),
+    });
+    const res = await resp.json();
+    if (res && res.plaid) APP.plaid = res.plaid;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to unlink Plaid institution");
+    notify("plaid-config");
+    return APP.plaid;
+  }
+
+  async function disconnectPlaid() {
+    const resp = await fetch("/api/plaid/disconnect", { method: "POST" });
+    const res = await resp.json();
+    if (res && res.plaid) APP.plaid = res.plaid;
+    notify("plaid-disconnect");
+    return APP.plaid;
+  }
+
   async function refreshMarketQuotes() {
     if (!APP.serverMode) throw new Error("Live quote refresh requires local server mode.");
     const resp = await fetch("/api/quotes/refresh", {
@@ -629,6 +716,8 @@
 
   let fastPollTimer = null;
   let wasSnapSyncing = false;
+  let wasPlaidSyncing = false;
+  let wasPlaidLinking = false;
   let wasImporting = false;
   let pollInFlight = false;
 
@@ -640,17 +729,33 @@
       if (!resp.ok) return;
       const data = await resp.json();
       const prevSyncing = wasSnapSyncing || Boolean(APP.snaptrade && APP.snaptrade.syncing);
+      const prevPlaidSyncing = wasPlaidSyncing || Boolean(APP.plaid && APP.plaid.syncing);
+      const prevPlaidLinking = wasPlaidLinking || Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
+      const prevPlaidItems = Number((APP.plaid && APP.plaid.linkedItemsCount) || 0);
       const prevImporting = wasImporting || Boolean(APP.importStatus && APP.importStatus.importing);
       APP.watcher = data.watcher || APP.watcher;
       APP.snaptrade = data.snaptrade || APP.snaptrade;
+      APP.plaid = data.plaid || APP.plaid;
       APP.importStatus = data.importStatus || APP.importStatus;
       if (data.fedMeta && data.fedMeta.rev && data.fedMeta.rev !== APP.fedRev) {
         fetchFedBenchmarks();
       }
       const nowSyncing = Boolean(APP.snaptrade && APP.snaptrade.syncing);
+      const nowPlaidSyncing = Boolean(APP.plaid && APP.plaid.syncing);
+      const nowPlaidLinking = Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
+      const nowPlaidItems = Number((APP.plaid && APP.plaid.linkedItemsCount) || 0);
       const nowImporting = Boolean(APP.importStatus && APP.importStatus.importing);
       wasSnapSyncing = nowSyncing;
+      wasPlaidSyncing = nowPlaidSyncing;
+      wasPlaidLinking = nowPlaidLinking;
       wasImporting = nowImporting;
+
+      if (prevPlaidLinking && !nowPlaidLinking && (nowPlaidItems > prevPlaidItems || nowPlaidSyncing)) {
+        showToast("Plaid bank linked! Pulling balances & up to 24 months of transactions…", "ok", 5200);
+        if (typeof setPlaidFeedback === "function") {
+          setPlaidFeedback("Bank linked via Plaid OAuth! Initial sync started in the background.", "ok");
+        }
+      }
 
       if (!data.unchanged && data.vault) {
         APP.vault = data.vault;
@@ -670,6 +775,13 @@
           }
           if (okLines.length) showToast(okLines[0], "ok", 5200);
           if (errLines.length) showToast(errLines[0], "err", 5600);
+        } else if (prevPlaidSyncing && !nowPlaidSyncing && APP.plaid && APP.plaid.lastSyncSummary) {
+          const ps = APP.plaid.lastSyncSummary;
+          const instSuffix = (ps.institutions && ps.institutions.length) ? ` (${ps.institutions.join(", ")})` : "";
+          const linkedNote = ps.accountsLinked ? ` • ${ps.accountsLinked} merged` : "";
+          const msg = `Plaid sync complete${instSuffix}: ${ps.accountCount} account(s)${linkedNote}, ${ps.transactionCount} transaction(s)`;
+          showToast(msg, "ok", 5200);
+          if (typeof setPlaidFeedback === "function") setPlaidFeedback(msg, "ok");
         } else if (prevSyncing && !nowSyncing && APP.snaptrade && APP.snaptrade.lastSyncSummary) {
           const s = APP.snaptrade.lastSyncSummary;
           const instSuffix = (s.institutions && s.institutions.length) ? ` across ${s.institutions.join(", ")}` : "";
@@ -695,6 +807,13 @@
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
+      } else if (prevPlaidSyncing && !nowPlaidSyncing) {
+        if (APP.plaid && APP.plaid.lastSyncError) {
+          showToast(`Plaid sync failed: ${APP.plaid.lastSyncError}`, "err", 6500);
+          if (typeof setPlaidFeedback === "function") setPlaidFeedback(APP.plaid.lastSyncError, "err");
+        }
+        renderHeaderAndStatus();
+        if (typeof renderSyncModalState === "function") renderSyncModalState();
       } else if (prevSyncing && !nowSyncing) {
         if (APP.snaptrade && APP.snaptrade.lastSyncError) {
           const st = APP.snaptrade;
@@ -707,7 +826,7 @@
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
-      } else if (nowSyncing || nowImporting) {
+      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowImporting) {
         // Live progress update without triggering heavy chart recompute
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
@@ -715,8 +834,10 @@
 
       if (nowImporting) {
         scheduleFastPoll(300);
-      } else if (nowSyncing) {
+      } else if (nowSyncing || nowPlaidSyncing) {
         scheduleFastPoll(1000);
+      } else if (nowPlaidLinking) {
+        scheduleFastPoll(2200);
       } else if (fastPollTimer) {
         clearTimeout(fastPollTimer);
         fastPollTimer = null;
@@ -738,11 +859,18 @@
   function startServerPoller() {
     if (!APP.serverMode || pollTimer) return;
     wasSnapSyncing = Boolean(APP.snaptrade && APP.snaptrade.syncing);
+    wasPlaidSyncing = Boolean(APP.plaid && APP.plaid.syncing);
+    wasPlaidLinking = Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
     wasImporting = Boolean(APP.importStatus && APP.importStatus.importing);
     if (wasImporting) scheduleFastPoll(300);
-    else if (wasSnapSyncing) scheduleFastPoll(1000);
+    else if (wasSnapSyncing || wasPlaidSyncing) scheduleFastPoll(1000);
+    else if (wasPlaidLinking) scheduleFastPoll(2200);
     pollTimer = setInterval(() => {
-      const busy = Boolean((APP.snaptrade && APP.snaptrade.syncing) || (APP.importStatus && APP.importStatus.importing));
+      const busy = Boolean(
+        (APP.snaptrade && APP.snaptrade.syncing)
+        || (APP.plaid && (APP.plaid.syncing || (APP.plaid.pendingLink && APP.plaid.pendingLink.active)))
+        || (APP.importStatus && APP.importStatus.importing)
+      );
       if (document.hidden && !busy) return;
       pollServerOnce();
     }, 4500);

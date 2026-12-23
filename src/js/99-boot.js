@@ -68,7 +68,10 @@
   }
 
   function renderUIForReason(reason) {
-    if (reason === "snaptrade-config" || reason === "snaptrade-sync-start" || reason === "snaptrade-disconnect") {
+    if (
+      reason === "snaptrade-config" || reason === "snaptrade-sync-start" || reason === "snaptrade-disconnect"
+      || reason === "plaid-config" || reason === "plaid-sync-start" || reason === "plaid-disconnect"
+    ) {
       renderHeaderAndStatus();
       if (typeof renderSyncModalState === "function") renderSyncModalState();
       return;
@@ -144,6 +147,7 @@
       APP.serverRev = srvBoot.rev || 1;
       APP.watcher = srvBoot.watcher || null;
       APP.snaptrade = srvBoot.snaptrade || null;
+      APP.plaid = srvBoot.plaid || null;
       APP.importStatus = srvBoot.importStatus || null;
       APP.fedBenchmarks = srvBoot.fedBenchmarks || (SCHEMA && SCHEMA.fedBenchmarks) || null;
       APP.fedRev = (APP.fedBenchmarks && APP.fedBenchmarks.rev) || 0;
@@ -232,6 +236,7 @@
         fixedAssetCount: (APP.vault.fixedAssets || []).length,
         includeFixedAssets: APP.includeFixedAssets,
         snaptrade: APP.snaptrade,
+        plaid: APP.plaid,
         importStatus: APP.importStatus,
         analyticsStats: AnalyticsEngine.getStats(),
         analyticsPending: APP.analyticsPending,

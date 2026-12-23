@@ -2376,6 +2376,288 @@ class WatcherBuilderServerTests(unittest.TestCase):
     # 100% idempotent on 2nd pass!
     self.assertEqual(repair_snaptrade_vault_anomalies(v_sp)["balancePointsFixed"], 0)
 
+  def test_plaid_hosted_link_transactions_sync_boa_linking_and_redaction(self) -> None:
+    import datetime as dt
+
+    today_s = dt.date.today().isoformat()
+    d1 = (dt.date.today() - dt.timedelta(days=2)).isoformat()
+    d2 = (dt.date.today() - dt.timedelta(days=1)).isoformat()
+    plaid_state = {"link_done": False, "sync_calls": 0, "removed_items": []}
+
+    class MockPlaidServer(BaseHTTPRequestHandler):
+      def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        pass
+
+      def do_POST(self) -> None:  # noqa: N802
+        ln = int(self.headers.get("Content-Length") or "0")
+        req = json.loads(self.rfile.read(ln).decode("utf-8")) if ln else {}
+        if req.get("secret") != "plaid-prod-secret-xyz":
+          raw = json.dumps({
+              "error_type": "INVALID_INPUT",
+              "error_code": "INVALID_API_KEYS",
+              "error_message": "invalid client_id or secret provided",
+          }).encode("utf-8")
+          self.send_response(400)
+          self.send_header("Content-Type", "application/json")
+          self.send_header("Content-Length", str(len(raw)))
+          self.end_headers()
+          self.wfile.write(raw)
+          return
+
+        if self.path == "/institutions/get_by_id":
+          payload = {"institution": {"institution_id": "ins_1", "name": "Bank of America"}}
+        elif self.path == "/link/token/create":
+          assert "hosted_link" in req
+          payload = {
+              "link_token": "link-production-abc123",
+              "hosted_link_url": "https://link.plaid.com/hosted?token=link-production-abc123",
+              "expiration": "2026-12-31T00:00:00Z",
+          }
+        elif self.path == "/link/token/get":
+          if not plaid_state["link_done"]:
+            payload = {"link_token": req["link_token"], "link_sessions": []}
+          else:
+            payload = {
+                "link_token": req["link_token"],
+                "link_sessions": [{
+                    "link_session_id": "sess-1",
+                    "finished_at": "2026-12-22T20:00:00Z",
+                    "results": {
+                        "item_add_results": [{
+                            "public_token": "public-production-boa-999",
+                            "institution": {"institution_id": "ins_1", "name": "Bank of America"},
+                            "accounts": [
+                                {"id": "p_chk_5753", "name": "Adv Plus Banking", "mask": "5753", "type": "depository", "subtype": "checking"},
+                                {"id": "p_cc_6618", "name": "Customized Cash Rewards", "mask": "6618", "type": "credit", "subtype": "credit card"},
+                            ],
+                        }]
+                    },
+                }],
+            }
+        elif self.path == "/item/public_token/exchange":
+          assert req["public_token"] == "public-production-boa-999"
+          payload = {"access_token": "access-production-secret-token-1", "item_id": "item_boa_1"}
+        elif self.path == "/accounts/balance/get":
+          payload = {
+              "item": {"item_id": "item_boa_1", "institution_id": "ins_1"},
+              "accounts": [
+                  {
+                      "account_id": "p_chk_5753", "name": "Adv Plus Banking", "mask": "5753",
+                      "type": "depository", "subtype": "checking",
+                      "balances": {"current": 18600.00, "available": 18600.00},
+                  },
+                  {
+                      "account_id": "p_cc_6618", "name": "Customized Cash Rewards", "mask": "6618",
+                      "type": "credit", "subtype": "credit card",
+                      # Plaid reports credit card balance owed as POSITIVE! Must negate to -$3,600.00!
+                      "balances": {"current": 3600.00, "available": 16400.00},
+                  },
+              ],
+          }
+        elif self.path == "/transactions/sync":
+          plaid_state["sync_calls"] += 1
+          cur = req.get("cursor") or ""
+          if not cur:
+            # Page 1 of initial sync
+            payload = {
+                "added": [
+                    {
+                        "transaction_id": "ptx_pay_1", "account_id": "p_chk_5753", "date": d1,
+                        "amount": -4500.00, "pending": False,  # Plaid negative = inflow (+$4,500 paycheck)
+                        "merchant_name": "GOOGLE PAYROLL", "name": "GOOGLE LLC DIRECT DEP",
+                        "personal_finance_category": {"primary": "INCOME", "detailed": "INCOME_WAGES"},
+                    },
+                    {
+                        "transaction_id": "ptx_pend_skip", "account_id": "p_cc_6618", "date": today_s,
+                        "amount": 19.99, "pending": True,  # Pending auth must be skipped
+                        "name": "PENDING AUTH",
+                    },
+                ],
+                "modified": [],
+                "removed": [],
+                "next_cursor": "cur_page_1",
+                "has_more": True,
+            }
+          elif cur == "cur_page_1":
+            # Page 2 of initial sync
+            payload = {
+                "added": [
+                    {
+                        "transaction_id": "ptx_groc_1", "account_id": "p_cc_6618", "date": d2,
+                        "amount": 125.50, "pending": False,  # Plaid positive = spending (-$125.50)
+                        "merchant_name": "Whole Foods Market", "name": "WHOLE FOODS MARKET #102",
+                        "personal_finance_category": {"primary": "FOOD_AND_DRINK", "detailed": "FOOD_AND_DRINK_GROCERIES"},
+                    },
+                    {
+                        "transaction_id": "ptx_ccpay_1", "account_id": "p_cc_6618", "date": d2,
+                        "amount": -500.00, "pending": False,  # CC payment = transfer_in (+$500)
+                        "name": "ONLINE BANKING PAYMENT - THANK YOU",
+                        "personal_finance_category": {"primary": "LOAN_PAYMENTS", "detailed": "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"},
+                    },
+                ],
+                "modified": [],
+                "removed": [],
+                "next_cursor": "cur_final_1",
+                "has_more": False,
+            }
+          else:
+            # Incremental sync: modifies grocery amount & removes payroll tx
+            payload = {
+                "added": [],
+                "modified": [{
+                    "transaction_id": "ptx_groc_1", "account_id": "p_cc_6618", "date": d2,
+                    "amount": 130.00, "pending": False,
+                    "merchant_name": "Whole Foods Market", "name": "WHOLE FOODS MARKET #102 ADJUSTED",
+                    "personal_finance_category": {"primary": "FOOD_AND_DRINK", "detailed": "FOOD_AND_DRINK_GROCERIES"},
+                }],
+                "removed": [{"transaction_id": "ptx_pay_1"}],
+                "next_cursor": "cur_final_2",
+                "has_more": False,
+            }
+        elif self.path == "/item/remove":
+          plaid_state["removed_items"].append(req.get("access_token"))
+          payload = {"request_id": "rm_1"}
+        else:
+          payload = {}
+
+        raw = json.dumps(payload).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    psrv = ThreadingHTTPServer(("127.0.0.1", 0), MockPlaidServer)
+    pport = psrv.server_address[1]
+    threading.Thread(target=psrv.serve_forever, daemon=True).start()
+
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      html_out = build_html(tmp / "dash.html")
+      vpath = tmp / "vault.json"
+      # Pre-seed vault with existing SnapTrade BoA accounts (5753 & 6618) + an overlapping Empower tx!
+      v0 = empty_vault()
+      v0["accounts"] = {
+          "ST_BOA_CHK": {
+              "id": "ST_BOA_CHK", "snapTradeId": "st-boa-1", "name": "Adv Plus Banking- 5753",
+              "maskedNumber": "****5753", "type": "Cash & Banking", "taxBucket": "cash",
+              "institution": "Bank of America", "currentValue": 18500.0, "asOf": d1, "txSyncPending": True,
+          },
+          "ST_BOA_CC": {
+              "id": "ST_BOA_CC", "snapTradeId": "st-boa-2", "name": "Customized Cash Rewards Visa Signature- 6618",
+              "maskedNumber": "****6618", "type": "Credit Card", "taxBucket": "liability",
+              "institution": "Bank of America", "currentValue": -3500.0, "asOf": d1, "txSyncPending": True,
+          },
+      }
+      v0["transactions"] = [{
+          "id": "emp_overlap_groc", "date": d2, "accountId": "ST_BOA_CC", "accountName": "Customized Cash Rewards Visa Signature- 6618",
+          "action": "Whole Foods", "category": "spending", "empowerCategory": "Groceries",
+          "amount": -125.50, "accountTypeFlag": "Empower", "isSweep": False,
+      }]
+      vpath.write_text(json.dumps(v0), encoding="utf-8")
+
+      plaid_cfg = tmp / "plaid_config.json"
+      srv = create_server(
+          host="127.0.0.1",
+          port=0,
+          html_path=html_out,
+          vault_path=vpath,
+          imports_dir=tmp / "imp",
+          archive_dir=tmp / "arch",
+          snaptrade_config_path=tmp / "st.json",
+          plaid_config_path=plaid_cfg,
+          plaid_base_url=f"http://127.0.0.1:{pport}",
+      )
+      port = srv.server_address[1]
+      threading.Thread(target=srv.serve_forever, daemon=True).start()
+      base = f"http://127.0.0.1:{port}"
+      try:
+        def post_j(ep: str, body: dict) -> dict:
+          req = urllib.request.Request(
+              f"{base}{ep}",
+              data=json.dumps(body).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=5) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+        # 1. Invalid secret rejected BEFORE writing plaid_config.json
+        with self.assertRaises(urllib.error.HTTPError) as bad_ctx:
+          post_j("/api/plaid/config", {"clientId": "plaid-cid-1", "secret": "wrong-secret", "env": "production"})
+        self.assertEqual(bad_ctx.exception.code, 400)
+        self.assertFalse(plaid_cfg.exists())
+
+        # 2. Valid credentials save with 0600 & redact secret in status
+        cfg_res = post_j("/api/plaid/config", {"clientId": "plaid-cid-1", "secret": "plaid-prod-secret-xyz", "env": "production", "autoSyncHours": 6})
+        self.assertTrue(cfg_res["ok"] and cfg_res["plaid"]["configured"])
+        self.assertNotIn("secret", cfg_res["plaid"])
+        self.assertEqual(plaid_cfg.stat().st_mode & 0o777, 0o600)
+
+        # 3. Start Hosted Link -> poll before completion -> complete OAuth -> poll exchanges public_token
+        lnk_res = post_j("/api/plaid/link/start", {})
+        self.assertTrue(lnk_res["ok"] and "hosted" in lnk_res["hostedLinkUrl"])
+        p_wait = post_j("/api/plaid/link/poll", {"autoSync": False})
+        self.assertFalse(p_wait["completed"])
+        plaid_state["link_done"] = True
+        p_done = post_j("/api/plaid/link/poll", {"autoSync": False})
+        self.assertTrue(p_done["completed"])
+        self.assertEqual(p_done["linkedItems"], ["item_boa_1"])
+        # Ensure access_token is NEVER leaked in public status!
+        self.assertNotIn("access-production-secret-token-1", json.dumps(p_done["plaid"]))
+
+        # 4. Synchronous wait=1 sync: paginates 2 pages, links onto ST_BOA_CHK & ST_BOA_CC (zero dup accounts!),
+        #    negates CC balance to -$3,600, supersedes Empower overlap, skips pending, reconstructs daily history!
+        sync1 = post_j("/api/plaid/sync?wait=1", {"fullResync": False})
+        self.assertTrue(sync1["ok"])
+        v1 = sync1["vault"]
+        self.assertEqual(sorted(v1["accounts"].keys()), ["ST_BOA_CC", "ST_BOA_CHK"])  # ZERO duplicate accounts!
+        self.assertAlmostEqual(v1["accounts"]["ST_BOA_CHK"]["currentValue"], 18600.0, places=2)
+        self.assertAlmostEqual(v1["accounts"]["ST_BOA_CC"]["currentValue"], -3600.0, places=2)
+        self.assertFalse(v1["accounts"]["ST_BOA_CHK"].get("txSyncPending"))
+        self.assertEqual(v1["accounts"]["ST_BOA_CHK"].get("plaidAccountId"), "p_chk_5753")
+        # 3 posted Plaid txs; Empower overlap superseded (crossSourceDedup == 1); pending skipped
+        self.assertEqual(len(v1["transactions"]), 3)
+        self.assertEqual(sync1["summary"]["crossSourceDedup"], 1)
+        by_desc = {t["description"]: t for t in v1["transactions"]}
+        self.assertAlmostEqual(by_desc["GOOGLE LLC DIRECT DEP"]["amount"], 4500.0, places=2)
+        self.assertEqual(by_desc["GOOGLE LLC DIRECT DEP"]["category"], "contribution")
+        self.assertAlmostEqual(by_desc["WHOLE FOODS MARKET #102"]["amount"], -125.50, places=2)
+        self.assertEqual(by_desc["WHOLE FOODS MARKET #102"]["empowerCategory"], "Groceries")
+        self.assertAlmostEqual(by_desc["ONLINE BANKING PAYMENT - THANK YOU"]["amount"], 500.0, places=2)
+        self.assertEqual(by_desc["ONLINE BANKING PAYMENT - THANK YOU"]["category"], "transfer_in")
+
+        # Verify backwards daily balance reconstruction for BOTH checking & credit card:
+        # Checking: today=18600, d1 had +4500 deposit -> d2=18600, d1=18600 (before d1 would be 14100)
+        # CC: today=-3600, d2 had net (-125.50 + 500.00 = +374.50) -> end-of-d2=-3600, end-of-d1=-3974.50!
+        cc_bh = {pt["date"]: pt["balance"] for pt in v1["balanceHistory"] if pt["accountId"] == "ST_BOA_CC"}
+        self.assertAlmostEqual(cc_bh[today_s], -3600.0, places=2)
+        self.assertAlmostEqual(cc_bh[d2], -3600.0, places=2)
+        # Check checking history exists from d1 through today
+        chk_bh = {pt["date"]: pt["balance"] for pt in v1["balanceHistory"] if pt["accountId"] == "ST_BOA_CHK"}
+        self.assertIn(d1, chk_bh)
+        self.assertAlmostEqual(chk_bh[today_s], 18600.0, places=2)
+
+        # 5. Incremental sync applies modified tx (-$130.00) & removes deleted tx (ptx_pay_1)!
+        sync2 = post_j("/api/plaid/sync?wait=1", {"fullResync": False})
+        v2 = sync2["vault"]
+        self.assertEqual(len(v2["transactions"]), 2)
+        groc_mod = next(t for t in v2["transactions"] if "WHOLE FOODS" in t["description"])
+        self.assertAlmostEqual(groc_mod["amount"], -130.0, places=2)
+
+        # 6. Remove item & disconnect cleans up cleanly
+        rm_res = post_j("/api/plaid/item/remove", {"itemId": "item_boa_1"})
+        self.assertEqual(rm_res["plaid"]["linkedItemsCount"], 0)
+        self.assertEqual(plaid_state["removed_items"], ["access-production-secret-token-1"])
+        disc_res = post_j("/api/plaid/disconnect", {})
+        self.assertFalse(disc_res["plaid"]["configured"])
+        self.assertFalse(plaid_cfg.exists())
+      finally:
+        srv.shutdown()
+        srv.server_close()
+        psrv.shutdown()
+        psrv.server_close()
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

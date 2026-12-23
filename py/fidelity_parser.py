@@ -1913,7 +1913,7 @@ def _match_empower_accounts(
       non_emp_txs_by_aid[tx["accountId"]].append(tx)
 
   for aid, a in existing_accts.items():
-    if a.get("snapTradeId") or a.get("currentValue") or aid in non_emp_txs_by_aid:
+    if a.get("snapTradeId") or a.get("plaidAccountId") or a.get("currentValue") or aid in non_emp_txs_by_aid:
       candidates[aid] = a
   if not candidates:
     return {}
@@ -2064,6 +2064,24 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
         parsed.get("transactions") or [],
     )
     accounts_linked = len(acct_map)
+  elif kind == "plaid_api":
+    existing_accts_all = vault.get("accounts") or {}
+    by_plaid_aid = {
+        str(ea.get("plaidAccountId")): ea_id
+        for ea_id, ea in existing_accts_all.items()
+        if isinstance(ea, dict) and ea.get("plaidAccountId")
+    }
+    unseen_accts: dict[str, dict[str, Any]] = {}
+    for orig_aid, pa in (parsed.get("accounts") or {}).items():
+      p_aid = str(pa.get("plaidAccountId") or "")
+      if p_aid and p_aid in by_plaid_aid:
+        acct_map[orig_aid] = by_plaid_aid[p_aid]
+      elif orig_aid not in existing_accts_all:
+        unseen_accts[orig_aid] = pa
+    if unseen_accts:
+      matched = _match_empower_accounts(vault, unseen_accts, parsed.get("transactions") or [])
+      acct_map.update(matched)
+    accounts_linked = len(acct_map)
   elif kind in ("statement_pdf", "positions_csv", "activity_csv", "balances_csv", "bofa_bank_csv", "bofa_card_csv", "citi_csv"):
     existing_ids = set((vault.get("accounts") or {}).keys())
     unseen_accts = {aid: a for aid, a in (parsed.get("accounts") or {}).items() if aid not in existing_ids}
@@ -2121,14 +2139,19 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
           ):
             cur["type"] = e_type
             cur["taxBucket"] = e_bk
-      if kind in ("positions_csv", "snaptrade_api"):
+      if kind in ("positions_csv", "snaptrade_api", "plaid_api"):
         cur_asof = cur.get("asOf") or ""
         new_asof = acct.get("asOf") or ""
+        if kind == "plaid_api":
+          for pk in ("plaidAccountId", "plaidItemId"):
+            if acct.get(pk):
+              cur[pk] = acct[pk]
+          cur["txSyncPending"] = False
         if new_asof >= cur_asof:
           for k in ("currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "dayGainSource", "dayPrevDate", "totalGain", "asOf", "snapTradeId", "valuationSource"):
             if k in acct:
               cur[k] = acct[k]
-          if "valuationSource" not in acct:
+          if kind != "plaid_api" and "valuationSource" not in acct:
             cur.pop("valuationSource", None)
           cur.pop("clearedAt", None)
       elif cur.get("clearedAt") and (
@@ -2245,9 +2268,14 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
     vault["positionSnapshots"] = snaps
 
   # 4. Transactions merge with deterministic ID + cross-source deduplication
-  if kind in ("activity_csv", "snaptrade_api", "empower_transactions_csv", "bofa_bank_csv", "bofa_card_csv", "citi_csv"):
+  if kind in ("activity_csv", "snaptrade_api", "plaid_api", "empower_transactions_csv", "bofa_bank_csv", "bofa_card_csv", "citi_csv"):
     txs = list(vault.get("transactions") or [])
+    if kind == "plaid_api":
+      rm_ids = {str(rid) for rid in (parsed.get("removedTxIds") or []) if rid}
+      if rm_ids:
+        txs = [t for t in txs if t.get("id") not in rm_ids]
     seen_ids = {t.get("id") for t in txs if t.get("id")}
+    idx_by_id = {t.get("id"): idx for idx, t in enumerate(txs) if t.get("id")}
 
     if kind == "empower_transactions_csv":
       # Build multiset queue of existing non-Empower transactions keyed by (accountId, date, amount)
@@ -2283,24 +2311,35 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
         txs.append(t_copy)
         added += 1
     else:
-      # SnapTrade / Fidelity Activity CSV: also supersede any overlapping Empower row on same account
+      # SnapTrade / Plaid / Fidelity Activity CSV: also supersede any overlapping Empower (or legacy Bank CSV for Plaid) row on same account
       emp_idx_queues: dict[tuple[str, str, float], list[int]] = defaultdict(list)
       for idx, et in enumerate(txs):
-        if _is_empower_tx(et):
+        supersede_ok = _is_empower_tx(et) or (
+            kind == "plaid_api" and et.get("accountTypeFlag") in ("BofA", "Citi")
+        )
+        if supersede_ok:
           k = (et.get("accountId", ""), et.get("date", ""), round(float(et.get("amount") or 0.0), 2))
           emp_idx_queues[k].append(idx)
       remove_emp_indices: set[int] = set()
 
       for raw_t in parsed.get("transactions") or []:
         tid = raw_t["id"]
-        if tid in seen_ids:
-          skipped_dup += 1
-          continue
         t_copy = dict(raw_t)
         aid = acct_map.get(t_copy["accountId"], t_copy["accountId"])
         t_copy["accountId"] = aid
         if aid in existing_accts and existing_accts[aid].get("name"):
           t_copy["accountName"] = existing_accts[aid]["name"]
+        if tid in seen_ids:
+          if kind == "plaid_api" and tid in idx_by_id:
+            # Update modified Plaid transaction in place (merchant/category/amount updates)
+            old_tx = txs[idx_by_id[tid]]
+            if old_tx.get("empowerCategory") and not t_copy.get("empowerCategory"):
+              t_copy["empowerCategory"] = old_tx["empowerCategory"]
+            if old_tx.get("tags") and not t_copy.get("tags"):
+              t_copy["tags"] = old_tx["tags"]
+            txs[idx_by_id[tid]] = t_copy
+          skipped_dup += 1
+          continue
         k = (aid, t_copy["date"], round(float(t_copy.get("amount") or 0.0), 2))
         eq = emp_idx_queues.get(k)
         if eq:
@@ -2313,6 +2352,7 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
           remove_emp_indices.add(old_i)
           cross_source_dedup += 1
         seen_ids.add(tid)
+        idx_by_id[tid] = len(txs)
         txs.append(t_copy)
         added += 1
 
@@ -2357,6 +2397,10 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
         return 4.0
       if src == "positions_csv":
         return 3.0
+      if src == "plaid_api":
+        if p.get("cash") is not None:
+          return 3.0  # Live Plaid balance snapshot
+        return 2.2  # Transaction-reconstructed daily bank/card history
       if src == "snaptrade_api":
         if p.get("cash") is not None:
           return 3.0  # Live balances/v2 snapshot

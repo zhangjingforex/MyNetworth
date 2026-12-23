@@ -39,6 +39,7 @@ from py.market_quotes import (
     fetch_market_quotes,
     reconcile_stale_position_prices,
 )
+from py.plaid_client import PlaidApiError, PlaidManager
 from py.snaptrade_client import (
     DEFAULT_SNAPTRADE_BASE_URL,
     SnapTradeApiError,
@@ -52,6 +53,7 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_HTML = PROJECT_DIR / "networth_dashboard.html"
 DEFAULT_VAULT = PROJECT_DIR / "vault.json"
 DEFAULT_SNAPTRADE_CFG = PROJECT_DIR / "snaptrade_config.json"
+DEFAULT_PLAID_CFG = PROJECT_DIR / "plaid_config.json"
 DEFAULT_FED_CACHE = PROJECT_DIR / "fed_benchmarks.json"
 DEFAULT_IMPORTS = PROJECT_DIR / "imports"
 DEFAULT_ARCHIVE = PROJECT_DIR / "statements_archive"
@@ -637,6 +639,7 @@ class NetWorthServer(ThreadingHTTPServer):
       watcher: FidelityFolderWatcher,
       archive_dir: Path,
       snaptrade_mgr: SnapTradeManager,
+      plaid_mgr: PlaidManager,
       fed_mgr: FedBenchmarkManager,
       quote_fetcher: object = None,
       fixed_asset_fetcher: object = None,
@@ -648,6 +651,7 @@ class NetWorthServer(ThreadingHTTPServer):
     self.watcher = watcher
     self.archive_dir = archive_dir.resolve()
     self.snaptrade_mgr = snaptrade_mgr
+    self.plaid_mgr = plaid_mgr
     self.fed_mgr = fed_mgr
     self.quote_fetcher = quote_fetcher
     self.fixed_asset_fetcher = fixed_asset_fetcher
@@ -731,6 +735,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
           "rev": rev,
           "watcher": self.server.watcher.status(),
           "snaptrade": self.server.snaptrade_mgr.public_status(),
+          "plaid": self.server.plaid_mgr.public_status(),
           "importStatus": self.server.import_mgr.public_status(),
           "fedBenchmarks": self.server.fed_mgr.public_payload(),
       })
@@ -750,6 +755,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
             "unchanged": True,
             "watcher": self.server.watcher.status(),
             "snaptrade": self.server.snaptrade_mgr.public_status(),
+            "plaid": self.server.plaid_mgr.public_status(),
             "importStatus": self.server.import_mgr.public_status(),
             "fedMeta": self.server.fed_mgr.public_meta(),
         })
@@ -762,6 +768,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
               "unchanged": False,
               "watcher": self.server.watcher.status(),
               "snaptrade": self.server.snaptrade_mgr.public_status(),
+              "plaid": self.server.plaid_mgr.public_status(),
               "importStatus": self.server.import_mgr.public_status(),
               "fedMeta": self.server.fed_mgr.public_meta(),
           },
@@ -791,6 +798,10 @@ class NetWorthHandler(BaseHTTPRequestHandler):
 
     if path == "/api/snaptrade/status":
       self._send_json(HTTPStatus.OK, self.server.snaptrade_mgr.public_status())
+      return
+
+    if path == "/api/plaid/status":
+      self._send_json(HTTPStatus.OK, self.server.plaid_mgr.public_status())
       return
 
     if path.startswith("/api/statements/"):
@@ -1142,15 +1153,129 @@ class NetWorthHandler(BaseHTTPRequestHandler):
       self._send_json(HTTPStatus.OK, {"ok": True, "snaptrade": st})
       return
 
+    if path == "/api/plaid/config":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          raise ValueError("Expected JSON object")
+        st = self.server.plaid_mgr.configure(
+            client_id=payload.get("clientId"),
+            secret=payload.get("secret"),
+            env=payload.get("env"),
+            auto_sync_hours=payload.get("autoSyncHours"),
+        )
+        self._send_json(HTTPStatus.OK, {"ok": True, "plaid": st})
+      except (ValueError, PlaidApiError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/plaid/link/start":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        relink_id = payload.get("relinkItemId") if isinstance(payload, dict) else None
+        res = self.server.plaid_mgr.start_hosted_link(
+            relink_item_id=str(relink_id).strip() if relink_id else None,
+        )
+        self._send_json(HTTPStatus.OK, {
+            "ok": True,
+            "hostedLinkUrl": res["hostedLinkUrl"],
+            "plaid": res["plaid"],
+        })
+      except (ValueError, PlaidApiError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {
+            "ok": False,
+            "error": str(exc),
+            "plaid": self.server.plaid_mgr.public_status(),
+        })
+      return
+
+    if path == "/api/plaid/link/poll":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        auto_sync = bool(payload.get("autoSync", True)) if isinstance(payload, dict) else True
+        res = self.server.plaid_mgr.poll_pending_link(auto_sync=auto_sync)
+        self._send_json(HTTPStatus.OK, {
+            "ok": True,
+            "completed": res["completed"],
+            "linkedItems": res["linkedItems"],
+            "plaid": res["plaid"],
+        })
+      except (ValueError, PlaidApiError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {
+            "ok": False,
+            "error": str(exc),
+            "plaid": self.server.plaid_mgr.public_status(),
+        })
+      return
+
+    if path == "/api/plaid/sync":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        full_resync = bool(payload.get("fullResync", False)) if isinstance(payload, dict) else False
+        qs = parse_qs(urlparse(self.path).query)
+        wait_sync = (qs.get("wait") or ["0"])[0] in ("1", "true", "yes")
+        if wait_sync:
+          summary, rev = self.server.plaid_mgr.sync_now(full_resync=full_resync)
+          _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+          self._send_json_with_vault_bytes(
+              HTTPStatus.OK,
+              {
+                  "ok": True,
+                  "syncing": False,
+                  "summary": summary,
+                  "rev": rev,
+                  "plaid": self.server.plaid_mgr.public_status(),
+              },
+              vault_bytes,
+          )
+        else:
+          started, st = self.server.plaid_mgr.start_sync_async(full_resync=full_resync)
+          self._send_json(HTTPStatus.ACCEPTED, {
+              "ok": True,
+              "started": started,
+              "syncing": True,
+              "rev": self.server.vault_store.rev(),
+              "plaid": st,
+          })
+      except (ValueError, PlaidApiError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {
+            "ok": False,
+            "error": str(exc),
+            "plaid": self.server.plaid_mgr.public_status(),
+        })
+      return
+
+    if path == "/api/plaid/item/remove":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict) or not payload.get("itemId"):
+          raise ValueError("Missing itemId")
+        st = self.server.plaid_mgr.remove_item(str(payload["itemId"]))
+        self._send_json(HTTPStatus.OK, {"ok": True, "plaid": st})
+      except (ValueError, PlaidApiError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/plaid/disconnect":
+      st = self.server.plaid_mgr.disconnect()
+      self._send_json(HTTPStatus.OK, {"ok": True, "plaid": st})
+      return
+
     if path == "/api/account/clear":
       try:
         payload = json.loads(body.decode("utf-8")) if body else {}
         if not isinstance(payload, dict) or not payload.get("accountId"):
           raise ValueError("Missing accountId")
+        target_aid = str(payload["accountId"])
+        _, snap_before = self.server.vault_store.snapshot()
+        cleared_acct = (snap_before.get("accounts") or {}).get(target_aid)
+        plaid_item_id = str(cleared_acct.get("plaidItemId") or "") if isinstance(cleared_acct, dict) else ""
         summary, rev = self.server.vault_store.clear_account_data(
-            str(payload["accountId"]),
+            target_aid,
             remove_account=bool(payload.get("removeAccount", False)),
         )
+        if plaid_item_id:
+          self.server.plaid_mgr.reset_item_cursor(plaid_item_id)
         _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
         self._send_json_with_vault_bytes(
             HTTPStatus.OK,
@@ -1185,6 +1310,8 @@ def create_server(
     archive_dir: Path = DEFAULT_ARCHIVE,
     snaptrade_config_path: Path = DEFAULT_SNAPTRADE_CFG,
     snaptrade_base_url: str = DEFAULT_SNAPTRADE_BASE_URL,
+    plaid_config_path: Path | None = None,
+    plaid_base_url: str | None = None,
     fed_cache_path: Path | None = None,
     fed_fetcher: object = None,
     watch_downloads: bool = False,
@@ -1210,6 +1337,12 @@ def create_server(
       on_synced=lambda parsed: store.ingest_parsed(parsed),
       base_url=snaptrade_base_url,
   )
+  eff_plaid_cfg = plaid_config_path or (vault_path.resolve().parent / "plaid_config.json")
+  plaid_mgr = PlaidManager(
+      config_path=eff_plaid_cfg,
+      on_synced=lambda parsed: store.ingest_parsed(parsed),
+      base_url=plaid_base_url,
+  )
   eff_fed_cache = fed_cache_path or (vault_path.resolve().parent / "fed_benchmarks.json")
   fed_mgr = FedBenchmarkManager(
       cache_path=eff_fed_cache,
@@ -1222,6 +1355,7 @@ def create_server(
       watcher=watcher,
       archive_dir=archive_dir,
       snaptrade_mgr=snaptrade_mgr,
+      plaid_mgr=plaid_mgr,
       fed_mgr=fed_mgr,
       quote_fetcher=quote_fetcher,
       fixed_asset_fetcher=fixed_asset_fetcher,
@@ -1235,6 +1369,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
   p.add_argument("--port", type=int, default=DEFAULT_PORT, help="Bind port (default 8780)")
   p.add_argument("--vault", type=Path, default=DEFAULT_VAULT, help="Vault JSON path")
   p.add_argument("--snaptrade-config", type=Path, default=DEFAULT_SNAPTRADE_CFG, help="SnapTrade local 0600 credentials JSON path")
+  p.add_argument("--plaid-config", type=Path, default=DEFAULT_PLAID_CFG, help="Plaid local 0600 credentials JSON path")
   p.add_argument("--imports", type=Path, default=DEFAULT_IMPORTS, help="Watched imports folder")
   p.add_argument("--archive", type=Path, default=DEFAULT_ARCHIVE, help="Archived statement PDF folder")
   p.add_argument("--watch-downloads", action="store_true", help="Also watch ~/Downloads for brokerage/bank CSV & Statement PDF exports")
@@ -1256,11 +1391,13 @@ def main(argv: list[str] | None = None) -> int:
       imports_dir=args.imports,
       archive_dir=args.archive,
       snaptrade_config_path=args.snaptrade_config,
+      plaid_config_path=args.plaid_config,
       watch_downloads=args.watch_downloads,
       quote_fetcher=fetch_market_quotes,
   )
   srv.watcher.start()
   srv.snaptrade_mgr.start_auto_sync()
+  srv.plaid_mgr.start_auto_sync()
   srv.fed_mgr.start_auto_refresh()
   threading.Thread(
       target=lambda: srv.vault_store.enrich_market_quotes(fetch_market_quotes, force=False),
@@ -1269,10 +1406,12 @@ def main(argv: list[str] | None = None) -> int:
   ).start()
   url = f"http://{args.host}:{srv.server_address[1]}/"
   st_stat = srv.snaptrade_mgr.public_status()
+  pl_stat = srv.plaid_mgr.public_status()
   fed_stat = srv.fed_mgr.public_meta()
   print(f"MyNetWorth running at {url}")
   print(f"  Vault:     {args.vault.resolve()}")
-  print(f"  SnapTrade: {'Configured (user=' + st_stat['userId'] + ')' if st_stat['registered'] else 'Not configured (click Sync Fidelity in UI)'}")
+  print(f"  SnapTrade: {'Configured (user=' + st_stat['userId'] + ')' if st_stat['registered'] else 'Not configured (click Sync Accounts in UI)'}")
+  print(f"  Plaid:     {'Configured (' + str(pl_stat['linkedItemsCount']) + ' linked bank(s), env=' + pl_stat['env'] + ')' if pl_stat['configured'] else 'Not configured (Plaid Trial tab in Sync Accounts)'}")
   print(f"  Fed Data:  {fed_stat['scfYear']} SCF + {fed_stat['dfaQuarter']} DFA (auto-checks federalreserve.gov weekly)")
   print(f"  Imports:   {args.imports.resolve()} (auto-watch ON)")
   if srv.watcher.status()["watchDownloads"]:
@@ -1285,6 +1424,7 @@ def main(argv: list[str] | None = None) -> int:
     print("\nShutting down MyNetWorth server...")
   finally:
     srv.fed_mgr.stop_auto_refresh()
+    srv.plaid_mgr.stop_auto_sync()
     srv.snaptrade_mgr.stop_auto_sync()
     srv.watcher.stop()
     srv.server_close()

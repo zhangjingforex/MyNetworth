@@ -993,6 +993,126 @@ def main() -> int:
         mock_st.shutdown()
         mock_st.server_close()
 
+      # === 14. Plaid Trial OAuth Tab (Bank of America Hosted Link + Background Sync) E2E ===
+      from http.server import BaseHTTPRequestHandler as _PlBaseH, ThreadingHTTPServer as _PlSrv
+      import datetime as _pdt
+
+      _pl_today = _pdt.date.today().isoformat()
+      _pl_yest = (_pdt.date.today() - _pdt.timedelta(days=1)).isoformat()
+
+      class _MockPlaid(_PlBaseH):
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+          pass
+
+        def do_POST(self) -> None:  # noqa: N802
+          ln = int(self.headers.get("Content-Length") or "0")
+          req = json.loads(self.rfile.read(ln).decode("utf-8")) if ln else {}
+          if self.path == "/institutions/get_by_id":
+            payload = {"institution": {"institution_id": "ins_1", "name": "Bank of America"}}
+          elif self.path == "/link/token/create":
+            payload = {"link_token": "link-prod-e2e", "hosted_link_url": "https://link.plaid.com/hosted?token=link-prod-e2e"}
+          elif self.path == "/link/token/get":
+            payload = {
+                "link_token": req.get("link_token"),
+                "link_sessions": [{
+                    "link_session_id": "e2e-s1",
+                    "finished_at": "2026-12-22T21:00:00Z",
+                    "results": {
+                        "item_add_results": [{
+                            "public_token": "public-prod-e2e",
+                            "institution": {"institution_id": "ins_1", "name": "Bank of America"},
+                            "accounts": [{"id": "pa_boa_1", "name": "Adv Plus Banking", "mask": "5753", "type": "depository", "subtype": "checking"}],
+                        }]
+                    },
+                }],
+            }
+          elif self.path == "/item/public_token/exchange":
+            payload = {"access_token": "access-prod-e2e", "item_id": "item_e2e_boa"}
+          elif self.path == "/accounts/balance/get":
+            payload = {
+                "item": {"item_id": "item_e2e_boa", "institution_id": "ins_1"},
+                "accounts": [
+                    {"account_id": "pa_boa_1", "name": "Adv Plus Banking", "mask": "5753", "type": "depository", "subtype": "checking", "balances": {"current": 15000.0}},
+                    {"account_id": "pa_boa_cc", "name": "Customized Cash Rewards", "mask": "6618", "type": "credit", "subtype": "credit card", "balances": {"current": 2000.0}},
+                ],
+            }
+          elif self.path == "/transactions/sync":
+            payload = {
+                "added": [
+                    {"transaction_id": "e2e_tx1", "account_id": "pa_boa_cc", "date": _pl_yest, "amount": 85.0, "pending": False, "merchant_name": "Trader Joe's", "name": "TRADER JOES #12", "personal_finance_category": {"primary": "FOOD_AND_DRINK", "detailed": "FOOD_AND_DRINK_GROCERIES"}},
+                    {"transaction_id": "e2e_tx2", "account_id": "pa_boa_1", "date": _pl_yest, "amount": -3500.0, "pending": False, "merchant_name": "Employer Payroll", "name": "DIRECT DEPOSIT PAYROLL", "personal_finance_category": {"primary": "INCOME", "detailed": "INCOME_WAGES"}},
+                ],
+                "modified": [],
+                "removed": [],
+                "next_cursor": "e2e_cur_1",
+                "has_more": False,
+            }
+          else:
+            payload = {}
+          raw = json.dumps(payload).encode("utf-8")
+          self.send_response(200)
+          self.send_header("Content-Type", "application/json")
+          self.send_header("Content-Length", str(len(raw)))
+          self.end_headers()
+          self.wfile.write(raw)
+
+      mock_pl = _PlSrv(("127.0.0.1", 0), _MockPlaid)
+      pl_port = mock_pl.server_address[1]
+      threading.Thread(target=mock_pl.serve_forever, daemon=True).start()
+      srv3 = create_server(
+          host="127.0.0.1",
+          port=0,
+          html_path=html_path,
+          vault_path=tmp / "vault3.json",
+          imports_dir=tmp / "imp3",
+          archive_dir=tmp / "arch3",
+          snaptrade_config_path=tmp / "st3.json",
+          plaid_config_path=tmp / "pl3.json",
+          plaid_base_url=f"http://127.0.0.1:{pl_port}",
+      )
+      port3 = srv3.server_address[1]
+      threading.Thread(target=srv3.serve_forever, daemon=True).start()
+      try:
+        cdp.call("Page.navigate", {"url": f"http://127.0.0.1:{port3}/"})
+        wait_ms(450)
+        # Open Sync modal -> switch to Plaid OAuth tab -> save Trial keys -> Connect -> verify auto-poll + BoA sync!
+        cdp.eval("document.getElementById('open-sync-btn').click()")
+        wait_ms(100)
+        cdp.eval("document.querySelector('[data-sync-tab=\"plaid\"]').click()")
+        wait_ms(100)
+        cdp.eval("""(() => {
+          document.getElementById('pl-client-id').value = 'e2e-plaid-cid';
+          document.getElementById('pl-secret').value = 'e2e-plaid-sec';
+          document.getElementById('pl-config-form').dispatchEvent(new Event('submit', { cancelable: true }));
+        })()""")
+        wait_ms(300)
+        # Stub window.open so Chrome test stays in tab, then click Connect Bank -> poll completes & triggers sync!
+        cdp.eval("window.__OPENED_PLAID_URL__ = null; window.open = (u) => { window.__OPENED_PLAID_URL__ = u; return null; };")
+        cdp.eval("document.getElementById('pl-connect-btn').click()")
+        wait_ms(250)
+        opened_url = cdp.eval("window.__OPENED_PLAID_URL__")
+        assert opened_url and "link.plaid.com/hosted" in opened_url, f"Expected Plaid Hosted Link URL, got {opened_url!r}"
+        cdp.eval("document.getElementById('pl-poll-btn').click()")
+        deadline_pl = time.time() + 6.0
+        pl_nw = 0
+        pl_txs = 0
+        while time.time() < deadline_pl:
+          st_pl = cdp.eval("window.__MYNETWORTH__.getState()")
+          pl_nw = st_pl["totalNetWorth"]
+          pl_txs = st_pl["txCount"]
+          if st_pl.get("plaid") and not st_pl["plaid"]["syncing"] and st_pl["plaid"]["linkedItemsCount"] == 1 and pl_nw == 13000:
+            break
+          wait_ms(200)
+        assert pl_nw == 13000 and pl_txs == 2, f"Expected Plaid BoA net worth $13,000 ($15k chk - $2k cc) & 2 txs, got nw={pl_nw}, txs={pl_txs}"
+        pl_pill = cdp.eval("document.getElementById('pl-tab-pill')?.textContent || ''")
+        assert pl_pill == "Connected", f"Expected Connected pill on Plaid tab, got {pl_pill!r}"
+        print(f"[PASS] 14. Plaid Trial Hosted Link & Bank of America Sync E2E OK (NetWorth=${pl_nw:,.0f}, txs={pl_txs}, pill={pl_pill!r})")
+      finally:
+        srv3.shutdown()
+        srv3.server_close()
+        mock_pl.shutdown()
+        mock_pl.server_close()
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

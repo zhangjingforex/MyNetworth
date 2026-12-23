@@ -303,14 +303,17 @@
     const watcherRunning = Boolean(APP.serverMode && APP.watcher && APP.watcher.running);
     const stRegistered = Boolean(APP.serverMode && APP.snaptrade && APP.snaptrade.registered);
     const stSyncing = Boolean(APP.serverMode && APP.snaptrade && APP.snaptrade.syncing);
+    const plLinked = Boolean(APP.serverMode && APP.plaid && APP.plaid.linkedItemsCount > 0);
+    const plSyncing = Boolean(APP.serverMode && APP.plaid && APP.plaid.syncing);
     const prog = (APP.snaptrade && APP.snaptrade.syncProgress) || null;
+    const plProg = (APP.plaid && APP.plaid.syncProgress) || null;
     const impSt = APP.importStatus || null;
     const isImporting = Boolean(impSt && impSt.importing);
-    const isBusy = stSyncing || isImporting;
+    const isBusy = stSyncing || plSyncing || isImporting;
 
     if (syncDot) {
       syncDot.classList.toggle("syncing", isBusy);
-      syncDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered));
+      syncDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked));
     }
     if (syncBtn) {
       const span = syncBtn.querySelector("span:last-child");
@@ -320,6 +323,8 @@
           span.textContent = pct > 0 ? `Importing ${pct}%…` : "Importing…";
         } else if (stSyncing && prog && prog.totalAccounts > 0) {
           span.textContent = `Syncing ${prog.completedAccounts}/${prog.totalAccounts}…`;
+        } else if (plSyncing) {
+          span.textContent = "Syncing Plaid…";
         } else if (stSyncing) {
           span.textContent = "Syncing…";
         } else {
@@ -328,16 +333,17 @@
       }
       if (isImporting && impSt.message) syncBtn.title = impSt.message;
       else if (stSyncing && prog && prog.message) syncBtn.title = prog.message;
-      else syncBtn.title = "Sync Connected Accounts (Fidelity, Schwab, Citi, BofA) or Import CSV & PDFs (Shortcut: I)";
+      else if (plSyncing && plProg && plProg.message) syncBtn.title = plProg.message;
+      else syncBtn.title = "Sync Connected Accounts (SnapTrade, Plaid OAuth) or Import CSV & PDFs (Shortcut: I)";
     }
     if (quickSyncBtn) {
-      quickSyncBtn.hidden = !stRegistered;
-      quickSyncBtn.classList.toggle("spinning", stSyncing);
-      quickSyncBtn.disabled = stSyncing;
+      quickSyncBtn.hidden = !(stRegistered || plLinked);
+      quickSyncBtn.classList.toggle("spinning", stSyncing || plSyncing);
+      quickSyncBtn.disabled = stSyncing || plSyncing;
     }
     if (modeDot) {
       modeDot.classList.toggle("syncing", isBusy);
-      modeDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered));
+      modeDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked));
     }
     if (modeTxt) {
       if (APP.analyticsPending) {
@@ -348,9 +354,13 @@
       } else if (APP.serverMode) {
         if (stSyncing && prog && prog.message) {
           modeTxt.textContent = `Background Sync: ${prog.message}`;
+        } else if (plSyncing && plProg && plProg.message) {
+          modeTxt.textContent = `Background Plaid Sync: ${plProg.message}`;
         } else {
           const parts = ["Local Server"];
-          if (stRegistered) parts.push("SnapTrade Connected");
+          if (stRegistered && plLinked) parts.push("SnapTrade + Plaid Connected");
+          else if (stRegistered) parts.push("SnapTrade Connected");
+          else if (plLinked) parts.push("Plaid Connected");
           if (watcherRunning) parts.push(APP.watcher.watchDownloads ? "Watcher + ~/Downloads" : "Watcher ON");
           modeTxt.textContent = parts.join(" • ");
         }
