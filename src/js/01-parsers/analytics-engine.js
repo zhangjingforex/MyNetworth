@@ -1533,10 +1533,18 @@
         const ym = d.slice(0, 7);
         const cf = cfByMonth.get(ym);
         const netFlow = cf ? +(cf.contributions - cf.withdrawals).toFixed(2) : 0;
+        const prevPt = i > 0 ? fullSeries[i - 1] : null;
+        const dayChange = prevPt ? +(total - prevPt.total).toFixed(2) : null;
+        const dayChangePct = (prevPt && Math.abs(prevPt.total) > 0.005)
+          ? +((dayChange / Math.abs(prevPt.total)) * 100).toFixed(2)
+          : (prevPt ? 0 : null);
 
         fullSeries[i] = {
           date: d,
           total,
+          dayChange,
+          dayChangePct,
+          prevDate: prevPt ? prevPt.date : null,
           investedCapital: cumInvested,
           marketGain: +(total - cumInvested).toFixed(2),
           drawdownPct,

@@ -592,6 +592,14 @@
       const rows = [
         { k: "Net Worth", v: fmtMoney(pt.total), color: CANVAS_COLORS.accent },
       ];
+      if (pt.dayChange !== null && pt.dayChange !== undefined) {
+        const dcColor = pt.dayChange > 0 ? CANVAS_COLORS.up : (pt.dayChange < 0 ? CANVAS_COLORS.down : CANVAS_COLORS.muted);
+        rows.push({
+          k: "Daily Change",
+          v: `${fmtMoney(pt.dayChange, { signed: true })} (${fmtPct(pt.dayChangePct)})`,
+          vColor: dcColor,
+        });
+      }
       if (APP.nwMode === "capital") {
         rows.push({ k: "Invested Capital", v: fmtMoney(pt.investedCapital), color: "#475569" });
         rows.push({ k: "Market Gain", v: fmtMoney(pt.marketGain, { signed: true }), vColor: pt.marketGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down });
@@ -678,6 +686,13 @@
           }
         }
       } else {
+        if (pt.dayChange !== null && pt.dayChange !== undefined) {
+          const dcCls = pt.dayChange > 0 ? "pos" : (pt.dayChange < 0 ? "neg" : "");
+          bar.appendChild(el("span", { class: "lg-item" }, [
+            el("span", { class: "lg-k", text: "Daily Change" }),
+            el("span", { class: `lg-v ${dcCls}`, text: `${fmtMoney(pt.dayChange, { signed: true })} (${fmtPct(pt.dayChangePct)})` }),
+          ]));
+        }
         bar.appendChild(el("span", { class: "lg-item" }, [
           el("span", { class: "lg-k", text: "Drawdown" }),
           el("span", { class: `lg-v ${pt.winDrawdownPct < 0 ? "neg" : ""}`, text: fmtPct(pt.winDrawdownPct, { signed: true }) }),
