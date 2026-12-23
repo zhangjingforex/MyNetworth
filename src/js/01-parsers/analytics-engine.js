@@ -424,6 +424,7 @@
       const posCountByAcct = {};
       const positionsByAcct = new Map();
       const heldKeys = new Set();
+      const brokerPricesBySym = new Map();
       for (let i = 0; i < positions.length; i++) {
         const p = positions[i];
         const aid = p.accountId;
@@ -433,7 +434,19 @@
         arr.push(p);
         const symUp = String(p.symbol || "").trim().toUpperCase();
         if (aid && symUp) heldKeys.add(`${aid}|${symUp}`);
+        if (symUp && !p.isCoreCash) {
+          const bp = Number(p.brokerPrice || p.lastPrice || 0);
+          if (bp > 0) {
+            let bps = brokerPricesBySym.get(symUp);
+            if (!bps) { bps = []; brokerPricesBySym.set(symUp, bps); }
+            bps.push(bp);
+          }
+        }
       }
+      const priceSnapshots = (vault && vault.priceSnapshots && typeof vault.priceSnapshots === "object")
+        ? vault.priceSnapshots
+        : {};
+      const priceSnapshotDates = Object.keys(priceSnapshots).sort().reverse();
 
       // Helper: identify real intraday order timestamps vs date-only midnight UTC/ET placeholders
       const _hasRealClockTime = (ts) => {
@@ -734,6 +747,9 @@
         institutions,
         perAcctSpark,
         positionsByAcct,
+        brokerPricesBySym,
+        priceSnapshots,
+        priceSnapshotDates,
         openMetaByKey,
         allBalEvents,
         tradeIndices: Int32Array.from(tradeIdxList),
@@ -1223,6 +1239,25 @@
       totalCash = +totalCash.toFixed(2);
       if (!asOf) asOf = "--";
 
+      // Helper: look up unadjusted prior-day closing price snapshot within 1..4 days before refDate
+      const lookupSnapPrevClose = (symUp, refDate) => {
+        if (!symUp || !refDate || !idx.priceSnapshotDates || !idx.priceSnapshotDates.length) return 0;
+        const dRef = String(refDate).slice(0, 10);
+        const refMs = Date.parse(`${dRef}T00:00:00Z`);
+        if (!Number.isFinite(refMs)) return 0;
+        for (let k = 0; k < idx.priceSnapshotDates.length; k++) {
+          const d = idx.priceSnapshotDates[k];
+          if (!d || d >= dRef) continue;
+          const gap = Math.round((refMs - Date.parse(`${d.slice(0, 10)}T00:00:00Z`)) / 86400000);
+          if (gap < 1) continue;
+          if (gap > 4) break;
+          const dm = idx.priceSnapshots[d];
+          const v = dm ? Number(dm[symUp] || 0) : 0;
+          if (v > 0 && Number.isFinite(v)) return +v.toFixed(4);
+        }
+        return 0;
+      };
+
       // 1. Scoped positions (only touch scoped accounts)
       const positions = [];
       for (let i = 0; i < scopedAccounts.length; i++) {
@@ -1230,21 +1265,56 @@
         if (!list) continue;
         for (let j = 0; j < list.length; j++) {
           const p = Object.assign({}, list[j]);
+          const symUp = String(p.symbol || "").trim().toUpperCase();
           p.weight = totalNetWorth > 0 ? +((p.currentValue / totalNetWorth) * 100).toFixed(2) : 0;
+
+          // Resolve accurate unadjusted yesterday close price (guards against Yahoo ex-div
+          // sub-penny adjustments & stale 2-day-old prevClose before server restart)
+          const curPxClose = (p.marketQuotePrice > 0) ? Number(p.marketQuotePrice) : Number(p.lastPrice || 0);
+          let effPrevClose = (p.prevClose > 0) ? Number(p.prevClose) : 0;
+          if (!p.isCoreCash && p.dayGainSource !== "broker" && symUp) {
+            const refDate = p.quoteTradeDate || p.asOf || "";
+            const snapPx = refDate ? lookupSnapPrevClose(symUp, refDate) : 0;
+            if (snapPx > 0) {
+              const diff = snapPx - effPrevClose;
+              const isSubpenny = effPrevClose >= 1.0 && Math.abs(effPrevClose * 100 - Math.round(effPrevClose * 100)) > 0.015;
+              const bps = idx.brokerPricesBySym ? idx.brokerPricesBySym.get(symUp) : null;
+              const brokerMatchesSnap = Boolean(bps && bps.some((bp) => Math.abs(bp - snapPx) <= 0.005));
+              const useSnap = !(effPrevClose > 0)
+                || (isSubpenny && diff > 0.0005 && diff <= snapPx * 0.15)
+                || (brokerMatchesSnap && diff > 0.004 && diff <= snapPx * 0.10)
+                || (!p.prevCloseSource && Math.abs(diff) / snapPx > 0.001 && (snapPx / effPrevClose) >= 0.5 && (snapPx / effPrevClose) <= 2.0);
+              if (useSnap) {
+                effPrevClose = snapPx;
+              }
+            }
+          }
+          if (effPrevClose > 0 && Math.abs(effPrevClose - Number(p.prevClose || 0)) > 0.0001) {
+            p.prevClose = +effPrevClose.toFixed(4);
+            if (p.quantity > 0 && curPxClose > 0 && p.dayGainSource !== "broker") {
+              const tQty = (p.todayBuyQty > 1e-8 && p.todayBuyAvgPrice > 0) ? Math.min(p.quantity, Number(p.todayBuyQty)) : 0;
+              const ovQty = Math.max(0, p.quantity - tQty);
+              const tPnl = tQty > 1e-8 ? tQty * (curPxClose - Number(p.todayBuyAvgPrice)) : 0;
+              p.dayGain = +(ovQty * (curPxClose - effPrevClose) + tPnl).toFixed(2);
+            }
+          }
           if (p.costBasis > 0) {
             p.dayGainPct = +(((p.dayGain || 0) / p.costBasis) * 100).toFixed(2);
+          } else if (effPrevClose > 0 && p.quantity > 0) {
+            const pv = p.quantity * effPrevClose;
+            p.dayGainPct = pv > 0 ? +(((p.dayGain || 0) / pv) * 100).toFixed(2) : 0;
           }
+
           // Today's profit strictly vs yesterday's close price (used in Holdings hover popup)
-          const curPxClose = (p.marketQuotePrice > 0) ? p.marketQuotePrice : (p.lastPrice || 0);
-          const prevCloseVal = (p.prevClose > 0 && p.quantity > 0)
-            ? (p.quantity * p.prevClose)
+          const prevCloseVal = (effPrevClose > 0 && p.quantity > 0)
+            ? (p.quantity * effPrevClose)
             : Math.max(0, (p.currentValue || 0) - (p.dayGain || 0));
           p.prevCloseValue = +prevCloseVal.toFixed(2);
-          p.dayGainClose = (p.prevClose > 0 && p.quantity > 0 && curPxClose > 0)
-            ? +(p.quantity * (curPxClose - p.prevClose)).toFixed(2)
+          p.dayGainClose = (effPrevClose > 0 && p.quantity > 0 && curPxClose > 0)
+            ? +(p.quantity * (curPxClose - effPrevClose)).toFixed(2)
             : +(p.dayGain || 0).toFixed(2);
           p.dayGainClosePct = prevCloseVal > 0 ? +((p.dayGainClose / prevCloseVal) * 100).toFixed(2) : 0;
-          const symUp = String(p.symbol || "").trim().toUpperCase();
+
           const om = idx.openMetaByKey ? idx.openMetaByKey.get(`${p.accountId}|${symUp}`) : null;
           p.openTime = (om && om.openTime) || p.openTime || null;
           const fallbackPx = p.isCoreCash ? (p.lastPrice || 1.0) : (p.avgCost > 0 ? p.avgCost : (p.lastPrice || 0));
@@ -1267,6 +1337,8 @@
             accounts: [],
             quantity: 0,
             lastPrice: p.lastPrice,
+            marketQuotePrice: p.marketQuotePrice || 0,
+            prevClose: p.prevClose || 0,
             currentValue: 0,
             costBasis: 0,
             dayGain: 0,
@@ -1292,6 +1364,8 @@
         cur.prevDayValue = +(cur.prevDayValue + pPrevVal).toFixed(2);
         cur.totalGain = +(cur.totalGain + (p.totalGain || 0)).toFixed(2);
         cur.lastPrice = p.lastPrice || cur.lastPrice;
+        if (p.marketQuotePrice > 0) cur.marketQuotePrice = p.marketQuotePrice;
+        if (p.prevClose > 0) cur.prevClose = p.prevClose;
         if (p.openTime && (!cur.openTime || p.openTime < cur.openTime)) {
           cur.openTime = p.openTime;
         }

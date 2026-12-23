@@ -2679,6 +2679,104 @@ class WatcherBuilderServerTests(unittest.TestCase):
         psrv.shutdown()
         psrv.server_close()
 
+  def test_exdiv_and_snapshot_unadjusted_prev_close_reconciliation(self) -> None:
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    from py.market_quotes import (
+        _parse_yahoo_unadjusted_prev_close,
+        enrich_positions_with_quotes,
+        reconcile_prev_close_with_snapshots,
+        reconcile_stale_position_prices,
+    )
+
+    et = ZoneInfo("America/New_York")
+    ts_dec21 = int(dt.datetime(2026, 12, 21, 9, 30, tzinfo=et).timestamp())
+    ts_dec22 = int(dt.datetime(2026, 12, 22, 9, 30, tzinfo=et).timestamp())
+    ts_dec23 = int(dt.datetime(2026, 12, 23, 9, 30, tzinfo=et).timestamp())
+
+    # 1. _parse_yahoo_unadjusted_prev_close recovers exact unadjusted bar when Dec 22 is valid,
+    #    and safely returns None when Dec 22 is null (refusing to fall back to Dec 21!).
+    valid_5d = {
+        "chart": {
+            "result": [{
+                "timestamp": [ts_dec21, ts_dec22, ts_dec23],
+                "indicators": {"quote": [{"close": [5.16, 5.55, 5.4774]}]},
+            }]
+        }
+    }
+    self.assertEqual(_parse_yahoo_unadjusted_prev_close(valid_5d, "2026-12-23"), (5.55, "2026-12-22"))
+
+    null_yest_5d = {
+        "chart": {
+            "result": [{
+                "timestamp": [ts_dec21, ts_dec22, ts_dec23],
+                "indicators": {"quote": [{"close": [5.16, None, 5.4774]}]},
+            }]
+        }
+    }
+    self.assertIsNone(_parse_yahoo_unadjusted_prev_close(null_yest_5d, "2026-12-23"))
+
+    # 2. Sub-penny Yahoo ex-div previousClose (ETHT 5.5347, BITU 4.2942) reconciles to unadjusted
+    #    prior-day snapshot (5.55, 4.31), while normal exact-cent Yahoo closes (YINN 19.36) are NOT
+    #    overridden by an intraday yesterday snapshot (19.60)!
+    snaps = {
+        "2026-12-22": {"ETHT": 5.55, "BITU": 4.31, "YINN": 19.60, "DIV2": 10.00},
+        "2026-12-23": {"ETHT": 5.55, "BITU": 4.31, "YINN": 19.36, "DIV2": 10.00},
+    }
+    positions = [
+        {"accountId": "FID1", "symbol": "ETHT", "quantity": 10000.0, "lastPrice": 5.55, "currentValue": 55500.0, "costBasis": 52000.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": "2026-12-23"},
+        {"accountId": "FID1", "symbol": "BITU", "quantity": 10000.0, "lastPrice": 4.31, "currentValue": 43100.0, "costBasis": 40000.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": "2026-12-23"},
+        {"accountId": "FID1", "symbol": "YINN", "quantity": 1000.0, "lastPrice": 19.36, "currentValue": 19360.0, "costBasis": 18000.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": "2026-12-23"},
+        {"accountId": "FID1", "symbol": "DIV2", "quantity": 1000.0, "lastPrice": 10.00, "currentValue": 10000.0, "costBasis": 9500.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": "2026-12-23"},
+    ]
+    fake_quotes = {
+        "ETHT": {"symbol": "ETHT", "price": 5.4774, "prevClose": 5.5347, "prevCloseSource": "yahoo_1d", "change": -0.0573, "changePct": -1.04, "tradeDate": "2026-12-23"},
+        "BITU": {"symbol": "BITU", "price": 4.3159, "prevClose": 4.2942, "prevCloseSource": "yahoo_1d", "change": 0.0217, "changePct": 0.51, "tradeDate": "2026-12-23"},
+        "YINN": {"symbol": "YINN", "price": 19.615, "prevClose": 19.36, "prevCloseSource": "yahoo_1d", "change": 0.255, "changePct": 1.32, "tradeDate": "2026-12-23"},
+        # Exact-cent $0.05 ex-div (Yahoo 9.95 vs snapshot & Fidelity frozen brokerPrice 10.00)
+        "DIV2": {"symbol": "DIV2", "price": 9.98, "prevClose": 9.95, "prevCloseSource": "yahoo_1d", "change": 0.03, "changePct": 0.30, "tradeDate": "2026-12-23"},
+    }
+    upd = enrich_positions_with_quotes(positions, price_snapshots=snaps, fetcher=lambda syms: fake_quotes, force=True)
+    self.assertEqual(upd, 4)
+    by_s = {p["symbol"]: p for p in positions}
+    self.assertAlmostEqual(by_s["ETHT"]["prevClose"], 5.55, places=4)
+    self.assertEqual(by_s["ETHT"]["prevCloseSource"], "snapshot_unadj")
+    self.assertAlmostEqual(by_s["ETHT"]["dayGain"], -726.0, places=2)  # 10000 * (5.4774 - 5.55)
+    self.assertAlmostEqual(by_s["BITU"]["prevClose"], 4.31, places=4)
+    self.assertAlmostEqual(by_s["BITU"]["dayGain"], 59.0, places=2)  # 10000 * (4.3159 - 4.31)
+    # YINN must keep Yahoo's 19.36 (NOT stale intraday snapshot 19.60!)
+    self.assertAlmostEqual(by_s["YINN"]["prevClose"], 19.36, places=4)
+    self.assertEqual(by_s["YINN"]["prevCloseSource"], "yahoo_1d")
+    self.assertAlmostEqual(by_s["YINN"]["dayGain"], 255.0, places=2)
+    # Exact-cent ex-div corroborated by Fidelity brokerPrice=10.00 -> 10.00!
+    self.assertAlmostEqual(by_s["DIV2"]["prevClose"], 10.00, places=4)
+    self.assertAlmostEqual(by_s["DIV2"]["dayGain"], -20.0, places=2)
+
+    # 3. Legacy vault rescue (no prevCloseSource, stale 2-day-old prevClose=5.16) + stale Fidelity price mark-to-market
+    #    also updates priceSnapshots["2026-12-23"] so tomorrow's snapshot isn't stuck at 5.55!
+    accts = {
+        "FID1": {
+            "id": "FID1", "snapTradeId": "st-fid-1", "name": "FID IRA", "institution": "Fidelity",
+            "currentValue": 55500.0, "cashValue": 0.0, "investedValue": 55500.0, "costBasis": 52000.0,
+            "totalGain": 3500.0, "dayGain": 0.0, "asOf": "2026-12-23",
+        }
+    }
+    legacy_pos = [{
+        "accountId": "FID1", "symbol": "ETHT", "quantity": 10000.0, "lastPrice": 5.55,
+        "marketQuotePrice": 5.4774, "prevClose": 5.16, "dayGain": 3174.0, "dayGainPct": 6.10,
+        "dayGainSource": "market_quote", "currentValue": 55500.0, "costBasis": 52000.0,
+        "totalGain": 3500.0, "isCoreCash": False, "asOf": "2026-12-23", "quoteTradeDate": "2026-12-23",
+    }]
+    legacy_snaps = {"2026-12-22": {"ETHT": 5.55}, "2026-12-23": {"ETHT": 5.55}}
+    fixed = reconcile_prev_close_with_snapshots(legacy_pos, legacy_snaps)
+    self.assertEqual(fixed, 1)
+    self.assertAlmostEqual(legacy_pos[0]["prevClose"], 5.55, places=4)
+    self.assertAlmostEqual(legacy_pos[0]["dayGain"], -726.0, places=2)
+    rec = reconcile_stale_position_prices(accts, legacy_pos, [], price_snapshots=legacy_snaps)
+    self.assertEqual(rec, {"positionsAdjusted": 1, "accountsAdjusted": 1})
+    self.assertAlmostEqual(legacy_pos[0]["lastPrice"], 5.4774, places=4)
+    self.assertAlmostEqual(legacy_snaps["2026-12-23"]["ETHT"], 5.4774, places=4)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

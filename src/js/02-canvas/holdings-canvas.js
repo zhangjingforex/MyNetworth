@@ -288,6 +288,8 @@
           dayGainPct: p.dayGainPct,
           dayGainClose: p.dayGainClose !== undefined ? p.dayGainClose : p.dayGain,
           dayGainClosePct: p.dayGainClosePct !== undefined ? p.dayGainClosePct : p.dayGainPct,
+          prevClose: p.prevClose || 0,
+          curPrice: (p.marketQuotePrice > 0) ? p.marketQuotePrice : (p.lastPrice || 0),
           weight: p.weight,
           openTime: p.openTime || null,
           openPrice: p.openPrice || 0,
@@ -386,12 +388,22 @@
         return fmtLocalDateTime(s);
       };
 
+      const fmtExactPx = (px) => {
+        if (!Number.isFinite(px) || px <= 0) return "--";
+        const s = Number(px).toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
+        const parts = s.split(".");
+        const whole = Number(parts[0]).toLocaleString("en-US");
+        const frac = (parts[1] || "").padEnd(2, "0");
+        return `$${whole}.${frac}`;
+      };
+
       drawCanvasTooltip(ctx, this.mx, this.my, this.dc.w, this.dc.h, `${r.symbol} — ${r.accountName}`, [
         { k: "Market Value", v: fmtMoney(r.value) },
         { k: "Portfolio Weight", v: `${r.weight.toFixed(2)}%` },
         { k: "Open Time", v: fmtOpenTime(r.openTime) },
-        { k: "Open Price", v: r.openPrice > 0 ? fmtPrice(r.openPrice) : "--" },
+        { k: "Open Price", v: r.openPrice > 0 ? fmtExactPx(r.openPrice) : "--" },
         { k: "Total P&L", v: `${fmtMoney(r.totalGain, { signed: true })} (${fmtPct(r.totalGainPct)})`, vColor: r.totalGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
+        { k: "Prev Close", v: r.prevClose > 0 ? (r.curPrice > 0 ? `${fmtExactPx(r.prevClose)} → ${fmtExactPx(r.curPrice)}` : fmtExactPx(r.prevClose)) : "--" },
         { k: "Today's Profit", v: `${fmtMoney(r.dayGainClose, { signed: true })} (${fmtPct(r.dayGainClosePct)})`, vColor: r.dayGainClose >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
         { k: "Asset Class", v: r.assetClass, color: assetClassColor(r.assetClass) },
       ]);

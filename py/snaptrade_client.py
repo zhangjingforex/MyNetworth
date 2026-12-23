@@ -47,6 +47,7 @@ from py.io_utils import write_json_atomic
 from py.market_quotes import (
     _order_trade_date,
     enrich_positions_with_quotes,
+    reconcile_prev_close_with_snapshots,
     reconcile_stale_position_prices,
 )
 from py.state_schema import (
@@ -1478,12 +1479,23 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
       a["taxBucket"] = "liability"
       banking_fixed += 1
 
-  # 4b. Reconcile stale SnapTrade position prices already enriched with fresh daily market quotes
-  stale_rep = reconcile_stale_position_prices(accts, positions, bh)
+  # 4b. Reconcile ex-div/legacy prevClose against prior-day snapshots before stale-price check
+  prev_fixed = reconcile_prev_close_with_snapshots(
+      positions,
+      vault.get("priceSnapshots") or {},
+      orders=vault.get("orders") or [],
+      transactions=vault.get("transactions") or [],
+  )
+  stale_rep = reconcile_stale_position_prices(
+      accts,
+      positions,
+      bh,
+      price_snapshots=vault.setdefault("priceSnapshots", {}),
+  )
   bh_fixed += stale_rep["accountsAdjusted"]
 
   # 5. Backfill daily change (dayGain) from sanitized balanceHistory for accounts without broker dayGain
-  day_gains_fixed = stale_rep["positionsAdjusted"]
+  day_gains_fixed = prev_fixed + stale_rep["positionsAdjusted"]
   for aid, a in accts.items():
     if not isinstance(a, dict) or a.get("dayGainSource") == "broker":
       continue

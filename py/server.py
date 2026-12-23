@@ -442,6 +442,11 @@ class VaultStore:
       pos_copy = [dict(p) for p in (self._vault.get("positions") or []) if isinstance(p, dict)]
       ord_copy = list(self._vault.get("orders") or [])
       tx_copy = list(self._vault.get("transactions") or [])
+      snaps_copy = {
+          str(d): dict(m)
+          for d, m in (self._vault.get("priceSnapshots") or {}).items()
+          if isinstance(m, dict)
+      }
     if not pos_copy:
       return (0, self.rev())
 
@@ -449,6 +454,7 @@ class VaultStore:
         pos_copy,
         orders=ord_copy,
         transactions=tx_copy,
+        price_snapshots=snaps_copy,
         fetcher=fetcher,  # type: ignore[arg-type]
         force=force,
     )
@@ -474,6 +480,10 @@ class VaultStore:
           if not ep:
             continue
           p["prevClose"] = ep.get("prevClose")
+          if ep.get("prevCloseSource"):
+            p["prevCloseSource"] = ep.get("prevCloseSource")
+          if ep.get("quotePrevDate"):
+            p["quotePrevDate"] = ep.get("quotePrevDate")
           p["lastPriceChange"] = ep.get("lastPriceChange")
           p["dayGain"] = ep.get("dayGain")
           p["dayGainPct"] = ep.get("dayGainPct")
@@ -493,6 +503,7 @@ class VaultStore:
           self._vault.get("accounts") or {},
           self._vault.get("positions") or [],
           self._vault.get("balanceHistory") or [],
+          price_snapshots=self._vault.setdefault("priceSnapshots", {}),
       )
       changed = applied + rec["positionsAdjusted"] + rec["accountsAdjusted"]
       if changed:
