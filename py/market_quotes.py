@@ -102,6 +102,24 @@ def next_us_trading_day(date_iso: str) -> str:
   return cand.isoformat()
 
 
+def prev_us_trading_day(date_iso: str) -> str:
+  """Return the previous NYSE/NASDAQ regular trading day strictly before date_iso (YYYY-MM-DD)."""
+  try:
+    cur = dt.date.fromisoformat(str(date_iso or "")[:10])
+  except ValueError:
+    cur = dt.datetime.now(_US_EASTERN).date()
+  cand = cur - dt.timedelta(days=1)
+  hols_cache: dict[int, set[dt.date]] = {}
+  for _ in range(14):
+    if cand.weekday() < 5:
+      if cand.year not in hols_cache:
+        hols_cache[cand.year] = _us_market_holidays(cand.year)
+      if cand not in hols_cache[cand.year]:
+        return cand.isoformat()
+    cand -= dt.timedelta(days=1)
+  return cand.isoformat()
+
+
 def _is_us_trading_day(d: dt.date) -> bool:
   return d.weekday() < 5 and d not in _us_market_holidays(d.year)
 
@@ -738,14 +756,51 @@ def _order_trade_date(raw_ts: Any) -> str:
     return m.group(1) if m else ""
 
 
+def _is_order_after_prev_close(raw_ts: Any, trade_date: str, prev_date: str | None = None) -> bool:
+  """Return True when an order fill happened after yesterday's 4:00 PM ET regular close.
+
+  Principle: compare order open time against yesterday's regular close (prev_date 16:00 ET).
+  - Date-only fills (e.g. Schwab 2026-12-24T00:00:00Z) on trade_date (> prev_date) are True.
+  - Timestamped fills strictly on/after trade_date, OR on prev_date at/after 16:00 ET
+    (yesterday's after-hours session), are True.
+  - Fills strictly before prev_date 16:00 ET are False (yesterday's close is newer).
+  """
+  if not trade_date:
+    return False
+  s = str(raw_ts or "").strip()
+  if not s:
+    return False
+  eff_prev = str(prev_date or prev_us_trading_day(trade_date))[:10]
+  # Date-only or midnight placeholder (00:00:00Z / 04:00:00Z / 05:00:00Z)
+  m_mid = re.match(r"^(\d{4}-\d{2}-\d{2})(?:[T ](00|04|05):00:00(?:\.0+)?(?:Z|\+00:00)?)?$", s)
+  if m_mid:
+    od = m_mid.group(1)
+    return od > eff_prev if eff_prev else (od >= trade_date)
+  try:
+    norm = s[:-1] + "+00:00" if s.endswith("Z") else s
+    parsed = dt.datetime.fromisoformat(norm)
+    et = parsed.astimezone(_US_EASTERN) if parsed.tzinfo is not None else parsed.replace(tzinfo=_US_EASTERN)
+    et_date = et.date().isoformat()
+    if et_date > eff_prev:
+      return True
+    if et_date == eff_prev and (et.hour * 60 + et.minute) >= 16 * 60:
+      return True
+    return False
+  except ValueError:
+    od = _order_trade_date(s)
+    return od > eff_prev if eff_prev else (od >= trade_date)
+
+
 def _collect_today_buys(
     orders: list[dict[str, Any]] | None,
     transactions: list[dict[str, Any]] | None,
     trade_date: str,
+    prev_date: str | None = None,
 ) -> dict[tuple[str, str], tuple[float, float]]:
-  """Return {(accountId, symbol): (bought_qty, bought_cost)} for fills executed on trade_date."""
+  """Return {(accountId, symbol): (bought_qty, bought_cost)} for fills opened after yesterday's close."""
   if not trade_date:
     return {}
+  eff_prev = str(prev_date or prev_us_trading_day(trade_date))[:10]
   from_orders: dict[tuple[str, str], tuple[float, float]] = {}
   for o in orders or []:
     if not isinstance(o, dict):
@@ -756,8 +811,8 @@ def _collect_today_buys(
     act = str(o.get("action") or "").upper()
     if act not in ("BUY", "BUY_TO_OPEN"):
       continue
-    od = _order_trade_date(o.get("timeUpdated") or o.get("timePlaced"))
-    if od != trade_date:
+    raw_ts = o.get("timeUpdated") or o.get("timePlaced")
+    if not _is_order_after_prev_close(raw_ts, trade_date, eff_prev):
       continue
     aid = str(o.get("accountId") or "")
     sym = str(o.get("symbol") or "").strip().upper()
@@ -774,7 +829,8 @@ def _collect_today_buys(
       continue
     if t.get("category") not in ("trade_buy", "reinvestment"):
       continue
-    if str(t.get("date") or "")[:10] != trade_date:
+    td = str(t.get("date") or "")[:10]
+    if not td or (eff_prev and td <= eff_prev) or (not eff_prev and td != trade_date):
       continue
     aid = str(t.get("accountId") or "")
     sym = str(t.get("symbol") or "").strip().upper()
@@ -927,10 +983,12 @@ def enrich_positions_with_quotes(
 
     change = round(mkt_px - prev_close, 4)
 
-    if trade_date not in today_buys_cache:
-      today_buys_cache[trade_date] = _collect_today_buys(orders, transactions, trade_date)
+    eff_prev_date = str(prev_date or prev_us_trading_day(trade_date))[:10]
+    tb_key = f"{trade_date}|{eff_prev_date}"
+    if tb_key not in today_buys_cache:
+      today_buys_cache[tb_key] = _collect_today_buys(orders, transactions, trade_date, eff_prev_date)
     aid = str(p.get("accountId") or "")
-    t_qty, t_cost = today_buys_cache[trade_date].get((aid, sym), (0.0, 0.0))
+    t_qty, t_cost = today_buys_cache[tb_key].get((aid, sym), (0.0, 0.0))
 
     eff_today_qty = min(qty, t_qty) if (qty > 0.0 and t_qty > 1e-8) else 0.0
     avg_today_px = (t_cost / t_qty) if t_qty > 1e-8 else 0.0
@@ -1297,18 +1355,19 @@ def reconcile_stale_position_prices(
       for p in acct_pos:
         if not is_quotable_position(p) or p.get("dayGainSource") != "market_quote":
           continue
-        if float(p.get("todayBuyQty") or 0.0) > 1e-8:
-          continue
         q_date = str(p.get("quoteTradeDate") or "")[:10]
         mkt_px = float(p.get("marketQuotePrice") or 0.0)
         if q_date and mkt_px > 0.0 and as_of > q_date and best_d >= q_date:
-          if abs(float(p.get("prevClose") or 0.0) - mkt_px) > 0.0001 or abs(float(p.get("dayGain") or 0.0)) > 0.005:
+          had_stale_buy = float(p.get("todayBuyQty") or 0.0) > 1e-8
+          if had_stale_buy or abs(float(p.get("prevClose") or 0.0) - mkt_px) > 0.0001 or abs(float(p.get("dayGain") or 0.0)) > 0.005:
             p["prevClose"] = round(mkt_px, 4)
             p["prevCloseSource"] = "prior_session_close"
             p["quotePrevDate"] = best_d
             p["lastPriceChange"] = 0.0
             p["dayGain"] = 0.0
             p["dayGainPct"] = 0.0
+            p.pop("todayBuyQty", None)
+            p.pop("todayBuyAvgPrice", None)
             pos_adjusted += 1
 
     # Pass 2b: Calibrate stale intraday yesterday balanceHistory point to exact official

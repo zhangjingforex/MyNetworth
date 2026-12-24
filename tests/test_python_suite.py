@@ -3422,6 +3422,63 @@ class WatcherBuilderServerTests(unittest.TestCase):
         compute_holdings_signature([p for p in vault["positions"] if p["accountId"] == "1140838769"]),
     )
 
+  def test_todays_profit_uses_newer_of_prev_close_and_open_price(self) -> None:
+    """Today's profit uses whichever price is newer between yesterday's 4 PM ET close and open time."""
+    from py.market_quotes import enrich_positions_with_quotes, reconcile_stale_position_prices
+
+    orders = [
+        # 1. Opened TODAY (date-only Schwab timestamp 2026-12-24T00:00:00Z) -> newer than Dec 23 close
+        {"id": "o1", "accountId": "A1", "symbol": "ETHD", "action": "BUY", "status": "EXECUTED", "filledQuantity": 1000.0, "executionPrice": 48.24, "timePlaced": "2026-12-24T00:00:00Z", "timeUpdated": "2026-12-24T00:00:00Z"},
+        # 2. Opened YESTERDAY AFTER-HOURS (4:30 PM ET = 21:30Z) -> newer than Dec 23 4:00 PM ET close
+        {"id": "o2", "accountId": "A1", "symbol": "TSLZ", "action": "BUY", "status": "EXECUTED", "filledQuantity": 1000.0, "executionPrice": 7.91, "timePlaced": "2026-12-23T21:30:00Z", "timeUpdated": "2026-12-23T21:30:00Z"},
+        # 3. Opened YESTERDAY REGULAR HOURS (10:30 AM ET = 15:30Z) -> BEFORE Dec 23 4:00 PM ET close (prevClose is newer!)
+        {"id": "o3", "accountId": "A1", "symbol": "VOO", "action": "BUY", "status": "EXECUTED", "filledQuantity": 100.0, "executionPrice": 500.0, "timePlaced": "2026-12-23T15:30:00Z", "timeUpdated": "2026-12-23T15:30:00Z"},
+        # 4. MIXED: 100 overnight (Dec 21) + 50 bought today (Dec 24 @ $140)
+        {"id": "o4a", "accountId": "A1", "symbol": "NVDA", "action": "BUY", "status": "EXECUTED", "filledQuantity": 100.0, "executionPrice": 130.0, "timePlaced": "2026-12-21T15:00:00Z", "timeUpdated": "2026-12-21T15:00:00Z"},
+        {"id": "o4b", "accountId": "A1", "symbol": "NVDA", "action": "BUY", "status": "EXECUTED", "filledQuantity": 50.0, "executionPrice": 140.0, "timePlaced": "2026-12-24T15:00:00Z", "timeUpdated": "2026-12-24T15:00:00Z"},
+    ]
+    positions = [
+        {"accountId": "A1", "symbol": "ETHD", "quantity": 1000.0, "lastPrice": 48.89, "currentValue": 48890.0, "costBasis": 48240.0, "avgCost": 48.24, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": "2026-12-24"},
+        {"accountId": "A1", "symbol": "TSLZ", "quantity": 1000.0, "lastPrice": 7.965, "currentValue": 7965.0, "costBasis": 7910.0, "avgCost": 7.91, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": "2026-12-24"},
+        {"accountId": "A1", "symbol": "VOO", "quantity": 100.0, "lastPrice": 510.0, "currentValue": 51000.0, "costBasis": 50000.0, "avgCost": 500.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": "2026-12-24"},
+        {"accountId": "A1", "symbol": "NVDA", "quantity": 150.0, "lastPrice": 142.0, "currentValue": 21300.0, "costBasis": 20000.0, "avgCost": 133.3333, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": "2026-12-24"},
+    ]
+    quotes = {
+        "ETHD": {"symbol": "ETHD", "price": 48.89, "prevClose": 52.38, "tradeDate": "2026-12-24", "prevDate": None},
+        "TSLZ": {"symbol": "TSLZ", "price": 7.965, "prevClose": 7.94, "tradeDate": "2026-12-24", "prevDate": None},
+        "VOO": {"symbol": "VOO", "price": 510.0, "prevClose": 505.0, "tradeDate": "2026-12-24", "prevDate": None},
+        "NVDA": {"symbol": "NVDA", "price": 142.0, "prevClose": 135.0, "tradeDate": "2026-12-24", "prevDate": None},
+    }
+    n = enrich_positions_with_quotes(positions, orders=orders, fetcher=lambda _s: quotes, force=True)
+    self.assertEqual(n, 4)
+    by_sym = {p["symbol"]: p for p in positions}
+    # ETHD (opened today @ $48.24 -> cur $48.89): +$650.00 (NOT -$3,490 vs $52.38!)
+    self.assertAlmostEqual(by_sym["ETHD"]["dayGain"], 650.0, places=2)
+    self.assertAlmostEqual(by_sym["ETHD"]["todayBuyQty"], 1000.0, places=4)
+    # TSLZ (opened yesterday 4:30 PM ET after-hours @ $7.91 -> cur $7.965): +$55.00 (NOT +$25 vs $7.94!)
+    self.assertAlmostEqual(by_sym["TSLZ"]["dayGain"], 55.0, places=2)
+    self.assertAlmostEqual(by_sym["TSLZ"]["todayBuyQty"], 1000.0, places=4)
+    # VOO (opened yesterday 10:30 AM ET before 4 PM close -> prevClose $505 is newer -> cur $510): +$500.00!
+    self.assertAlmostEqual(by_sym["VOO"]["dayGain"], 500.0, places=2)
+    self.assertNotIn("todayBuyQty", by_sym["VOO"])
+    # NVDA (100 overnight vs $135 -> +$700; 50 today vs $140 -> +$100): total +$800.00!
+    self.assertAlmostEqual(by_sym["NVDA"]["dayGain"], 800.0, places=2)
+    self.assertAlmostEqual(by_sym["NVDA"]["todayBuyQty"], 50.0, places=4)
+
+    # Next day pre-market roll (asOf = 2026-12-25, prior close already on 2026-12-24):
+    # stale todayBuyQty from Dec 24 must be cleared so ETHD rolls cleanly to $0.00!
+    accts = {"A1": {"id": "A1", "snapTradeId": "st1", "currentValue": 129155.0, "investedValue": 129155.0, "cashValue": 0.0, "totalGain": 3005.0, "asOf": "2026-12-25"}}
+    for p in positions:
+      p["asOf"] = "2026-12-25"
+    bh = [
+        {"date": "2026-12-24", "accountId": "A1", "balance": 129155.0, "source": "snaptrade_api", "eodSnapshot": True},
+        {"date": "2026-12-25", "accountId": "A1", "balance": 129155.0, "source": "snaptrade_api"},
+    ]
+    reconcile_stale_position_prices(accts, positions, bh, orders=orders)
+    self.assertAlmostEqual(by_sym["ETHD"]["dayGain"], 0.0, places=2)
+    self.assertAlmostEqual(by_sym["ETHD"]["prevClose"], 48.89, places=4)
+    self.assertNotIn("todayBuyQty", by_sym["ETHD"])
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

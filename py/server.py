@@ -158,7 +158,7 @@ class VaultStore:
       if payload.get("replaceFull") and isinstance(payload.get("vault"), dict):
         base = empty_vault()
         incoming = payload["vault"]
-        for k in ("isDemo", "accounts", "positions", "positionSnapshots", "transactions", "balanceHistory", "statements", "fixedAssets", "imports"):
+        for k in ("isDemo", "accounts", "positions", "positionSnapshots", "priceSnapshots", "transactions", "orders", "balanceHistory", "statements", "fixedAssets", "imports"):
           if k in incoming:
             base[k] = incoming[k]
         if isinstance(incoming.get("settings"), dict):

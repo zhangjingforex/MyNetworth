@@ -752,11 +752,13 @@
           openMetaByKey.set(hKey, {
             openTime: lots[0].time,
             openPrice: totQ > 1e-8 ? +(totNotional / totQ).toFixed(4) : 0,
+            openLots: lots.map((l) => ({ date: l.date, time: l.time, qty: l.qty, px: l.px })),
           });
         } else if (heldEarliestDate.has(hKey)) {
           openMetaByKey.set(hKey, {
             openTime: heldEarliestDate.get(hKey),
             openPrice: 0,
+            openLots: [],
           });
         }
       }
@@ -1278,6 +1280,75 @@
         return 0;
       };
 
+      // Helper: previous weekday YYYY-MM-DD strictly before dateIso (fallback when quotePrevDate is absent)
+      const prevWeekdayIso = (dateIso) => {
+        const s = String(dateIso || "").slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return "";
+        const ms = Date.parse(`${s}T12:00:00Z`);
+        if (!Number.isFinite(ms)) return "";
+        for (let step = 1; step <= 7; step++) {
+          const d = new Date(ms - step * 86400000);
+          const wd = d.getUTCDay();
+          if (wd >= 1 && wd <= 5) {
+            return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+          }
+        }
+        return "";
+      };
+
+      // Helper: determine whether an open timestamp is strictly AFTER yesterday's 4:00 PM ET close
+      // (so the open price is newer than yesterday's close price and must be used as Today's Profit cost)
+      let etPartsFmt = null;
+      try {
+        etPartsFmt = new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/New_York",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hourCycle: "h23",
+        });
+      } catch (_) {
+        etPartsFmt = null;
+      }
+
+      const isOpenedAfterPrevClose = (rawTime, refTradeDate, prevCloseDate, isPreOpen) => {
+        const s = String(rawTime || "").trim();
+        if (!s) return false;
+        // Date-only or midnight broker placeholder (e.g. Schwab 00:00:00Z, Fidelity 05:00:00Z)
+        const midM = /^(\d{4}-\d{2}-\d{2})(?:[T ](00|04|05):00:00(?:\.0+)?(?:Z|\+00:00)?)?$/.exec(s);
+        if (midM) {
+          const d = midM[1];
+          if (prevCloseDate) return d > prevCloseDate;
+          return !isPreOpen && Boolean(refTradeDate) && d >= refTradeDate;
+        }
+        // Full timestamp with real intraday clock time -> compare against prevCloseDate 16:00 ET
+        const ms = Date.parse(s);
+        if (Number.isFinite(ms) && etPartsFmt) {
+          const parts = etPartsFmt.formatToParts(new Date(ms));
+          let y = "", mo = "", da = "", hh = 0, mm = 0;
+          for (let k = 0; k < parts.length; k++) {
+            const pt = parts[k];
+            if (pt.type === "year") y = pt.value;
+            else if (pt.type === "month") mo = pt.value;
+            else if (pt.type === "day") da = pt.value;
+            else if (pt.type === "hour") hh = Number(pt.value) % 24;
+            else if (pt.type === "minute") mm = Number(pt.value);
+          }
+          const etDate = (y && mo && da) ? `${y}-${mo}-${da}` : s.slice(0, 10);
+          if (prevCloseDate) {
+            if (etDate > prevCloseDate) return true;
+            if (etDate === prevCloseDate && (hh * 60 + mm) >= 16 * 60) return true;
+            return false;
+          }
+          return !isPreOpen && Boolean(refTradeDate) && etDate >= refTradeDate;
+        }
+        const dFallback = s.slice(0, 10);
+        if (prevCloseDate) return dFallback > prevCloseDate;
+        return !isPreOpen && Boolean(refTradeDate) && dFallback >= refTradeDate;
+      };
+
       // 1. Scoped positions (only touch scoped accounts)
       const positions = [];
       let totalHoldingsDayGain = 0;
@@ -1309,6 +1380,11 @@
           const symUp = String(p.symbol || "").trim().toUpperCase();
           p.weight = totalNetWorth > 0 ? +((p.currentValue / totalNetWorth) * 100).toFixed(2) : 0;
 
+          const om = idx.openMetaByKey ? idx.openMetaByKey.get(`${p.accountId}|${symUp}`) : null;
+          p.openTime = (om && om.openTime) || p.openTime || null;
+          const fallbackPx = p.isCoreCash ? (p.lastPrice || 1.0) : (p.avgCost > 0 ? p.avgCost : (p.lastPrice || 0));
+          p.openPrice = (om && om.openPrice > 0) ? om.openPrice : (p.openPrice > 0 ? p.openPrice : fallbackPx);
+
           // Resolve accurate unadjusted yesterday close price (guards against Yahoo ex-div
           // sub-penny adjustments & stale 2-day-old prevClose before server restart)
           const curPxClose = (p.marketQuotePrice > 0) ? Number(p.marketQuotePrice) : Number(p.lastPrice || 0);
@@ -1321,7 +1397,6 @@
             && acctObj.asOf > p.quoteTradeDate
             && acctObj.dayPrevDate
             && acctObj.dayPrevDate >= p.quoteTradeDate
-            && !(p.todayBuyQty > 1e-8)
             && curPxClose > 0
           );
           if (isPreOpenNewDay) {
@@ -1345,38 +1420,111 @@
           }
           if (effPrevClose > 0 && Math.abs(effPrevClose - Number(p.prevClose || 0)) > 0.0001) {
             p.prevClose = +effPrevClose.toFixed(4);
-            if (p.quantity > 0 && curPxClose > 0 && p.dayGainSource !== "broker") {
-              const tQty = (p.todayBuyQty > 1e-8 && p.todayBuyAvgPrice > 0) ? Math.min(p.quantity, Number(p.todayBuyQty)) : 0;
-              const ovQty = Math.max(0, p.quantity - tQty);
-              const tPnl = tQty > 1e-8 ? tQty * (curPxClose - Number(p.todayBuyAvgPrice)) : 0;
-              p.dayGain = +(ovQty * (curPxClose - effPrevClose) + tPnl).toFixed(2);
-            }
-          }
-          if (p.costBasis > 0) {
-            p.dayGainPct = +(((p.dayGain || 0) / p.costBasis) * 100).toFixed(2);
-          } else if (effPrevClose > 0 && p.quantity > 0) {
-            const pv = p.quantity * effPrevClose;
-            p.dayGainPct = pv > 0 ? +(((p.dayGain || 0) / pv) * 100).toFixed(2) : 0;
           }
 
-          // Today's profit strictly vs yesterday's close price (used in Holdings hover popup)
-          const prevCloseVal = (effPrevClose > 0 && p.quantity > 0)
-            ? (p.quantity * effPrevClose)
-            : Math.max(0, (p.currentValue || 0) - (p.dayGain || 0));
-          p.prevCloseValue = +prevCloseVal.toFixed(2);
-          p.dayGainClose = (effPrevClose > 0 && p.quantity > 0 && curPxClose > 0)
-            ? +(p.quantity * (curPxClose - effPrevClose)).toFixed(2)
-            : +(p.dayGain || 0).toFixed(2);
-          p.dayGainClosePct = prevCloseVal > 0 ? +((p.dayGainClose / prevCloseVal) * 100).toFixed(2) : 0;
+          // Principle for Today's Profit: choose whichever reference price is NEWER between
+          // yesterday's regular close (effPrevCloseDate 16:00 ET) and each lot's open price!
+          const refTradeDate = String(p.quoteTradeDate || p.asOf || acctObj.asOf || todayIso()).slice(0, 10);
+          const effPrevCloseDate = isPreOpenNewDay
+            ? String(acctObj.dayPrevDate || p.quoteTradeDate || "").slice(0, 10)
+            : String(
+                (p.quotePrevDate && String(p.quotePrevDate).slice(0, 10) < refTradeDate ? p.quotePrevDate : "")
+                || (acctObj.dayPrevDate && String(acctObj.dayPrevDate).slice(0, 10) < refTradeDate ? acctObj.dayPrevDate : "")
+                || prevWeekdayIso(refTradeDate)
+              ).slice(0, 10);
+
+          let todayOpenQty = 0;
+          let todayOpenAvgPx = 0;
+          if (!p.isCoreCash && p.quantity > 1e-8) {
+            const openLots = (om && Array.isArray(om.openLots)) ? om.openLots : [];
+            if (openLots.length) {
+              let afterQty = 0;
+              let afterCost = 0;
+              let beforeQty = 0;
+              for (let lk = 0; lk < openLots.length; lk++) {
+                const lot = openLots[lk];
+                if (!lot || !(lot.qty > 1e-8)) continue;
+                const lpx = lot.px > 0 ? lot.px : p.openPrice;
+                if (isOpenedAfterPrevClose(lot.time || lot.date, refTradeDate, effPrevCloseDate, isPreOpenNewDay)) {
+                  afterQty += lot.qty;
+                  afterCost += lot.qty * (lpx > 0 ? lpx : 0);
+                } else {
+                  beforeQty += lot.qty;
+                }
+              }
+              if (afterQty > 1e-8) {
+                const avgAfterPx = afterCost > 0 ? (afterCost / afterQty) : p.openPrice;
+                if (avgAfterPx > 0) {
+                  // When ALL remaining FIFO lots were opened after yesterday's close, apply to full held qty
+                  todayOpenQty = beforeQty <= 1e-6 ? p.quantity : Math.min(p.quantity, afterQty);
+                  todayOpenAvgPx = avgAfterPx;
+                }
+              }
+            }
+            if (todayOpenQty <= 1e-8 && !isPreOpenNewDay && p.todayBuyQty > 1e-8 && p.todayBuyAvgPrice > 0) {
+              todayOpenQty = Math.min(p.quantity, Number(p.todayBuyQty));
+              todayOpenAvgPx = Number(p.todayBuyAvgPrice);
+            }
+            if (todayOpenQty <= 1e-8 && p.openTime && isOpenedAfterPrevClose(p.openTime, refTradeDate, effPrevCloseDate, isPreOpenNewDay)) {
+              const effOpenPx = p.openPrice > 0 ? p.openPrice : (p.avgCost > 0 ? p.avgCost : 0);
+              if (effOpenPx > 0) {
+                todayOpenQty = p.quantity;
+                todayOpenAvgPx = effOpenPx;
+              }
+            }
+          }
+
+          const overnightQty = Math.max(0, (p.quantity || 0) - todayOpenQty);
+          const hasTodayOpen = todayOpenQty > 1e-8 && todayOpenAvgPx > 0;
+          const hasOvernightPrev = overnightQty > 1e-6 && effPrevClose > 0;
+
+          if (!p.isCoreCash && p.quantity > 1e-8 && curPxClose > 0 && (hasTodayOpen || hasOvernightPrev)) {
+            const ovBase = overnightQty > 1e-6 ? (overnightQty * (effPrevClose > 0 ? effPrevClose : curPxClose)) : 0;
+            const ovPnl = hasOvernightPrev ? (overnightQty * (curPxClose - effPrevClose)) : 0;
+            const tdBase = hasTodayOpen ? (todayOpenQty * todayOpenAvgPx) : 0;
+            const tdPnl = hasTodayOpen ? (todayOpenQty * (curPxClose - todayOpenAvgPx)) : 0;
+            const dayBasisVal = +(ovBase + tdBase).toFixed(2);
+            const dayGainExact = +(ovPnl + tdPnl).toFixed(2);
+
+            p.prevCloseValue = dayBasisVal;
+            p.dayBasisValue = dayBasisVal;
+            p.dayBasisPrice = +(dayBasisVal / p.quantity).toFixed(4);
+            p.dayBasisMode = hasTodayOpen ? (overnightQty > 1e-6 ? "blended" : "open") : "prev_close";
+            p.dayGainClose = dayGainExact;
+            p.dayGainClosePct = dayBasisVal > 0 ? +((dayGainExact / dayBasisVal) * 100).toFixed(2) : 0;
+
+            if (p.dayGainSource !== "broker") {
+              p.dayGain = dayGainExact;
+              if (hasTodayOpen) {
+                p.todayBuyQty = +todayOpenQty.toFixed(6);
+                p.todayBuyAvgPrice = +todayOpenAvgPx.toFixed(4);
+              } else if (isPreOpenNewDay) {
+                delete p.todayBuyQty;
+                delete p.todayBuyAvgPrice;
+              }
+            }
+          } else {
+            const fallbackBaseVal = (effPrevClose > 0 && p.quantity > 0)
+              ? (p.quantity * effPrevClose)
+              : Math.max(0, (p.currentValue || 0) - (p.dayGain || 0));
+            p.prevCloseValue = +fallbackBaseVal.toFixed(2);
+            p.dayBasisValue = p.prevCloseValue;
+            p.dayBasisPrice = effPrevClose > 0 ? +effPrevClose.toFixed(4) : (p.quantity > 1e-8 ? +(p.prevCloseValue / p.quantity).toFixed(4) : 0);
+            p.dayBasisMode = "prev_close";
+            p.dayGainClose = +(p.dayGain || 0).toFixed(2);
+            p.dayGainClosePct = fallbackBaseVal > 0 ? +((p.dayGainClose / fallbackBaseVal) * 100).toFixed(2) : 0;
+          }
+
+          if (p.costBasis > 0) {
+            p.dayGainPct = +(((p.dayGain || 0) / p.costBasis) * 100).toFixed(2);
+          } else if (p.dayBasisValue > 0) {
+            p.dayGainPct = +(((p.dayGain || 0) / p.dayBasisValue) * 100).toFixed(2);
+          }
+
           if (acctIncludedInDay && !p.isCoreCash) {
             totalHoldingsDayGain += (p.dayGainClose || 0);
             totalHoldingsAcctDayGain += (p.dayGain || 0);
           }
-
-          const om = idx.openMetaByKey ? idx.openMetaByKey.get(`${p.accountId}|${symUp}`) : null;
-          p.openTime = (om && om.openTime) || p.openTime || null;
-          const fallbackPx = p.isCoreCash ? (p.lastPrice || 1.0) : (p.avgCost > 0 ? p.avgCost : (p.lastPrice || 0));
-          p.openPrice = (om && om.openPrice > 0) ? om.openPrice : (p.openPrice > 0 ? p.openPrice : fallbackPx);
 
           // Pre-Market / After-Hours extended quote & estimated next-trading-day profit
           const quotablePos = isQuotableSymClient(symUp, Boolean(p.isCoreCash));
@@ -1466,6 +1614,9 @@
             dayGainClose: 0,
             prevCloseValue: 0,
             prevDayValue: 0,
+            dayBasisOpenCount: 0,
+            dayBasisPrevCount: 0,
+            dayBasisBlendedCount: 0,
             totalGain: 0,
             hasExtQuote: false,
             extSession: "",
@@ -1490,9 +1641,14 @@
         cur.dayGain = +(cur.dayGain + (p.dayGain || 0)).toFixed(2);
         cur.dayGainClose = +(cur.dayGainClose + (p.dayGainClose || 0)).toFixed(2);
         cur.prevCloseValue = +(cur.prevCloseValue + (p.prevCloseValue || 0)).toFixed(2);
-        const pPrevVal = (p.prevClose > 0 && p.quantity > 0)
-          ? (p.quantity * p.prevClose)
-          : Math.max(0, (p.currentValue || 0) - (p.dayGain || 0));
+        if (p.dayBasisMode === "open") cur.dayBasisOpenCount += 1;
+        else if (p.dayBasisMode === "blended") cur.dayBasisBlendedCount += 1;
+        else cur.dayBasisPrevCount += 1;
+        const pPrevVal = (p.dayBasisValue > 0)
+          ? p.dayBasisValue
+          : ((p.prevClose > 0 && p.quantity > 0)
+              ? (p.quantity * p.prevClose)
+              : Math.max(0, (p.currentValue || 0) - (p.dayGain || 0)));
         cur.prevDayValue = +(cur.prevDayValue + pPrevVal).toFixed(2);
         cur.totalGain = +(cur.totalGain + (p.totalGain || 0)).toFixed(2);
         if (p.hasExtQuote) {
@@ -1531,10 +1687,19 @@
           const aggExtPct = g.hasExtQuote
             ? (g.extBaseValue > 0 ? +((g.extGain / g.extBaseValue) * 100).toFixed(2) : g.extChangePct)
             : 0;
+          const aggBasisMode = (g.dayBasisBlendedCount > 0 || (g.dayBasisOpenCount > 0 && g.dayBasisPrevCount > 0))
+            ? "blended"
+            : (g.dayBasisOpenCount > 0 ? "open" : "prev_close");
+          const aggBasisPrice = g.quantity > 1e-8 && g.prevCloseValue > 0
+            ? +(g.prevCloseValue / g.quantity).toFixed(4)
+            : (aggBasisMode === "open" ? openPrice : (g.prevClose || 0));
           return Object.assign(g, {
             accountName: g.accounts.length > 1 ? `${g.accounts.length} Accounts` : (g.accounts[0] || ""),
             avgCost,
             openPrice,
+            dayBasisMode: aggBasisMode,
+            dayBasisPrice: aggBasisPrice,
+            dayBasisValue: g.prevCloseValue,
             extChangePct: aggExtPct,
             dayGainPct: g.costBasis > 0
               ? +((g.dayGain / g.costBasis) * 100).toFixed(2)

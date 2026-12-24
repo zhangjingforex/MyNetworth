@@ -204,6 +204,8 @@
     "Open Time": "建仓时间",
     "Open Price": "建仓均价",
     "Prev Close": "昨收价",
+    "Today's Basis (Open)": "今日成本 (开仓价)",
+    "Today's Basis (Mixed)": "今日成本 (混合)",
     "Today's Profit": "今日盈亏",
     "% of Net Worth": "占净资产比例",
     "Balance": "余额",

@@ -288,6 +288,8 @@
           dayGainPct: p.dayGainPct,
           dayGainClose: p.dayGainClose !== undefined ? p.dayGainClose : p.dayGain,
           dayGainClosePct: p.dayGainClosePct !== undefined ? p.dayGainClosePct : p.dayGainPct,
+          dayBasisMode: p.dayBasisMode || "prev_close",
+          dayBasisPrice: p.dayBasisPrice || p.prevClose || 0,
           hasExtQuote: Boolean(p.hasExtQuote),
           extSession: p.extSession || "",
           extPrice: p.extPrice || 0,
@@ -407,13 +409,17 @@
         return `$${whole}.${frac}`;
       };
 
+      const basisLabel = r.dayBasisMode === "open"
+        ? "Today's Basis (Open)"
+        : (r.dayBasisMode === "blended" ? "Today's Basis (Mixed)" : "Prev Close");
+      const basisPx = r.dayBasisMode === "prev_close" ? r.prevClose : (r.dayBasisPrice || r.openPrice || r.prevClose);
       const tipRows = [
         { k: "Market Value", v: fmtMoney(r.value) },
         { k: "Portfolio Weight", v: `${r.weight.toFixed(2)}%` },
         { k: "Open Time", v: fmtOpenTime(r.openTime) },
         { k: "Open Price", v: r.openPrice > 0 ? fmtExactPx(r.openPrice) : "--" },
         { k: "Total P&L", v: `${fmtMoney(r.totalGain, { signed: true })} (${fmtPct(r.totalGainPct)})`, vColor: r.totalGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
-        { k: "Prev Close", v: r.prevClose > 0 ? (r.curPrice > 0 ? `${fmtExactPx(r.prevClose)} → ${fmtExactPx(r.curPrice)}` : fmtExactPx(r.prevClose)) : "--" },
+        { k: basisLabel, v: basisPx > 0 ? (r.curPrice > 0 ? `${fmtExactPx(basisPx)} → ${fmtExactPx(r.curPrice)}` : fmtExactPx(basisPx)) : "--" },
         { k: "Today's Profit", v: `${fmtMoney(r.dayGainClose, { signed: true })} (${fmtPct(r.dayGainClosePct)})`, vColor: r.dayGainClose >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
       ];
       if (r.hasExtQuote) {

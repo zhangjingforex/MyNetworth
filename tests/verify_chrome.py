@@ -1611,6 +1611,75 @@ def main() -> int:
         assert not hfb2["hidden"] and hfb2["csvActive"], hfb2
         assert "Intraday Fidelity Positions CSV active" in hfb2["text"] and hfb2["btn"] == "Update Positions CSV", hfb2
         print("[PASS] 19. Fidelity Akoya End-of-Day Banner & Intraday Positions CSV Override UI E2E OK (EN + ZH)")
+
+        # === 20. Holdings Popup Today's Profit Uses Newer Price Between Yesterday's Close & Open Price ===
+        cdp.eval("""(async () => {
+          const v = {
+            version: 1,
+            isDemo: false,
+            accounts: {
+              SCHWAB1: {
+                id: 'SCHWAB1', name: '401K', institution: 'Charles Schwab',
+                type: '401(k)', taxBucket: 'tax_deferred', snapTradeId: 'st-schwab-401k',
+                currentValue: 129155.0, cashValue: 0, investedValue: 129155.0,
+                costBasis: 126150.0, dayGain: 2005.0, dayGainSource: 'balance_history',
+                dayPrevDate: '2026-12-23', totalGain: 3005.0, asOf: '2026-12-24',
+              },
+            },
+            positions: [
+              { accountId: 'SCHWAB1', accountName: '401K', symbol: 'ETHD', description: 'ProShares UltraShort Ether', quantity: 1000, lastPrice: 48.89, marketQuotePrice: 48.89, prevClose: 52.38, quoteTradeDate: '2026-12-24', currentValue: 48890, costBasis: 48240, avgCost: 48.24, totalGain: 650, totalGainPct: 1.35, dayGain: 650, dayGainPct: 1.35, dayGainSource: 'market_quote', assetClass: 'Crypto & Digital', isCoreCash: false, asOf: '2026-12-24' },
+              { accountId: 'SCHWAB1', accountName: '401K', symbol: 'TSLZ', description: 'T-REX 2X Inverse TSLA', quantity: 1000, lastPrice: 7.965, marketQuotePrice: 7.965, prevClose: 7.94, quoteTradeDate: '2026-12-24', currentValue: 7965, costBasis: 7910, avgCost: 7.91, totalGain: 55, totalGainPct: 0.70, dayGain: 55, dayGainPct: 0.70, dayGainSource: 'market_quote', assetClass: 'US Index & ETFs', isCoreCash: false, asOf: '2026-12-24' },
+              { accountId: 'SCHWAB1', accountName: '401K', symbol: 'VOO', description: 'Vanguard S&P 500', quantity: 100, lastPrice: 510, marketQuotePrice: 510, prevClose: 505, quoteTradeDate: '2026-12-24', currentValue: 51000, costBasis: 50000, avgCost: 500, totalGain: 1000, totalGainPct: 2.0, dayGain: 500, dayGainPct: 1.0, dayGainSource: 'market_quote', assetClass: 'US Index & ETFs', isCoreCash: false, asOf: '2026-12-24' },
+              { accountId: 'SCHWAB1', accountName: '401K', symbol: 'NVDA', description: 'NVIDIA Corp', quantity: 150, lastPrice: 142, marketQuotePrice: 142, prevClose: 135, quoteTradeDate: '2026-12-24', currentValue: 21300, costBasis: 20000, avgCost: 133.3333, totalGain: 1300, totalGainPct: 6.5, dayGain: 800, dayGainPct: 4.0, dayGainSource: 'market_quote', assetClass: 'US Equities', isCoreCash: false, asOf: '2026-12-24' },
+            ],
+            orders: [
+              { id: 'ord-ethd', accountId: 'SCHWAB1', accountName: '401K', symbol: 'ETHD', action: 'BUY', status: 'EXECUTED', filledQuantity: 1000, executionPrice: 48.24, timePlaced: '2026-12-24T00:00:00Z', timeUpdated: '2026-12-24T00:00:00Z' },
+              { id: 'ord-tslz', accountId: 'SCHWAB1', accountName: '401K', symbol: 'TSLZ', action: 'BUY', status: 'EXECUTED', filledQuantity: 1000, executionPrice: 7.91, timePlaced: '2026-12-23T21:30:00Z', timeUpdated: '2026-12-23T21:30:00Z' },
+              { id: 'ord-voo', accountId: 'SCHWAB1', accountName: '401K', symbol: 'VOO', action: 'BUY', status: 'EXECUTED', filledQuantity: 100, executionPrice: 500, timePlaced: '2026-12-23T15:30:00Z', timeUpdated: '2026-12-23T15:30:00Z' },
+              { id: 'ord-nvda-1', accountId: 'SCHWAB1', accountName: '401K', symbol: 'NVDA', action: 'BUY', status: 'EXECUTED', filledQuantity: 100, executionPrice: 130, timePlaced: '2026-12-21T15:00:00Z', timeUpdated: '2026-12-21T15:00:00Z' },
+              { id: 'ord-nvda-2', accountId: 'SCHWAB1', accountName: '401K', symbol: 'NVDA', action: 'BUY', status: 'EXECUTED', filledQuantity: 50, executionPrice: 140, timePlaced: '2026-12-24T15:00:00Z', timeUpdated: '2026-12-24T15:00:00Z' },
+            ],
+            transactions: [],
+            balanceHistory: [
+              { date: '2026-12-23', accountId: 'SCHWAB1', balance: 127150, source: 'snaptrade_api' },
+              { date: '2026-12-24', accountId: 'SCHWAB1', balance: 129155, source: 'snaptrade_api' },
+            ],
+            statements: [],
+            fixedAssets: [],
+            imports: [],
+            settings: { privacyMode: false, theme: 'light', language: 'en' },
+          };
+          await fetch('/api/vault', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({replaceFull: true, vault: v}),
+          });
+          return true;
+        })()""", await_promise=True)
+        cdp.call("Page.reload")
+        wait_ms(600)
+        cdp.eval("window.__MYNETWORTH__.setView('holdings')")
+        wait_ms(250)
+        h_newer = cdp.eval("window.__MYNETWORTH__.getState().sampleHoldings")
+        by_s = {h["symbol"]: h for h in h_newer}
+        # ETHD opened today -> open price $48.24 is newer than prevClose $52.38 -> +$650 (+1.35%)
+        assert by_s["ETHD"]["dayBasisMode"] == "open" and abs(by_s["ETHD"]["dayBasisPrice"] - 48.24) < 0.001, by_s["ETHD"]
+        assert abs(by_s["ETHD"]["dayGainClose"] - 650.0) < 0.01 and abs(by_s["ETHD"]["dayGainClosePct"] - 1.35) < 0.02, by_s["ETHD"]
+        # TSLZ opened yesterday after-hours (4:30 PM ET) -> open price $7.91 is newer than prevClose $7.94 -> +$55 (+0.70%)
+        assert by_s["TSLZ"]["dayBasisMode"] == "open" and abs(by_s["TSLZ"]["dayBasisPrice"] - 7.91) < 0.001, by_s["TSLZ"]
+        assert abs(by_s["TSLZ"]["dayGainClose"] - 55.0) < 0.01 and abs(by_s["TSLZ"]["dayGainClosePct"] - 0.70) < 0.02, by_s["TSLZ"]
+        # VOO opened yesterday 10:30 AM ET -> yesterday's close $505 is newer -> +$500 (+0.99%)
+        assert by_s["VOO"]["dayBasisMode"] == "prev_close" and abs(by_s["VOO"]["dayBasisPrice"] - 505.0) < 0.001, by_s["VOO"]
+        assert abs(by_s["VOO"]["dayGainClose"] - 500.0) < 0.01 and abs(by_s["VOO"]["dayGainClosePct"] - 0.99) < 0.02, by_s["VOO"]
+        # NVDA mixed (100 overnight vs $135 + 50 today vs $140) -> +$800 (+3.90% vs $20,500)
+        assert by_s["NVDA"]["dayBasisMode"] == "blended" and abs(by_s["NVDA"]["dayGainClose"] - 800.0) < 0.01, by_s["NVDA"]
+        assert abs(by_s["NVDA"]["dayGainClosePct"] - 3.90) < 0.02, by_s["NVDA"]
+        # Hover Holdings treemap to verify popup draws cleanly for today-opened position
+        tm_box = cdp.eval("(() => { const r = document.getElementById('tm-canvas-overlay').getBoundingClientRect(); return {x: r.left + r.width*0.25, y: r.top + r.height*0.35}; })()")
+        cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": tm_box["x"], "y": tm_box["y"]})
+        wait_ms(140)
+        assert count_non_white_pixels(cdp, "tm-canvas-overlay") > 400
+        print("[PASS] 20. Holdings Popup Today's Profit Uses Newer of Prev Close vs Open Price E2E OK (ETHD=+$650 open, TSLZ=+$55 AH-open, VOO=+$500 prevClose, NVDA=+$800 mixed)")
       finally:
         srv_ext.shutdown()
         srv_ext.server_close()
