@@ -105,7 +105,7 @@
 
     const asofEl = document.getElementById("nd-asof-meta");
     if (asofEl) {
-      asofEl.textContent = nd.latestExtTime ? nwTr(`Quotes ${fmtLocalDateTime(nd.latestExtTime)}`) : "";
+      asofEl.textContent = nd.latestExtTime ? nwTr(`CNBC • ${fmtLocalDateTime(nd.latestExtTime)}`) : "";
     }
 
     const refBtn = document.getElementById("nd-refresh-btn");

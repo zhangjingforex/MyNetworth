@@ -462,7 +462,7 @@ class VaultStore:
     # Key enriched results per (accountId, symbol) so intraday-buy & extended-hours P&L stay exact per account
     _ext_keys = (
         "extPrice", "extBasePrice", "extChange", "extChangePct",
-        "extGain", "extSession", "extTime", "extDate", "extNextTradeDate",
+        "extGain", "extSession", "extTime", "extDate", "extNextTradeDate", "extSource",
     )
     by_acct_sym: dict[tuple[str, str], dict[str, object]] = {}
     for p in pos_copy:

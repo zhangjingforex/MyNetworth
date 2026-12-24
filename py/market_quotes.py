@@ -24,6 +24,8 @@ from py.state_schema import MONEY_MARKET_SYMBOLS
 _US_EASTERN = ZoneInfo("America/New_York")
 
 YAHOO_HOSTS = ("query1.finance.yahoo.com", "query2.finance.yahoo.com")
+CNBC_QUOTE_API = "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol"
+CNBC_BATCH_SIZE = 50
 USER_AGENT = "Mozilla/5.0"
 
 
@@ -100,155 +102,214 @@ def next_us_trading_day(date_iso: str) -> str:
   return cand.isoformat()
 
 
-def _flatten_trading_windows(raw: Any) -> list[tuple[int, int]]:
-  """Flatten Yahoo tradingPeriods[session] (list of lists of {start, end}) into sorted tuples."""
-  out: list[tuple[int, int]] = []
-  if isinstance(raw, dict):
-    s = raw.get("start")
-    e = raw.get("end")
-    if s is not None and e is not None:
-      try:
-        si, ei = int(s), int(e)
-        if ei >= si > 0:
-          out.append((si, ei))
-      except (TypeError, ValueError):
-        pass
-  elif isinstance(raw, list):
-    for item in raw:
-      out.extend(_flatten_trading_windows(item))
-  out.sort()
+def _is_us_trading_day(d: dt.date) -> bool:
+  return d.weekday() < 5 and d not in _us_market_holidays(d.year)
+
+
+def _target_trade_date_for_ext(sess: str, ext_dt: dt.datetime | None, ext_date_iso: str) -> str:
+  """Resolve target upcoming trading day for Pre-Market, Overnight, or After-Hours quotes."""
+  try:
+    d_obj = dt.date.fromisoformat(ext_date_iso[:10])
+  except ValueError:
+    d_obj = dt.datetime.now(_US_EASTERN).date()
+    ext_date_iso = d_obj.isoformat()
+  if sess == "post":
+    return next_us_trading_day(ext_date_iso)
+  # Pre-market / overnight: if printed on a trading day before 4:00 PM ET (e.g. 01:13 AM or 07:30 AM ET),
+  # it estimates TODAY's upcoming open. If printed on a weekend/holiday (e.g. Sunday 8:30 PM ET Blue Ocean)
+  # or after 4:00 PM ET on a trading day (Monday 8:30 PM ET overnight), advance to next US trading day!
+  if _is_us_trading_day(d_obj) and (ext_dt is None or ext_dt.hour < 16):
+    return ext_date_iso
+  return next_us_trading_day(ext_date_iso)
+
+
+def _parse_cnbc_num(raw: Any) -> float | None:
+  if raw is None:
+    return None
+  s = str(raw).strip()
+  if not s or s.upper() in ("UNCH", "N/A", "--", "-"):
+    return 0.0 if s.upper() == "UNCH" else None
+  s = s.replace(",", "").replace("%", "").replace("$", "").strip()
+  if not s:
+    return None
+  try:
+    v = float(s)
+    return v if v == v else None
+  except ValueError:
+    return None
+
+
+def _parse_cnbc_timestamp(raw: Any) -> dt.datetime | None:
+  s = str(raw or "").strip()
+  if not s:
+    return None
+  # Normalize ISO timestamps like "2026-12-24T01:13:42.512-0500" or trailing "Z"
+  norm = s[:-1] + "+00:00" if s.endswith("Z") else s
+  m_tz = re.search(r"([+-]\d{2})(\d{2})$", norm)
+  if m_tz:
+    norm = norm[:m_tz.start()] + f"{m_tz.group(1)}:{m_tz.group(2)}"
+  try:
+    parsed = dt.datetime.fromisoformat(norm)
+    if parsed.tzinfo is not None:
+      return parsed.astimezone(_US_EASTERN)
+    return parsed.replace(tzinfo=_US_EASTERN)
+  except ValueError:
+    return None
+
+
+def _parse_cnbc_extended_quote(fq: dict[str, Any]) -> dict[str, Any] | None:
+  """Parse a CNBC FormattedQuote entry into regular + extended-hours (PRE_MKT / POST_MKT) fields.
+
+  Returns a dict containing regular close info and (when outside active regular market hours
+  and CNBC reports a valid fresher ExtendedMktQuote) extended-hours fields with extSource='cnbc'.
+  """
+  if not isinstance(fq, dict):
+    return None
+  try:
+    if int(str(fq.get("code", "1")).strip()) != 0:
+      return None
+  except (TypeError, ValueError):
+    return None
+
+  reg_px = _parse_cnbc_num(fq.get("last"))
+  if reg_px is None or reg_px <= 0.0:
+    return None
+
+  prev_close = _parse_cnbc_num(fq.get("previous_day_closing"))
+  status = str(fq.get("curmktstatus") or "").strip().upper()
+  raw_reg_time = str(fq.get("last_time") or "").strip()
+  reg_date = raw_reg_time[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", raw_reg_time) else ""
+
+  out: dict[str, Any] = {
+      "regPrice": round(reg_px, 4),
+      "prevClose": round(prev_close, 4) if (prev_close is not None and prev_close > 0.0) else None,
+      "regDate": reg_date,
+      "marketStatus": status,
+  }
+
+  # During active regular trading hours, do NOT treat pre/post history as next-day estimate
+  if status in ("REG_MKT", "REGULAR", "OPEN", "INTRADAY"):
+    return out
+
+  eq = fq.get("ExtendedMktQuote")
+  if not isinstance(eq, dict):
+    return out
+
+  ext_px = _parse_cnbc_num(eq.get("last"))
+  if ext_px is None or ext_px <= 0.0:
+    return out
+
+  # Anti-bad-tick sanity guard
+  ratio = ext_px / reg_px
+  if not (0.5 <= ratio <= 2.0):
+    return out
+
+  e_type = str(eq.get("type") or status).strip().upper()
+  ext_dt = _parse_cnbc_timestamp(eq.get("last_time"))
+  ext_date = ext_dt.date().isoformat() if ext_dt is not None else ""
+  if not ext_date:
+    raw_et = str(eq.get("last_time") or "").strip()
+    if re.match(r"^\d{4}-\d{2}-\d{2}", raw_et):
+      ext_date = raw_et[:10]
+
+  # Reject stale extended-hours prints older than the latest regular close date
+  if reg_date and ext_date and ext_date < reg_date:
+    return out
+
+  # Classify Pre-Market vs After-Hours
+  if "POST" in e_type or "AFTER" in e_type:
+    sess = "post"
+  elif "PRE" in e_type:
+    sess = "pre"
+  elif ext_dt is not None and (ext_dt.hour * 60 + ext_dt.minute) < (9 * 60 + 30):
+    sess = "pre"
+  else:
+    sess = "post"
+
+  # A PRE_MKT_PREV print on the same date as reg_date happened BEFORE reg_date's 4 PM close -> stale!
+  if "PREV" in e_type and sess == "pre" and reg_date and (not ext_date or ext_date <= reg_date):
+    return out
+  if sess == "pre" and reg_date and ext_date == reg_date and ext_dt is not None and ext_dt.hour < 16:
+    # Pre-market from earlier the same morning before today's regular close is already stale
+    return out
+
+  if not ext_date:
+    ext_date = dt.datetime.now(_US_EASTERN).date().isoformat()
+
+  ext_change = round(ext_px - reg_px, 4)
+  ext_change_pct = round((ext_change / reg_px) * 100.0, 2)
+  ext_time_iso = ext_dt.isoformat() if ext_dt is not None else ""
+  next_td = _target_trade_date_for_ext(sess, ext_dt, ext_date)
+
+  out.update({
+      "extPrice": round(ext_px, 4),
+      "extBasePrice": round(reg_px, 4),
+      "extChange": ext_change,
+      "extChangePct": ext_change_pct,
+      "extSession": sess,
+      "extTime": ext_time_iso,
+      "extDate": ext_date,
+      "extNextTradeDate": next_td,
+      "extSource": "cnbc",
+  })
   return out
 
 
-def _in_windows(ts: int, windows: list[tuple[int, int]]) -> bool:
-  for s, e in windows:
-    if s <= ts <= e:
-      return True
-  return False
+def fetch_cnbc_extended_quotes(
+    symbols: list[str] | set[str],
+    *,
+    timeout: float = 8.0,
+) -> dict[str, dict[str, Any]]:
+  """Batch-fetch real-time extended-hours (pre/post/overnight) quotes from quote.cnbc.com."""
+  clean_syms = sorted({str(s or "").strip().upper() for s in symbols if str(s or "").strip()})
+  if not clean_syms:
+    return {}
 
+  # CNBC expects dot class-share notation (BRK.B instead of BRK-B)
+  cnbc_to_orig: dict[str, str] = {}
+  cnbc_syms: list[str] = []
+  for sym in clean_syms:
+    csym = sym.replace("-", ".")
+    cnbc_to_orig[csym] = sym
+    cnbc_syms.append(csym)
 
-def _extract_extended_hours_quote(
-    meta: dict[str, Any],
-    timestamps: list[Any],
-    closes: list[Any],
-    reg_price: float,
-    reg_time_int: int | None,
-) -> dict[str, Any] | None:
-  """Extract the latest Pre-Market or After-Hours quote strictly newer than regularMarketTime.
-
-  Returns None during active regular market hours (when no pre/post print is newer than
-  regularMarketTime) or when the symbol has no extended-hours trading data.
-  """
-  if reg_price <= 0.0:
-    return None
-
-  tp = meta.get("tradingPeriods") if isinstance(meta.get("tradingPeriods"), dict) else {}
-  ctp = meta.get("currentTradingPeriod") if isinstance(meta.get("currentTradingPeriod"), dict) else {}
-
-  pre_windows = _flatten_trading_windows(tp.get("pre"))
-  reg_windows = _flatten_trading_windows(tp.get("regular"))
-  post_windows = _flatten_trading_windows(tp.get("post"))
-
-  # Also include currentTradingPeriod windows if not already present
-  for key, dst in (("pre", pre_windows), ("regular", reg_windows), ("post", post_windows)):
-    for w in _flatten_trading_windows(ctp.get(key)):
-      if w not in dst:
-        dst.append(w)
-    dst.sort()
-
-  # Determine reference regular timestamp (prefer meta.regularMarketTime; fallback to last regular bar)
-  ref_reg_ts = reg_time_int if (reg_time_int is not None and reg_time_int > 0) else 0
-  if ref_reg_ts <= 0 and reg_windows:
-    for ts, cl in zip(timestamps, closes):
-      if ts is None or cl is None:
-        continue
-      try:
-        ti = int(ts)
-        cv = float(cl)
-      except (TypeError, ValueError):
-        continue
-      if cv > 0.0 and cv == cv and _in_windows(ti, reg_windows) and ti > ref_reg_ts:
-        ref_reg_ts = ti
-
-  best_ts = 0
-  best_px = 0.0
-  best_sess = ""
-
-  # 1. Check explicit meta preMarketPrice / postMarketPrice fields if present
-  for sess, px_key, tm_key in (
-      ("pre", "preMarketPrice", "preMarketTime"),
-      ("post", "postMarketPrice", "postMarketTime"),
-  ):
-    raw_px = meta.get(px_key)
-    raw_tm = meta.get(tm_key)
-    if raw_px is None:
-      continue
+  results: dict[str, dict[str, Any]] = {}
+  for idx in range(0, len(cnbc_syms), CNBC_BATCH_SIZE):
+    batch = cnbc_syms[idx : idx + CNBC_BATCH_SIZE]
+    qs = urllib.parse.urlencode({
+        "symbols": "|".join(batch),
+        "requestMethod": "itv",
+        "noform": "1",
+        "partnerId": "2",
+        "fund": "1",
+        "exthrs": "1",
+        "output": "json",
+        "events": "1",
+    }, safe="|.")
+    url = f"{CNBC_QUOTE_API}?{qs}"
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     try:
-      px_f = float(raw_px)
-      tm_i = int(raw_tm) if raw_tm is not None else 0
-    except (TypeError, ValueError):
+      with urllib.request.urlopen(req, timeout=timeout) as resp:
+        payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception:
       continue
-    if px_f > 0.0 and px_f == px_f and (ref_reg_ts <= 0 or tm_i > ref_reg_ts) and tm_i >= best_ts:
-      best_ts = tm_i
-      best_px = px_f
-      best_sess = sess
-
-  # 2. Scan includePrePost intraday bars strictly newer than ref_reg_ts
-  if ref_reg_ts > 0 and (pre_windows or post_windows):
-    for ts, cl in zip(timestamps, closes):
-      if ts is None or cl is None:
+    fq_raw = (payload.get("FormattedQuoteResult") or {}).get("FormattedQuote")
+    if isinstance(fq_raw, dict):
+      fq_list = [fq_raw]
+    elif isinstance(fq_raw, list):
+      fq_list = fq_raw
+    else:
+      continue
+    for fq in fq_list:
+      if not isinstance(fq, dict):
         continue
-      try:
-        ti = int(ts)
-        cv = float(cl)
-      except (TypeError, ValueError):
-        continue
-      if cv <= 0.0 or cv != cv or ti <= ref_reg_ts:
-        continue
-      # Strictly classify as post-market or pre-market (never regular session)
-      sess = ""
-      if _in_windows(ti, post_windows) and not any(s <= ti < e for s, e in reg_windows):
-        sess = "post"
-      elif _in_windows(ti, pre_windows) and not any(s <= ti <= e for s, e in reg_windows):
-        sess = "pre"
-      if sess and ti >= best_ts:
-        best_ts = ti
-        best_px = cv
-        best_sess = sess
+      csym = str(fq.get("symbol") or "").strip().upper()
+      orig_sym = cnbc_to_orig.get(csym) or cnbc_to_orig.get(csym.replace("-", ".")) or csym
+      parsed = _parse_cnbc_extended_quote(fq)
+      if parsed is not None and orig_sym:
+        results[orig_sym] = parsed
 
-  if not best_sess or best_px <= 0.0:
-    return None
-
-  # Anti-bad-tick sanity guard (ignore corrupted extreme AH/PM ticks > 2x or < 0.5x regular close)
-  ratio = best_px / reg_price
-  if not (0.5 <= ratio <= 2.0):
-    return None
-
-  ext_change = round(best_px - reg_price, 4)
-  ext_change_pct = round((ext_change / reg_price) * 100.0, 2)
-  ext_time_iso = ""
-  ext_date_iso = ""
-  if best_ts > 0:
-    try:
-      ext_dt = dt.datetime.fromtimestamp(best_ts, _US_EASTERN)
-      ext_time_iso = ext_dt.isoformat()
-      ext_date_iso = ext_dt.date().isoformat()
-    except (TypeError, ValueError, OSError):
-      pass
-  if not ext_date_iso:
-    ext_date_iso = dt.datetime.now(_US_EASTERN).date().isoformat()
-
-  next_td = ext_date_iso if best_sess == "pre" else next_us_trading_day(ext_date_iso)
-  return {
-      "extPrice": round(best_px, 4),
-      "extBasePrice": round(reg_price, 4),
-      "extChange": ext_change,
-      "extChangePct": ext_change_pct,
-      "extSession": best_sess,
-      "extTime": ext_time_iso,
-      "extDate": ext_date_iso,
-      "extNextTradeDate": next_td,
-  }
+  return results
 
 _TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,11}$")
 _CUSIP_LIKE_RE = re.compile(r"^[A-Z0-9]{8,12}$")
@@ -256,7 +317,7 @@ _OPTION_RE = re.compile(r"^-?[A-Z]{1,6}\d{6}[CP]\d{5,8}$")
 
 _CACHE_LOCK = threading.Lock()
 _QUOTE_CACHE: dict[str, tuple[float, dict[str, Any] | None]] = {}
-_CACHE_TTL_OK_SEC = 300.0
+_CACHE_TTL_OK_SEC = 120.0
 _CACHE_TTL_MISS_SEC = 1800.0
 
 
@@ -293,38 +354,27 @@ def _parse_yahoo_chart_quote(symbol: str, payload: dict[str, Any]) -> dict[str, 
   closes = (quote_arr[0].get("close") if (isinstance(quote_arr, list) and quote_arr and isinstance(quote_arr[0], dict)) else []) or []
 
   reg_time = meta.get("regularMarketTime")
-  reg_time_int: int | None = None
   reg_date: str | None = None
   if reg_time is not None:
     try:
-      reg_time_int = int(reg_time)
-      reg_date = dt.datetime.fromtimestamp(reg_time_int, _US_EASTERN).date().isoformat()
+      reg_date = dt.datetime.fromtimestamp(int(reg_time), _US_EASTERN).date().isoformat()
     except (TypeError, ValueError, OSError):
-      reg_time_int = None
       reg_date = None
 
-  tp_all = meta.get("tradingPeriods") if isinstance(meta.get("tradingPeriods"), dict) else {}
-  reg_windows = _flatten_trading_windows(tp_all.get("regular"))
-
-  # Deduplicate valid regular-session daily bars by US Eastern trading date
-  # (fall back to all bars only if regular windows are absent, e.g. 5d/1d daily charts).
+  # Deduplicate valid daily bars by US Eastern trading date
   bars_by_date: dict[str, float] = {}
-  all_bars_by_date: dict[str, float] = {}
   for ts, cl in zip(timestamps, closes):
     if ts is None or cl is None:
       continue
     try:
-      ti = int(ts)
       c_val = float(cl)
       if c_val <= 0.0 or c_val != c_val:
         continue
-      d_iso = dt.datetime.fromtimestamp(ti, _US_EASTERN).date().isoformat()
-      all_bars_by_date[d_iso] = c_val
-      if not reg_windows or _in_windows(ti, reg_windows):
-        bars_by_date[d_iso] = c_val
+      d_iso = dt.datetime.fromtimestamp(int(ts), _US_EASTERN).date().isoformat()
+      bars_by_date[d_iso] = c_val
     except (TypeError, ValueError, OSError):
       continue
-  bars = sorted((bars_by_date or all_bars_by_date).items())
+  bars = sorted(bars_by_date.items())
 
   reg_px = meta.get("regularMarketPrice")
   price: float | None = None
@@ -382,7 +432,7 @@ def _parse_yahoo_chart_quote(symbol: str, payload: dict[str, Any]) -> dict[str, 
 
   change = round(price - prev_close, 4)
   change_pct = round((change / prev_close) * 100.0, 2)
-  out: dict[str, Any] = {
+  return {
       "symbol": symbol,
       "price": round(price, 4),
       "prevClose": round(prev_close, 4),
@@ -390,12 +440,7 @@ def _parse_yahoo_chart_quote(symbol: str, payload: dict[str, Any]) -> dict[str, 
       "changePct": change_pct,
       "tradeDate": trade_date,
       "prevDate": prev_date,
-      "hasPrePostMarketData": bool(meta.get("hasPrePostMarketData")),
   }
-  ext = _extract_extended_hours_quote(meta, timestamps, closes, price, reg_time_int)
-  if ext is not None:
-    out.update(ext)
-  return out
 
 
 def _is_subpenny_price(px: float) -> bool:
@@ -560,34 +605,13 @@ def _fetch_single_yahoo_quote(symbol: str, timeout: float = 5.0) -> tuple[dict[s
         continue
     return (None, False)
 
-  data_1d, is_404 = _get_json("range=1d&interval=5m&includePrePost=true")
+  data_1d, is_404 = _get_json("range=1d&interval=5m")
   if is_404:
     return (None, True)
   if isinstance(data_1d, dict):
     parsed = _parse_yahoo_chart_quote(symbol, data_1d)
     if parsed is not None:
       parsed["prevCloseSource"] = "yahoo_1d"
-      # During early Pre-Market before a symbol prints its first pre-market trade, 1d may omit
-      # yesterday's after-hours close; check 2d strictly for the latest extended-hours quote.
-      if parsed.get("hasPrePostMarketData") and not parsed.get("extSession"):
-        now_et = dt.datetime.now(_US_EASTERN)
-        now_mins = now_et.hour * 60 + now_et.minute
-        in_regular_window = (
-            now_et.weekday() < 5
-            and (9 * 60 + 30) <= now_mins < (16 * 60)
-            and now_et.date() not in _us_market_holidays(now_et.year)
-        )
-        if not in_regular_window:
-          data_2d, _ = _get_json("range=2d&interval=5m&includePrePost=true")
-          if isinstance(data_2d, dict):
-            parsed_2d = _parse_yahoo_chart_quote(symbol, data_2d)
-            if parsed_2d and parsed_2d.get("extSession"):
-              for k in (
-                  "extPrice", "extBasePrice", "extChange", "extChangePct",
-                  "extSession", "extTime", "extDate", "extNextTradeDate",
-              ):
-                if k in parsed_2d:
-                  parsed[k] = parsed_2d[k]
       # If Yahoo returned a sub-penny dividend-adjusted previousClose, try to recover
       # the exact unadjusted prior trading-day close from the 5d/1d daily bar.
       if _is_subpenny_price(float(parsed["prevClose"])):
@@ -647,10 +671,43 @@ def fetch_market_quotes(
   if not to_fetch:
     return out
 
-  # Polite sequential fetching avoids Yahoo Finance burst-429 throttling (~75ms/ticker).
+  # Polite sequential fetching for regular Yahoo quotes + single batched CNBC REST API call
+  # for accurate live Pre-Market / Overnight / After-Hours extended quotes.
   fetched: dict[str, tuple[dict[str, Any] | None, bool]] = {}
   for sym in to_fetch:
     fetched[sym] = _fetch_single_yahoo_quote(sym, timeout=timeout)
+
+  cnbc_quotes = fetch_cnbc_extended_quotes(to_fetch, timeout=max(timeout, 8.0))
+  _cnbc_ext_fields = (
+      "extPrice", "extBasePrice", "extChange", "extChangePct",
+      "extSession", "extTime", "extDate", "extNextTradeDate", "extSource",
+  )
+  for sym in to_fetch:
+    val, cacheable = fetched[sym]
+    cq = cnbc_quotes.get(sym)
+    if cq is None:
+      continue
+    if val is None and cq.get("regPrice") and cq.get("prevClose"):
+      # Fallback regular quote from CNBC if Yahoo missed or rate-limited this ticker
+      rp = float(cq["regPrice"])
+      pc = float(cq["prevClose"])
+      chg = round(rp - pc, 4)
+      val = {
+          "symbol": sym,
+          "price": rp,
+          "prevClose": pc,
+          "change": chg,
+          "changePct": round((chg / pc) * 100.0, 2) if pc > 0 else 0.0,
+          "tradeDate": cq.get("regDate") or dt.datetime.now(_US_EASTERN).date().isoformat(),
+          "prevDate": None,
+          "prevCloseSource": "cnbc",
+      }
+      cacheable = True
+    if val is not None and cq.get("extSession") and cq.get("extPrice"):
+      for k in _cnbc_ext_fields:
+        if k in cq:
+          val[k] = cq[k]
+    fetched[sym] = (val, cacheable)
 
   done_ts = time.monotonic()
   with _CACHE_LOCK:
@@ -782,7 +839,7 @@ def enrich_positions_with_quotes(
 
   _EXT_KEYS = (
       "extPrice", "extBasePrice", "extChange", "extChangePct",
-      "extGain", "extSession", "extTime", "extDate", "extNextTradeDate",
+      "extGain", "extSession", "extTime", "extDate", "extNextTradeDate", "extSource",
   )
 
   today_buys_cache: dict[str, dict[tuple[str, str], tuple[float, float]]] = {}
@@ -812,6 +869,7 @@ def enrich_positions_with_quotes(
       ext_date = str(q.get("extDate") or q.get("tradeDate") or dt.datetime.now(_US_EASTERN).date().isoformat())
       ext_next = str(q.get("extNextTradeDate") or (ext_date if ext_sess == "pre" else next_us_trading_day(ext_date)))
       ext_time = str(q.get("extTime") or "")
+      ext_src = str(q.get("extSource") or "cnbc")
       if (
           p.get("extSession") != ext_sess
           or abs(float(p.get("extPrice") or 0.0) - ext_px) > 0.0001
@@ -819,6 +877,7 @@ def enrich_positions_with_quotes(
           or abs(float(p.get("extGain") or 0.0) - ext_gain) > 0.005
           or p.get("extTime") != ext_time
           or p.get("extNextTradeDate") != ext_next
+          or p.get("extSource") != ext_src
       ):
         p["extPrice"] = round(ext_px, 4)
         p["extBasePrice"] = round(ext_base, 4)
@@ -829,6 +888,7 @@ def enrich_positions_with_quotes(
         p["extTime"] = ext_time
         p["extDate"] = ext_date
         p["extNextTradeDate"] = ext_next
+        p["extSource"] = ext_src
         pos_touched = True
     elif any(k in p for k in _EXT_KEYS):
       # Regular market session is now active (no newer pre/post quote): clear stale ext* fields

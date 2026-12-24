@@ -3062,120 +3062,150 @@ class WatcherBuilderServerTests(unittest.TestCase):
     self.assertIn("[layout] Page Two", txt)
 
   def test_extended_hours_pre_post_quotes_and_next_day_estimate(self) -> None:
-    import datetime as dt
-    from zoneinfo import ZoneInfo
     from py.market_quotes import (
-        _parse_yahoo_chart_quote,
+        _parse_cnbc_extended_quote,
         enrich_positions_with_quotes,
         next_us_trading_day,
     )
-
-    et = ZoneInfo("America/New_York")
 
     # 1. Next US trading day skips Christmas Day (Fri Dec 25, 2026) and weekend -> Mon Dec 28, 2026
     self.assertEqual(next_us_trading_day("2026-12-23"), "2026-12-24")
     self.assertEqual(next_us_trading_day("2026-12-24"), "2026-12-28")
 
-    # 2. After-Hours (post) parsing: regular close 16:00 ET @ $140.00, AH 19:55 ET @ $142.80 (+2.00%)
-    pre_s = int(dt.datetime(2026, 12, 23, 4, 0, tzinfo=et).timestamp())
-    reg_s = int(dt.datetime(2026, 12, 23, 9, 30, tzinfo=et).timestamp())
-    reg_e = int(dt.datetime(2026, 12, 23, 16, 0, tzinfo=et).timestamp())
-    post_e = int(dt.datetime(2026, 12, 23, 20, 0, tzinfo=et).timestamp())
-    ah_ts = int(dt.datetime(2026, 12, 23, 19, 55, tzinfo=et).timestamp())
+    # 2. CNBC Live After-Hours (POST_MKT) quote
+    cnbc_post = _parse_cnbc_extended_quote({
+        "code": "0",
+        "symbol": "NVDA",
+        "curmktstatus": "POST_MKT",
+        "last": "140.00",
+        "previous_day_closing": "135.00",
+        "last_time": "2026-12-23",
+        "ExtendedMktQuote": {
+            "type": "POST_MKT",
+            "last": "142.80",
+            "change": "+2.80",
+            "change_pct": "+2.00%",
+            "last_time": "2026-12-23T19:55:00.000-0500",
+        },
+    })
+    self.assertIsNotNone(cnbc_post)
+    assert cnbc_post is not None
+    self.assertEqual(cnbc_post["extSession"], "post")
+    self.assertEqual(cnbc_post["extSource"], "cnbc")
+    self.assertAlmostEqual(cnbc_post["extPrice"], 142.8, places=4)
+    self.assertAlmostEqual(cnbc_post["extChange"], 2.8, places=4)
+    self.assertAlmostEqual(cnbc_post["extChangePct"], 2.0, places=2)
+    self.assertEqual(cnbc_post["extDate"], "2026-12-23")
+    self.assertEqual(cnbc_post["extNextTradeDate"], "2026-12-24")
 
-    post_payload = {
-        "chart": {"result": [{
-            "meta": {
-                "regularMarketPrice": 140.0,
-                "previousClose": 135.0,
-                "regularMarketTime": reg_e,
-                "hasPrePostMarketData": True,
-                "tradingPeriods": {
-                    "pre": [[{"start": pre_s, "end": reg_s}]],
-                    "regular": [[{"start": reg_s, "end": reg_e}]],
-                    "post": [[{"start": reg_e, "end": post_e}]],
-                },
-            },
-            "timestamp": [pre_s + 300, reg_s + 300, reg_e, reg_e + 600, ah_ts],
-            "indicators": {"quote": [{"close": [136.0, 138.0, 140.0, 141.5, 142.8]}]},
-        }]}
-    }
-    q_post = _parse_yahoo_chart_quote("NVDA", post_payload)
-    self.assertIsNotNone(q_post)
-    assert q_post is not None
-    self.assertEqual(q_post["price"], 140.0)
-    self.assertEqual(q_post["extSession"], "post")
-    self.assertAlmostEqual(q_post["extPrice"], 142.8, places=4)
-    self.assertAlmostEqual(q_post["extChange"], 2.8, places=4)
-    self.assertAlmostEqual(q_post["extChangePct"], 2.0, places=2)
-    self.assertEqual(q_post["extDate"], "2026-12-23")
-    self.assertEqual(q_post["extNextTradeDate"], "2026-12-24")
+    # 3. CNBC Live Pre-Market / Overnight (PRE_MKT) quote with comma-formatted price
+    cnbc_pre = _parse_cnbc_extended_quote({
+        "code": "0",
+        "symbol": "BRK.B",
+        "curmktstatus": "PRE_MKT",
+        "last": "1,000.00",
+        "previous_day_closing": "990.00",
+        "last_time": "2026-12-23",
+        "ExtendedMktQuote": {
+            "type": "PRE_MKT",
+            "last": "1,015.00",
+            "change": "+15.00",
+            "change_pct": "+1.50%",
+            "last_time": "2026-12-24T01:13:42.512-0500",
+        },
+    })
+    self.assertIsNotNone(cnbc_pre)
+    assert cnbc_pre is not None
+    self.assertEqual(cnbc_pre["extSession"], "pre")
+    self.assertAlmostEqual(cnbc_pre["extPrice"], 1015.0, places=4)
+    self.assertAlmostEqual(cnbc_pre["extChange"], 15.0, places=4)
+    self.assertAlmostEqual(cnbc_pre["extChangePct"], 1.5, places=2)
+    self.assertEqual(cnbc_pre["extNextTradeDate"], "2026-12-24")
 
-    # 3. Pre-Market (pre) parsing on Dec 24 07:30 ET (before 09:30 open, regularMarketTime still Dec 23 16:00)
-    pre2_s = int(dt.datetime(2026, 12, 24, 4, 0, tzinfo=et).timestamp())
-    reg2_s = int(dt.datetime(2026, 12, 24, 9, 30, tzinfo=et).timestamp())
-    reg2_e = int(dt.datetime(2026, 12, 24, 13, 0, tzinfo=et).timestamp())
-    pm_ts = int(dt.datetime(2026, 12, 24, 7, 30, tzinfo=et).timestamp())
-    pre_payload = {
-        "chart": {"result": [{
-            "meta": {
-                "regularMarketPrice": 500.0,
-                "previousClose": 495.0,
-                "regularMarketTime": reg_e,
-                "hasPrePostMarketData": True,
-                "tradingPeriods": {
-                    "pre": [[{"start": pre2_s, "end": reg2_s}]],
-                    "regular": [[{"start": reg2_s, "end": reg2_e}]],
-                    "post": [],
-                },
-            },
-            "timestamp": [pre2_s + 600, pm_ts],
-            "indicators": {"quote": [{"close": [499.0, 497.5]}]},
-        }]}
-    }
-    q_pre = _parse_yahoo_chart_quote("VOO", pre_payload)
-    self.assertIsNotNone(q_pre)
-    assert q_pre is not None
-    self.assertEqual(q_pre["extSession"], "pre")
-    self.assertAlmostEqual(q_pre["extPrice"], 497.5, places=4)
-    self.assertAlmostEqual(q_pre["extChange"], -2.5, places=4)
-    self.assertAlmostEqual(q_pre["extChangePct"], -0.5, places=2)
-    self.assertEqual(q_pre["extNextTradeDate"], "2026-12-24")
+    # 4. Sunday-night Blue Ocean overnight PRE_MKT rolls forward to Monday trading day
+    cnbc_sun = _parse_cnbc_extended_quote({
+        "code": "0",
+        "symbol": "ETHT",
+        "curmktstatus": "PRE_MKT",
+        "last": "5.51",
+        "previous_day_closing": "5.51",
+        "last_time": "2026-12-24",
+        "ExtendedMktQuote": {
+            "type": "PRE_MKT",
+            "last": "5.68",
+            "last_time": "2026-12-27T20:30:00.000-0500",
+        },
+    })
+    self.assertIsNotNone(cnbc_sun)
+    assert cnbc_sun is not None
+    self.assertEqual(cnbc_sun["extSession"], "pre")
+    self.assertEqual(cnbc_sun["extNextTradeDate"], "2026-12-28")
 
-    # 4. Regular Market Hours (11:30 AM ET): pre-market bars are older than regularMarketTime -> NO extSession!
-    mid_ts = int(dt.datetime(2026, 12, 24, 11, 30, tzinfo=et).timestamp())
-    reg_payload = {
-        "chart": {"result": [{
-            "meta": {
-                "regularMarketPrice": 144.0,
-                "previousClose": 140.0,
-                "regularMarketTime": mid_ts,
-                "hasPrePostMarketData": True,
-                "tradingPeriods": {
-                    "pre": [[{"start": pre2_s, "end": reg2_s}]],
-                    "regular": [[{"start": reg2_s, "end": reg2_e}]],
-                    "post": [],
-                },
-            },
-            "timestamp": [pm_ts, reg2_s + 300, mid_ts],
-            "indicators": {"quote": [{"close": [141.0, 143.0, 144.0]}]},
-        }]}
-    }
-    q_reg = _parse_yahoo_chart_quote("NVDA", reg_payload)
-    self.assertIsNotNone(q_reg)
-    assert q_reg is not None
-    self.assertNotIn("extSession", q_reg)
+    # 5. Weekend POST_MKT_PREV dated on latest close day is kept; stale PRE_MKT_PREV on same day is rejected
+    cnbc_wknd = _parse_cnbc_extended_quote({
+        "code": "0",
+        "symbol": "NVDA",
+        "curmktstatus": "POST_MKT",
+        "last": "140.00",
+        "last_time": "2026-12-23",
+        "ExtendedMktQuote": {
+            "type": "POST_MKT_PREV",
+            "last": "139.50",
+            "last_time": "2026-12-23T19:59:58.000-0500",
+        },
+    })
+    assert cnbc_wknd is not None
+    self.assertEqual(cnbc_wknd["extSession"], "post")
+    self.assertAlmostEqual(cnbc_wknd["extPrice"], 139.5, places=4)
 
-    # 5. Anti-bad-tick sanity guard rejects 4x AH print
-    bad_payload = json.loads(json.dumps(post_payload))
-    bad_payload["chart"]["result"][0]["indicators"]["quote"][0]["close"][-1] = 560.0
-    q_bad = _parse_yahoo_chart_quote("NVDA", bad_payload)
-    self.assertIsNotNone(q_bad)
-    assert q_bad is not None
-    self.assertNotIn("extSession", q_bad)
+    cnbc_stale_pre = _parse_cnbc_extended_quote({
+        "code": "0",
+        "symbol": "NVDA",
+        "curmktstatus": "POST_MKT",
+        "last": "140.00",
+        "last_time": "2026-12-23",
+        "ExtendedMktQuote": {
+            "type": "PRE_MKT_PREV",
+            "last": "138.00",
+            "last_time": "2026-12-23T09:29:50.000-0500",
+        },
+    })
+    assert cnbc_stale_pre is not None
+    self.assertNotIn("extSession", cnbc_stale_pre)
 
-    # 6. Enrich both SnapTrade AND broker-CSV positions (broker regular dayGain untouched, ext* populated),
-    #    then clear stale ext* cleanly once regular market opens!
+    # 6. Regular Market Hours (curmktstatus='REG_MKT'): extended quote ignored!
+    cnbc_reg = _parse_cnbc_extended_quote({
+        "code": "0",
+        "symbol": "NVDA",
+        "curmktstatus": "REG_MKT",
+        "last": "144.00",
+        "last_time": "2026-12-24T11:30:00.000-0500",
+        "ExtendedMktQuote": {
+            "type": "PRE_MKT_PREV",
+            "last": "141.00",
+            "last_time": "2026-12-24T09:25:00.000-0500",
+        },
+    })
+    assert cnbc_reg is not None
+    self.assertNotIn("extSession", cnbc_reg)
+
+    # 7. Anti-bad-tick sanity guard rejects 4x extended print
+    cnbc_bad = _parse_cnbc_extended_quote({
+        "code": "0",
+        "symbol": "NVDA",
+        "curmktstatus": "POST_MKT",
+        "last": "140.00",
+        "last_time": "2026-12-23",
+        "ExtendedMktQuote": {"type": "POST_MKT", "last": "560.00", "last_time": "2026-12-23T19:55:00.000-0500"},
+    })
+    assert cnbc_bad is not None
+    self.assertNotIn("extSession", cnbc_bad)
+
+    # 8. Enrich both SnapTrade AND broker-CSV positions, then clear stale ext* when regular opens!
+    q_post = {"symbol": "NVDA", "price": 140.0, "prevClose": 135.0, "tradeDate": "2026-12-23", **{k: v for k, v in cnbc_post.items() if k.startswith("ext")}}
+    q_pre = {"symbol": "VOO", "price": 500.0, "prevClose": 495.0, "tradeDate": "2026-12-23", "extPrice": 497.5, "extBasePrice": 500.0, "extChange": -2.5, "extChangePct": -0.5, "extSession": "pre", "extDate": "2026-12-24", "extNextTradeDate": "2026-12-24", "extSource": "cnbc"}
+    q_reg = {"symbol": "NVDA", "price": 144.0, "prevClose": 140.0, "tradeDate": "2026-12-24"}
+
     positions = [
         {"accountId": "ST1", "symbol": "NVDA", "quantity": 100.0, "lastPrice": 140.0, "currentValue": 14000.0, "costBasis": 10000.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": "2026-12-23"},
         {"accountId": "CSV1", "symbol": "VOO", "quantity": 40.0, "lastPrice": 500.0, "currentValue": 20000.0, "costBasis": 16000.0, "dayGain": 123.45, "dayGainPct": 0.77, "dayGainSource": "broker", "isCoreCash": False, "asOf": "2026-12-23"},
@@ -3183,16 +3213,14 @@ class WatcherBuilderServerTests(unittest.TestCase):
     n_upd = enrich_positions_with_quotes(positions, fetcher=lambda _s: {"NVDA": q_post, "VOO": q_pre}, force=True)
     self.assertEqual(n_upd, 2)
     self.assertEqual(positions[0]["extSession"], "post")
-    self.assertAlmostEqual(positions[0]["extGain"], 280.0, places=2)  # 100 * (142.8 - 140.0)
+    self.assertEqual(positions[0]["extSource"], "cnbc")
+    self.assertAlmostEqual(positions[0]["extGain"], 280.0, places=2)
     self.assertEqual(positions[1]["extSession"], "pre")
-    self.assertAlmostEqual(positions[1]["extGain"], -100.0, places=2)  # 40 * (497.5 - 500.0)
-    # Broker CSV regular dayGain must remain strictly untouched!
+    self.assertAlmostEqual(positions[1]["extGain"], -100.0, places=2)
     self.assertAlmostEqual(positions[1]["dayGain"], 123.45, places=2)
     self.assertEqual(positions[1]["dayGainSource"], "broker")
-    # CurrentValue stays at official regular close
     self.assertAlmostEqual(positions[0]["currentValue"], 14000.0, places=2)
 
-    # Regular market open clears stale ext* fields automatically
     n_clr = enrich_positions_with_quotes(positions, fetcher=lambda _s: {"NVDA": q_reg}, force=True)
     self.assertEqual(n_clr, 1)
     self.assertNotIn("extSession", positions[0])
