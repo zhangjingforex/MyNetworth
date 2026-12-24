@@ -1538,6 +1538,79 @@ def main() -> int:
         wait_ms(400)
         assert cdp.eval("document.getElementById('next-day-card').hidden") is True, "Next-Day card should hide once regular market opens"
         print("[PASS] 18. Pre-Market & After-Hours Next-Day Profit & Net Worth Estimate E2E OK (EstNW=$49,250, EstProfit=+$250, ZH+Mobile+AutoHide)")
+
+        # === 19. Fidelity Delayed (Akoya) Holdings Freshness Banner & Intraday Positions CSV Active State ===
+        cdp.eval("""(async () => {
+          const r = await fetch('/api/vault');
+          const d = await r.json();
+          const v = d.vault;
+          const aid = Object.keys(v.accounts)[0];
+          v.accounts[aid].snapTradeId = 'st-mock-fid';
+          v.accounts[aid].institution = 'Fidelity';
+          v.accounts[aid].institutionFreshness = 'delayed';
+          v.accounts[aid].positionsSource = 'snaptrade_api';
+          await fetch('/api/vault', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({replaceFull: true, vault: v}),
+          });
+          return true;
+        })()""", await_promise=True)
+        cdp.call("Page.reload")
+        wait_ms(600)
+        cdp.eval("window.__MYNETWORTH__.setView('holdings')")
+        wait_ms(220)
+        hfb1 = cdp.eval("""(() => {
+          const b = document.getElementById('holdings-freshness-banner');
+          return {
+            hidden: b.hidden,
+            csvActive: b.classList.contains('csv-active'),
+            text: document.getElementById('hfb-text')?.textContent || '',
+            btn: document.getElementById('btn-holdings-import-csv')?.textContent || '',
+          };
+        })()""")
+        assert not hfb1["hidden"] and not hfb1["csvActive"], hfb1
+        assert "End-of-Day (Akoya)" in hfb1["text"] and hfb1["btn"] == "Import Positions CSV", hfb1
+
+        # Chinese translation of delayed banner
+        cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+        wait_ms(160)
+        hfb_zh = cdp.eval("({text: document.getElementById('hfb-text')?.textContent || '', btn: document.getElementById('btn-holdings-import-csv')?.textContent || ''})")
+        assert "收盘后批量数据" in hfb_zh["text"] and hfb_zh["btn"] == "导入持仓 CSV", hfb_zh
+        cdp.eval("window.__MYNETWORTH__.setLang('en')")
+        wait_ms(140)
+
+        # Simulate active intraday Positions CSV override -> banner flips to green protected state
+        cdp.eval("""(async () => {
+          const r = await fetch('/api/vault');
+          const d = await r.json();
+          const v = d.vault;
+          const aid = Object.keys(v.accounts)[0];
+          v.accounts[aid].positionsSource = 'positions_csv';
+          v.accounts[aid].csvOverrideDate = '2026-12-24';
+          await fetch('/api/vault', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({replaceFull: true, vault: v}),
+          });
+          return true;
+        })()""", await_promise=True)
+        cdp.call("Page.reload")
+        wait_ms(600)
+        cdp.eval("window.__MYNETWORTH__.setView('holdings')")
+        wait_ms(220)
+        hfb2 = cdp.eval("""(() => {
+          const b = document.getElementById('holdings-freshness-banner');
+          return {
+            hidden: b.hidden,
+            csvActive: b.classList.contains('csv-active'),
+            text: document.getElementById('hfb-text')?.textContent || '',
+            btn: document.getElementById('btn-holdings-import-csv')?.textContent || '',
+          };
+        })()""")
+        assert not hfb2["hidden"] and hfb2["csvActive"], hfb2
+        assert "Intraday Fidelity Positions CSV active" in hfb2["text"] and hfb2["btn"] == "Update Positions CSV", hfb2
+        print("[PASS] 19. Fidelity Akoya End-of-Day Banner & Intraday Positions CSV Override UI E2E OK (EN + ZH)")
       finally:
         srv_ext.shutdown()
         srv_ext.server_close()

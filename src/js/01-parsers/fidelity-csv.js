@@ -181,7 +181,7 @@
       let isCoreCash = rawSym.endsWith("**") || isPending;
       let cleanSym = isPending ? "PENDING" : rawSym.replace(/\*+$/, "").trim().toUpperCase();
       if (!cleanSym) { cleanSym = "CASH"; isCoreCash = true; }
-      if (MONEY_MARKET_SET.has(cleanSym)) isCoreCash = true;
+      if (MONEY_MARKET_SET.has(cleanSym) || cleanSym.startsWith("FDIC")) isCoreCash = true;
 
       let lastPx = parseNumber(cell(row, iLast));
       const lastChg = parseNumber(cell(row, iLastChg)) || 0;
@@ -263,12 +263,85 @@
     }
 
     if (!positions.length) throw new Error("No position rows found in CSV.");
+
+    // Net negative Pending Activity (unsettled intraday T+1 buys) against positive core cash
+    // per account so Holdings Treemap/Table never shows phantom unsettled SPAXX/FDIC cash.
+    const posByAid = new Map();
     for (const p of positions) {
-      if (p.percentOfAccount === null) {
-        const tot = accounts[p.accountId].currentValue;
-        p.percentOfAccount = tot ? +((p.currentValue / tot) * 100).toFixed(2) : 0;
-      }
+      if (!posByAid.has(p.accountId)) posByAid.set(p.accountId, []);
+      posByAid.get(p.accountId).push(p);
     }
+    const cleanedPositions = [];
+    const updatedAtIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+    for (const [aid, acctPos] of posByAid.entries()) {
+      let negPending = 0;
+      for (const p of acctPos) {
+        if (p.symbol === "PENDING" && Number(p.currentValue || 0) < -0.005) {
+          negPending += -Number(p.currentValue || 0);
+        }
+      }
+      negPending = +negPending.toFixed(2);
+      let finalPos = acctPos;
+      if (negPending > 0.005) {
+        let rem = negPending;
+        const nextPos = [];
+        for (const p of acctPos) {
+          if (p.symbol === "PENDING" && Number(p.currentValue || 0) < -0.005) continue;
+          const cv = Number(p.currentValue || 0);
+          if (rem > 0.005 && p.isCoreCash && cv > 0) {
+            const take = Math.min(cv, rem);
+            const newCv = +(cv - take).toFixed(2);
+            rem = +(rem - take).toFixed(2);
+            if (newCv > 0.005) {
+              const px = Number(p.lastPrice || 1) || 1;
+              p.currentValue = newCv;
+              p.quantity = +(newCv / px).toFixed(6);
+              p.costBasis = newCv;
+              nextPos.push(p);
+            }
+          } else {
+            nextPos.push(p);
+          }
+        }
+        if (rem > 0.005) {
+          const rv = +(-rem).toFixed(2);
+          nextPos.push({
+            accountId: aid,
+            accountName: accounts[aid].name,
+            symbol: "PENDING",
+            description: "Pending Activity (Unsettled Debit)",
+            quantity: rv,
+            lastPrice: 1,
+            lastPriceChange: 0,
+            currentValue: rv,
+            dayGain: 0,
+            dayGainPct: 0,
+            dayGainSource: "broker",
+            totalGain: 0,
+            totalGainPct: 0,
+            percentOfAccount: null,
+            costBasis: rv,
+            avgCost: 1,
+            holdingType: "Cash",
+            assetClass: "Cash & Core",
+            isCoreCash: true,
+            asOf: snapDate,
+          });
+        }
+        finalPos = nextPos;
+      }
+      const tot = accounts[aid].currentValue;
+      for (const p of finalPos) {
+        if (p.percentOfAccount === null || negPending > 0.005) {
+          p.percentOfAccount = tot ? +((p.currentValue / tot) * 100).toFixed(2) : 0;
+        }
+      }
+      accounts[aid].positionsSource = "positions_csv";
+      accounts[aid].positionsUpdatedAt = updatedAtIso;
+      cleanedPositions.push(...finalPos);
+    }
+    positions.length = 0;
+    positions.push(...cleanedPositions);
 
     const balanceHistory = Object.values(accounts).map((a) => ({
       date: snapDate,
@@ -1118,9 +1191,18 @@
     }
 
     const isBankCsv = parsed.kind === "bofa_bank_csv" || parsed.kind === "bofa_card_csv" || parsed.kind === "citi_csv";
-    const empAcctMap = (parsed.kind === "empower_transactions_csv" || isBankCsv)
-      ? matchEmpowerAccountsClient(vault, parsed.accounts || {}, parsed.transactions || [])
-      : {};
+    let empAcctMap = {};
+    if (parsed.kind === "empower_transactions_csv" || isBankCsv) {
+      empAcctMap = matchEmpowerAccountsClient(vault, parsed.accounts || {}, parsed.transactions || []);
+    } else if (parsed.kind === "positions_csv" || parsed.kind === "activity_csv" || parsed.kind === "balances_csv") {
+      const unseen = {};
+      for (const [aid, acct] of Object.entries(parsed.accounts || {})) {
+        if (!vault.accounts || !vault.accounts[aid]) unseen[aid] = acct;
+      }
+      if (Object.keys(unseen).length) {
+        empAcctMap = matchEmpowerAccountsClient(vault, unseen, parsed.transactions || []);
+      }
+    }
     if (isBankCsv) {
       for (const [origAid, acct] of Object.entries(parsed.accounts || {})) {
         if (empAcctMap[origAid]) continue;
@@ -1160,9 +1242,12 @@
           }
         }
         if (parsed.kind === "positions_csv" && (acct.asOf || "") >= (cur.asOf || "")) {
-          for (const k of ["currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "dayGainSource", "dayPrevDate", "totalGain", "asOf"]) {
+          for (const k of ["currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "dayGainSource", "dayPrevDate", "totalGain", "asOf", "positionsSource", "positionsUpdatedAt"]) {
             if (acct[k] !== undefined) cur[k] = acct[k];
           }
+          cur.positionsSource = "positions_csv";
+          cur.csvOverrideDate = String(acct.asOf || parsed.asOf || todayIso()).slice(0, 10);
+          cur.csvOverrideAt = acct.positionsUpdatedAt || new Date().toISOString().replace(/\.\d+Z$/, "Z");
           delete cur.clearedAt;
         } else if (cur.clearedAt) {
           delete cur.clearedAt;
@@ -1172,15 +1257,20 @@
 
     if (parsed.kind === "positions_csv") {
       const snapDate = parsed.asOf || todayIso();
-      const touchedSet = new Set(Object.keys(parsed.accounts || {}));
+      const touchedSet = new Set(Object.keys(parsed.accounts || {}).map((origAid) => empAcctMap[origAid] || origAid));
       const latestByAcct = {};
       for (const p of vault.positions || []) {
         latestByAcct[p.accountId] = (latestByAcct[p.accountId] || "") > (p.asOf || "") ? latestByAcct[p.accountId] : (p.asOf || "");
       }
       const kept = (vault.positions || []).filter((p) => !touchedSet.has(p.accountId) || (p.asOf || "") > snapDate);
-      for (const p of parsed.positions || []) {
-        if (snapDate >= (latestByAcct[p.accountId] || "")) {
-          kept.push(p);
+      for (const rawP of parsed.positions || []) {
+        const mappedAid = empAcctMap[rawP.accountId] || rawP.accountId;
+        if (snapDate >= (latestByAcct[mappedAid] || "")) {
+          const pCopy = Object.assign({}, rawP, {
+            accountId: mappedAid,
+            accountName: (vault.accounts[mappedAid] && vault.accounts[mappedAid].name) || rawP.accountName,
+          });
+          kept.push(pCopy);
           added++;
         } else {
           skippedDup++;

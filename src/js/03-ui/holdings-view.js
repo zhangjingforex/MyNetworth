@@ -37,6 +37,19 @@
       });
     }
 
+    const impCsvBtn = document.getElementById("btn-holdings-import-csv");
+    if (impCsvBtn) {
+      impCsvBtn.addEventListener("click", () => {
+        const fileIn = document.getElementById("file-input");
+        if (fileIn) {
+          fileIn.click();
+        } else {
+          switchSyncModalTab("files");
+          openModal("sync-modal");
+        }
+      });
+    }
+
     const searchIn = document.getElementById("holdings-search");
     if (searchIn) {
       searchIn.addEventListener("input", () => {
@@ -101,7 +114,51 @@
     });
   }
 
+  function renderHoldingsFreshnessBanner() {
+    const banner = document.getElementById("holdings-freshness-banner");
+    const txtEl = document.getElementById("hfb-text");
+    const impBtn = document.getElementById("btn-holdings-import-csv");
+    if (!banner || !txtEl || !APP.derived) return;
+
+    const scoped = APP.derived.scopedAccounts || [];
+    const delayedInsts = new Set();
+    const csvActiveAccts = [];
+    let latestCsvDate = "";
+
+    for (const a of scoped) {
+      if (!a) continue;
+      const inst = normalizeInstitutionName(a.institution, "");
+      const isDelayed = a.institutionFreshness === "delayed"
+        || (Boolean(a.snapTradeId) && inst === "Fidelity" && a.institutionFreshness !== "realtime");
+      if (isDelayed && inst) delayedInsts.add(inst);
+      if (a.positionsSource === "positions_csv" && isDelayed) {
+        csvActiveAccts.push(a);
+        const d = String(a.csvOverrideDate || a.asOf || "");
+        if (d > latestCsvDate) latestCsvDate = d;
+      }
+    }
+
+    if (!delayedInsts.size) {
+      banner.hidden = true;
+      return;
+    }
+
+    const instLabel = Array.from(delayedInsts).sort().join(", ");
+    banner.hidden = false;
+    if (csvActiveAccts.length > 0) {
+      banner.classList.add("csv-active");
+      txtEl.textContent = `Intraday ${instLabel} Positions CSV active for ${csvActiveAccts.length} account(s)${latestCsvDate ? ` (${latestCsvDate})` : ""} — protected from delayed auto-sync until overnight settlement.`;
+      if (impBtn) impBtn.textContent = "Update Positions CSV";
+    } else {
+      banner.classList.remove("csv-active");
+      txtEl.textContent = `${instLabel} API is End-of-Day (Akoya) — today's trades sync overnight. Import a Fidelity Positions CSV for instant intraday holdings (protected from auto-sync overwrites).`;
+      if (impBtn) impBtn.textContent = "Import Positions CSV";
+    }
+    translateDomTree(banner);
+  }
+
   function renderHoldingsTable() {
+    renderHoldingsFreshnessBanner();
     const tbody = document.getElementById("holdings-tbody");
     const pill = document.getElementById("holdings-count-pill");
     const clsSel = document.getElementById("holdings-class-sel");

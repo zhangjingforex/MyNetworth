@@ -55,6 +55,7 @@ from py.state_schema import (
     OPTION_SYMBOL_RE,
     classify_account_type,
     classify_asset_class,
+    compute_holdings_signature,
 )
 
 DEFAULT_SNAPTRADE_BASE_URL = "https://api.snaptrade.com"
@@ -1545,14 +1546,27 @@ def fetch_and_normalize_snaptrade(
 
   _prog("Loading connected authorizations & accounts...", 0, 0)
 
-  # Map connection_id -> institution name via GET /authorizations (best-effort)
+  # Map connection_id -> institution name & data_freshness_mode via GET /authorizations (best-effort)
   conn_inst_map: dict[str, str] = {}
+  conn_freshness_map: dict[str, dict[str, str]] = {}
+  inst_freshness_map: dict[str, str] = {}
   for auth in client.list_authorizations(user_id, user_secret):
     cid = str(auth.get("id") or "")
     brk = auth.get("brokerage") or {}
     bname = str(brk.get("display_name") or brk.get("name") or auth.get("name") or "").strip()
-    if cid and bname:
-      conn_inst_map[cid] = normalize_institution_name(bname, bname)
+    norm_bname = normalize_institution_name(bname, bname) if bname else ""
+    if cid and norm_bname:
+      conn_inst_map[cid] = norm_bname
+    dfm = auth.get("data_freshness_mode")
+    if isinstance(dfm, dict):
+      inst_f = str(dfm.get("institution") or "").strip().lower()
+      st_f = str(dfm.get("snaptrade") or "").strip().lower()
+      if cid:
+        conn_freshness_map[cid] = {"institution": inst_f, "snaptrade": st_f}
+      if norm_bname and inst_f:
+        # Mark institution delayed if any connection under it reports institution=delayed
+        if inst_f == "delayed" or norm_bname not in inst_freshness_map:
+          inst_freshness_map[norm_bname] = inst_f
 
   raw_accounts = client.list_accounts(user_id, user_secret)
   open_accounts = [
@@ -1606,6 +1620,10 @@ def fetch_and_normalize_snaptrade(
     sync_st = raw_acct.get("sync_status") if isinstance(raw_acct.get("sync_status"), dict) else {}
     tx_sync_st = sync_st.get("transactions") if isinstance(sync_st.get("transactions"), dict) else {}
     tx_sync_pending = bool(tx_sync_st) and (tx_sync_st.get("initial_sync_completed") is False)
+    conn_dfm = conn_freshness_map.get(conn_id) or {}
+    inst_freshness = str(conn_dfm.get("institution") or inst_freshness_map.get(inst_name) or "").strip().lower()
+    st_freshness = str(conn_dfm.get("snaptrade") or "").strip().lower()
+    broker_synced_at = str(sync_st.get("positions") or sync_st.get("balances") or "").strip()
 
     # Account-level net_value from /accounts/all (usually SnapTrade's prior nightly EOD sync)
     reported_total: float | None = None
@@ -1831,6 +1849,11 @@ def fetch_and_normalize_snaptrade(
         "snapTradeId": st_acct_id,
         "snapKind": acct_kind,
         "txSyncPending": tx_sync_pending,
+        "institutionFreshness": inst_freshness,
+        "snaptradeFreshness": st_freshness,
+        "brokerSyncedAt": broker_synced_at,
+        "positionsSource": "snaptrade_api",
+        "positionsSig": compute_holdings_signature(acct_positions),
         "number": raw_num,
         "maskedNumber": masked_num,
         "name": acct_name,
@@ -2107,6 +2130,19 @@ def fetch_and_normalize_snaptrade(
     except Exception:
       pass
 
+  delayed_insts = sorted({
+      str(a.get("institution") or "").strip()
+      for a in accounts.values()
+      if a.get("institutionFreshness") == "delayed" and str(a.get("institution") or "").strip()
+  })
+  final_inst_freshness: dict[str, str] = {}
+  for a in accounts.values():
+    iname = str(a.get("institution") or "").strip()
+    ifresh = str(a.get("institutionFreshness") or "").strip().lower()
+    if iname and ifresh:
+      if ifresh == "delayed" or iname not in final_inst_freshness:
+        final_inst_freshness[iname] = ifresh
+
   return {
       "kind": "snaptrade_api",
       "filename": f"SnapTrade Sync ({snap_date})",
@@ -2119,6 +2155,8 @@ def fetch_and_normalize_snaptrade(
       "balanceHistory": balance_history,
       "orders": orders,
       "warnings": warnings,
+      "delayedInstitutions": delayed_insts,
+      "institutionFreshness": final_inst_freshness,
   }
 
 
@@ -2178,6 +2216,8 @@ class SnapTradeManager:
         "lastSyncError": None,
         "connectedAccountsCount": 0,
         "connectedInstitutions": [],
+        "delayedInstitutions": [],
+        "institutionFreshness": {},
     }
 
   def _load_locked(self) -> None:
@@ -2312,6 +2352,8 @@ class SnapTradeManager:
         "consecutiveFailures": int(self._consecutive_failures),
         "connectedAccountsCount": int(self._cfg.get("connectedAccountsCount") or 0),
         "connectedInstitutions": list(self._cfg.get("connectedInstitutions") or []),
+        "delayedInstitutions": list(self._cfg.get("delayedInstitutions") or []),
+        "institutionFreshness": dict(self._cfg.get("institutionFreshness") or {}),
         "lastSyncAt": self._cfg.get("lastSyncAt"),
         "lastSyncSummary": self._cfg.get("lastSyncSummary"),
         "lastSyncError": self._cfg.get("lastSyncError"),
@@ -2518,12 +2560,15 @@ class SnapTradeManager:
       summary["orderCount"] = len(parsed.get("orders") or [])
       summary["balancePoints"] = len(parsed.get("balanceHistory") or [])
       summary["warnings"] = parsed.get("warnings") or []
+      summary["delayedInstitutions"] = list(parsed.get("delayedInstitutions") or [])
       with self._lock:
         self._cfg["lastSyncAt"] = _now_iso()
         self._cfg["lastSyncSummary"] = summary
         self._cfg["lastSyncError"] = None
         self._cfg["connectedAccountsCount"] = summary["accountCount"]
         self._cfg["connectedInstitutions"] = synced_insts
+        self._cfg["delayedInstitutions"] = list(parsed.get("delayedInstitutions") or [])
+        self._cfg["institutionFreshness"] = dict(parsed.get("institutionFreshness") or {})
         self._consecutive_failures = 0
         self._schedule_next_auto_sync_locked(failed=False)
         self._save_locked()

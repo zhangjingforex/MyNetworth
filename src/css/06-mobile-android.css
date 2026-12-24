@@ -514,6 +514,17 @@
       gap: 9px;
     }
 
+    .holdings-freshness-banner {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 7px;
+      padding: 8px 10px;
+    }
+    .hfb-actions {
+      justify-content: flex-end;
+      flex-wrap: wrap;
+    }
+
     .treemap-panel,
     .holdings-table-panel,
     .trading-chart-panel,

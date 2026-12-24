@@ -292,6 +292,17 @@
       <!-- VIEW 3: HOLDINGS -->
       <section class="view-pane" id="view-holdings" data-view="holdings">
         <div class="holdings-layout">
+          <div class="holdings-freshness-banner" id="holdings-freshness-banner" hidden>
+            <div class="hfb-main">
+              <span class="hfb-dot" id="hfb-dot" aria-hidden="true"></span>
+              <span class="hfb-text" id="hfb-text"></span>
+            </div>
+            <div class="hfb-actions">
+              <a class="btn-ghost btn-sm" id="hfb-fidelity-link" href="https://digital.fidelity.com/ftgw/digital/portfolio/positions" target="_blank" rel="noopener noreferrer" title="Open Fidelity Positions page to download live intraday CSV">Fidelity Positions ↗</a>
+              <button type="button" class="btn-secondary btn-sm" id="btn-holdings-import-csv" title="Import Fidelity Portfolio_Positions_*.csv for instant intraday holdings (protected from delayed auto-sync overwrites)">Import Positions CSV</button>
+            </div>
+          </div>
+
           <div class="canvas-panel treemap-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">

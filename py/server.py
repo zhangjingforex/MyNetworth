@@ -539,9 +539,16 @@ class ImportJobManager:
   Empower/Fidelity imports never freeze the UI or stall status/vault polling.
   """
 
-  def __init__(self, vault_store: VaultStore, archive_dir: Path) -> None:
+  def __init__(
+      self,
+      vault_store: VaultStore,
+      archive_dir: Path,
+      *,
+      quote_fetcher: object = None,
+  ) -> None:
     self._store = vault_store
     self._archive_dir = archive_dir
+    self._quote_fetcher = quote_fetcher
     self._lock = threading.RLock()
     self._queue: deque[tuple[str, bytes]] = deque()
     self._worker: threading.Thread | None = None
@@ -651,6 +658,13 @@ class ImportJobManager:
         rc = int(parsed.get("rowCount") or 0)
         self._update_progress(f"Linking accounts & saving {filename} to vault...", rc, rc, 82)
         summary, _ = self._store.ingest_parsed(parsed)
+        if parsed.get("kind") == "positions_csv" and self._quote_fetcher is not None:
+          qf = self._quote_fetcher
+          threading.Thread(
+              target=lambda: self._store.enrich_market_quotes(qf, force=True),
+              name="csv-ext-quote-enricher",
+              daemon=True,
+          ).start()
         self._update_progress(f"Finished {filename}", rc, rc, 99)
         with self._lock:
           self._last_summaries.append(summary)
@@ -690,7 +704,7 @@ class NetWorthServer(ThreadingHTTPServer):
     self.fixed_asset_fetcher = fixed_asset_fetcher
     self.fixed_asset_stream_opener = fixed_asset_stream_opener
     self.android_mode = bool(android_mode)
-    self.import_mgr = ImportJobManager(vault_store, self.archive_dir)
+    self.import_mgr = ImportJobManager(vault_store, self.archive_dir, quote_fetcher=quote_fetcher)
 
 
 class NetWorthHandler(BaseHTTPRequestHandler):
@@ -928,6 +942,13 @@ class NetWorthHandler(BaseHTTPRequestHandler):
           return
         parsed = parse_fidelity_file(safe_name, raw_bytes, archive_dir=self.server.archive_dir)
         summary, rev = self.server.vault_store.ingest_parsed(parsed)
+        if parsed.get("kind") == "positions_csv" and self.server.quote_fetcher is not None:
+          qf = self.server.quote_fetcher
+          threading.Thread(
+              target=lambda: self.server.vault_store.enrich_market_quotes(qf, force=True),
+              name="csv-ext-quote-enricher",
+              daemon=True,
+          ).start()
         _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
         self._send_json_with_vault_bytes(
             HTTPStatus.OK,

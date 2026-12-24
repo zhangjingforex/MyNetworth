@@ -162,6 +162,14 @@
     const stSyncBtn = document.getElementById("st-sync-now-btn");
     if (stSyncBtn) stSyncBtn.addEventListener("click", () => runSnapTradeSyncUI());
 
+    const stOpenCsvBtn = document.getElementById("st-open-csv-tab-btn");
+    if (stOpenCsvBtn) {
+      stOpenCsvBtn.addEventListener("click", () => {
+        switchSyncModalTab("files");
+        renderSyncModalState();
+      });
+    }
+
     const fmtIntervalLabel = (mins) => {
       if (!mins || mins <= 0) return "manual only";
       if (mins >= 60 && mins % 60 === 0) {
@@ -815,9 +823,34 @@
         let instList = Array.isArray(st.connectedInstitutions) && st.connectedInstitutions.length
           ? st.connectedInstitutions
           : Array.from(new Set(Object.values(APP.vault.accounts || {}).filter((a) => a.snapTradeId).map((a) => normalizeInstitutionName(a.institution, "")).filter(Boolean))).sort();
-        const instStr = instList.length ? instList.join(", ") : "--";
+        const freshMap = (st.institutionFreshness && typeof st.institutionFreshness === "object") ? st.institutionFreshness : {};
+        const delayedSet = new Set(Array.isArray(st.delayedInstitutions) ? st.delayedInstitutions : []);
+        for (const a of Object.values(APP.vault.accounts || {})) {
+          if (!a || !a.snapTradeId) continue;
+          const nm = normalizeInstitutionName(a.institution, "");
+          if (a.institutionFreshness === "delayed" || (nm === "Fidelity" && a.institutionFreshness !== "realtime")) {
+            if (nm) delayedSet.add(nm);
+          }
+        }
+        const annotated = instList.map((nm) => {
+          const isDel = delayedSet.has(nm) || freshMap[nm] === "delayed";
+          return isDel ? `${nm} (EOD)` : nm;
+        });
+        const instStr = annotated.length ? annotated.join(", ") : "--";
         stMetaInsts.textContent = instStr;
         stMetaInsts.title = instStr;
+
+        const stFreshBox = document.getElementById("st-freshness-callout");
+        const stFreshTxt = document.getElementById("st-freshness-text");
+        if (stFreshBox && stFreshTxt) {
+          const delArr = Array.from(delayedSet).sort();
+          if (delArr.length) {
+            stFreshBox.hidden = false;
+            stFreshTxt.textContent = nwTr(`${delArr.join(", ")} reports End-of-Day data only (Akoya) — intraday trades appear after overnight settlement, or instantly via Positions CSV.`);
+          } else {
+            stFreshBox.hidden = true;
+          }
+        }
       }
       if (stMetaLast) {
         const lastTxt = st.lastSyncAt ? fmtLocalDateTime(st.lastSyncAt) : "Never";

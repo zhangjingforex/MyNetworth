@@ -207,6 +207,28 @@
     grid-column: 1 / -1;
   }
 
+  .st-freshness-callout {
+    margin-top: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: var(--radius-sm);
+    border: 1px solid rgba(217, 119, 6, 0.34);
+    background: rgba(245, 158, 11, 0.08);
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--text-2);
+  }
+  .st-freshness-callout[hidden] {
+    display: none;
+  }
+  .st-freshness-text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
   .st-meta-k {
     font-size: 10.5px;
     font-weight: 700;

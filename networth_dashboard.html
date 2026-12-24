@@ -1976,6 +1976,56 @@
     min-height: 0;
   }
 
+  .holdings-freshness-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 11px;
+    border-radius: var(--radius-md);
+    border: 1px solid rgba(217, 119, 6, 0.34);
+    background: rgba(245, 158, 11, 0.08);
+    font-size: 11.5px;
+    line-height: 1.35;
+    flex-shrink: 0;
+  }
+  .holdings-freshness-banner[hidden] {
+    display: none;
+  }
+  .holdings-freshness-banner.csv-active {
+    border-color: rgba(8, 153, 129, 0.36);
+    background: var(--up-soft);
+  }
+  .hfb-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+    color: var(--text);
+  }
+  .hfb-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #d97706;
+    box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.22);
+    flex-shrink: 0;
+  }
+  .holdings-freshness-banner.csv-active .hfb-dot {
+    background: var(--up);
+    box-shadow: 0 0 0 2px rgba(8, 153, 129, 0.22);
+  }
+  .hfb-text {
+    min-width: 0;
+  }
+  .hfb-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
   .treemap-panel {
     flex: 0.95 1 240px;
     min-height: 220px;
@@ -3507,6 +3557,28 @@
     grid-column: 1 / -1;
   }
 
+  .st-freshness-callout {
+    margin-top: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: var(--radius-sm);
+    border: 1px solid rgba(217, 119, 6, 0.34);
+    background: rgba(245, 158, 11, 0.08);
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--text-2);
+  }
+  .st-freshness-callout[hidden] {
+    display: none;
+  }
+  .st-freshness-text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
   .st-meta-k {
     font-size: 10.5px;
     font-weight: 700;
@@ -4621,6 +4693,17 @@
       min-height: 0;
       overflow: visible;
       gap: 9px;
+    }
+
+    .holdings-freshness-banner {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 7px;
+      padding: 8px 10px;
+    }
+    .hfb-actions {
+      justify-content: flex-end;
+      flex-wrap: wrap;
     }
 
     .treemap-panel,
@@ -5739,6 +5822,17 @@
       <!-- VIEW 3: HOLDINGS -->
       <section class="view-pane" id="view-holdings" data-view="holdings">
         <div class="holdings-layout">
+          <div class="holdings-freshness-banner" id="holdings-freshness-banner" hidden>
+            <div class="hfb-main">
+              <span class="hfb-dot" id="hfb-dot" aria-hidden="true"></span>
+              <span class="hfb-text" id="hfb-text"></span>
+            </div>
+            <div class="hfb-actions">
+              <a class="btn-ghost btn-sm" id="hfb-fidelity-link" href="https://digital.fidelity.com/ftgw/digital/portfolio/positions" target="_blank" rel="noopener noreferrer" title="Open Fidelity Positions page to download live intraday CSV">Fidelity Positions ↗</a>
+              <button type="button" class="btn-secondary btn-sm" id="btn-holdings-import-csv" title="Import Fidelity Portfolio_Positions_*.csv for instant intraday holdings (protected from delayed auto-sync overwrites)">Import Positions CSV</button>
+            </div>
+          </div>
+
           <div class="canvas-panel treemap-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
@@ -6915,6 +7009,11 @@
                   <span class="st-meta-k">Last Sync</span>
                   <span class="st-meta-v mono" id="st-meta-last">Never</span>
                 </div>
+              </div>
+
+              <div class="st-freshness-callout" id="st-freshness-callout" hidden>
+                <span class="st-freshness-text" id="st-freshness-text"></span>
+                <button type="button" class="link-btn" id="st-open-csv-tab-btn">Import Positions CSV →</button>
               </div>
             </div>
 
@@ -8286,6 +8385,12 @@
     "Include or exclude this individual asset from Net Worth": "在总净资产中包含或排除此项资产",
     "Pull latest online market estimate": "拉取最新在线市场估值",
     "Holdings Day Return % already up to date": "持仓当日收益率已是最新",
+    "Fidelity Positions ↗": "Fidelity 持仓页 ↗",
+    "Import Positions CSV": "导入持仓 CSV",
+    "Update Positions CSV": "更新持仓 CSV",
+    "Import Positions CSV →": "导入持仓 CSV →",
+    "Open Fidelity Positions page to download live intraday CSV": "打开 Fidelity 持仓页面下载实时盘中 CSV",
+    "Import Fidelity Portfolio_Positions_*.csv for instant intraday holdings (protected from delayed auto-sync overwrites)": "导入 Fidelity Portfolio_Positions_*.csv 以立即更新盘中持仓（自动防止被延迟同步覆盖）",
   };
 
   // Dynamic phrase patterns for templated UI strings (applied only when isZh() is true)
@@ -8426,6 +8531,9 @@
     [/^Set retirement spend to (.+)$/, "已将退休年支出设为 $1"],
     [/^Set annual savings to (.+)$/, "已将年储蓄额设为 $1"],
     [/^Set returns to (.+)$/, "已将收益率设为 $1"],
+    [/^(.+) API is End-of-Day \(Akoya\) — today's trades sync overnight\. Import a Fidelity Positions CSV for instant intraday holdings \(protected from auto-sync overwrites\)\.$/, "$1 API 为收盘后批量数据 (Akoya) — 今日交易需隔夜同步。导入 Fidelity 持仓 CSV 可立即更新盘中持仓（自动防覆盖）。"],
+    [/^Intraday (.+) Positions CSV active for (\d+) account\(s\)(?: \(([^)]+)\))? — protected from delayed auto-sync until overnight settlement\.$/, (_, inst, cnt, dt) => `已启用 ${inst} 盘中持仓 CSV（${cnt} 个账户${dt ? `，${dt}` : ""}）— 隔夜结算前自动防止被延迟同步覆盖。`],
+    [/^(.+) reports End-of-Day data only \(Akoya\) — intraday trades appear after overnight settlement, or instantly via Positions CSV\.$/, "$1 仅提供收盘后数据 (Akoya) — 盘中交易将在隔夜结算后同步，也可通过持仓 CSV 立即更新。"],
   ];
 
   function nwTr(raw) {
@@ -10218,7 +10326,7 @@
       let isCoreCash = rawSym.endsWith("**") || isPending;
       let cleanSym = isPending ? "PENDING" : rawSym.replace(/\*+$/, "").trim().toUpperCase();
       if (!cleanSym) { cleanSym = "CASH"; isCoreCash = true; }
-      if (MONEY_MARKET_SET.has(cleanSym)) isCoreCash = true;
+      if (MONEY_MARKET_SET.has(cleanSym) || cleanSym.startsWith("FDIC")) isCoreCash = true;
 
       let lastPx = parseNumber(cell(row, iLast));
       const lastChg = parseNumber(cell(row, iLastChg)) || 0;
@@ -10300,12 +10408,85 @@
     }
 
     if (!positions.length) throw new Error("No position rows found in CSV.");
+
+    // Net negative Pending Activity (unsettled intraday T+1 buys) against positive core cash
+    // per account so Holdings Treemap/Table never shows phantom unsettled SPAXX/FDIC cash.
+    const posByAid = new Map();
     for (const p of positions) {
-      if (p.percentOfAccount === null) {
-        const tot = accounts[p.accountId].currentValue;
-        p.percentOfAccount = tot ? +((p.currentValue / tot) * 100).toFixed(2) : 0;
-      }
+      if (!posByAid.has(p.accountId)) posByAid.set(p.accountId, []);
+      posByAid.get(p.accountId).push(p);
     }
+    const cleanedPositions = [];
+    const updatedAtIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+    for (const [aid, acctPos] of posByAid.entries()) {
+      let negPending = 0;
+      for (const p of acctPos) {
+        if (p.symbol === "PENDING" && Number(p.currentValue || 0) < -0.005) {
+          negPending += -Number(p.currentValue || 0);
+        }
+      }
+      negPending = +negPending.toFixed(2);
+      let finalPos = acctPos;
+      if (negPending > 0.005) {
+        let rem = negPending;
+        const nextPos = [];
+        for (const p of acctPos) {
+          if (p.symbol === "PENDING" && Number(p.currentValue || 0) < -0.005) continue;
+          const cv = Number(p.currentValue || 0);
+          if (rem > 0.005 && p.isCoreCash && cv > 0) {
+            const take = Math.min(cv, rem);
+            const newCv = +(cv - take).toFixed(2);
+            rem = +(rem - take).toFixed(2);
+            if (newCv > 0.005) {
+              const px = Number(p.lastPrice || 1) || 1;
+              p.currentValue = newCv;
+              p.quantity = +(newCv / px).toFixed(6);
+              p.costBasis = newCv;
+              nextPos.push(p);
+            }
+          } else {
+            nextPos.push(p);
+          }
+        }
+        if (rem > 0.005) {
+          const rv = +(-rem).toFixed(2);
+          nextPos.push({
+            accountId: aid,
+            accountName: accounts[aid].name,
+            symbol: "PENDING",
+            description: "Pending Activity (Unsettled Debit)",
+            quantity: rv,
+            lastPrice: 1,
+            lastPriceChange: 0,
+            currentValue: rv,
+            dayGain: 0,
+            dayGainPct: 0,
+            dayGainSource: "broker",
+            totalGain: 0,
+            totalGainPct: 0,
+            percentOfAccount: null,
+            costBasis: rv,
+            avgCost: 1,
+            holdingType: "Cash",
+            assetClass: "Cash & Core",
+            isCoreCash: true,
+            asOf: snapDate,
+          });
+        }
+        finalPos = nextPos;
+      }
+      const tot = accounts[aid].currentValue;
+      for (const p of finalPos) {
+        if (p.percentOfAccount === null || negPending > 0.005) {
+          p.percentOfAccount = tot ? +((p.currentValue / tot) * 100).toFixed(2) : 0;
+        }
+      }
+      accounts[aid].positionsSource = "positions_csv";
+      accounts[aid].positionsUpdatedAt = updatedAtIso;
+      cleanedPositions.push(...finalPos);
+    }
+    positions.length = 0;
+    positions.push(...cleanedPositions);
 
     const balanceHistory = Object.values(accounts).map((a) => ({
       date: snapDate,
@@ -11155,9 +11336,18 @@
     }
 
     const isBankCsv = parsed.kind === "bofa_bank_csv" || parsed.kind === "bofa_card_csv" || parsed.kind === "citi_csv";
-    const empAcctMap = (parsed.kind === "empower_transactions_csv" || isBankCsv)
-      ? matchEmpowerAccountsClient(vault, parsed.accounts || {}, parsed.transactions || [])
-      : {};
+    let empAcctMap = {};
+    if (parsed.kind === "empower_transactions_csv" || isBankCsv) {
+      empAcctMap = matchEmpowerAccountsClient(vault, parsed.accounts || {}, parsed.transactions || []);
+    } else if (parsed.kind === "positions_csv" || parsed.kind === "activity_csv" || parsed.kind === "balances_csv") {
+      const unseen = {};
+      for (const [aid, acct] of Object.entries(parsed.accounts || {})) {
+        if (!vault.accounts || !vault.accounts[aid]) unseen[aid] = acct;
+      }
+      if (Object.keys(unseen).length) {
+        empAcctMap = matchEmpowerAccountsClient(vault, unseen, parsed.transactions || []);
+      }
+    }
     if (isBankCsv) {
       for (const [origAid, acct] of Object.entries(parsed.accounts || {})) {
         if (empAcctMap[origAid]) continue;
@@ -11197,9 +11387,12 @@
           }
         }
         if (parsed.kind === "positions_csv" && (acct.asOf || "") >= (cur.asOf || "")) {
-          for (const k of ["currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "dayGainSource", "dayPrevDate", "totalGain", "asOf"]) {
+          for (const k of ["currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "dayGainSource", "dayPrevDate", "totalGain", "asOf", "positionsSource", "positionsUpdatedAt"]) {
             if (acct[k] !== undefined) cur[k] = acct[k];
           }
+          cur.positionsSource = "positions_csv";
+          cur.csvOverrideDate = String(acct.asOf || parsed.asOf || todayIso()).slice(0, 10);
+          cur.csvOverrideAt = acct.positionsUpdatedAt || new Date().toISOString().replace(/\.\d+Z$/, "Z");
           delete cur.clearedAt;
         } else if (cur.clearedAt) {
           delete cur.clearedAt;
@@ -11209,15 +11402,20 @@
 
     if (parsed.kind === "positions_csv") {
       const snapDate = parsed.asOf || todayIso();
-      const touchedSet = new Set(Object.keys(parsed.accounts || {}));
+      const touchedSet = new Set(Object.keys(parsed.accounts || {}).map((origAid) => empAcctMap[origAid] || origAid));
       const latestByAcct = {};
       for (const p of vault.positions || []) {
         latestByAcct[p.accountId] = (latestByAcct[p.accountId] || "") > (p.asOf || "") ? latestByAcct[p.accountId] : (p.asOf || "");
       }
       const kept = (vault.positions || []).filter((p) => !touchedSet.has(p.accountId) || (p.asOf || "") > snapDate);
-      for (const p of parsed.positions || []) {
-        if (snapDate >= (latestByAcct[p.accountId] || "")) {
-          kept.push(p);
+      for (const rawP of parsed.positions || []) {
+        const mappedAid = empAcctMap[rawP.accountId] || rawP.accountId;
+        if (snapDate >= (latestByAcct[mappedAid] || "")) {
+          const pCopy = Object.assign({}, rawP, {
+            accountId: mappedAid,
+            accountName: (vault.accounts[mappedAid] && vault.accounts[mappedAid].name) || rawP.accountName,
+          });
+          kept.push(pCopy);
           added++;
         } else {
           skippedDup++;
@@ -20944,6 +21142,19 @@
       });
     }
 
+    const impCsvBtn = document.getElementById("btn-holdings-import-csv");
+    if (impCsvBtn) {
+      impCsvBtn.addEventListener("click", () => {
+        const fileIn = document.getElementById("file-input");
+        if (fileIn) {
+          fileIn.click();
+        } else {
+          switchSyncModalTab("files");
+          openModal("sync-modal");
+        }
+      });
+    }
+
     const searchIn = document.getElementById("holdings-search");
     if (searchIn) {
       searchIn.addEventListener("input", () => {
@@ -21008,7 +21219,51 @@
     });
   }
 
+  function renderHoldingsFreshnessBanner() {
+    const banner = document.getElementById("holdings-freshness-banner");
+    const txtEl = document.getElementById("hfb-text");
+    const impBtn = document.getElementById("btn-holdings-import-csv");
+    if (!banner || !txtEl || !APP.derived) return;
+
+    const scoped = APP.derived.scopedAccounts || [];
+    const delayedInsts = new Set();
+    const csvActiveAccts = [];
+    let latestCsvDate = "";
+
+    for (const a of scoped) {
+      if (!a) continue;
+      const inst = normalizeInstitutionName(a.institution, "");
+      const isDelayed = a.institutionFreshness === "delayed"
+        || (Boolean(a.snapTradeId) && inst === "Fidelity" && a.institutionFreshness !== "realtime");
+      if (isDelayed && inst) delayedInsts.add(inst);
+      if (a.positionsSource === "positions_csv" && isDelayed) {
+        csvActiveAccts.push(a);
+        const d = String(a.csvOverrideDate || a.asOf || "");
+        if (d > latestCsvDate) latestCsvDate = d;
+      }
+    }
+
+    if (!delayedInsts.size) {
+      banner.hidden = true;
+      return;
+    }
+
+    const instLabel = Array.from(delayedInsts).sort().join(", ");
+    banner.hidden = false;
+    if (csvActiveAccts.length > 0) {
+      banner.classList.add("csv-active");
+      txtEl.textContent = `Intraday ${instLabel} Positions CSV active for ${csvActiveAccts.length} account(s)${latestCsvDate ? ` (${latestCsvDate})` : ""} — protected from delayed auto-sync until overnight settlement.`;
+      if (impBtn) impBtn.textContent = "Update Positions CSV";
+    } else {
+      banner.classList.remove("csv-active");
+      txtEl.textContent = `${instLabel} API is End-of-Day (Akoya) — today's trades sync overnight. Import a Fidelity Positions CSV for instant intraday holdings (protected from auto-sync overwrites).`;
+      if (impBtn) impBtn.textContent = "Import Positions CSV";
+    }
+    translateDomTree(banner);
+  }
+
   function renderHoldingsTable() {
+    renderHoldingsFreshnessBanner();
     const tbody = document.getElementById("holdings-tbody");
     const pill = document.getElementById("holdings-count-pill");
     const clsSel = document.getElementById("holdings-class-sel");
@@ -23907,6 +24162,14 @@
     const stSyncBtn = document.getElementById("st-sync-now-btn");
     if (stSyncBtn) stSyncBtn.addEventListener("click", () => runSnapTradeSyncUI());
 
+    const stOpenCsvBtn = document.getElementById("st-open-csv-tab-btn");
+    if (stOpenCsvBtn) {
+      stOpenCsvBtn.addEventListener("click", () => {
+        switchSyncModalTab("files");
+        renderSyncModalState();
+      });
+    }
+
     const fmtIntervalLabel = (mins) => {
       if (!mins || mins <= 0) return "manual only";
       if (mins >= 60 && mins % 60 === 0) {
@@ -24560,9 +24823,34 @@
         let instList = Array.isArray(st.connectedInstitutions) && st.connectedInstitutions.length
           ? st.connectedInstitutions
           : Array.from(new Set(Object.values(APP.vault.accounts || {}).filter((a) => a.snapTradeId).map((a) => normalizeInstitutionName(a.institution, "")).filter(Boolean))).sort();
-        const instStr = instList.length ? instList.join(", ") : "--";
+        const freshMap = (st.institutionFreshness && typeof st.institutionFreshness === "object") ? st.institutionFreshness : {};
+        const delayedSet = new Set(Array.isArray(st.delayedInstitutions) ? st.delayedInstitutions : []);
+        for (const a of Object.values(APP.vault.accounts || {})) {
+          if (!a || !a.snapTradeId) continue;
+          const nm = normalizeInstitutionName(a.institution, "");
+          if (a.institutionFreshness === "delayed" || (nm === "Fidelity" && a.institutionFreshness !== "realtime")) {
+            if (nm) delayedSet.add(nm);
+          }
+        }
+        const annotated = instList.map((nm) => {
+          const isDel = delayedSet.has(nm) || freshMap[nm] === "delayed";
+          return isDel ? `${nm} (EOD)` : nm;
+        });
+        const instStr = annotated.length ? annotated.join(", ") : "--";
         stMetaInsts.textContent = instStr;
         stMetaInsts.title = instStr;
+
+        const stFreshBox = document.getElementById("st-freshness-callout");
+        const stFreshTxt = document.getElementById("st-freshness-text");
+        if (stFreshBox && stFreshTxt) {
+          const delArr = Array.from(delayedSet).sort();
+          if (delArr.length) {
+            stFreshBox.hidden = false;
+            stFreshTxt.textContent = nwTr(`${delArr.join(", ")} reports End-of-Day data only (Akoya) — intraday trades appear after overnight settlement, or instantly via Positions CSV.`);
+          } else {
+            stFreshBox.hidden = true;
+          }
+        }
       }
       if (stMetaLast) {
         const lastTxt = st.lastSyncAt ? fmtLocalDateTime(st.lastSyncAt) : "Never";

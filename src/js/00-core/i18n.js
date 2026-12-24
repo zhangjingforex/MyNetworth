@@ -788,6 +788,12 @@
     "Include or exclude this individual asset from Net Worth": "在总净资产中包含或排除此项资产",
     "Pull latest online market estimate": "拉取最新在线市场估值",
     "Holdings Day Return % already up to date": "持仓当日收益率已是最新",
+    "Fidelity Positions ↗": "Fidelity 持仓页 ↗",
+    "Import Positions CSV": "导入持仓 CSV",
+    "Update Positions CSV": "更新持仓 CSV",
+    "Import Positions CSV →": "导入持仓 CSV →",
+    "Open Fidelity Positions page to download live intraday CSV": "打开 Fidelity 持仓页面下载实时盘中 CSV",
+    "Import Fidelity Portfolio_Positions_*.csv for instant intraday holdings (protected from delayed auto-sync overwrites)": "导入 Fidelity Portfolio_Positions_*.csv 以立即更新盘中持仓（自动防止被延迟同步覆盖）",
   };
 
   // Dynamic phrase patterns for templated UI strings (applied only when isZh() is true)
@@ -928,6 +934,9 @@
     [/^Set retirement spend to (.+)$/, "已将退休年支出设为 $1"],
     [/^Set annual savings to (.+)$/, "已将年储蓄额设为 $1"],
     [/^Set returns to (.+)$/, "已将收益率设为 $1"],
+    [/^(.+) API is End-of-Day \(Akoya\) — today's trades sync overnight\. Import a Fidelity Positions CSV for instant intraday holdings \(protected from auto-sync overwrites\)\.$/, "$1 API 为收盘后批量数据 (Akoya) — 今日交易需隔夜同步。导入 Fidelity 持仓 CSV 可立即更新盘中持仓（自动防覆盖）。"],
+    [/^Intraday (.+) Positions CSV active for (\d+) account\(s\)(?: \(([^)]+)\))? — protected from delayed auto-sync until overnight settlement\.$/, (_, inst, cnt, dt) => `已启用 ${inst} 盘中持仓 CSV（${cnt} 个账户${dt ? `，${dt}` : ""}）— 隔夜结算前自动防止被延迟同步覆盖。`],
+    [/^(.+) reports End-of-Day data only \(Akoya\) — intraday trades appear after overnight settlement, or instantly via Positions CSV\.$/, "$1 仅提供收盘后数据 (Akoya) — 盘中交易将在隔夜结算后同步，也可通过持仓 CSV 立即更新。"],
   ];
 
   function nwTr(raw) {

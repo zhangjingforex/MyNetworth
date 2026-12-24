@@ -29,6 +29,7 @@ from py.state_schema import (
     OPTION_SYMBOL_RE,
     classify_account_type,
     classify_asset_class,
+    compute_holdings_signature,
     empty_vault,
 )
 
@@ -404,7 +405,7 @@ def parse_positions_csv(text: str, filename: str = "") -> dict[str, Any]:
     if not clean_sym:
       clean_sym = "CASH"
       is_core_cash = True
-    if clean_sym in MONEY_MARKET_SYMBOLS:
+    if clean_sym in MONEY_MARKET_SYMBOLS or clean_sym.startswith("FDIC"):
       is_core_cash = True
 
     last_px = parse_number(_cell(row, i_last))
@@ -498,11 +499,75 @@ def parse_positions_csv(text: str, filename: str = "") -> dict[str, Any]:
   if not positions:
     raise ValueError("No position rows found in CSV.")
 
-  # Backfill percentOfAccount if missing
+  # Net negative "Pending Activity" (unsettled intraday T+1 buys) against positive core
+  # cash positions (SPAXX/FDRXX/FDIC*/CASH) per account so Holdings never shows phantom
+  # positive cash alongside a hidden negative PENDING line in treemaps/tables!
+  pos_by_aid: dict[str, list[dict[str, Any]]] = defaultdict(list)
   for pos in positions:
-    if pos["percentOfAccount"] is None:
-      tot = accounts[pos["accountId"]]["currentValue"]
-      pos["percentOfAccount"] = round((pos["currentValue"] / tot) * 100.0, 2) if tot else 0.0
+    pos_by_aid[pos["accountId"]].append(pos)
+
+  cleaned_positions: list[dict[str, Any]] = []
+  updated_at_iso = _now_iso()
+  for aid, acct_pos in pos_by_aid.items():
+    neg_pending_total = round(
+        sum(-float(p["currentValue"]) for p in acct_pos if p["symbol"] == "PENDING" and float(p["currentValue"]) < -0.005),
+        2,
+    )
+    if neg_pending_total > 0.005:
+      remaining_debit = neg_pending_total
+      next_pos: list[dict[str, Any]] = []
+      for p in acct_pos:
+        if p["symbol"] == "PENDING" and float(p["currentValue"]) < -0.005:
+          continue
+        cv = float(p["currentValue"])
+        if remaining_debit > 0.005 and p.get("isCoreCash") and cv > 0.0:
+          take = min(cv, remaining_debit)
+          new_cv = round(cv - take, 2)
+          remaining_debit = round(remaining_debit - take, 2)
+          if new_cv > 0.005:
+            px = float(p.get("lastPrice") or 1.0) or 1.0
+            p["currentValue"] = new_cv
+            p["quantity"] = round(new_cv / px, 6)
+            p["costBasis"] = new_cv
+            next_pos.append(p)
+        else:
+          next_pos.append(p)
+      if remaining_debit > 0.005:
+        # Preserve any unabsorbed debit remainder (e.g. margin debit) so account totals match 100%
+        rem_val = round(-remaining_debit, 2)
+        next_pos.append({
+            "accountId": aid,
+            "accountName": accounts[aid]["name"],
+            "symbol": "PENDING",
+            "description": "Pending Activity (Unsettled Debit)",
+            "quantity": rem_val,
+            "lastPrice": 1.0,
+            "lastPriceChange": 0.0,
+            "currentValue": rem_val,
+            "dayGain": 0.0,
+            "dayGainPct": 0.0,
+            "dayGainSource": "broker",
+            "totalGain": 0.0,
+            "totalGainPct": 0.0,
+            "percentOfAccount": None,
+            "costBasis": rem_val,
+            "avgCost": 1.0,
+            "holdingType": "Cash",
+            "assetClass": "Cash & Core",
+            "isCoreCash": True,
+            "asOf": snap_date,
+        })
+      acct_pos = next_pos
+
+    tot = accounts[aid]["currentValue"]
+    for p in acct_pos:
+      if p["percentOfAccount"] is None or neg_pending_total > 0.005:
+        p["percentOfAccount"] = round((p["currentValue"] / tot) * 100.0, 2) if tot else 0.0
+    accounts[aid]["positionsSource"] = "positions_csv"
+    accounts[aid]["positionsUpdatedAt"] = updated_at_iso
+    accounts[aid]["positionsSig"] = compute_holdings_signature(acct_pos)
+    cleaned_positions.extend(acct_pos)
+  positions = cleaned_positions
 
   balance_points = [
       {
@@ -2051,6 +2116,72 @@ def _propagate_account_name(vault: dict[str, Any], account_id: str, new_name: st
         item["accountName"] = new_name
 
 
+def _parse_iso_utc(raw: Any) -> dt.datetime | None:
+  s = str(raw or "").strip()
+  if not s:
+    return None
+  try:
+    norm = s[:-1] + "+00:00" if s.endswith("Z") else s
+    parsed = dt.datetime.fromisoformat(norm)
+    if parsed.tzinfo is None:
+      return parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
+  except ValueError:
+    return None
+
+
+def _should_preserve_csv_override(
+    cur: dict[str, Any],
+    incoming_acct: dict[str, Any],
+    snap_date: str,
+) -> bool:
+  """Return True when a delayed brokerage SnapTrade sync would clobber a fresher Positions CSV.
+
+  Fidelity's Akoya API is institution='delayed' (End-of-Day batch only). When the user
+  imports today's live Portfolio_Positions_*.csv after trading intraday, subsequent
+  auto-syncs must keep the fresh CSV holdings/valuation until Fidelity's overnight batch
+  genuinely updates (either a new calendar day for unchanged shares, or updated holdings
+  once the intraday trades settle — protecting across weekends/holidays up to 4 days).
+  """
+  if cur.get("positionsSource") != "positions_csv":
+    return False
+  inst_fresh = str(incoming_acct.get("institutionFreshness") or cur.get("institutionFreshness") or "").strip().lower()
+  if inst_fresh != "delayed":
+    return False
+
+  csv_date = str(cur.get("csvOverrideDate") or cur.get("asOf") or "")[:10]
+  if not csv_date or not snap_date:
+    return False
+  try:
+    gap_days = (dt.date.fromisoformat(snap_date[:10]) - dt.date.fromisoformat(csv_date)).days
+  except ValueError:
+    return False
+  if gap_days < 0:
+    return True
+  if gap_days > 4:
+    return False
+
+  old_snap_sig = str(cur.get("csvOverrideSnapSig") or "")
+  new_snap_sig = str(incoming_acct.get("positionsSig") or "")
+  changed_holdings = bool(cur.get("csvOverrideChangedHoldings"))
+
+  # Rule A: Same calendar day — keep fresher CSV unless brokerage finished a newer sync
+  # that actually updated the holdings (or for unchanged shares, completed after CSV import).
+  if gap_days == 0:
+    if changed_holdings and old_snap_sig and new_snap_sig == old_snap_sig:
+      return True
+    csv_dt = _parse_iso_utc(cur.get("csvOverrideAt") or cur.get("positionsUpdatedAt"))
+    broker_dt = _parse_iso_utc(incoming_acct.get("brokerSyncedAt"))
+    if broker_dt is None or csv_dt is None or broker_dt <= csv_dt:
+      return True
+    return False
+
+  # Rule B: Subsequent day(s) within 4-day settlement/holiday window — preserve ONLY when
+  # the CSV had genuinely different holdings and SnapTrade is STILL returning the exact
+  # same pre-trade holdings snapshot!
+  return changed_holdings and bool(old_snap_sig) and new_snap_sig == old_snap_sig
+
+
 def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> dict[str, Any]:
   """Deterministically merge parsed Fidelity/Empower/SnapTrade data into vault with deduplication.
 
@@ -2130,12 +2261,25 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
 
   # 2. Merge account metadata
   existing_accts: dict[str, Any] = vault.setdefault("accounts", {})
+  snap_date_top = str(parsed.get("asOf") or _today_iso())
+  existing_pos_by_aid: dict[str, list[dict[str, Any]]] = defaultdict(list)
+  for ep in vault.get("positions") or []:
+    eaid = ep.get("accountId")
+    if eaid:
+      existing_pos_by_aid[eaid].append(ep)
+  preserved_csv_aids: set[str] = set()
+  preserved_csv_dates: dict[str, str] = {}
+
   for orig_aid, acct in (parsed.get("accounts") or {}).items():
     aid = acct_map.get(orig_aid, orig_aid)
     accounts_touched.append(aid)
     cur = existing_accts.get(aid)
     if not cur:
-      existing_accts[aid] = dict(acct)
+      new_acct = dict(acct)
+      if kind == "positions_csv":
+        new_acct.setdefault("positionsSource", "positions_csv")
+        new_acct.setdefault("positionsUpdatedAt", _now_iso())
+      existing_accts[aid] = new_acct
     else:
       new_name = str(acct.get("name") or "").strip()
       cur_name = str(cur.get("name") or "").strip()
@@ -2171,7 +2315,36 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
             if acct.get(pk):
               cur[pk] = acct[pk]
           cur["txSyncPending"] = False
+        if kind == "snaptrade_api":
+          for mk in ("institutionFreshness", "snaptradeFreshness", "brokerSyncedAt", "snapTradeId", "snapKind", "txSyncPending"):
+            if mk in acct and acct[mk] not in (None, ""):
+              cur[mk] = acct[mk]
+          if _should_preserve_csv_override(cur, acct, new_asof or snap_date_top):
+            preserved_csv_aids.add(aid)
+            preserved_csv_dates[aid] = str(cur.get("csvOverrideDate") or cur.get("asOf") or "")[:10]
+            continue
         if new_asof >= cur_asof:
+          if kind == "positions_csv":
+            new_csv_sig = str(acct.get("positionsSig") or "")
+            if cur.get("positionsSource") != "positions_csv":
+              prev_sig = str(cur.get("positionsSig") or compute_holdings_signature(existing_pos_by_aid.get(aid, [])))
+              cur["csvOverrideSnapSig"] = prev_sig
+            else:
+              prev_sig = str(cur.get("csvOverrideSnapSig") or "")
+            csv_at = str(acct.get("positionsUpdatedAt") or _now_iso())
+            cur["csvOverrideAt"] = csv_at
+            cur["csvOverrideDate"] = str(new_asof or snap_date_top)[:10]
+            cur["csvOverrideChangedHoldings"] = bool(new_csv_sig != prev_sig)
+            cur["positionsSource"] = "positions_csv"
+            cur["positionsUpdatedAt"] = csv_at
+            if new_csv_sig:
+              cur["positionsSig"] = new_csv_sig
+          elif kind == "snaptrade_api":
+            cur["positionsSource"] = "snaptrade_api"
+            if "positionsSig" in acct:
+              cur["positionsSig"] = acct["positionsSig"]
+            for ck in ("csvOverrideSnapSig", "csvOverrideAt", "csvOverrideDate", "csvOverrideChangedHoldings"):
+              cur.pop(ck, None)
           for k in ("currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "dayGainSource", "dayPrevDate", "totalGain", "asOf", "snapTradeId", "valuationSource"):
             if k in acct:
               cur[k] = acct[k]
@@ -2223,7 +2396,11 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
           return float(px_val)
       return None
 
-    touched_set = {acct_map.get(aid, aid) for aid in parsed.get("accounts", {}).keys()}
+    touched_set = {
+        acct_map.get(aid, aid)
+        for aid in parsed.get("accounts", {}).keys()
+        if acct_map.get(aid, aid) not in preserved_csv_aids
+    }
     existing_pos = [
         p for p in (vault.get("positions") or [])
         if p.get("accountId") not in touched_set or (p.get("asOf") or "") > snap_date
@@ -2238,6 +2415,9 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
     cur_day_px = dict(price_snaps.get(snap_date) or {})
     for p in new_positions:
       aid = acct_map.get(p["accountId"], p["accountId"])
+      if aid in preserved_csv_aids:
+        skipped_dup += 1
+        continue
       if snap_date >= latest_existing_by_acct.get(aid, ""):
         p_copy = dict(p)
         p_copy["accountId"] = aid
@@ -2275,10 +2455,19 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
         "key": snap_key,
         "date": snap_date,
         "accounts": {
-            acct_map.get(orig_aid, orig_aid): acct["currentValue"]
+            acct_map.get(orig_aid, orig_aid): (
+                existing_accts[acct_map.get(orig_aid, orig_aid)]["currentValue"]
+                if acct_map.get(orig_aid, orig_aid) in preserved_csv_aids and acct_map.get(orig_aid, orig_aid) in existing_accts
+                else acct["currentValue"]
+            )
             for orig_aid, acct in (parsed.get("accounts") or {}).items()
         },
-        "totalValue": round(sum(acct["currentValue"] for acct in (parsed.get("accounts") or {}).values()), 2),
+        "totalValue": round(sum(
+            existing_accts[acct_map.get(orig_aid, orig_aid)]["currentValue"]
+            if acct_map.get(orig_aid, orig_aid) in preserved_csv_aids and acct_map.get(orig_aid, orig_aid) in existing_accts
+            else acct["currentValue"]
+            for orig_aid, acct in (parsed.get("accounts") or {}).items()
+        ), 2),
     }
     replaced_snap = False
     for idx_s, s in enumerate(snaps):
@@ -2439,6 +2628,10 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
     for pt in new_bal:
       pt_copy = dict(pt)
       pt_copy["accountId"] = acct_map.get(pt["accountId"], pt["accountId"])
+      if pt_copy["accountId"] in preserved_csv_aids:
+        csv_d = preserved_csv_dates.get(pt_copy["accountId"], "")
+        if csv_d and str(pt_copy.get("date") or "") >= csv_d:
+          continue
       key = (pt_copy["date"], pt_copy["accountId"])
       prev = by_key.get(key)
       if prev is None:
@@ -2559,5 +2752,6 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
       "accountsLinked": accounts_linked,
       "crossSourceDedup": cross_source_dedup,
       "accountsTouched": sorted(set(accounts_touched)),
+      "preservedCsvAccounts": sorted(preserved_csv_aids),
       "clearedDemo": cleared_demo,
   }

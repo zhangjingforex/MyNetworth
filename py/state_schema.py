@@ -6,7 +6,9 @@ into the frontend bundle so Python and JavaScript schemas never drift.
 
 from __future__ import annotations
 
+import hashlib
 import re
+from typing import Any
 
 VAULT_SCHEMA_VERSION = 1
 
@@ -297,6 +299,37 @@ def classify_asset_class(symbol: str, description: str = "", pos_type: str = "")
       return "International Equity"
     return "US Index & ETFs"
   return "US Equities"
+
+
+def compute_holdings_signature(positions: list[dict[str, Any]] | None) -> str:
+  """Deterministic SHA-1 fingerprint of an account's non-cash security share holdings.
+
+  Used to detect whether a delayed brokerage feed (e.g. Fidelity Akoya) is still
+  serving the exact same pre-trade share snapshot after the user imported a fresher
+  intraday Fidelity Positions CSV.
+  """
+  if not positions:
+    return ""
+  qty_by_sym: dict[str, float] = {}
+  for p in positions:
+    if not isinstance(p, dict) or p.get("isCoreCash"):
+      continue
+    sym = str(p.get("symbol") or "").strip().upper()
+    if not sym or sym in MONEY_MARKET_SYMBOLS or sym in ("CASH", "USD", "CORE", "PENDING") or sym.startswith("FDIC"):
+      continue
+    try:
+      q = float(p.get("quantity") or 0.0)
+    except (TypeError, ValueError):
+      continue
+    if abs(q) <= 1e-6:
+      continue
+    qty_by_sym[sym] = qty_by_sym.get(sym, 0.0) + q
+  if not qty_by_sym:
+    return "ALL_CASH"
+  parts = [f"{sym}:{qty_by_sym[sym]:.4f}" for sym in sorted(qty_by_sym.keys()) if abs(qty_by_sym[sym]) > 1e-6]
+  if not parts:
+    return "ALL_CASH"
+  return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
 def empty_vault() -> dict[str, object]:

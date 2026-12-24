@@ -3226,6 +3226,202 @@ class WatcherBuilderServerTests(unittest.TestCase):
     self.assertNotIn("extSession", positions[0])
     self.assertNotIn("extGain", positions[0])
 
+  def test_fidelity_delayed_freshness_and_intraday_csv_override(self) -> None:
+    """Fidelity institution='delayed' freshness tracking, negative PENDING netting,
+    and protecting fresher intraday Fidelity Positions CSV from stale SnapTrade syncs."""
+    from py.snaptrade_client import fetch_and_normalize_snaptrade
+    from py.state_schema import compute_holdings_signature
+
+    # 1. Mock SnapTrade client returning delayed Fidelity (Akoya) + realtime Schwab
+    state = {"fid_settled": False, "fid_sync_ts": "2026-12-24T00:38:15+00:00"}
+
+    class _MockSnapClient:
+      base_url = "http://127.0.0.1:1"
+
+      def list_authorizations(self, _u="", _s=""):
+        return [
+            {
+                "id": "conn-fid",
+                "brokerage": {"name": "Fidelity", "display_name": "Fidelity"},
+                "data_freshness_mode": {"institution": "delayed", "snaptrade": "realtime"},
+            },
+            {
+                "id": "conn-schwab",
+                "brokerage": {"name": "Schwab", "display_name": "Schwab"},
+                "data_freshness_mode": {"institution": "realtime", "snaptrade": "realtime"},
+            },
+        ]
+
+      def list_accounts(self, _u="", _s=""):
+        return [
+            {
+                "id": "st-fid-ira",
+                "connection_id": "conn-fid",
+                "kind": "investment",
+                "institution_account_id": "1140838769",
+                "masked_account_number": "****1659",
+                "display_name": "JING IRA",
+                "net_value": {"amount": 110000.0},
+                "sync_status": {
+                    "positions": state["fid_sync_ts"],
+                    "balances": state["fid_sync_ts"],
+                    "orders": state["fid_sync_ts"],
+                },
+            },
+            {
+                "id": "st-fid-hsa",
+                "connection_id": "conn-fid",
+                "kind": "investment",
+                "institution_account_id": "680852027",
+                "masked_account_number": "****2458",
+                "display_name": "JING HSA",
+                "net_value": {"amount": 50000.0},
+                "sync_status": {
+                    "positions": state["fid_sync_ts"],
+                    "balances": state["fid_sync_ts"],
+                    "orders": state["fid_sync_ts"],
+                },
+            },
+            {
+                "id": "st-schwab-401k",
+                "connection_id": "conn-schwab",
+                "kind": "investment",
+                "institution_account_id": "999000596",
+                "masked_account_number": "****.596",
+                "display_name": "401K",
+                "net_value": {"amount": 80000.0},
+                "sync_status": {
+                    "positions": "2026-12-24T18:30:00+00:00",
+                    "balances": "2026-12-24T18:30:00+00:00",
+                    "orders": "2026-12-24T18:30:00+00:00",
+                },
+            },
+        ]
+
+      def get_account_balances(self, aid, _u="", _s=""):
+        if aid == "st-fid-ira":
+          return {"net_value": {"amount": 115200.0 if state["fid_settled"] else 110200.0}, "cash": [{"amount": 200.0}]}
+        if aid == "st-fid-hsa":
+          return {"net_value": {"amount": 50500.0}, "cash": [{"amount": 500.0}]}
+        return {"net_value": {"amount": 80000.0}, "cash": [{"amount": 0.0}]}
+
+      def get_account_positions(self, aid, _u="", _s=""):
+        if aid == "st-fid-ira":
+          if state["fid_settled"]:
+            return [
+                {"instrument": {"kind": "etf", "symbol": "ETHD", "description": "ProShares UltraShort Ether"}, "units": 2000, "price": 50.0, "cost_basis": 48.0},
+                {"instrument": {"kind": "etf", "symbol": "TSLZ", "description": "T-REX 2X Inverse TSLA"}, "units": 1500, "price": 10.0, "cost_basis": 9.5},
+            ]
+          return [
+              {"instrument": {"kind": "etf", "symbol": "ETHT", "description": "ProShares Ultra Ether"}, "units": 20000, "price": 5.5, "cost_basis": 5.2},
+          ]
+        if aid == "st-fid-hsa":
+          return [{"instrument": {"kind": "etf", "symbol": "VOO", "description": "Vanguard S&P 500"}, "units": 100, "price": 500.0, "cost_basis": 450.0}]
+        return [{"instrument": {"kind": "etf", "symbol": "ETHD", "description": "ProShares UltraShort Ether"}, "units": 1600, "price": 50.0, "cost_basis": 49.0}]
+
+      def get_account_balance_history(self, _aid, _u="", _s=""):
+        return []
+
+      def get_account_orders(self, _aid, _u="", _s=""):
+        return []
+
+      def get_account_transactions(self, _aid, _u="", _s=""):
+        return []
+
+    vault = empty_vault()
+    parsed1 = fetch_and_normalize_snaptrade(_MockSnapClient(), enrich_quotes=False)
+    self.assertEqual(parsed1["delayedInstitutions"], ["Fidelity"])
+    self.assertEqual(parsed1["institutionFreshness"]["Fidelity"], "delayed")
+    self.assertEqual(parsed1["institutionFreshness"]["Charles Schwab"], "realtime")
+    self.assertEqual(parsed1["accounts"]["1140838769"]["institutionFreshness"], "delayed")
+    self.assertEqual(parsed1["accounts"]["999000596"]["institutionFreshness"], "realtime")
+    merge_parsed_into_vault(vault, parsed1)
+    snap_date_today = parsed1["asOf"]
+
+    # Confirm initial SnapTrade vault holds stale ETHT on Fidelity JING IRA
+    ira_syms_0 = {p["symbol"] for p in vault["positions"] if p["accountId"] == "1140838769" and not p["isCoreCash"]}
+    self.assertEqual(ira_syms_0, {"ETHT"})
+
+    # 2. User trades intraday on Fidelity (sells ETHT, buys ETHD & TSLZ) and drops Portfolio_Positions CSV
+    #    Includes realistic negative Pending Activity offsetting unsettled SPAXX core cash!
+    csv_intraday = f"""Account Number,Account Name,Symbol,Description,Quantity,Last Price,Last Price Change,Current Value,Today's Gain/Loss Dollar,Today's Gain/Loss Percent,Total Gain/Loss Dollar,Total Gain/Loss Percent,Percent Of Account,Cost Basis Total,Average Cost Basis,Type
+234561659,JING IRA,ETHD,PROSHARES ULTRASHORT ETHER,2000,$50.00,+$1.50,"$100,000.00",+$3000.00,+3.09%,"$4,000.00",+4.17%,86.81%,"$96,000.00",$48.00,Cash
+234561659,JING IRA,TSLZ,T-REX 2X INVERSE TSLA,1500,$10.00,+$0.50,"$15,000.00",+$750.00,+5.26%,"$750.00",+5.26%,13.02%,"$14,250.00",$9.50,Cash
+234561659,JING IRA,FDIC99367**,FDIC INSURED DEPOSIT,,,--,"$115,200.00",--,--,--,--,100.00%,--,--,Cash
+234561659,JING IRA,Pending Activity,Pending Activity,,,--,"-$115,000.00",--,--,--,--,-99.83%,--,--,Cash
+234562458,JING HSA,VOO,VANGUARD S&P 500,100,$505.00,+$5.00,"$50,500.00",+$500.00,+1.00%,"$5,500.00",+12.22%,99.02%,"$45,000.00",$450.00,Cash
+234562458,JING HSA,FDRXX**,FIDELITY CASH RESERVES,,,--,"$500.00",--,--,--,--,0.98%,--,--,Cash
+
+"Date downloaded {snap_date_today}"
+"""
+    parsed_csv = parse_positions_csv(csv_intraday, f"Portfolio_Positions_{snap_date_today}.csv")
+    # Verify negative Pending Activity (-$115,000) netted cleanly against FDIC99367 (+$115,200) -> $200 net core cash!
+    csv_ira_pos = [p for p in parsed_csv["positions"] if p["accountName"] == "JING IRA"]
+    self.assertFalse(any(p["symbol"] == "PENDING" for p in csv_ira_pos), csv_ira_pos)
+    fdic_row = next(p for p in csv_ira_pos if p["symbol"] == "FDIC99367")
+    self.assertTrue(fdic_row["isCoreCash"])
+    self.assertAlmostEqual(fdic_row["currentValue"], 200.0, places=2)
+    self.assertAlmostEqual(parsed_csv["accounts"][fdic_row["accountId"]]["currentValue"], 115200.0, places=2)
+
+    # Merge CSV into vault: must link cleanly onto existing SnapTrade accounts (NO duplicate accounts!)
+    sum_csv = merge_parsed_into_vault(vault, parsed_csv)
+    self.assertEqual(len(vault["accounts"]), 3, f"Expected 3 linked accounts (no duplicates), got {list(vault['accounts'].keys())}")
+    self.assertEqual(sum_csv["accountsLinked"], 2)
+    ira_syms_1 = {p["symbol"] for p in vault["positions"] if p["accountId"] == "1140838769" and not p["isCoreCash"]}
+    self.assertEqual(ira_syms_1, {"ETHD", "TSLZ"})
+    self.assertEqual(vault["accounts"]["1140838769"]["positionsSource"], "positions_csv")
+    self.assertTrue(vault["accounts"]["1140838769"]["csvOverrideChangedHoldings"])
+    self.assertFalse(vault["accounts"]["680852027"]["csvOverrideChangedHoldings"])
+
+    # 3. Subsequent stale SnapTrade auto-sync on SAME DAY must NOT clobber ETHD/TSLZ back to ETHT!
+    parsed2 = fetch_and_normalize_snaptrade(_MockSnapClient(), enrich_quotes=False)
+    sum2 = merge_parsed_into_vault(vault, parsed2)
+    self.assertIn("1140838769", sum2["preservedCsvAccounts"])
+    self.assertIn("680852027", sum2["preservedCsvAccounts"])
+    ira_syms_2 = {p["symbol"] for p in vault["positions"] if p["accountId"] == "1140838769" and not p["isCoreCash"]}
+    self.assertEqual(ira_syms_2, {"ETHD", "TSLZ"})
+    self.assertAlmostEqual(vault["accounts"]["1140838769"]["currentValue"], 115200.0, places=2)
+    # Today's balanceHistory point for JING IRA must still be $115,200 (positions_csv), NOT reverted to $110,200!
+    ira_today_bh = [pt for pt in vault["balanceHistory"] if pt["accountId"] == "1140838769" and pt["date"] == snap_date_today]
+    self.assertEqual(len(ira_today_bh), 1)
+    self.assertAlmostEqual(ira_today_bh[0]["balance"], 115200.0, places=2)
+    self.assertEqual(ira_today_bh[0]["source"], "positions_csv")
+
+    # 4. Next calendar day (e.g. Christmas holiday) while Fidelity Akoya STILL hasn't settled ETHT -> ETHD/TSLZ:
+    #    - JING IRA (changed holdings) MUST STILL stay protected!
+    #    - JING HSA (unchanged holdings) cleanly resumes SnapTrade!
+    import datetime as _dt
+    next_day = (_dt.date.fromisoformat(snap_date_today) + _dt.timedelta(days=1)).isoformat()
+    parsed3 = fetch_and_normalize_snaptrade(_MockSnapClient(), enrich_quotes=False)
+    parsed3["asOf"] = next_day
+    for a in parsed3["accounts"].values():
+      a["asOf"] = next_day
+    for p in parsed3["positions"]:
+      p["asOf"] = next_day
+    sum3 = merge_parsed_into_vault(vault, parsed3)
+    self.assertIn("1140838769", sum3["preservedCsvAccounts"])
+    self.assertNotIn("680852027", sum3["preservedCsvAccounts"])
+    self.assertEqual(vault["accounts"]["680852027"]["positionsSource"], "snaptrade_api")
+    self.assertEqual({p["symbol"] for p in vault["positions"] if p["accountId"] == "1140838769" and not p["isCoreCash"]}, {"ETHD", "TSLZ"})
+
+    # 5. Once Fidelity Akoya overnight batch finally settles and returns ETHD/TSLZ, SnapTrade smoothly takes over!
+    state["fid_settled"] = True
+    state["fid_sync_ts"] = f"{next_day}T06:00:00+00:00"
+    parsed4 = fetch_and_normalize_snaptrade(_MockSnapClient(), enrich_quotes=False)
+    parsed4["asOf"] = next_day
+    for a in parsed4["accounts"].values():
+      a["asOf"] = next_day
+    for p in parsed4["positions"]:
+      p["asOf"] = next_day
+    sum4 = merge_parsed_into_vault(vault, parsed4)
+    self.assertNotIn("1140838769", sum4["preservedCsvAccounts"])
+    self.assertEqual(vault["accounts"]["1140838769"]["positionsSource"], "snaptrade_api")
+    self.assertNotIn("csvOverrideSnapSig", vault["accounts"]["1140838769"])
+    self.assertEqual(
+        vault["accounts"]["1140838769"]["positionsSig"],
+        compute_holdings_signature([p for p in vault["positions"] if p["accountId"] == "1140838769"]),
+    )
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)
