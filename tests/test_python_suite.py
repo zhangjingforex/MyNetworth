@@ -3061,6 +3061,143 @@ class WatcherBuilderServerTests(unittest.TestCase):
     self.assertIn("[layout] Page One", txt)
     self.assertIn("[layout] Page Two", txt)
 
+  def test_extended_hours_pre_post_quotes_and_next_day_estimate(self) -> None:
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    from py.market_quotes import (
+        _parse_yahoo_chart_quote,
+        enrich_positions_with_quotes,
+        next_us_trading_day,
+    )
+
+    et = ZoneInfo("America/New_York")
+
+    # 1. Next US trading day skips Christmas Day (Fri Dec 25, 2026) and weekend -> Mon Dec 28, 2026
+    self.assertEqual(next_us_trading_day("2026-12-23"), "2026-12-24")
+    self.assertEqual(next_us_trading_day("2026-12-24"), "2026-12-28")
+
+    # 2. After-Hours (post) parsing: regular close 16:00 ET @ $140.00, AH 19:55 ET @ $142.80 (+2.00%)
+    pre_s = int(dt.datetime(2026, 12, 23, 4, 0, tzinfo=et).timestamp())
+    reg_s = int(dt.datetime(2026, 12, 23, 9, 30, tzinfo=et).timestamp())
+    reg_e = int(dt.datetime(2026, 12, 23, 16, 0, tzinfo=et).timestamp())
+    post_e = int(dt.datetime(2026, 12, 23, 20, 0, tzinfo=et).timestamp())
+    ah_ts = int(dt.datetime(2026, 12, 23, 19, 55, tzinfo=et).timestamp())
+
+    post_payload = {
+        "chart": {"result": [{
+            "meta": {
+                "regularMarketPrice": 140.0,
+                "previousClose": 135.0,
+                "regularMarketTime": reg_e,
+                "hasPrePostMarketData": True,
+                "tradingPeriods": {
+                    "pre": [[{"start": pre_s, "end": reg_s}]],
+                    "regular": [[{"start": reg_s, "end": reg_e}]],
+                    "post": [[{"start": reg_e, "end": post_e}]],
+                },
+            },
+            "timestamp": [pre_s + 300, reg_s + 300, reg_e, reg_e + 600, ah_ts],
+            "indicators": {"quote": [{"close": [136.0, 138.0, 140.0, 141.5, 142.8]}]},
+        }]}
+    }
+    q_post = _parse_yahoo_chart_quote("NVDA", post_payload)
+    self.assertIsNotNone(q_post)
+    assert q_post is not None
+    self.assertEqual(q_post["price"], 140.0)
+    self.assertEqual(q_post["extSession"], "post")
+    self.assertAlmostEqual(q_post["extPrice"], 142.8, places=4)
+    self.assertAlmostEqual(q_post["extChange"], 2.8, places=4)
+    self.assertAlmostEqual(q_post["extChangePct"], 2.0, places=2)
+    self.assertEqual(q_post["extDate"], "2026-12-23")
+    self.assertEqual(q_post["extNextTradeDate"], "2026-12-24")
+
+    # 3. Pre-Market (pre) parsing on Dec 24 07:30 ET (before 09:30 open, regularMarketTime still Dec 23 16:00)
+    pre2_s = int(dt.datetime(2026, 12, 24, 4, 0, tzinfo=et).timestamp())
+    reg2_s = int(dt.datetime(2026, 12, 24, 9, 30, tzinfo=et).timestamp())
+    reg2_e = int(dt.datetime(2026, 12, 24, 13, 0, tzinfo=et).timestamp())
+    pm_ts = int(dt.datetime(2026, 12, 24, 7, 30, tzinfo=et).timestamp())
+    pre_payload = {
+        "chart": {"result": [{
+            "meta": {
+                "regularMarketPrice": 500.0,
+                "previousClose": 495.0,
+                "regularMarketTime": reg_e,
+                "hasPrePostMarketData": True,
+                "tradingPeriods": {
+                    "pre": [[{"start": pre2_s, "end": reg2_s}]],
+                    "regular": [[{"start": reg2_s, "end": reg2_e}]],
+                    "post": [],
+                },
+            },
+            "timestamp": [pre2_s + 600, pm_ts],
+            "indicators": {"quote": [{"close": [499.0, 497.5]}]},
+        }]}
+    }
+    q_pre = _parse_yahoo_chart_quote("VOO", pre_payload)
+    self.assertIsNotNone(q_pre)
+    assert q_pre is not None
+    self.assertEqual(q_pre["extSession"], "pre")
+    self.assertAlmostEqual(q_pre["extPrice"], 497.5, places=4)
+    self.assertAlmostEqual(q_pre["extChange"], -2.5, places=4)
+    self.assertAlmostEqual(q_pre["extChangePct"], -0.5, places=2)
+    self.assertEqual(q_pre["extNextTradeDate"], "2026-12-24")
+
+    # 4. Regular Market Hours (11:30 AM ET): pre-market bars are older than regularMarketTime -> NO extSession!
+    mid_ts = int(dt.datetime(2026, 12, 24, 11, 30, tzinfo=et).timestamp())
+    reg_payload = {
+        "chart": {"result": [{
+            "meta": {
+                "regularMarketPrice": 144.0,
+                "previousClose": 140.0,
+                "regularMarketTime": mid_ts,
+                "hasPrePostMarketData": True,
+                "tradingPeriods": {
+                    "pre": [[{"start": pre2_s, "end": reg2_s}]],
+                    "regular": [[{"start": reg2_s, "end": reg2_e}]],
+                    "post": [],
+                },
+            },
+            "timestamp": [pm_ts, reg2_s + 300, mid_ts],
+            "indicators": {"quote": [{"close": [141.0, 143.0, 144.0]}]},
+        }]}
+    }
+    q_reg = _parse_yahoo_chart_quote("NVDA", reg_payload)
+    self.assertIsNotNone(q_reg)
+    assert q_reg is not None
+    self.assertNotIn("extSession", q_reg)
+
+    # 5. Anti-bad-tick sanity guard rejects 4x AH print
+    bad_payload = json.loads(json.dumps(post_payload))
+    bad_payload["chart"]["result"][0]["indicators"]["quote"][0]["close"][-1] = 560.0
+    q_bad = _parse_yahoo_chart_quote("NVDA", bad_payload)
+    self.assertIsNotNone(q_bad)
+    assert q_bad is not None
+    self.assertNotIn("extSession", q_bad)
+
+    # 6. Enrich both SnapTrade AND broker-CSV positions (broker regular dayGain untouched, ext* populated),
+    #    then clear stale ext* cleanly once regular market opens!
+    positions = [
+        {"accountId": "ST1", "symbol": "NVDA", "quantity": 100.0, "lastPrice": 140.0, "currentValue": 14000.0, "costBasis": 10000.0, "dayGain": 0.0, "dayGainPct": 0.0, "isCoreCash": False, "asOf": "2026-12-23"},
+        {"accountId": "CSV1", "symbol": "VOO", "quantity": 40.0, "lastPrice": 500.0, "currentValue": 20000.0, "costBasis": 16000.0, "dayGain": 123.45, "dayGainPct": 0.77, "dayGainSource": "broker", "isCoreCash": False, "asOf": "2026-12-23"},
+    ]
+    n_upd = enrich_positions_with_quotes(positions, fetcher=lambda _s: {"NVDA": q_post, "VOO": q_pre}, force=True)
+    self.assertEqual(n_upd, 2)
+    self.assertEqual(positions[0]["extSession"], "post")
+    self.assertAlmostEqual(positions[0]["extGain"], 280.0, places=2)  # 100 * (142.8 - 140.0)
+    self.assertEqual(positions[1]["extSession"], "pre")
+    self.assertAlmostEqual(positions[1]["extGain"], -100.0, places=2)  # 40 * (497.5 - 500.0)
+    # Broker CSV regular dayGain must remain strictly untouched!
+    self.assertAlmostEqual(positions[1]["dayGain"], 123.45, places=2)
+    self.assertEqual(positions[1]["dayGainSource"], "broker")
+    # CurrentValue stays at official regular close
+    self.assertAlmostEqual(positions[0]["currentValue"], 14000.0, places=2)
+
+    # Regular market open clears stale ext* fields automatically
+    n_clr = enrich_positions_with_quotes(positions, fetcher=lambda _s: {"NVDA": q_reg}, force=True)
+    self.assertEqual(n_clr, 1)
+    self.assertNotIn("extSession", positions[0])
+    self.assertNotIn("extGain", positions[0])
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

@@ -288,6 +288,12 @@
           dayGainPct: p.dayGainPct,
           dayGainClose: p.dayGainClose !== undefined ? p.dayGainClose : p.dayGain,
           dayGainClosePct: p.dayGainClosePct !== undefined ? p.dayGainClosePct : p.dayGainPct,
+          hasExtQuote: Boolean(p.hasExtQuote),
+          extSession: p.extSession || "",
+          extPrice: p.extPrice || 0,
+          extBasePrice: p.extBasePrice || 0,
+          extChangePct: p.extChangePct || 0,
+          extGain: p.extGain || 0,
           prevClose: p.prevClose || 0,
           curPrice: (p.marketQuotePrice > 0) ? p.marketQuotePrice : (p.lastPrice || 0),
           weight: p.weight,
@@ -311,7 +317,9 @@
       for (const r of this.rects) {
         const bg = APP.tmMetric === "assetClass"
           ? assetClassColor(r.assetClass)
-          : returnColor(APP.tmMetric === "dayGainPct" ? r.dayGainPct : r.totalGainPct);
+          : (APP.tmMetric === "extChangePct"
+              ? (r.hasExtQuote && Math.abs(r.extChangePct) >= 0.10 ? returnColor(r.extChangePct * 3) : "#64748b")
+              : returnColor(APP.tmMetric === "dayGainPct" ? r.dayGainPct : r.totalGainPct));
 
         ctx.save();
         drawRoundRect(ctx, r.x + 1.5, r.y + 1.5, Math.max(0, r.w - 3), Math.max(0, r.h - 3), 4);
@@ -334,7 +342,9 @@
 
           const metricTxt = APP.tmMetric === "dayGainPct"
             ? fmtPct(r.dayGainPct, { decimals: 1 })
-            : (APP.tmMetric === "assetClass" ? `${r.weight.toFixed(1)}%` : fmtPct(r.totalGainPct, { decimals: 1 }));
+            : (APP.tmMetric === "extChangePct"
+                ? (r.hasExtQuote ? `${r.extSession === "pre" ? "PM" : "AH"} ${fmtPct(r.extChangePct, { decimals: 1 })}` : "--")
+                : (APP.tmMetric === "assetClass" ? `${r.weight.toFixed(1)}%` : fmtPct(r.totalGainPct, { decimals: 1 })));
           const fullSub = `${fmtMoney(r.value, { compact: true })} • ${metricTxt}`;
           ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
           const fullSubW = ctx.measureText(fullSub).width;
@@ -397,7 +407,7 @@
         return `$${whole}.${frac}`;
       };
 
-      drawCanvasTooltip(ctx, this.mx, this.my, this.dc.w, this.dc.h, `${r.symbol} — ${r.accountName}`, [
+      const tipRows = [
         { k: "Market Value", v: fmtMoney(r.value) },
         { k: "Portfolio Weight", v: `${r.weight.toFixed(2)}%` },
         { k: "Open Time", v: fmtOpenTime(r.openTime) },
@@ -405,7 +415,15 @@
         { k: "Total P&L", v: `${fmtMoney(r.totalGain, { signed: true })} (${fmtPct(r.totalGainPct)})`, vColor: r.totalGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
         { k: "Prev Close", v: r.prevClose > 0 ? (r.curPrice > 0 ? `${fmtExactPx(r.prevClose)} → ${fmtExactPx(r.curPrice)}` : fmtExactPx(r.prevClose)) : "--" },
         { k: "Today's Profit", v: `${fmtMoney(r.dayGainClose, { signed: true })} (${fmtPct(r.dayGainClosePct)})`, vColor: r.dayGainClose >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
-        { k: "Asset Class", v: r.assetClass, color: assetClassColor(r.assetClass) },
-      ]);
+      ];
+      if (r.hasExtQuote) {
+        const extLbl = r.extSession === "pre" ? "Pre-Market" : "After-Hours";
+        tipRows.push(
+          { k: extLbl, v: `${fmtExactPx(r.extBasePrice || r.curPrice)} → ${fmtExactPx(r.extPrice)} (${fmtPct(r.extChangePct)})`, vColor: r.extChangePct >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
+          { k: "Est. Next-Day P&L", v: fmtMoney(r.extGain, { signed: true }), vColor: r.extGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down }
+        );
+      }
+      tipRows.push({ k: "Asset Class", v: r.assetClass, color: assetClassColor(r.assetClass) });
+      drawCanvasTooltip(ctx, this.mx, this.my, this.dc.w, this.dc.h, `${r.symbol} — ${r.accountName}`, tipRows);
     },
   };

@@ -1042,6 +1042,187 @@
     min-height: 100%;
   }
 
+  /* Next Trading Day Estimate Card (Pre-Market / After-Hours) */
+  .next-day-card {
+    flex: 0 0 auto;
+    border-color: rgba(99, 102, 241, 0.34);
+    background: linear-gradient(135deg, rgba(99, 102, 241, 0.055) 0%, var(--bg) 52%);
+  }
+  .next-day-card.session-pre {
+    border-color: rgba(217, 119, 6, 0.42);
+    background: linear-gradient(135deg, rgba(217, 119, 6, 0.065) 0%, var(--bg) 52%);
+  }
+
+  .nd-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 7px 11px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .nd-head-left,
+  .nd-head-right {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .nd-session-badge {
+    display: inline-flex;
+    align-items: center;
+    height: 19px;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    flex-shrink: 0;
+  }
+  .nd-session-badge.post {
+    background: rgba(99, 102, 241, 0.14);
+    border: 1px solid rgba(99, 102, 241, 0.38);
+    color: #4f46e5;
+  }
+  .nd-session-badge.pre {
+    background: var(--warn-soft);
+    border: 1px solid rgba(217, 119, 6, 0.42);
+    color: var(--warn);
+  }
+  .nd-session-badge.mixed {
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent-hover);
+  }
+  :root[data-theme="dark"] .nd-session-badge.post {
+    color: #a5b4fc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .nd-session-badge.post {
+      color: #a5b4fc;
+    }
+  }
+
+  .nd-refresh-btn {
+    height: 23px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .nd-metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 8px 11px;
+  }
+
+  .nd-metric {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 9px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    min-width: 0;
+  }
+
+  .nd-metric-k {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nd-metric-v {
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nd-metric-v.pos { color: var(--up); }
+  .nd-metric-v.neg { color: var(--down); }
+
+  .nd-metric-sub {
+    font-size: 10.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nd-metric-sub.pos { color: var(--up); }
+  .nd-metric-sub.neg { color: var(--down); }
+
+  .nd-movers-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 11px 8px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .nd-movers-row:empty {
+    display: none;
+  }
+
+  .nd-mover-pill {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 11px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: border-color 0.12s ease, background 0.12s ease;
+  }
+  .nd-mover-pill:hover {
+    border-color: var(--accent);
+    background: var(--surface);
+  }
+  .nd-mover-sym {
+    font-family: var(--mono);
+    font-weight: 800;
+    color: var(--text);
+  }
+  .nd-mover-pnl {
+    font-family: var(--mono);
+    font-weight: 700;
+  }
+  .nd-mover-px {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  .ext-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    line-height: 1.25;
+  }
+  .ext-sub-tag {
+    font-size: 9.5px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+
   .nw-main-panel {
     flex: 1.4 1 285px;
     min-height: 280px;
@@ -4290,6 +4471,55 @@
       gap: 9px;
     }
 
+    .nd-metrics-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+      padding: 8px 9px;
+    }
+
+    .nd-metric:last-child {
+      grid-column: 1 / -1;
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 2px 8px;
+      padding: 6px 9px;
+    }
+
+    .nd-metric:last-child .nd-metric-k,
+    .nd-metric:last-child .nd-metric-v {
+      flex-shrink: 0;
+    }
+
+    .nd-metric:last-child .nd-metric-v {
+      font-size: 13.5px;
+      margin-left: auto;
+    }
+
+    .nd-metric:last-child .nd-metric-sub {
+      flex-basis: 100%;
+    }
+
+    .nd-metric-v {
+      font-size: 15.5px;
+    }
+
+    .nd-movers-row {
+      padding: 0 9px 9px;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+    .nd-movers-row::-webkit-scrollbar {
+      display: none;
+    }
+
+    .nd-mover-pill {
+      height: 30px;
+      padding: 0 9px;
+      font-size: 11.5px;
+    }
+
     .nw-main-panel {
       flex: 0 0 auto;
       min-height: 0;
@@ -5294,6 +5524,42 @@
       <!-- VIEW 1: OVERVIEW -->
       <section class="view-pane active" id="view-overview" data-view="overview">
         <div class="overview-grid">
+          <!-- Next Trading Day Estimate (Pre-Market / After-Hours) -->
+          <div class="canvas-panel next-day-card" id="next-day-card" hidden aria-label="Next Trading Day Estimate">
+            <div class="nd-top-row">
+              <div class="nd-head-left">
+                <span class="nd-session-badge post" id="nd-session-badge">AFTER-HOURS</span>
+                <h2 class="panel-title">Next Trading Day Estimate</h2>
+                <span class="kpi-sub-tag" id="nd-target-date">--</span>
+                <span class="us-rank-scope-pill" id="nd-scope-pill" hidden></span>
+              </div>
+              <div class="nd-head-right">
+                <span class="muted-meta mono" id="nd-asof-meta">--</span>
+                <button type="button" class="btn-secondary btn-sm nd-refresh-btn" id="nd-refresh-btn" hidden title="Refresh live regular, pre-market &amp; after-hours quotes">Refresh Quotes</button>
+              </div>
+            </div>
+
+            <div class="nd-metrics-grid">
+              <div class="nd-metric">
+                <span class="nd-metric-k">Est. Next-Day Net Worth</span>
+                <span class="nd-metric-v mono" id="nd-est-nw">$0.00</span>
+                <span class="nd-metric-sub mono" id="nd-est-nw-sub">vs $0.00 regular close</span>
+              </div>
+              <div class="nd-metric">
+                <span class="nd-metric-k">Est. Next-Day Profit</span>
+                <span class="nd-metric-v mono" id="nd-est-profit">$0.00</span>
+                <span class="nd-metric-sub mono" id="nd-est-profit-sub">0.00% of net worth</span>
+              </div>
+              <div class="nd-metric">
+                <span class="nd-metric-k">Extended Coverage</span>
+                <span class="nd-metric-v mono" id="nd-coverage-val">0 / 0</span>
+                <span class="nd-metric-sub" id="nd-coverage-sub">Holdings with pre/after-hours quotes</span>
+              </div>
+            </div>
+
+            <div class="nd-movers-row" id="nd-movers-row"></div>
+          </div>
+
           <div class="canvas-panel nw-main-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
@@ -5480,6 +5746,7 @@
                 <div class="seg-group" id="tm-color-group">
                   <button type="button" class="seg-btn active" data-metric="totalGainPct">Total Return %</button>
                   <button type="button" class="seg-btn" data-metric="dayGainPct">Day Return %</button>
+                  <button type="button" class="seg-btn" data-metric="extChangePct">Ext. Return %</button>
                   <button type="button" class="seg-btn" data-metric="assetClass">Asset Class</button>
                 </div>
               </div>
@@ -5488,7 +5755,7 @@
                   <input type="checkbox" id="chk-tm-aggregate" checked>
                   <span>Combine same ticker across accounts</span>
                 </label>
-                <button type="button" class="btn-secondary btn-sm" id="btn-refresh-quotes" hidden title="Fetch latest market Day Return % &amp; Day P&amp;L for equity/ETF holdings">Refresh Day %</button>
+                <button type="button" class="btn-secondary btn-sm" id="btn-refresh-quotes" hidden title="Fetch latest regular, pre-market &amp; after-hours quotes for equity/ETF holdings">Refresh Quotes</button>
               </div>
             </div>
             <div class="stage treemap-stage" id="treemap-stage">
@@ -5526,6 +5793,7 @@
                     <th data-sort="avgCost" class="sortable num">Avg Cost</th>
                     <th data-sort="currentValue" class="sortable num active-sort desc">Value</th>
                     <th data-sort="dayGain" class="sortable num">Day P&amp;L</th>
+                    <th data-sort="extGain" class="sortable num" title="Estimated next-trading-day profit from Pre-Market / After-Hours trading">Ext. P&amp;L</th>
                     <th data-sort="totalGain" class="sortable num">Total P&amp;L</th>
                     <th data-sort="totalGainPct" class="sortable num">Return %</th>
                     <th data-sort="weight" class="sortable num">Weight</th>
@@ -7386,8 +7654,10 @@
     "Holdings Map": "持仓热力图",
     "Total Return %": "累计收益率 %",
     "Day Return %": "当日收益率 %",
+    "Ext. Return %": "盘前/盘后 %",
     "Combine same ticker across accounts": "合并跨账户相同标的",
     "Refresh Day %": "刷新当日行情",
+    "Refresh Quotes": "刷新行情",
     "Refreshing…": "刷新中…",
     "Positions Ledger": "持仓明细表",
     "All Asset Classes": "全部资产类别",
@@ -7399,7 +7669,23 @@
     "Avg Cost": "均价",
     "Value": "市值",
     "Day P&L": "当日盈亏",
+    "Ext. P&L": "盘前/盘后盈亏",
     "Total P&L": "累计盈亏",
+    "Next Trading Day Estimate": "下个交易日预估",
+    "AFTER-HOURS": "盘后交易",
+    "PRE-MARKET": "盘前交易",
+    "PRE + AH": "盘前 + 盘后",
+    "After-Hours": "盘后交易",
+    "Pre-Market": "盘前交易",
+    "Est. Next-Day Net Worth": "预估下日净资产",
+    "Est. Next-Day Profit": "预估下日盈亏",
+    "Est. Next-Day P&L": "预估下日盈亏",
+    "Extended Coverage": "盘前/盘后覆盖",
+    "Holdings with pre/after-hours quotes": "含盘前/盘后报价的持仓",
+    "Quotes already up to date": "行情已是最新",
+    "Refresh live regular, pre-market & after-hours quotes": "刷新最新常规、盘前与盘后行情",
+    "Fetch latest regular, pre-market & after-hours quotes for equity/ETF holdings": "拉取美股/ETF 的最新常规、盘前与盘后行情",
+    "Estimated next-trading-day profit from Pre-Market / After-Hours trading": "根据盘前/盘后交易数据估算下个交易日盈亏",
     "Return %": "收益率 %",
     "Weight": "权重",
     "No positions match your current filter. Sync connected accounts or import Positions CSV to populate holdings.": "没有符合当前筛选条件的持仓。请同步账户或导入持仓 CSV。",
@@ -8099,6 +8385,17 @@
     [/^Gross (.+) − Loan (.+)$/, "估值 $1 − 贷款 $2"],
     [/^As of (.+)$/, "截至 $1"],
     [/^Updated Day Return % for (\d+) holding\(s\)$/, "已更新 $1 项持仓的当日收益率"],
+    [/^Updated regular & extended quotes for (\d+) holding\(s\)$/, "已更新 $1 项持仓的常规与盘前/盘后行情"],
+    [/^Est\. (.+)$/, "预计 $1"],
+    [/^Estimated for next trading day \((.+)\)$/, "预计下个交易日 ($1)"],
+    [/^Quotes (.+)$/, "行情更新于 $1"],
+    [/^vs (.+) regular close$/, "对比常规收盘 $1"],
+    [/^(.+) of NW • (.+) on quoted$/, "占净资产 $1 • 已报价持仓 $2"],
+    [/^(\d+) \/ (\d+) tickers$/, "$1 / $2 只标的"],
+    [/^(.+) quoted • Pre-market quotes applied$/, "已报价 $1 • 已应用盘前行情"],
+    [/^(.+) quoted • After-hours quotes applied$/, "已报价 $1 • 已应用盘后行情"],
+    [/^(.+) quoted • Pre-market \+ after-hours quotes$/, "已报价 $1 • 已应用盘前与盘后行情"],
+    [/^Est\. Next Trading Day: (.+) \((.+) in (Pre-Market|After-Hours|Pre\/After-Hours)\)$/, (_, nw, prof, s) => `下个交易日预估：${nw}（${s === "Pre-Market" ? "盘前" : (s === "After-Hours" ? "盘后" : "盘前/盘后")} ${prof}）`],
     [/^Theme: System$/, "主题：跟随系统"],
     [/^Theme: Light$/, "主题：浅色模式"],
     [/^Theme: Dark$/, "主题：深色模式"],
@@ -12685,6 +12982,23 @@
       const positions = [];
       let totalHoldingsDayGain = 0;
       let totalHoldingsAcctDayGain = 0;
+      let extTotalGain = 0;
+      let extQuotedBaseValue = 0;
+      let extQuotedCount = 0;
+      let extQuotableCount = 0;
+      let extPreCount = 0;
+      let extPostCount = 0;
+      let extLatestTime = "";
+      let extNextTradeDate = "";
+      const extQuotedTickers = new Set();
+      const extQuotableTickers = new Set();
+      const isQuotableSymClient = (sym, isCore) => {
+        if (isCore || !sym || MONEY_MARKET_SET.has(sym) || sym === "CASH" || sym === "USD" || sym === "CORE") return false;
+        if (sym.startsWith("FDIC")) return false;
+        if (/^-?[A-Z]{1,6}\d{6}[CP]\d{5,8}$/.test(sym)) return false;
+        if (sym.length >= 8 && /\d/.test(sym) && /^[A-Z0-9]{8,12}$/.test(sym)) return false;
+        return /^[A-Z][A-Z0-9.\-]{0,11}$/.test(sym);
+      };
       for (let i = 0; i < scopedAccounts.length; i++) {
         const acctObj = scopedAccounts[i];
         const list = idx.positionsByAcct.get(acctObj.id);
@@ -12763,11 +13077,71 @@
           p.openTime = (om && om.openTime) || p.openTime || null;
           const fallbackPx = p.isCoreCash ? (p.lastPrice || 1.0) : (p.avgCost > 0 ? p.avgCost : (p.lastPrice || 0));
           p.openPrice = (om && om.openPrice > 0) ? om.openPrice : (p.openPrice > 0 ? p.openPrice : fallbackPx);
+
+          // Pre-Market / After-Hours extended quote & estimated next-trading-day profit
+          const quotablePos = isQuotableSymClient(symUp, Boolean(p.isCoreCash));
+          if (quotablePos && p.quantity > 1e-8) {
+            extQuotableCount++;
+            extQuotableTickers.add(symUp);
+          }
+          const rawExtSess = String(p.extSession || "").trim().toLowerCase();
+          const rawExtPx = Number(p.extPrice || 0);
+          const rawExtBase = Number(p.extBasePrice || 0) > 0 ? Number(p.extBasePrice) : curPxClose;
+          const extDateStr = String(p.extDate || "").slice(0, 10);
+          const qDateStr = String(p.quoteTradeDate || "").slice(0, 10);
+          const extFresh = !qDateStr || !extDateStr || extDateStr >= qDateStr;
+          const extValid = Boolean(
+            quotablePos
+            && (rawExtSess === "pre" || rawExtSess === "post")
+            && rawExtPx > 0
+            && rawExtBase > 0
+            && p.quantity > 1e-8
+            && extFresh
+            && (rawExtPx / rawExtBase) >= 0.5
+            && (rawExtPx / rawExtBase) <= 2.0
+          );
+          if (extValid) {
+            const extChg = +(rawExtPx - rawExtBase).toFixed(4);
+            const extChgPct = +(((rawExtPx - rawExtBase) / rawExtBase) * 100).toFixed(2);
+            const extGain = +(p.quantity * (rawExtPx - rawExtBase)).toFixed(2);
+            const extBaseVal = +(p.quantity * rawExtBase).toFixed(2);
+            p.hasExtQuote = true;
+            p.extSession = rawExtSess;
+            p.extPrice = +rawExtPx.toFixed(4);
+            p.extBasePrice = +rawExtBase.toFixed(4);
+            p.extChange = extChg;
+            p.extChangePct = extChgPct;
+            p.extGain = extGain;
+            p.extBaseValue = extBaseVal;
+            p.extValue = +(p.quantity * rawExtPx).toFixed(2);
+            extTotalGain += extGain;
+            extQuotedBaseValue += extBaseVal;
+            extQuotedCount++;
+            extQuotedTickers.add(symUp);
+            if (rawExtSess === "pre") extPreCount++;
+            else extPostCount++;
+            const et = String(p.extTime || "");
+            if (et && (!extLatestTime || et > extLatestTime)) extLatestTime = et;
+            const ntd = String(p.extNextTradeDate || "").slice(0, 10);
+            if (ntd && (!extNextTradeDate || ntd > extNextTradeDate)) extNextTradeDate = ntd;
+          } else {
+            p.hasExtQuote = false;
+            p.extSession = "";
+            p.extPrice = 0;
+            p.extBasePrice = 0;
+            p.extChange = 0;
+            p.extChangePct = 0;
+            p.extGain = 0;
+            p.extBaseValue = 0;
+            p.extValue = 0;
+          }
           positions.push(p);
         }
       }
       totalHoldingsDayGain = +totalHoldingsDayGain.toFixed(2);
       totalHoldingsAcctDayGain = +totalHoldingsAcctDayGain.toFixed(2);
+      extTotalGain = +extTotalGain.toFixed(2);
+      extQuotedBaseValue = +extQuotedBaseValue.toFixed(2);
       const nonHoldingsDayGain = +(totalDayGain - totalHoldingsAcctDayGain).toFixed(2);
 
       // Cross-account aggregated positions by ticker
@@ -12793,6 +13167,17 @@
             prevCloseValue: 0,
             prevDayValue: 0,
             totalGain: 0,
+            hasExtQuote: false,
+            extSession: "",
+            extPrice: 0,
+            extBasePrice: 0,
+            extChange: 0,
+            extChangePct: 0,
+            extGain: 0,
+            extBaseValue: 0,
+            extTime: "",
+            extDate: "",
+            extNextTradeDate: "",
             openTime: null,
             openNotional: 0,
             openQty: 0,
@@ -12810,6 +13195,21 @@
           : Math.max(0, (p.currentValue || 0) - (p.dayGain || 0));
         cur.prevDayValue = +(cur.prevDayValue + pPrevVal).toFixed(2);
         cur.totalGain = +(cur.totalGain + (p.totalGain || 0)).toFixed(2);
+        if (p.hasExtQuote) {
+          cur.hasExtQuote = true;
+          cur.extGain = +(cur.extGain + (p.extGain || 0)).toFixed(2);
+          cur.extBaseValue = +(cur.extBaseValue + (p.extBaseValue || 0)).toFixed(2);
+          if (!cur.extTime || (p.extTime && p.extTime >= cur.extTime)) {
+            cur.extSession = p.extSession;
+            cur.extPrice = p.extPrice;
+            cur.extBasePrice = p.extBasePrice;
+            cur.extChange = p.extChange;
+            cur.extChangePct = p.extChangePct;
+            cur.extTime = p.extTime || cur.extTime;
+            cur.extDate = p.extDate || cur.extDate;
+            cur.extNextTradeDate = p.extNextTradeDate || cur.extNextTradeDate;
+          }
+        }
         cur.lastPrice = p.lastPrice || cur.lastPrice;
         if (p.marketQuotePrice > 0) cur.marketQuotePrice = p.marketQuotePrice;
         if (p.prevClose > 0) cur.prevClose = p.prevClose;
@@ -12828,10 +13228,14 @@
           const openPrice = g.openQty > 1e-8
             ? +(g.openNotional / g.openQty).toFixed(4)
             : (g.isCoreCash ? (g.lastPrice || 1.0) : (avgCost > 0 ? avgCost : (g.lastPrice || 0)));
+          const aggExtPct = g.hasExtQuote
+            ? (g.extBaseValue > 0 ? +((g.extGain / g.extBaseValue) * 100).toFixed(2) : g.extChangePct)
+            : 0;
           return Object.assign(g, {
             accountName: g.accounts.length > 1 ? `${g.accounts.length} Accounts` : (g.accounts[0] || ""),
             avgCost,
             openPrice,
+            extChangePct: aggExtPct,
             dayGainPct: g.costBasis > 0
               ? +((g.dayGain / g.costBasis) * 100).toFixed(2)
               : (g.prevDayValue > 0 ? +((g.dayGain / g.prevDayValue) * 100).toFixed(2) : 0),
@@ -12842,6 +13246,41 @@
         })
         .sort((a, b) => b.currentValue - a.currentValue);
       const top5Pct = aggregatedPositions.slice(0, 5).reduce((s, g) => s + g.weight, 0);
+
+      const nextDayEstimate = {
+        hasData: extQuotedCount > 0,
+        session: (extPreCount > 0 && extPostCount > 0) ? "mixed" : (extPreCount > 0 ? "pre" : (extPostCount > 0 ? "post" : null)),
+        preCount: extPreCount,
+        postCount: extPostCount,
+        quotedCount: extQuotedCount,
+        quotableCount: extQuotableCount,
+        quotedTickers: extQuotedTickers.size,
+        quotableTickers: extQuotableTickers.size,
+        nextTradeDate: extNextTradeDate || null,
+        latestExtTime: extLatestTime || null,
+        currentNetWorth: totalNetWorth,
+        estimatedProfit: extTotalGain,
+        estimatedNetWorth: +(totalNetWorth + extTotalGain).toFixed(2),
+        estimatedNetWorthPct: totalNetWorth > 0 ? +((extTotalGain / totalNetWorth) * 100).toFixed(2) : 0,
+        quotedBaseValue: extQuotedBaseValue,
+        estimatedHoldingsPct: extQuotedBaseValue > 0 ? +((extTotalGain / extQuotedBaseValue) * 100).toFixed(2) : 0,
+        topMovers: aggregatedPositions
+          .filter((g) => g.hasExtQuote)
+          .slice()
+          .sort((a, b) => Math.abs(b.extGain) - Math.abs(a.extGain) || Math.abs(b.extChangePct) - Math.abs(a.extChangePct))
+          .slice(0, 8)
+          .map((g) => ({
+            symbol: g.symbol,
+            extSession: g.extSession,
+            extPrice: g.extPrice,
+            extBasePrice: g.extBasePrice,
+            extChange: g.extChange,
+            extChangePct: g.extChangePct,
+            extGain: g.extGain,
+            quantity: g.quantity,
+            currentValue: g.currentValue,
+          })),
+      };
 
       // 2. Scoped Monthly Cash Flow (merge pre-aggregated per-account monthly maps — O(accounts * months)!)
       const cfByMonth = new Map();
@@ -13266,6 +13705,7 @@
         perAcctSpark,
         positions,
         aggregatedPositions,
+        nextDayEstimate,
         top5Pct: +top5Pct.toFixed(1),
         series,
         fullSeries,
@@ -16880,6 +17320,12 @@
           dayGainPct: p.dayGainPct,
           dayGainClose: p.dayGainClose !== undefined ? p.dayGainClose : p.dayGain,
           dayGainClosePct: p.dayGainClosePct !== undefined ? p.dayGainClosePct : p.dayGainPct,
+          hasExtQuote: Boolean(p.hasExtQuote),
+          extSession: p.extSession || "",
+          extPrice: p.extPrice || 0,
+          extBasePrice: p.extBasePrice || 0,
+          extChangePct: p.extChangePct || 0,
+          extGain: p.extGain || 0,
           prevClose: p.prevClose || 0,
           curPrice: (p.marketQuotePrice > 0) ? p.marketQuotePrice : (p.lastPrice || 0),
           weight: p.weight,
@@ -16903,7 +17349,9 @@
       for (const r of this.rects) {
         const bg = APP.tmMetric === "assetClass"
           ? assetClassColor(r.assetClass)
-          : returnColor(APP.tmMetric === "dayGainPct" ? r.dayGainPct : r.totalGainPct);
+          : (APP.tmMetric === "extChangePct"
+              ? (r.hasExtQuote && Math.abs(r.extChangePct) >= 0.10 ? returnColor(r.extChangePct * 3) : "#64748b")
+              : returnColor(APP.tmMetric === "dayGainPct" ? r.dayGainPct : r.totalGainPct));
 
         ctx.save();
         drawRoundRect(ctx, r.x + 1.5, r.y + 1.5, Math.max(0, r.w - 3), Math.max(0, r.h - 3), 4);
@@ -16926,7 +17374,9 @@
 
           const metricTxt = APP.tmMetric === "dayGainPct"
             ? fmtPct(r.dayGainPct, { decimals: 1 })
-            : (APP.tmMetric === "assetClass" ? `${r.weight.toFixed(1)}%` : fmtPct(r.totalGainPct, { decimals: 1 }));
+            : (APP.tmMetric === "extChangePct"
+                ? (r.hasExtQuote ? `${r.extSession === "pre" ? "PM" : "AH"} ${fmtPct(r.extChangePct, { decimals: 1 })}` : "--")
+                : (APP.tmMetric === "assetClass" ? `${r.weight.toFixed(1)}%` : fmtPct(r.totalGainPct, { decimals: 1 })));
           const fullSub = `${fmtMoney(r.value, { compact: true })} • ${metricTxt}`;
           ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
           const fullSubW = ctx.measureText(fullSub).width;
@@ -16989,7 +17439,7 @@
         return `$${whole}.${frac}`;
       };
 
-      drawCanvasTooltip(ctx, this.mx, this.my, this.dc.w, this.dc.h, `${r.symbol} — ${r.accountName}`, [
+      const tipRows = [
         { k: "Market Value", v: fmtMoney(r.value) },
         { k: "Portfolio Weight", v: `${r.weight.toFixed(2)}%` },
         { k: "Open Time", v: fmtOpenTime(r.openTime) },
@@ -16997,8 +17447,16 @@
         { k: "Total P&L", v: `${fmtMoney(r.totalGain, { signed: true })} (${fmtPct(r.totalGainPct)})`, vColor: r.totalGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
         { k: "Prev Close", v: r.prevClose > 0 ? (r.curPrice > 0 ? `${fmtExactPx(r.prevClose)} → ${fmtExactPx(r.curPrice)}` : fmtExactPx(r.prevClose)) : "--" },
         { k: "Today's Profit", v: `${fmtMoney(r.dayGainClose, { signed: true })} (${fmtPct(r.dayGainClosePct)})`, vColor: r.dayGainClose >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
-        { k: "Asset Class", v: r.assetClass, color: assetClassColor(r.assetClass) },
-      ]);
+      ];
+      if (r.hasExtQuote) {
+        const extLbl = r.extSession === "pre" ? "Pre-Market" : "After-Hours";
+        tipRows.push(
+          { k: extLbl, v: `${fmtExactPx(r.extBasePrice || r.curPrice)} → ${fmtExactPx(r.extPrice)} (${fmtPct(r.extChangePct)})`, vColor: r.extChangePct >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
+          { k: "Est. Next-Day P&L", v: fmtMoney(r.extGain, { signed: true }), vColor: r.extGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down }
+        );
+      }
+      tipRows.push({ k: "Asset Class", v: r.assetClass, color: assetClassColor(r.assetClass) });
+      drawCanvasTooltip(ctx, this.mx, this.my, this.dc.w, this.dc.h, `${r.symbol} — ${r.accountName}`, tipRows);
     },
   };
 
@@ -19835,7 +20293,11 @@
       }
     };
 
-    setTxt("kpi-networth", fmtMoney(k.totalNetWorth));
+    const nd = d.nextDayEstimate;
+    const nwTip = (nd && nd.hasData)
+      ? `Est. Next Trading Day: ${fmtMoney(nd.estimatedNetWorth)} (${fmtMoney(nd.estimatedProfit, { signed: true })} in ${nd.session === "pre" ? "Pre-Market" : (nd.session === "mixed" ? "Pre/After-Hours" : "After-Hours")})`
+      : "";
+    setTxt("kpi-networth", fmtMoney(k.totalNetWorth), null, nwTip);
     setTxt("kpi-asof", k.asOf !== "--" ? fmtMonthDay(k.asOf) : "--", null, k.asOf !== "--" ? `As of ${fmtShortDate(k.asOf)}` : "");
     const acctSub = k.activityOnlyCount > 0
       ? `${k.valuedAccountCount} valued • ${k.activityOnlyCount} activity-only`
@@ -19883,6 +20345,123 @@
 
     setTxt("kpi-cash", fmtMoney(k.totalCash));
     setTxt("kpi-cash-pct", `${k.cashPct.toFixed(1)}% of net worth`, null, `${k.cashPct.toFixed(1)}% cash & core reserve`);
+  }
+
+  let ndRefreshBound = false;
+
+  function renderNextDayEstimate() {
+    const card = document.getElementById("next-day-card");
+    if (!card || !APP.derived) return;
+    const nd = APP.derived.nextDayEstimate;
+    if (!nd || !nd.hasData) {
+      card.hidden = true;
+      return;
+    }
+    card.hidden = false;
+    const sess = nd.session || "post";
+    card.classList.toggle("session-pre", sess === "pre");
+
+    const badge = document.getElementById("nd-session-badge");
+    if (badge) {
+      badge.className = `nd-session-badge ${sess}`;
+      const badgeTxt = sess === "pre" ? "PRE-MARKET" : (sess === "mixed" ? "PRE + AH" : "AFTER-HOURS");
+      badge.textContent = nwTr(badgeTxt);
+    }
+
+    const tgtEl = document.getElementById("nd-target-date");
+    if (tgtEl) {
+      tgtEl.textContent = nd.nextTradeDate ? nwTr(`Est. ${fmtMonthDay(nd.nextTradeDate)}`) : "";
+      tgtEl.title = nd.nextTradeDate ? nwTr(`Estimated for next trading day (${fmtShortDate(nd.nextTradeDate)})`) : "";
+    }
+
+    const scopePill = document.getElementById("nd-scope-pill");
+    if (scopePill) {
+      const isScoped = APP.scope && APP.scope.kind !== "all";
+      scopePill.hidden = !isScoped;
+      if (isScoped) scopePill.textContent = nwTr(`Scoped: ${APP.scope.label}`);
+    }
+
+    const asofEl = document.getElementById("nd-asof-meta");
+    if (asofEl) {
+      asofEl.textContent = nd.latestExtTime ? nwTr(`Quotes ${fmtLocalDateTime(nd.latestExtTime)}`) : "";
+    }
+
+    const refBtn = document.getElementById("nd-refresh-btn");
+    if (refBtn) {
+      refBtn.hidden = !APP.serverMode;
+      if (!ndRefreshBound) {
+        ndRefreshBound = true;
+        refBtn.addEventListener("click", async () => {
+          refBtn.disabled = true;
+          refBtn.textContent = nwTr("Refreshing…");
+          try {
+            const res = await refreshMarketQuotes();
+            showToast(nwTr(res.updated ? `Updated regular & extended quotes for ${res.updated} holding(s)` : "Quotes already up to date"), "ok");
+          } catch (err) {
+            showToast(err.message, "err", 4500);
+          } finally {
+            refBtn.disabled = false;
+            refBtn.textContent = nwTr("Refresh Quotes");
+          }
+        });
+      }
+    }
+
+    const estNwEl = document.getElementById("nd-est-nw");
+    const estNwSub = document.getElementById("nd-est-nw-sub");
+    if (estNwEl) estNwEl.textContent = fmtMoney(nd.estimatedNetWorth);
+    if (estNwSub) estNwSub.textContent = nwTr(`vs ${fmtMoney(nd.currentNetWorth)} regular close`);
+
+    const profCls = nd.estimatedProfit > 0 ? "pos" : (nd.estimatedProfit < 0 ? "neg" : "");
+    const profEl = document.getElementById("nd-est-profit");
+    const profSub = document.getElementById("nd-est-profit-sub");
+    if (profEl) {
+      profEl.textContent = fmtMoney(nd.estimatedProfit, { signed: true });
+      profEl.classList.remove("pos", "neg");
+      if (profCls) profEl.classList.add(profCls);
+    }
+    if (profSub) {
+      profSub.textContent = nwTr(`${fmtPct(nd.estimatedNetWorthPct)} of NW • ${fmtPct(nd.estimatedHoldingsPct)} on quoted`);
+      profSub.classList.remove("pos", "neg");
+      if (profCls) profSub.classList.add(profCls);
+    }
+
+    const covVal = document.getElementById("nd-coverage-val");
+    const covSub = document.getElementById("nd-coverage-sub");
+    if (covVal) covVal.textContent = nwTr(`${nd.quotedTickers} / ${Math.max(nd.quotedTickers, nd.quotableTickers)} tickers`);
+    if (covSub) {
+      const sessDesc = sess === "pre" ? "Pre-market quotes applied" : (sess === "mixed" ? "Pre-market + after-hours quotes" : "After-hours quotes applied");
+      covSub.textContent = nwTr(`${fmtMoney(nd.quotedBaseValue, { compact: true })} quoted • ${sessDesc}`);
+    }
+
+    const moversHost = document.getElementById("nd-movers-row");
+    if (moversHost) {
+      clearEl(moversHost);
+      const movers = (nd.topMovers || []).slice(0, 8);
+      for (const m of movers) {
+        const mCls = m.extGain > 0 ? "pos" : (m.extGain < 0 ? "neg" : "muted");
+        const tag = m.extSession === "pre" ? "PM" : "AH";
+        const pill = el("button", {
+          type: "button",
+          class: "nd-mover-pill",
+          dataset: { symbol: m.symbol },
+          title: nwTr(`${m.symbol}: ${fmtPrice(m.extBasePrice)} → ${fmtPrice(m.extPrice)} (${fmtPct(m.extChangePct)}) • Est. ${fmtMoney(m.extGain, { signed: true })}`),
+          onClick: () => {
+            APP.holdingsSearch = String(m.symbol || "").toLowerCase();
+            APP.holdingsLimit = 150;
+            const searchIn = document.getElementById("holdings-search");
+            if (searchIn) searchIn.value = m.symbol;
+            delete APP.viewRenderKeys.holdings;
+            setView("holdings");
+          },
+        }, [
+          el("span", { class: "nd-mover-sym", text: m.symbol }),
+          el("span", { class: `nd-mover-pnl ${mCls}`, text: `${fmtMoney(m.extGain, { compact: true, signed: true })} (${fmtPct(m.extChangePct, { decimals: 1 })})` }),
+          el("span", { class: "nd-mover-px", text: `${tag} ${fmtPrice(m.extPrice)}` }),
+        ]);
+        moversHost.appendChild(pill);
+      }
+    }
   }
 
   function renderAllocationLegend() {
@@ -20351,15 +20930,15 @@
     if (refQBtn) {
       refQBtn.addEventListener("click", async () => {
         refQBtn.disabled = true;
-        refQBtn.textContent = "Refreshing…";
+        refQBtn.textContent = nwTr("Refreshing…");
         try {
           const res = await refreshMarketQuotes();
-          showToast(res.updated ? `Updated Day Return % for ${res.updated} holding(s)` : "Holdings Day Return % already up to date", "ok");
+          showToast(nwTr(res.updated ? `Updated regular & extended quotes for ${res.updated} holding(s)` : "Quotes already up to date"), "ok");
         } catch (err) {
           showToast(err.message, "err", 4500);
         } finally {
           refQBtn.disabled = false;
-          refQBtn.textContent = "Refresh Day %";
+          refQBtn.textContent = nwTr("Refresh Quotes");
         }
       });
     }
@@ -20474,7 +21053,7 @@
 
     if (!filtered.length) {
       tbody.appendChild(el("tr", {}, [
-        el("td", { colspan: 11, class: "table-empty-cell", text: "No positions match your current filter. Sync connected accounts or import Positions CSV to populate holdings." }),
+        el("td", { colspan: 12, class: "table-empty-cell", text: "No positions match your current filter. Sync connected accounts or import Positions CSV to populate holdings." }),
       ]));
       return;
     }
@@ -20522,6 +21101,17 @@
                 ? `${fmtPct(p.dayGainPct)} of cost basis • Prev close ${fmtPrice(p.prevClose)}${p.marketQuotePrice ? ` → ${fmtPrice(p.marketQuotePrice)}` : ""}`
                 : `${fmtPct(p.dayGainPct)} of cost basis`),
         }),
+        p.hasExtQuote
+          ? el("td", {
+              class: `num ${p.extGain > 0 ? "pos" : (p.extGain < 0 ? "neg" : "muted")}`,
+              title: nwTr(`${p.extSession === "pre" ? "Pre-Market" : "After-Hours"}: ${fmtPrice(p.extBasePrice)} → ${fmtPrice(p.extPrice)} (${fmtPct(p.extChangePct)})${p.extTime ? ` • ${fmtLocalDateTime(p.extTime)}` : ""}`),
+            }, [
+              el("div", { class: "ext-cell" }, [
+                el("span", { text: fmtMoney(p.extGain, { signed: true }) }),
+                el("span", { class: "ext-sub-tag", text: `${p.extSession === "pre" ? "PM" : "AH"} ${fmtPrice(p.extPrice)} (${fmtPct(p.extChangePct, { decimals: 1 })})` }),
+              ]),
+            ])
+          : el("td", { class: "num muted", text: "--" }),
         el("td", { class: `num ${p.totalGain > 0 ? "pos" : (p.totalGain < 0 ? "neg" : "muted")}`, text: fmtMoney(p.totalGain, { signed: true }) }),
         el("td", { class: `num ${p.totalGainPct > 0 ? "pos" : (p.totalGainPct < 0 ? "neg" : "muted")}`, text: fmtPct(p.totalGainPct) }),
         el("td", { class: "num", text: `${(p.weight || 0).toFixed(2)}%` }),
@@ -20531,7 +21121,7 @@
     if (filtered.length > limit) {
       const rem = filtered.length - limit;
       frag.appendChild(el("tr", {}, [
-        el("td", { colspan: 11, style: { textAlign: "center", padding: "10px" } }, [
+        el("td", { colspan: 12, style: { textAlign: "center", padding: "10px" } }, [
           el("span", { class: "muted", style: { marginRight: "10px" }, text: `Showing ${limit} of ${filtered.length} holdings` }),
           el("button", {
             type: "button",
@@ -24601,6 +25191,7 @@
       return;
     }
     if (v === "overview") {
+      renderNextDayEstimate();
       renderAllocationLegend();
       renderTopHoldings();
       renderUsNetWorthRank();
@@ -24849,6 +25440,7 @@
         dayGain: APP.derived ? APP.derived.kpis.dayGain : 0,
         holdingsDayGain: APP.derived ? (APP.derived.kpis.holdingsDayGain || 0) : 0,
         nonHoldingsDayGain: APP.derived ? (APP.derived.kpis.nonHoldingsDayGain || 0) : 0,
+        nextDayEstimate: APP.derived ? (APP.derived.nextDayEstimate || null) : null,
         realizedPnl: APP.derived ? APP.derived.kpis.realizedPnl : 0,
         usRank: APP.derived ? computeUsNetWorthRank(APP.derived.kpis.totalNetWorth, APP.rankAgeGroup, APP.rankBasis) : null,
         retirement: APP.retProjection ? APP.retProjection.summary : null,

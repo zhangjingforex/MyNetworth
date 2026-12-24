@@ -45,6 +45,7 @@
       return;
     }
     if (v === "overview") {
+      renderNextDayEstimate();
       renderAllocationLegend();
       renderTopHoldings();
       renderUsNetWorthRank();
@@ -293,6 +294,7 @@
         dayGain: APP.derived ? APP.derived.kpis.dayGain : 0,
         holdingsDayGain: APP.derived ? (APP.derived.kpis.holdingsDayGain || 0) : 0,
         nonHoldingsDayGain: APP.derived ? (APP.derived.kpis.nonHoldingsDayGain || 0) : 0,
+        nextDayEstimate: APP.derived ? (APP.derived.nextDayEstimate || null) : null,
         realizedPnl: APP.derived ? APP.derived.kpis.realizedPnl : 0,
         usRank: APP.derived ? computeUsNetWorthRank(APP.derived.kpis.totalNetWorth, APP.rankAgeGroup, APP.rankBasis) : null,
         retirement: APP.retProjection ? APP.retProjection.summary : null,

@@ -15,7 +15,11 @@
       }
     };
 
-    setTxt("kpi-networth", fmtMoney(k.totalNetWorth));
+    const nd = d.nextDayEstimate;
+    const nwTip = (nd && nd.hasData)
+      ? `Est. Next Trading Day: ${fmtMoney(nd.estimatedNetWorth)} (${fmtMoney(nd.estimatedProfit, { signed: true })} in ${nd.session === "pre" ? "Pre-Market" : (nd.session === "mixed" ? "Pre/After-Hours" : "After-Hours")})`
+      : "";
+    setTxt("kpi-networth", fmtMoney(k.totalNetWorth), null, nwTip);
     setTxt("kpi-asof", k.asOf !== "--" ? fmtMonthDay(k.asOf) : "--", null, k.asOf !== "--" ? `As of ${fmtShortDate(k.asOf)}` : "");
     const acctSub = k.activityOnlyCount > 0
       ? `${k.valuedAccountCount} valued • ${k.activityOnlyCount} activity-only`
@@ -63,6 +67,123 @@
 
     setTxt("kpi-cash", fmtMoney(k.totalCash));
     setTxt("kpi-cash-pct", `${k.cashPct.toFixed(1)}% of net worth`, null, `${k.cashPct.toFixed(1)}% cash & core reserve`);
+  }
+
+  let ndRefreshBound = false;
+
+  function renderNextDayEstimate() {
+    const card = document.getElementById("next-day-card");
+    if (!card || !APP.derived) return;
+    const nd = APP.derived.nextDayEstimate;
+    if (!nd || !nd.hasData) {
+      card.hidden = true;
+      return;
+    }
+    card.hidden = false;
+    const sess = nd.session || "post";
+    card.classList.toggle("session-pre", sess === "pre");
+
+    const badge = document.getElementById("nd-session-badge");
+    if (badge) {
+      badge.className = `nd-session-badge ${sess}`;
+      const badgeTxt = sess === "pre" ? "PRE-MARKET" : (sess === "mixed" ? "PRE + AH" : "AFTER-HOURS");
+      badge.textContent = nwTr(badgeTxt);
+    }
+
+    const tgtEl = document.getElementById("nd-target-date");
+    if (tgtEl) {
+      tgtEl.textContent = nd.nextTradeDate ? nwTr(`Est. ${fmtMonthDay(nd.nextTradeDate)}`) : "";
+      tgtEl.title = nd.nextTradeDate ? nwTr(`Estimated for next trading day (${fmtShortDate(nd.nextTradeDate)})`) : "";
+    }
+
+    const scopePill = document.getElementById("nd-scope-pill");
+    if (scopePill) {
+      const isScoped = APP.scope && APP.scope.kind !== "all";
+      scopePill.hidden = !isScoped;
+      if (isScoped) scopePill.textContent = nwTr(`Scoped: ${APP.scope.label}`);
+    }
+
+    const asofEl = document.getElementById("nd-asof-meta");
+    if (asofEl) {
+      asofEl.textContent = nd.latestExtTime ? nwTr(`Quotes ${fmtLocalDateTime(nd.latestExtTime)}`) : "";
+    }
+
+    const refBtn = document.getElementById("nd-refresh-btn");
+    if (refBtn) {
+      refBtn.hidden = !APP.serverMode;
+      if (!ndRefreshBound) {
+        ndRefreshBound = true;
+        refBtn.addEventListener("click", async () => {
+          refBtn.disabled = true;
+          refBtn.textContent = nwTr("Refreshing…");
+          try {
+            const res = await refreshMarketQuotes();
+            showToast(nwTr(res.updated ? `Updated regular & extended quotes for ${res.updated} holding(s)` : "Quotes already up to date"), "ok");
+          } catch (err) {
+            showToast(err.message, "err", 4500);
+          } finally {
+            refBtn.disabled = false;
+            refBtn.textContent = nwTr("Refresh Quotes");
+          }
+        });
+      }
+    }
+
+    const estNwEl = document.getElementById("nd-est-nw");
+    const estNwSub = document.getElementById("nd-est-nw-sub");
+    if (estNwEl) estNwEl.textContent = fmtMoney(nd.estimatedNetWorth);
+    if (estNwSub) estNwSub.textContent = nwTr(`vs ${fmtMoney(nd.currentNetWorth)} regular close`);
+
+    const profCls = nd.estimatedProfit > 0 ? "pos" : (nd.estimatedProfit < 0 ? "neg" : "");
+    const profEl = document.getElementById("nd-est-profit");
+    const profSub = document.getElementById("nd-est-profit-sub");
+    if (profEl) {
+      profEl.textContent = fmtMoney(nd.estimatedProfit, { signed: true });
+      profEl.classList.remove("pos", "neg");
+      if (profCls) profEl.classList.add(profCls);
+    }
+    if (profSub) {
+      profSub.textContent = nwTr(`${fmtPct(nd.estimatedNetWorthPct)} of NW • ${fmtPct(nd.estimatedHoldingsPct)} on quoted`);
+      profSub.classList.remove("pos", "neg");
+      if (profCls) profSub.classList.add(profCls);
+    }
+
+    const covVal = document.getElementById("nd-coverage-val");
+    const covSub = document.getElementById("nd-coverage-sub");
+    if (covVal) covVal.textContent = nwTr(`${nd.quotedTickers} / ${Math.max(nd.quotedTickers, nd.quotableTickers)} tickers`);
+    if (covSub) {
+      const sessDesc = sess === "pre" ? "Pre-market quotes applied" : (sess === "mixed" ? "Pre-market + after-hours quotes" : "After-hours quotes applied");
+      covSub.textContent = nwTr(`${fmtMoney(nd.quotedBaseValue, { compact: true })} quoted • ${sessDesc}`);
+    }
+
+    const moversHost = document.getElementById("nd-movers-row");
+    if (moversHost) {
+      clearEl(moversHost);
+      const movers = (nd.topMovers || []).slice(0, 8);
+      for (const m of movers) {
+        const mCls = m.extGain > 0 ? "pos" : (m.extGain < 0 ? "neg" : "muted");
+        const tag = m.extSession === "pre" ? "PM" : "AH";
+        const pill = el("button", {
+          type: "button",
+          class: "nd-mover-pill",
+          dataset: { symbol: m.symbol },
+          title: nwTr(`${m.symbol}: ${fmtPrice(m.extBasePrice)} → ${fmtPrice(m.extPrice)} (${fmtPct(m.extChangePct)}) • Est. ${fmtMoney(m.extGain, { signed: true })}`),
+          onClick: () => {
+            APP.holdingsSearch = String(m.symbol || "").toLowerCase();
+            APP.holdingsLimit = 150;
+            const searchIn = document.getElementById("holdings-search");
+            if (searchIn) searchIn.value = m.symbol;
+            delete APP.viewRenderKeys.holdings;
+            setView("holdings");
+          },
+        }, [
+          el("span", { class: "nd-mover-sym", text: m.symbol }),
+          el("span", { class: `nd-mover-pnl ${mCls}`, text: `${fmtMoney(m.extGain, { compact: true, signed: true })} (${fmtPct(m.extChangePct, { decimals: 1 })})` }),
+          el("span", { class: "nd-mover-px", text: `${tag} ${fmtPrice(m.extPrice)}` }),
+        ]);
+        moversHost.appendChild(pill);
+      }
+    }
   }
 
   function renderAllocationLegend() {

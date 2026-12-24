@@ -1282,6 +1282,23 @@
       const positions = [];
       let totalHoldingsDayGain = 0;
       let totalHoldingsAcctDayGain = 0;
+      let extTotalGain = 0;
+      let extQuotedBaseValue = 0;
+      let extQuotedCount = 0;
+      let extQuotableCount = 0;
+      let extPreCount = 0;
+      let extPostCount = 0;
+      let extLatestTime = "";
+      let extNextTradeDate = "";
+      const extQuotedTickers = new Set();
+      const extQuotableTickers = new Set();
+      const isQuotableSymClient = (sym, isCore) => {
+        if (isCore || !sym || MONEY_MARKET_SET.has(sym) || sym === "CASH" || sym === "USD" || sym === "CORE") return false;
+        if (sym.startsWith("FDIC")) return false;
+        if (/^-?[A-Z]{1,6}\d{6}[CP]\d{5,8}$/.test(sym)) return false;
+        if (sym.length >= 8 && /\d/.test(sym) && /^[A-Z0-9]{8,12}$/.test(sym)) return false;
+        return /^[A-Z][A-Z0-9.\-]{0,11}$/.test(sym);
+      };
       for (let i = 0; i < scopedAccounts.length; i++) {
         const acctObj = scopedAccounts[i];
         const list = idx.positionsByAcct.get(acctObj.id);
@@ -1360,11 +1377,71 @@
           p.openTime = (om && om.openTime) || p.openTime || null;
           const fallbackPx = p.isCoreCash ? (p.lastPrice || 1.0) : (p.avgCost > 0 ? p.avgCost : (p.lastPrice || 0));
           p.openPrice = (om && om.openPrice > 0) ? om.openPrice : (p.openPrice > 0 ? p.openPrice : fallbackPx);
+
+          // Pre-Market / After-Hours extended quote & estimated next-trading-day profit
+          const quotablePos = isQuotableSymClient(symUp, Boolean(p.isCoreCash));
+          if (quotablePos && p.quantity > 1e-8) {
+            extQuotableCount++;
+            extQuotableTickers.add(symUp);
+          }
+          const rawExtSess = String(p.extSession || "").trim().toLowerCase();
+          const rawExtPx = Number(p.extPrice || 0);
+          const rawExtBase = Number(p.extBasePrice || 0) > 0 ? Number(p.extBasePrice) : curPxClose;
+          const extDateStr = String(p.extDate || "").slice(0, 10);
+          const qDateStr = String(p.quoteTradeDate || "").slice(0, 10);
+          const extFresh = !qDateStr || !extDateStr || extDateStr >= qDateStr;
+          const extValid = Boolean(
+            quotablePos
+            && (rawExtSess === "pre" || rawExtSess === "post")
+            && rawExtPx > 0
+            && rawExtBase > 0
+            && p.quantity > 1e-8
+            && extFresh
+            && (rawExtPx / rawExtBase) >= 0.5
+            && (rawExtPx / rawExtBase) <= 2.0
+          );
+          if (extValid) {
+            const extChg = +(rawExtPx - rawExtBase).toFixed(4);
+            const extChgPct = +(((rawExtPx - rawExtBase) / rawExtBase) * 100).toFixed(2);
+            const extGain = +(p.quantity * (rawExtPx - rawExtBase)).toFixed(2);
+            const extBaseVal = +(p.quantity * rawExtBase).toFixed(2);
+            p.hasExtQuote = true;
+            p.extSession = rawExtSess;
+            p.extPrice = +rawExtPx.toFixed(4);
+            p.extBasePrice = +rawExtBase.toFixed(4);
+            p.extChange = extChg;
+            p.extChangePct = extChgPct;
+            p.extGain = extGain;
+            p.extBaseValue = extBaseVal;
+            p.extValue = +(p.quantity * rawExtPx).toFixed(2);
+            extTotalGain += extGain;
+            extQuotedBaseValue += extBaseVal;
+            extQuotedCount++;
+            extQuotedTickers.add(symUp);
+            if (rawExtSess === "pre") extPreCount++;
+            else extPostCount++;
+            const et = String(p.extTime || "");
+            if (et && (!extLatestTime || et > extLatestTime)) extLatestTime = et;
+            const ntd = String(p.extNextTradeDate || "").slice(0, 10);
+            if (ntd && (!extNextTradeDate || ntd > extNextTradeDate)) extNextTradeDate = ntd;
+          } else {
+            p.hasExtQuote = false;
+            p.extSession = "";
+            p.extPrice = 0;
+            p.extBasePrice = 0;
+            p.extChange = 0;
+            p.extChangePct = 0;
+            p.extGain = 0;
+            p.extBaseValue = 0;
+            p.extValue = 0;
+          }
           positions.push(p);
         }
       }
       totalHoldingsDayGain = +totalHoldingsDayGain.toFixed(2);
       totalHoldingsAcctDayGain = +totalHoldingsAcctDayGain.toFixed(2);
+      extTotalGain = +extTotalGain.toFixed(2);
+      extQuotedBaseValue = +extQuotedBaseValue.toFixed(2);
       const nonHoldingsDayGain = +(totalDayGain - totalHoldingsAcctDayGain).toFixed(2);
 
       // Cross-account aggregated positions by ticker
@@ -1390,6 +1467,17 @@
             prevCloseValue: 0,
             prevDayValue: 0,
             totalGain: 0,
+            hasExtQuote: false,
+            extSession: "",
+            extPrice: 0,
+            extBasePrice: 0,
+            extChange: 0,
+            extChangePct: 0,
+            extGain: 0,
+            extBaseValue: 0,
+            extTime: "",
+            extDate: "",
+            extNextTradeDate: "",
             openTime: null,
             openNotional: 0,
             openQty: 0,
@@ -1407,6 +1495,21 @@
           : Math.max(0, (p.currentValue || 0) - (p.dayGain || 0));
         cur.prevDayValue = +(cur.prevDayValue + pPrevVal).toFixed(2);
         cur.totalGain = +(cur.totalGain + (p.totalGain || 0)).toFixed(2);
+        if (p.hasExtQuote) {
+          cur.hasExtQuote = true;
+          cur.extGain = +(cur.extGain + (p.extGain || 0)).toFixed(2);
+          cur.extBaseValue = +(cur.extBaseValue + (p.extBaseValue || 0)).toFixed(2);
+          if (!cur.extTime || (p.extTime && p.extTime >= cur.extTime)) {
+            cur.extSession = p.extSession;
+            cur.extPrice = p.extPrice;
+            cur.extBasePrice = p.extBasePrice;
+            cur.extChange = p.extChange;
+            cur.extChangePct = p.extChangePct;
+            cur.extTime = p.extTime || cur.extTime;
+            cur.extDate = p.extDate || cur.extDate;
+            cur.extNextTradeDate = p.extNextTradeDate || cur.extNextTradeDate;
+          }
+        }
         cur.lastPrice = p.lastPrice || cur.lastPrice;
         if (p.marketQuotePrice > 0) cur.marketQuotePrice = p.marketQuotePrice;
         if (p.prevClose > 0) cur.prevClose = p.prevClose;
@@ -1425,10 +1528,14 @@
           const openPrice = g.openQty > 1e-8
             ? +(g.openNotional / g.openQty).toFixed(4)
             : (g.isCoreCash ? (g.lastPrice || 1.0) : (avgCost > 0 ? avgCost : (g.lastPrice || 0)));
+          const aggExtPct = g.hasExtQuote
+            ? (g.extBaseValue > 0 ? +((g.extGain / g.extBaseValue) * 100).toFixed(2) : g.extChangePct)
+            : 0;
           return Object.assign(g, {
             accountName: g.accounts.length > 1 ? `${g.accounts.length} Accounts` : (g.accounts[0] || ""),
             avgCost,
             openPrice,
+            extChangePct: aggExtPct,
             dayGainPct: g.costBasis > 0
               ? +((g.dayGain / g.costBasis) * 100).toFixed(2)
               : (g.prevDayValue > 0 ? +((g.dayGain / g.prevDayValue) * 100).toFixed(2) : 0),
@@ -1439,6 +1546,41 @@
         })
         .sort((a, b) => b.currentValue - a.currentValue);
       const top5Pct = aggregatedPositions.slice(0, 5).reduce((s, g) => s + g.weight, 0);
+
+      const nextDayEstimate = {
+        hasData: extQuotedCount > 0,
+        session: (extPreCount > 0 && extPostCount > 0) ? "mixed" : (extPreCount > 0 ? "pre" : (extPostCount > 0 ? "post" : null)),
+        preCount: extPreCount,
+        postCount: extPostCount,
+        quotedCount: extQuotedCount,
+        quotableCount: extQuotableCount,
+        quotedTickers: extQuotedTickers.size,
+        quotableTickers: extQuotableTickers.size,
+        nextTradeDate: extNextTradeDate || null,
+        latestExtTime: extLatestTime || null,
+        currentNetWorth: totalNetWorth,
+        estimatedProfit: extTotalGain,
+        estimatedNetWorth: +(totalNetWorth + extTotalGain).toFixed(2),
+        estimatedNetWorthPct: totalNetWorth > 0 ? +((extTotalGain / totalNetWorth) * 100).toFixed(2) : 0,
+        quotedBaseValue: extQuotedBaseValue,
+        estimatedHoldingsPct: extQuotedBaseValue > 0 ? +((extTotalGain / extQuotedBaseValue) * 100).toFixed(2) : 0,
+        topMovers: aggregatedPositions
+          .filter((g) => g.hasExtQuote)
+          .slice()
+          .sort((a, b) => Math.abs(b.extGain) - Math.abs(a.extGain) || Math.abs(b.extChangePct) - Math.abs(a.extChangePct))
+          .slice(0, 8)
+          .map((g) => ({
+            symbol: g.symbol,
+            extSession: g.extSession,
+            extPrice: g.extPrice,
+            extBasePrice: g.extBasePrice,
+            extChange: g.extChange,
+            extChangePct: g.extChangePct,
+            extGain: g.extGain,
+            quantity: g.quantity,
+            currentValue: g.currentValue,
+          })),
+      };
 
       // 2. Scoped Monthly Cash Flow (merge pre-aggregated per-account monthly maps — O(accounts * months)!)
       const cfByMonth = new Map();
@@ -1863,6 +2005,7 @@
         perAcctSpark,
         positions,
         aggregatedPositions,
+        nextDayEstimate,
         top5Pct: +top5Pct.toFixed(1),
         series,
         fullSeries,

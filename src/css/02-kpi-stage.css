@@ -365,6 +365,187 @@
     min-height: 100%;
   }
 
+  /* Next Trading Day Estimate Card (Pre-Market / After-Hours) */
+  .next-day-card {
+    flex: 0 0 auto;
+    border-color: rgba(99, 102, 241, 0.34);
+    background: linear-gradient(135deg, rgba(99, 102, 241, 0.055) 0%, var(--bg) 52%);
+  }
+  .next-day-card.session-pre {
+    border-color: rgba(217, 119, 6, 0.42);
+    background: linear-gradient(135deg, rgba(217, 119, 6, 0.065) 0%, var(--bg) 52%);
+  }
+
+  .nd-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 7px 11px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .nd-head-left,
+  .nd-head-right {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .nd-session-badge {
+    display: inline-flex;
+    align-items: center;
+    height: 19px;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    flex-shrink: 0;
+  }
+  .nd-session-badge.post {
+    background: rgba(99, 102, 241, 0.14);
+    border: 1px solid rgba(99, 102, 241, 0.38);
+    color: #4f46e5;
+  }
+  .nd-session-badge.pre {
+    background: var(--warn-soft);
+    border: 1px solid rgba(217, 119, 6, 0.42);
+    color: var(--warn);
+  }
+  .nd-session-badge.mixed {
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent-hover);
+  }
+  :root[data-theme="dark"] .nd-session-badge.post {
+    color: #a5b4fc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .nd-session-badge.post {
+      color: #a5b4fc;
+    }
+  }
+
+  .nd-refresh-btn {
+    height: 23px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .nd-metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 8px 11px;
+  }
+
+  .nd-metric {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 9px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    min-width: 0;
+  }
+
+  .nd-metric-k {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nd-metric-v {
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nd-metric-v.pos { color: var(--up); }
+  .nd-metric-v.neg { color: var(--down); }
+
+  .nd-metric-sub {
+    font-size: 10.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nd-metric-sub.pos { color: var(--up); }
+  .nd-metric-sub.neg { color: var(--down); }
+
+  .nd-movers-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 11px 8px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .nd-movers-row:empty {
+    display: none;
+  }
+
+  .nd-mover-pill {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 11px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: border-color 0.12s ease, background 0.12s ease;
+  }
+  .nd-mover-pill:hover {
+    border-color: var(--accent);
+    background: var(--surface);
+  }
+  .nd-mover-sym {
+    font-family: var(--mono);
+    font-weight: 800;
+    color: var(--text);
+  }
+  .nd-mover-pnl {
+    font-family: var(--mono);
+    font-weight: 700;
+  }
+  .nd-mover-px {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  .ext-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    line-height: 1.25;
+  }
+  .ext-sub-tag {
+    font-size: 9.5px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+
   .nw-main-panel {
     flex: 1.4 1 285px;
     min-height: 280px;

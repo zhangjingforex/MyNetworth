@@ -24,15 +24,15 @@
     if (refQBtn) {
       refQBtn.addEventListener("click", async () => {
         refQBtn.disabled = true;
-        refQBtn.textContent = "Refreshing…";
+        refQBtn.textContent = nwTr("Refreshing…");
         try {
           const res = await refreshMarketQuotes();
-          showToast(res.updated ? `Updated Day Return % for ${res.updated} holding(s)` : "Holdings Day Return % already up to date", "ok");
+          showToast(nwTr(res.updated ? `Updated regular & extended quotes for ${res.updated} holding(s)` : "Quotes already up to date"), "ok");
         } catch (err) {
           showToast(err.message, "err", 4500);
         } finally {
           refQBtn.disabled = false;
-          refQBtn.textContent = "Refresh Day %";
+          refQBtn.textContent = nwTr("Refresh Quotes");
         }
       });
     }
@@ -147,7 +147,7 @@
 
     if (!filtered.length) {
       tbody.appendChild(el("tr", {}, [
-        el("td", { colspan: 11, class: "table-empty-cell", text: "No positions match your current filter. Sync connected accounts or import Positions CSV to populate holdings." }),
+        el("td", { colspan: 12, class: "table-empty-cell", text: "No positions match your current filter. Sync connected accounts or import Positions CSV to populate holdings." }),
       ]));
       return;
     }
@@ -195,6 +195,17 @@
                 ? `${fmtPct(p.dayGainPct)} of cost basis • Prev close ${fmtPrice(p.prevClose)}${p.marketQuotePrice ? ` → ${fmtPrice(p.marketQuotePrice)}` : ""}`
                 : `${fmtPct(p.dayGainPct)} of cost basis`),
         }),
+        p.hasExtQuote
+          ? el("td", {
+              class: `num ${p.extGain > 0 ? "pos" : (p.extGain < 0 ? "neg" : "muted")}`,
+              title: nwTr(`${p.extSession === "pre" ? "Pre-Market" : "After-Hours"}: ${fmtPrice(p.extBasePrice)} → ${fmtPrice(p.extPrice)} (${fmtPct(p.extChangePct)})${p.extTime ? ` • ${fmtLocalDateTime(p.extTime)}` : ""}`),
+            }, [
+              el("div", { class: "ext-cell" }, [
+                el("span", { text: fmtMoney(p.extGain, { signed: true }) }),
+                el("span", { class: "ext-sub-tag", text: `${p.extSession === "pre" ? "PM" : "AH"} ${fmtPrice(p.extPrice)} (${fmtPct(p.extChangePct, { decimals: 1 })})` }),
+              ]),
+            ])
+          : el("td", { class: "num muted", text: "--" }),
         el("td", { class: `num ${p.totalGain > 0 ? "pos" : (p.totalGain < 0 ? "neg" : "muted")}`, text: fmtMoney(p.totalGain, { signed: true }) }),
         el("td", { class: `num ${p.totalGainPct > 0 ? "pos" : (p.totalGainPct < 0 ? "neg" : "muted")}`, text: fmtPct(p.totalGainPct) }),
         el("td", { class: "num", text: `${(p.weight || 0).toFixed(2)}%` }),
@@ -204,7 +215,7 @@
     if (filtered.length > limit) {
       const rem = filtered.length - limit;
       frag.appendChild(el("tr", {}, [
-        el("td", { colspan: 11, style: { textAlign: "center", padding: "10px" } }, [
+        el("td", { colspan: 12, style: { textAlign: "center", padding: "10px" } }, [
           el("span", { class: "muted", style: { marginRight: "10px" }, text: `Showing ${limit} of ${filtered.length} holdings` }),
           el("button", {
             type: "button",

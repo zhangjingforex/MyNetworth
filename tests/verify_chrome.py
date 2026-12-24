@@ -1422,6 +1422,126 @@ def main() -> int:
     })
     print(f"[PASS] 17. Standalone Android App (412x915 & 844x390), On-Device Engine, Touch Scrubbing, Drawer, More Sheet & Back Stack E2E OK")
 
+    # === 18. After-Hours & Pre-Market Next Trading Day Profit & Net Worth Estimate E2E ===
+    with tempfile.TemporaryDirectory() as td_ext:
+      tmp_ext = Path(td_ext)
+      ext_imp = tmp_ext / "imports"
+      ext_imp.mkdir()
+      (ext_imp / "Portfolio_Positions_Dec-23-2026.csv").write_text(
+          "Account Number,Account Name,Symbol,Description,Quantity,Last Price,Current Value,Cost Basis Total,Type\n"
+          "Z888001,Individual - TOD,NVDA,NVIDIA CORP,100,$140.00,$14000.00,$10000.00,Cash\n"
+          "Z888001,Individual - TOD,VOO,VANGUARD S&P 500 ETF,50,$500.00,$25000.00,$20000.00,Cash\n"
+          "Z888001,Individual - TOD,SPAXX**,FIDELITY MONEY MARKET,,$1.00,$10000.00,$10000.00,Cash\n",
+          encoding="utf-8",
+      )
+      ext_mode = {"regular_only": False}
+
+      def _ext_quote_fetcher(syms):
+        if ext_mode["regular_only"]:
+          return {
+              "NVDA": {"symbol": "NVDA", "price": 144.0, "prevClose": 140.0, "change": 4.0, "changePct": 2.86, "tradeDate": "2026-12-24"},
+              "VOO": {"symbol": "VOO", "price": 501.0, "prevClose": 500.0, "change": 1.0, "changePct": 0.2, "tradeDate": "2026-12-24"},
+          }
+        return {
+            "NVDA": {
+                "symbol": "NVDA", "price": 140.0, "prevClose": 135.0, "change": 5.0, "changePct": 3.7, "tradeDate": "2026-12-23",
+                "extPrice": 143.5, "extBasePrice": 140.0, "extChange": 3.5, "extChangePct": 2.5,
+                "extSession": "post", "extTime": "2026-12-23T19:55:00-05:00", "extDate": "2026-12-23", "extNextTradeDate": "2026-12-24",
+            },
+            "VOO": {
+                "symbol": "VOO", "price": 500.0, "prevClose": 495.0, "change": 5.0, "changePct": 1.01, "tradeDate": "2026-12-23",
+                "extPrice": 498.0, "extBasePrice": 500.0, "extChange": -2.0, "extChangePct": -0.4,
+                "extSession": "pre", "extTime": "2026-12-24T07:30:00-05:00", "extDate": "2026-12-24", "extNextTradeDate": "2026-12-24",
+            },
+        }
+
+      srv_ext = create_server(
+          host="127.0.0.1",
+          port=0,
+          html_path=html_path,
+          vault_path=tmp_ext / "vault.json",
+          imports_dir=ext_imp,
+          archive_dir=tmp_ext / "archive",
+          snaptrade_config_path=tmp_ext / "snaptrade_config.json",
+          plaid_config_path=tmp_ext / "plaid_config.json",
+          fed_cache_path=tmp_ext / "fed_benchmarks.json",
+          quote_fetcher=_ext_quote_fetcher,
+      )
+      srv_ext.watcher.scan_now()
+      srv_ext.vault_store.enrich_market_quotes(_ext_quote_fetcher, force=True)
+      port_ext = srv_ext.server_address[1]
+      t_ext = threading.Thread(target=srv_ext.serve_forever, daemon=True)
+      t_ext.start()
+      try:
+        cdp.call("Page.navigate", {"url": f"http://127.0.0.1:{port_ext}/"})
+        wait_ms(600)
+        nd_check = cdp.eval("""(() => ({
+          cardVisible: !document.getElementById('next-day-card').hidden,
+          badge: document.getElementById('nd-session-badge')?.textContent,
+          estNw: document.getElementById('nd-est-nw')?.textContent,
+          estProfit: document.getElementById('nd-est-profit')?.textContent,
+          cov: document.getElementById('nd-coverage-val')?.textContent,
+          movers: Array.from(document.querySelectorAll('#nd-movers-row .nd-mover-pill')).map(b => b.dataset.symbol),
+          stateNd: window.__MYNETWORTH__.getState().nextDayEstimate,
+          totalNw: window.__MYNETWORTH__.getState().totalNetWorth,
+        }))()""")
+        assert nd_check["cardVisible"], f"Next-day estimate card should be visible: {nd_check}"
+        assert nd_check["totalNw"] == 49000, f"Official regular-close NW must stay $49,000: {nd_check}"
+        assert nd_check["stateNd"]["estimatedProfit"] == 250.0, nd_check
+        assert nd_check["stateNd"]["estimatedNetWorth"] == 49250.0, nd_check
+        assert nd_check["badge"] == "PRE + AH", nd_check
+        assert nd_check["estNw"] == "$49,250.00" and nd_check["estProfit"] == "+$250.00", nd_check
+        assert nd_check["movers"] == ["NVDA", "VOO"], nd_check
+
+        # Verify Chinese translation of Next-Day Estimate card
+        cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+        wait_ms(180)
+        nd_zh = cdp.eval("""(() => ({
+          title: document.querySelector('#next-day-card .panel-title')?.textContent,
+          badge: document.getElementById('nd-session-badge')?.textContent,
+        }))()""")
+        assert nd_zh["title"] == "下个交易日预估" and nd_zh["badge"] == "盘前 + 盘后", nd_zh
+        cdp.eval("window.__MYNETWORTH__.setLang('en')")
+        wait_ms(140)
+
+        # Clicking top mover pill jumps to Holdings filtered to NVDA, showing Ext. P&L & Ext. Return % treemap
+        cdp.eval("document.querySelector('#nd-movers-row .nd-mover-pill[data-symbol=\"NVDA\"]').click()")
+        wait_ms(260)
+        hold_ext = cdp.eval("""(() => ({
+          view: window.__MYNETWORTH__.getState().activeView,
+          search: document.getElementById('holdings-search')?.value,
+          rows: document.querySelectorAll('#holdings-tbody tr').length,
+          tbodyTxt: document.getElementById('holdings-tbody')?.textContent || '',
+        }))()""")
+        assert hold_ext["view"] == "holdings" and hold_ext["search"] == "NVDA" and hold_ext["rows"] == 1, hold_ext
+        assert "+$350.00" in hold_ext["tbodyTxt"] and "AH $143.50" in hold_ext["tbodyTxt"], hold_ext
+        cdp.eval("document.querySelector('#tm-color-group [data-metric=\"extChangePct\"]').click()")
+        wait_ms(150)
+        assert count_non_white_pixels(cdp, "tm-canvas-base") > 400
+
+        # Mobile 412x915 zero horizontal overflow check on Overview with Next-Day card visible
+        cdp.eval("window.__MYNETWORTH__.setView('overview')")
+        cdp.call("Emulation.setDeviceMetricsOverride", {
+            "width": 412, "height": 915, "deviceScaleFactor": 2.625, "mobile": True,
+        })
+        wait_ms(260)
+        nd_mob_ovf = cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
+        assert nd_mob_ovf <= 1, f"Mobile horizontal overflow with Next-Day card: {nd_mob_ovf}"
+        cdp.call("Emulation.setDeviceMetricsOverride", {
+            "width": 1480, "height": 920, "deviceScaleFactor": 1, "mobile": False,
+        })
+        wait_ms(180)
+
+        # Regular market open clears extended quotes and auto-hides #next-day-card on Refresh Quotes
+        ext_mode["regular_only"] = True
+        cdp.eval("document.getElementById('nd-refresh-btn').click()")
+        wait_ms(400)
+        assert cdp.eval("document.getElementById('next-day-card').hidden") is True, "Next-Day card should hide once regular market opens"
+        print("[PASS] 18. Pre-Market & After-Hours Next-Day Profit & Net Worth Estimate E2E OK (EstNW=$49,250, EstProfit=+$250, ZH+Mobile+AutoHide)")
+      finally:
+        srv_ext.shutdown()
+        srv_ext.server_close()
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

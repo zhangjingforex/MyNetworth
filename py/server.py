@@ -459,45 +459,64 @@ class VaultStore:
         force=force,
     )
 
-    # Key enriched results per (accountId, symbol) so intraday-buy P&L stays exact per account
+    # Key enriched results per (accountId, symbol) so intraday-buy & extended-hours P&L stay exact per account
+    _ext_keys = (
+        "extPrice", "extBasePrice", "extChange", "extChangePct",
+        "extGain", "extSession", "extTime", "extDate", "extNextTradeDate",
+    )
     by_acct_sym: dict[tuple[str, str], dict[str, object]] = {}
     for p in pos_copy:
-      if p.get("dayGainSource") == "market_quote":
-        aid = str(p.get("accountId") or "")
-        sym = str(p.get("symbol") or "").strip().upper()
-        if aid and sym:
-          by_acct_sym[(aid, sym)] = p
+      aid = str(p.get("accountId") or "")
+      sym = str(p.get("symbol") or "").strip().upper()
+      if aid and sym and (p.get("dayGainSource") == "market_quote" or p.get("extSession") or not p.get("isCoreCash")):
+        by_acct_sym[(aid, sym)] = p
 
     with self._lock:
       applied = 0
       if updated and by_acct_sym:
         for p in self._vault.get("positions") or []:
-          if not isinstance(p, dict) or p.get("isCoreCash") or p.get("dayGainSource") == "broker":
+          if not isinstance(p, dict) or p.get("isCoreCash"):
             continue
           aid = str(p.get("accountId") or "")
           sym = str(p.get("symbol") or "").strip().upper()
           ep = by_acct_sym.get((aid, sym))
           if not ep:
             continue
-          p["prevClose"] = ep.get("prevClose")
-          if ep.get("prevCloseSource"):
-            p["prevCloseSource"] = ep.get("prevCloseSource")
-          if ep.get("quotePrevDate"):
-            p["quotePrevDate"] = ep.get("quotePrevDate")
-          p["lastPriceChange"] = ep.get("lastPriceChange")
-          p["dayGain"] = ep.get("dayGain")
-          p["dayGainPct"] = ep.get("dayGainPct")
-          p["dayGainSource"] = "market_quote"
-          p["marketQuotePrice"] = ep.get("marketQuotePrice")
-          if ep.get("quoteTradeDate"):
-            p["quoteTradeDate"] = ep.get("quoteTradeDate")
-          if ep.get("todayBuyQty"):
-            p["todayBuyQty"] = ep.get("todayBuyQty")
-            p["todayBuyAvgPrice"] = ep.get("todayBuyAvgPrice")
-          else:
-            p.pop("todayBuyQty", None)
-            p.pop("todayBuyAvgPrice", None)
-          applied += 1
+          row_changed = False
+          # Sync Pre-Market / After-Hours extended-hours fields on ALL quotable holdings
+          if ep.get("extSession") and ep.get("extPrice"):
+            for ek in _ext_keys:
+              if ek in ep:
+                p[ek] = ep[ek]
+            row_changed = True
+          elif any(ek in p for ek in _ext_keys):
+            for ek in _ext_keys:
+              p.pop(ek, None)
+            row_changed = True
+
+          # Sync regular market-quote fields only on non-broker positions
+          if p.get("dayGainSource") != "broker" and ep.get("dayGainSource") == "market_quote":
+            p["prevClose"] = ep.get("prevClose")
+            if ep.get("prevCloseSource"):
+              p["prevCloseSource"] = ep.get("prevCloseSource")
+            if ep.get("quotePrevDate"):
+              p["quotePrevDate"] = ep.get("quotePrevDate")
+            p["lastPriceChange"] = ep.get("lastPriceChange")
+            p["dayGain"] = ep.get("dayGain")
+            p["dayGainPct"] = ep.get("dayGainPct")
+            p["dayGainSource"] = "market_quote"
+            p["marketQuotePrice"] = ep.get("marketQuotePrice")
+            if ep.get("quoteTradeDate"):
+              p["quoteTradeDate"] = ep.get("quoteTradeDate")
+            if ep.get("todayBuyQty"):
+              p["todayBuyQty"] = ep.get("todayBuyQty")
+              p["todayBuyAvgPrice"] = ep.get("todayBuyAvgPrice")
+            else:
+              p.pop("todayBuyQty", None)
+              p.pop("todayBuyAvgPrice", None)
+            row_changed = True
+          if row_changed:
+            applied += 1
 
       rec = reconcile_stale_position_prices(
           self._vault.get("accounts") or {},

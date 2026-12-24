@@ -77,6 +77,42 @@
       <!-- VIEW 1: OVERVIEW -->
       <section class="view-pane active" id="view-overview" data-view="overview">
         <div class="overview-grid">
+          <!-- Next Trading Day Estimate (Pre-Market / After-Hours) -->
+          <div class="canvas-panel next-day-card" id="next-day-card" hidden aria-label="Next Trading Day Estimate">
+            <div class="nd-top-row">
+              <div class="nd-head-left">
+                <span class="nd-session-badge post" id="nd-session-badge">AFTER-HOURS</span>
+                <h2 class="panel-title">Next Trading Day Estimate</h2>
+                <span class="kpi-sub-tag" id="nd-target-date">--</span>
+                <span class="us-rank-scope-pill" id="nd-scope-pill" hidden></span>
+              </div>
+              <div class="nd-head-right">
+                <span class="muted-meta mono" id="nd-asof-meta">--</span>
+                <button type="button" class="btn-secondary btn-sm nd-refresh-btn" id="nd-refresh-btn" hidden title="Refresh live regular, pre-market &amp; after-hours quotes">Refresh Quotes</button>
+              </div>
+            </div>
+
+            <div class="nd-metrics-grid">
+              <div class="nd-metric">
+                <span class="nd-metric-k">Est. Next-Day Net Worth</span>
+                <span class="nd-metric-v mono" id="nd-est-nw">$0.00</span>
+                <span class="nd-metric-sub mono" id="nd-est-nw-sub">vs $0.00 regular close</span>
+              </div>
+              <div class="nd-metric">
+                <span class="nd-metric-k">Est. Next-Day Profit</span>
+                <span class="nd-metric-v mono" id="nd-est-profit">$0.00</span>
+                <span class="nd-metric-sub mono" id="nd-est-profit-sub">0.00% of net worth</span>
+              </div>
+              <div class="nd-metric">
+                <span class="nd-metric-k">Extended Coverage</span>
+                <span class="nd-metric-v mono" id="nd-coverage-val">0 / 0</span>
+                <span class="nd-metric-sub" id="nd-coverage-sub">Holdings with pre/after-hours quotes</span>
+              </div>
+            </div>
+
+            <div class="nd-movers-row" id="nd-movers-row"></div>
+          </div>
+
           <div class="canvas-panel nw-main-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
@@ -263,6 +299,7 @@
                 <div class="seg-group" id="tm-color-group">
                   <button type="button" class="seg-btn active" data-metric="totalGainPct">Total Return %</button>
                   <button type="button" class="seg-btn" data-metric="dayGainPct">Day Return %</button>
+                  <button type="button" class="seg-btn" data-metric="extChangePct">Ext. Return %</button>
                   <button type="button" class="seg-btn" data-metric="assetClass">Asset Class</button>
                 </div>
               </div>
@@ -271,7 +308,7 @@
                   <input type="checkbox" id="chk-tm-aggregate" checked>
                   <span>Combine same ticker across accounts</span>
                 </label>
-                <button type="button" class="btn-secondary btn-sm" id="btn-refresh-quotes" hidden title="Fetch latest market Day Return % &amp; Day P&amp;L for equity/ETF holdings">Refresh Day %</button>
+                <button type="button" class="btn-secondary btn-sm" id="btn-refresh-quotes" hidden title="Fetch latest regular, pre-market &amp; after-hours quotes for equity/ETF holdings">Refresh Quotes</button>
               </div>
             </div>
             <div class="stage treemap-stage" id="treemap-stage">
@@ -309,6 +346,7 @@
                     <th data-sort="avgCost" class="sortable num">Avg Cost</th>
                     <th data-sort="currentValue" class="sortable num active-sort desc">Value</th>
                     <th data-sort="dayGain" class="sortable num">Day P&amp;L</th>
+                    <th data-sort="extGain" class="sortable num" title="Estimated next-trading-day profit from Pre-Market / After-Hours trading">Ext. P&amp;L</th>
                     <th data-sort="totalGain" class="sortable num">Total P&amp;L</th>
                     <th data-sort="totalGainPct" class="sortable num">Return %</th>
                     <th data-sort="weight" class="sortable num">Weight</th>
