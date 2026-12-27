@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ASSETS_DEST = ROOT / "android" / "app" / "src" / "main" / "assets"
 DEFAULT_PYTHON_DEST = ROOT / "android" / "app" / "src" / "main" / "python"
 
-_SKIP_PY_FILES = {"sync_android_assets.py"}
+_SKIP_PY_FILES = {"sync_android_assets.py", "desktop_app.py"}
 
 
 def sync_android_assets(

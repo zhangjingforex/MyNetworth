@@ -3742,6 +3742,108 @@ class WatcherBuilderServerTests(unittest.TestCase):
     gradle_txt = (ROOT / "android" / "app" / "build.gradle.kts").read_text(encoding="utf-8")
     self.assertIn('signingConfigs.getByName("release")', gradle_txt)
 
+  def test_standalone_desktop_app_launcher_lifecycle_and_installer(self) -> None:
+    """Standalone desktop app starts embedded engine, enforces single-instance reuse,
+    builds clean Chrome --app command, shuts down cleanly, and installs Linux/macOS shortcuts."""
+    from desktop.install_desktop_launcher import install_linux, install_macos, uninstall_linux
+    from py.desktop_app import (
+        DesktopAppSession,
+        build_app_browser_cmd,
+        is_server_healthy,
+        launch_desktop_window,
+    )
+
+    with tempfile.TemporaryDirectory() as td:
+      tpath = Path(td)
+      rt_dir = tpath / "runtime"
+      sess1 = DesktopAppSession(
+          preferred_port=0,
+          html_path=ROOT / "networth_dashboard.html",
+          vault_path=tpath / "vault.json",
+          snaptrade_config_path=tpath / "snaptrade_config.json",
+          plaid_config_path=tpath / "plaid_config.json",
+          imports_dir=tpath / "imports",
+          archive_dir=tpath / "archive",
+          runtime_dir=rt_dir,
+          quote_fetcher=None,
+          start_background_jobs=False,
+      )
+      url1 = sess1.start()
+      try:
+        self.assertFalse(sess1.reused_existing)
+        self.assertTrue(is_server_healthy(url1))
+        self.assertTrue((rt_dir / "desktop_instance.json").is_file())
+
+        # Second launcher sees running instance and reuses it without spawning a duplicate engine
+        sess2 = DesktopAppSession(
+            preferred_port=0,
+            html_path=ROOT / "networth_dashboard.html",
+            vault_path=tpath / "vault.json",
+            snaptrade_config_path=tpath / "snaptrade_config.json",
+            plaid_config_path=tpath / "plaid_config.json",
+            imports_dir=tpath / "imports",
+            archive_dir=tpath / "archive",
+            runtime_dir=rt_dir,
+            quote_fetcher=None,
+            start_background_jobs=False,
+        )
+        url2 = sess2.start()
+        self.assertTrue(sess2.reused_existing)
+        self.assertEqual(url2, url1)
+
+        # Verify Chrome --app window launch command & clean wait_for_close behavior
+        captured: dict[str, object] = {}
+
+        class _FakeProc:
+          def wait(self):
+            captured["waited"] = True
+            return 0
+
+        def _fake_popen(cmd, **_kw):
+          captured["cmd"] = list(cmd)
+          return _FakeProc()
+
+        prof_dir = tpath / "browser-profile"
+        mode, rc = launch_desktop_window(
+            url1,
+            profile_dir=prof_dir,
+            browser_finder=lambda: "/usr/bin/google-chrome",
+            popen_fn=_fake_popen,
+            wait_for_close=True,
+        )
+        self.assertEqual(mode, "chrome_app")
+        self.assertEqual(rc, 0)
+        self.assertTrue(captured.get("waited"))
+        cmd = captured["cmd"]
+        self.assertEqual(cmd, build_app_browser_cmd("/usr/bin/google-chrome", url1, prof_dir))
+        self.assertIn(f"--app={url1}", cmd)
+        self.assertIn("--class=MyNetWorth", cmd)
+        self.assertTrue(prof_dir.is_dir())
+      finally:
+        sess1.stop()
+
+      # After stop(), server is cleanly down and runtime instance file removed
+      self.assertFalse(is_server_healthy(url1, timeout=0.3))
+      self.assertFalse((rt_dir / "desktop_instance.json").exists())
+
+      # Verify Linux & macOS shortcut installers in isolated fake HOME
+      fake_home = tpath / "home"
+      (fake_home / "Desktop").mkdir(parents=True)
+      res_lin = install_linux(home_dir=fake_home, python_bin="/usr/bin/python3")
+      self.assertTrue(Path(res_lin["icon"]).is_file())
+      self.assertTrue(Path(res_lin["appMenu"]).is_file())
+      self.assertTrue(Path(res_lin["desktopShortcut"]).is_file())
+      desk_txt = Path(res_lin["appMenu"]).read_text(encoding="utf-8")
+      self.assertIn("Name=MyNetWorth", desk_txt)
+      self.assertIn("Terminal=false", desk_txt)
+      self.assertIn("StartupWMClass=MyNetWorth", desk_txt)
+      self.assertIn("mynetworth_app.py", desk_txt)
+      removed = uninstall_linux(home_dir=fake_home)
+      self.assertEqual(len(removed), 3)
+
+      res_mac = install_macos(home_dir=fake_home, python_bin="/usr/bin/python3")
+      self.assertTrue((Path(res_mac["appBundle"]) / "Contents" / "MacOS" / "MyNetWorth").is_file())
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

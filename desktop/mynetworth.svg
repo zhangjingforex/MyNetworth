@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="256" height="256">
+  <defs>
+    <linearGradient id="mnw-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+    <linearGradient id="mnw-area" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.04"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded sky-blue badge -->
+  <rect x="8" y="8" width="92" height="92" rx="20" ry="20" fill="url(#mnw-bg)"/>
+  <!-- Subtle inner area glow under wealth trajectory -->
+  <path d="M22,76 L41,54 L57,64 L82,34 L82,82 L22,82 Z" fill="url(#mnw-area)"/>
+  <!-- Subtle baseline bars representing multi-account wealth pillars -->
+  <rect x="25" y="70" width="8" height="12" rx="2" fill="#e0f2fe" fill-opacity="0.32"/>
+  <rect x="41" y="59" width="8" height="23" rx="2" fill="#e0f2fe" fill-opacity="0.32"/>
+  <rect x="57" y="65" width="8" height="17" rx="2" fill="#e0f2fe" fill-opacity="0.32"/>
+  <rect x="73" y="44" width="8" height="38" rx="2" fill="#e0f2fe" fill-opacity="0.32"/>
+  <!-- Bold ascending net worth trajectory line -->
+  <path d="M22,73 L41,52 L57,62 L82,32" fill="none" stroke="#ffffff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Bright emerald growth peak dot -->
+  <circle cx="82" cy="32" r="7" fill="#34d399" stroke="#ffffff" stroke-width="2.8"/>
+</svg>
