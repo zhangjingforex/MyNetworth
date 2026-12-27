@@ -3614,6 +3614,134 @@ class WatcherBuilderServerTests(unittest.TestCase):
       # Second run is 100% idempotent
       self.assertEqual(deduplicate_cross_provider_accounts(healed), 0)
 
+  def test_full_backup_export_restore_and_android_release_signing(self) -> None:
+    """Full device backup/restore preserves Vault + SnapTrade + Plaid (0600), blocks cross-origin,
+    and Android CI/Gradle enforce consistent release signing for in-place upgrades."""
+    with tempfile.TemporaryDirectory() as td:
+      tpath = Path(td)
+      # 1. Source server with vault + SnapTrade config + Plaid config
+      src_dir = tpath / "src_dev"
+      src_dir.mkdir()
+      st_cfg_path = src_dir / "snaptrade_config.json"
+      st_cfg_path.write_text(json.dumps({
+          "authMode": "personal",
+          "clientId": "CID-TEST-123",
+          "consumerKey": "SUPER-SECRET-CKEY",
+          "verified": True,
+          "autoSyncMarketOpenMinutes": 30,
+          "autoSyncMarketClosedMinutes": 120,
+      }), encoding="utf-8")
+      pl_cfg_path = src_dir / "plaid_config.json"
+      pl_cfg_path.write_text(json.dumps({
+          "env": "production",
+          "clientId": "PLAID-CID-456",
+          "secret": "PLAID-SUPER-SECRET",
+          "autoSyncHours": 6,
+          "items": [{
+              "itemId": "item_boa_1",
+              "institutionName": "Bank of America",
+              "accessToken": "access-production-secret-tok",
+              "accounts": [{"id": "PLAID_A1", "name": "Adv Plus Banking - 5753", "mask": "5753"}],
+          }],
+      }), encoding="utf-8")
+      src_vault = empty_vault()
+      src_vault["accounts"]["FID1"] = {
+          "id": "FID1", "name": "JING IRA", "institution": "Fidelity",
+          "type": "Traditional IRA", "taxBucket": "tax_deferred",
+          "currentValue": 250000.0, "asOf": "2026-12-27",
+      }
+      (src_dir / "vault.json").write_text(json.dumps(src_vault), encoding="utf-8")
+
+      srv1 = create_server(
+          host="127.0.0.1", port=0, html_path=ROOT / "networth_dashboard.html",
+          vault_path=src_dir / "vault.json", imports_dir=src_dir / "imports",
+          archive_dir=src_dir / "archive", snaptrade_config_path=st_cfg_path,
+          plaid_config_path=pl_cfg_path, fed_cache_path=src_dir / "fed.json",
+      )
+      t1 = threading.Thread(target=srv1.serve_forever, daemon=True)
+      t1.start()
+      port1 = srv1.server_address[1]
+      try:
+        # Cross-origin POST /api/backup/export must be forbidden (HTTP 403)
+        bad_req = urllib.request.Request(
+            f"http://127.0.0.1:{port1}/api/backup/export",
+            data=b"{}",
+            headers={"Origin": "https://evil.example", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+          urllib.request.urlopen(bad_req, timeout=5)
+        self.assertEqual(ctx.exception.code, 403)
+
+        # Local POST /api/backup/export succeeds and captures vault + SnapTrade + Plaid
+        ok_req = urllib.request.Request(
+            f"http://127.0.0.1:{port1}/api/backup/export",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(ok_req, timeout=5) as resp:
+          exp = json.loads(resp.read().decode("utf-8"))
+        self.assertTrue(exp["ok"])
+        bundle = exp["backup"]
+        self.assertEqual(bundle["bundleType"], "mynetworth_full_backup_v1")
+        self.assertEqual(bundle["vault"]["accounts"]["FID1"]["currentValue"], 250000.0)
+        self.assertEqual(bundle["snaptradeConfig"]["consumerKey"], "SUPER-SECRET-CKEY")
+        self.assertEqual(bundle["plaidConfig"]["items"][0]["accessToken"], "access-production-secret-tok")
+      finally:
+        srv1.shutdown()
+        srv1.server_close()
+
+      # 2. Fresh target server (simulating newly installed Android APK) restores full bundle in 1 call!
+      dst_dir = tpath / "dst_dev"
+      dst_dir.mkdir()
+      dst_st = dst_dir / "snaptrade_config.json"
+      dst_pl = dst_dir / "plaid_config.json"
+      srv2 = create_server(
+          host="127.0.0.1", port=0, html_path=ROOT / "networth_dashboard.html",
+          vault_path=dst_dir / "vault.json", imports_dir=dst_dir / "imports",
+          archive_dir=dst_dir / "archive", snaptrade_config_path=dst_st,
+          plaid_config_path=dst_pl, fed_cache_path=dst_dir / "fed.json",
+      )
+      t2 = threading.Thread(target=srv2.serve_forever, daemon=True)
+      t2.start()
+      port2 = srv2.server_address[1]
+      try:
+        rst_req = urllib.request.Request(
+            f"http://127.0.0.1:{port2}/api/backup/restore",
+            data=json.dumps(bundle).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(rst_req, timeout=5) as resp:
+          rst = json.loads(resp.read().decode("utf-8"))
+        self.assertTrue(rst["ok"])
+        self.assertTrue(rst["restoredVault"])
+        self.assertTrue(rst["restoredSnapTrade"])
+        self.assertTrue(rst["restoredPlaid"])
+        self.assertEqual(rst["vault"]["accounts"]["FID1"]["currentValue"], 250000.0)
+        self.assertTrue(rst["snaptrade"]["registered"])
+        self.assertEqual(rst["snaptrade"]["autoSyncMarketOpenMinutes"], 30)
+        self.assertTrue(rst["plaid"]["configured"])
+        self.assertEqual(rst["plaid"]["linkedItemsCount"], 1)
+        # Verify secrets are NEVER echoed in public status payloads & files are 0600 on disk
+        self.assertNotIn("SUPER-SECRET-CKEY", json.dumps(rst["snaptrade"]))
+        self.assertNotIn("PLAID-SUPER-SECRET", json.dumps(rst["plaid"]))
+        self.assertNotIn("access-production-secret-tok", json.dumps(rst["plaid"]))
+        self.assertEqual(stat.S_IMODE(os.stat(dst_st).st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(os.stat(dst_pl).st_mode), 0o600)
+      finally:
+        srv2.shutdown()
+        srv2.server_close()
+
+    # 3. Verify Android release signing wiring in CI workflow and Gradle build script
+    wf_txt = (ROOT / ".github" / "workflows" / "android-apk.yml").read_text(encoding="utf-8")
+    self.assertIn("ANDROID_KEYSTORE_BASE64", wf_txt)
+    self.assertIn("assembleRelease", wf_txt)
+    self.assertIn("keytool -printcert -jarfile dist-apk/MyNetWorth.apk", wf_txt)
+    gradle_txt = (ROOT / "android" / "app" / "build.gradle.kts").read_text(encoding="utf-8")
+    self.assertIn('signingConfigs.getByName("release")', gradle_txt)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

@@ -796,6 +796,13 @@
     "Import Positions CSV →": "导入持仓 CSV →",
     "Open Fidelity Positions page to download live intraday CSV": "打开 Fidelity 持仓页面下载实时盘中 CSV",
     "Import Fidelity Portfolio_Positions_*.csv for instant intraday holdings (protected from delayed auto-sync overwrites)": "导入 Fidelity Portfolio_Positions_*.csv 以立即更新盘中持仓（自动防止被延迟同步覆盖）",
+    "Export Full Backup (Data + Keys)": "导出完整备份 (数据 + 同步密钥)",
+    "Restore Backup JSON": "恢复备份 JSON",
+    "Export portfolio data only (excludes API keys)": "仅导出投资组合数据（不含 API 密钥）",
+    "Export complete private device backup including portfolio data, SnapTrade keys, and Plaid bank connections": "导出完整本地私密备份（包含投资组合数据、SnapTrade 密钥及 Plaid 银行连接）",
+    "Restore either a Vault JSON or a Full Backup (Data + Sync Keys)": "恢复普通数据备份 JSON 或完整备份（数据 + 同步密钥）",
+    "Exported full backup (Data + Sync Keys) — keep this file private!": "已导出完整备份（数据 + 同步密钥）— 请妥善私密保存此文件！",
+    "Keep this full backup file private — it includes your SnapTrade & Plaid keys.": "请妥善私密保存此完整备份文件 — 其中包含您的 SnapTrade 与 Plaid 密钥。",
   };
 
   // Dynamic phrase patterns for templated UI strings (applied only when isZh() is true)
@@ -917,6 +924,7 @@
     [/^Decoded VIN: (.+)$/, "已解析 VIN：$1"],
     [/^Saved balance snapshot \((.+)\)$/, "已保存余额快照 ($1)"],
     [/^Restored vault from (.+)$/, "已从 $1 恢复本地数据"],
+    [/^Restored full backup \((.+)\) from (.+)$/, "已从 $2 恢复完整备份 ($1)"],
     [/^Unlinked (.+)$/, "已解除关联 $1"],
     [/^Removed (.+)$/, "已删除 $1"],
     [/^Background import started \((.+)\) — UI stays interactive$/, "后台导入已启动 ($1) — 界面仍可正常操作"],

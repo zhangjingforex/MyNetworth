@@ -468,6 +468,40 @@
       });
     }
 
+    const expFullBtn = document.getElementById("btn-export-full-backup");
+    if (expFullBtn) {
+      expFullBtn.addEventListener("click", async () => {
+        if (!APP.serverMode) return;
+        expFullBtn.disabled = true;
+        try {
+          const resp = await fetch("/api/backup/export", { method: "POST" });
+          const data = await resp.json();
+          if (!resp.ok || !data.ok || !data.backup) {
+            throw new Error(data.error || "Failed to export full backup.");
+          }
+          const filename = `mynetworth_full_backup_${todayIso()}.json`;
+          const jsonStr = JSON.stringify(data.backup, null, 2);
+          if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.saveFile === "function") {
+            window.MyNetWorthAndroid.saveFile(filename, "application/json", jsonStr, false);
+            showToast("Keep this full backup file private — it includes your SnapTrade & Plaid keys.", "info", 5500);
+            return;
+          }
+          const blob = new Blob([jsonStr], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const a = el("a", { href: url, download: filename });
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast("Exported full backup (Data + Sync Keys) — keep this file private!", "ok", 5200);
+        } catch (err) {
+          showToast(err.message || "Full backup export failed", "err", 4800);
+        } finally {
+          expFullBtn.disabled = false;
+        }
+      });
+    }
+
     const impVaultBtn = document.getElementById("btn-import-vault");
     const impVaultIn = document.getElementById("vault-file-input");
     if (impVaultBtn && impVaultIn) {
@@ -477,19 +511,52 @@
         if (!f) return;
         try {
           const parsed = JSON.parse(await f.text());
-          if (!parsed || typeof parsed !== "object" || !parsed.accounts) {
-            throw new Error("Invalid vault JSON file.");
+          if (!parsed || typeof parsed !== "object") {
+            throw new Error("Invalid backup JSON file.");
           }
-          const base = createEmptyVault();
-          Object.assign(base, parsed);
-          APP.vault = base;
-          await persistVault({ replaceFull: true });
-          APP.scope = { kind: "all", value: "all", label: "All Accounts" };
-          notify("vault-import");
-          renderSyncModalState();
-          showToast(`Restored vault from ${f.name}`, "ok");
+          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig);
+          if (isFullBundle && APP.serverMode) {
+            const resp = await fetch("/api/backup/restore", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(parsed),
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.ok) {
+              throw new Error(data.error || "Failed to restore full backup.");
+            }
+            if (data.vault) {
+              const base = createEmptyVault();
+              Object.assign(base, data.vault);
+              APP.vault = base;
+            }
+            if (data.rev) APP.serverRev = data.rev;
+            if (data.snaptrade) APP.snaptrade = data.snaptrade;
+            if (data.plaid) APP.plaid = data.plaid;
+            APP.scope = { kind: "all", value: "all", label: "All Accounts" };
+            notify("vault-import");
+            renderSyncModalState();
+            const parts = [];
+            if (data.restoredVault) parts.push("Vault");
+            if (data.restoredSnapTrade) parts.push("SnapTrade");
+            if (data.restoredPlaid) parts.push("Plaid");
+            showToast(`Restored full backup (${parts.join(" + ")}) from ${f.name}`, "ok", 5200);
+          } else {
+            const vaultObj = (isFullBundle && parsed.vault && typeof parsed.vault === "object") ? parsed.vault : parsed;
+            if (!vaultObj || !vaultObj.accounts) {
+              throw new Error("Invalid vault JSON file.");
+            }
+            const base = createEmptyVault();
+            Object.assign(base, vaultObj);
+            APP.vault = base;
+            await persistVault({ replaceFull: true });
+            APP.scope = { kind: "all", value: "all", label: "All Accounts" };
+            notify("vault-import");
+            renderSyncModalState();
+            showToast(`Restored vault from ${f.name}`, "ok");
+          }
         } catch (err) {
-          showToast(err.message, "err");
+          showToast(err.message, "err", 5200);
         } finally {
           impVaultIn.value = "";
         }
@@ -1064,6 +1131,9 @@
         }
       }
     }
+
+    const expFullBtn = document.getElementById("btn-export-full-backup");
+    if (expFullBtn) expFullBtn.hidden = !APP.serverMode;
 
     // Populate single-account clear picker inside Vault Tools
     const clearAcctSel = document.getElementById("clear-acct-select");

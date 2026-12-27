@@ -1376,6 +1376,63 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
       return
 
+    if path == "/api/backup/export":
+      try:
+        _, vault_snap = self.server.vault_store.snapshot()
+        bundle = {
+            "bundleType": "mynetworth_full_backup_v1",
+            "exportedAt": _now_iso(),
+            "vault": vault_snap,
+            "snaptradeConfig": self.server.snaptrade_mgr.export_raw_config(),
+            "plaidConfig": self.server.plaid_mgr.export_raw_config(),
+        }
+        self._send_json(HTTPStatus.OK, {"ok": True, "backup": bundle})
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/backup/restore":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          raise ValueError("Expected JSON backup object")
+        restored_vault = False
+        restored_snaptrade = False
+        restored_plaid = False
+        vault_obj = payload.get("vault") if isinstance(payload.get("vault"), dict) else (
+            payload if "accounts" in payload else None
+        )
+        if isinstance(vault_obj, dict):
+          self.server.vault_store.replace_or_update({"replaceFull": True, "vault": vault_obj})
+          restored_vault = True
+        st_cfg = payload.get("snaptradeConfig")
+        if isinstance(st_cfg, dict) and st_cfg.get("clientId") and st_cfg.get("consumerKey"):
+          self.server.snaptrade_mgr.import_raw_config(st_cfg)
+          restored_snaptrade = True
+        pl_cfg = payload.get("plaidConfig")
+        if isinstance(pl_cfg, dict) and (pl_cfg.get("clientId") or pl_cfg.get("items")):
+          self.server.plaid_mgr.import_raw_config(pl_cfg)
+          restored_plaid = True
+        if not (restored_vault or restored_snaptrade or restored_plaid):
+          raise ValueError("Backup JSON does not contain a valid vault, SnapTrade, or Plaid configuration.")
+        rev, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+        self._send_json_with_vault_bytes(
+            HTTPStatus.OK,
+            {
+                "ok": True,
+                "rev": rev,
+                "restoredVault": restored_vault,
+                "restoredSnapTrade": restored_snaptrade,
+                "restoredPlaid": restored_plaid,
+                "snaptrade": self.server.snaptrade_mgr.public_status(),
+                "plaid": self.server.plaid_mgr.public_status(),
+            },
+            vault_bytes,
+        )
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
     if path == "/api/reset":
       rev = self.server.vault_store.reset()
       _, vault = self.server.vault_store.snapshot()

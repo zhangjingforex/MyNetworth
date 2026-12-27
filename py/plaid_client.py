@@ -1326,6 +1326,30 @@ class PlaidManager:
       self._next_auto_sync_at = None
     return self.public_status()
 
+  def export_raw_config(self) -> dict[str, Any] | None:
+    """Return full local Plaid config (including secret & linked item tokens) for local device backup."""
+    with self._lock:
+      if not (self._cfg.get("clientId") and self._cfg.get("secret")) and not (self._cfg.get("items") or []):
+        return None
+      return json.loads(json.dumps(self._cfg))
+
+  def import_raw_config(self, raw_cfg: dict[str, Any]) -> dict[str, Any]:
+    """Restore local Plaid config (0600) & linked items from a full device backup bundle."""
+    if not isinstance(raw_cfg, dict):
+      raise ValueError("Invalid plaidConfig object.")
+    with self._lock:
+      base = self._default_cfg()
+      base.update(raw_cfg)
+      base["env"] = _normalize_plaid_env(base.get("env"))
+      if not isinstance(base.get("items"), list):
+        base["items"] = []
+      self._cfg = base
+      self._pending_link = None
+      self._last_sync_error = None
+      self._save_locked()
+    self._schedule_next_auto_sync()
+    return self.public_status()
+
   def _schedule_next_auto_sync(self) -> None:
     with self._lock:
       hrs = int(self._cfg.get("autoSyncHours") or 0)

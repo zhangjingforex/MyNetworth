@@ -414,8 +414,9 @@
             </div>
             <div class="vault-actions-row">
               <button type="button" class="btn-secondary btn-sm" id="btn-load-demo">Load Sample Portfolio</button>
-              <button type="button" class="btn-secondary btn-sm" id="btn-export-vault">Export Vault JSON</button>
-              <button type="button" class="btn-secondary btn-sm" id="btn-import-vault">Import Vault JSON</button>
+              <button type="button" class="btn-secondary btn-sm" id="btn-export-vault" title="Export portfolio data only (excludes API keys)">Export Vault JSON</button>
+              <button type="button" class="btn-secondary btn-sm" id="btn-export-full-backup" hidden title="Export complete private device backup including portfolio data, SnapTrade keys, and Plaid bank connections">Export Full Backup (Data + Keys)</button>
+              <button type="button" class="btn-secondary btn-sm" id="btn-import-vault" title="Restore either a Vault JSON or a Full Backup (Data + Sync Keys)">Restore Backup JSON</button>
               <input type="file" id="vault-file-input" accept=".json,application/json" hidden>
               <button type="button" class="btn-danger btn-sm" id="btn-clear-vault">Clear All Data</button>
             </div>

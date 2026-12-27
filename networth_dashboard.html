@@ -7259,8 +7259,9 @@
             </div>
             <div class="vault-actions-row">
               <button type="button" class="btn-secondary btn-sm" id="btn-load-demo">Load Sample Portfolio</button>
-              <button type="button" class="btn-secondary btn-sm" id="btn-export-vault">Export Vault JSON</button>
-              <button type="button" class="btn-secondary btn-sm" id="btn-import-vault">Import Vault JSON</button>
+              <button type="button" class="btn-secondary btn-sm" id="btn-export-vault" title="Export portfolio data only (excludes API keys)">Export Vault JSON</button>
+              <button type="button" class="btn-secondary btn-sm" id="btn-export-full-backup" hidden title="Export complete private device backup including portfolio data, SnapTrade keys, and Plaid bank connections">Export Full Backup (Data + Keys)</button>
+              <button type="button" class="btn-secondary btn-sm" id="btn-import-vault" title="Restore either a Vault JSON or a Full Backup (Data + Sync Keys)">Restore Backup JSON</button>
               <input type="file" id="vault-file-input" accept=".json,application/json" hidden>
               <button type="button" class="btn-danger btn-sm" id="btn-clear-vault">Clear All Data</button>
             </div>
@@ -8393,6 +8394,13 @@
     "Import Positions CSV →": "导入持仓 CSV →",
     "Open Fidelity Positions page to download live intraday CSV": "打开 Fidelity 持仓页面下载实时盘中 CSV",
     "Import Fidelity Portfolio_Positions_*.csv for instant intraday holdings (protected from delayed auto-sync overwrites)": "导入 Fidelity Portfolio_Positions_*.csv 以立即更新盘中持仓（自动防止被延迟同步覆盖）",
+    "Export Full Backup (Data + Keys)": "导出完整备份 (数据 + 同步密钥)",
+    "Restore Backup JSON": "恢复备份 JSON",
+    "Export portfolio data only (excludes API keys)": "仅导出投资组合数据（不含 API 密钥）",
+    "Export complete private device backup including portfolio data, SnapTrade keys, and Plaid bank connections": "导出完整本地私密备份（包含投资组合数据、SnapTrade 密钥及 Plaid 银行连接）",
+    "Restore either a Vault JSON or a Full Backup (Data + Sync Keys)": "恢复普通数据备份 JSON 或完整备份（数据 + 同步密钥）",
+    "Exported full backup (Data + Sync Keys) — keep this file private!": "已导出完整备份（数据 + 同步密钥）— 请妥善私密保存此文件！",
+    "Keep this full backup file private — it includes your SnapTrade & Plaid keys.": "请妥善私密保存此完整备份文件 — 其中包含您的 SnapTrade 与 Plaid 密钥。",
   };
 
   // Dynamic phrase patterns for templated UI strings (applied only when isZh() is true)
@@ -8514,6 +8522,7 @@
     [/^Decoded VIN: (.+)$/, "已解析 VIN：$1"],
     [/^Saved balance snapshot \((.+)\)$/, "已保存余额快照 ($1)"],
     [/^Restored vault from (.+)$/, "已从 $1 恢复本地数据"],
+    [/^Restored full backup \((.+)\) from (.+)$/, "已从 $2 恢复完整备份 ($1)"],
     [/^Unlinked (.+)$/, "已解除关联 $1"],
     [/^Removed (.+)$/, "已删除 $1"],
     [/^Background import started \((.+)\) — UI stays interactive$/, "后台导入已启动 ($1) — 界面仍可正常操作"],
@@ -24641,6 +24650,40 @@
       });
     }
 
+    const expFullBtn = document.getElementById("btn-export-full-backup");
+    if (expFullBtn) {
+      expFullBtn.addEventListener("click", async () => {
+        if (!APP.serverMode) return;
+        expFullBtn.disabled = true;
+        try {
+          const resp = await fetch("/api/backup/export", { method: "POST" });
+          const data = await resp.json();
+          if (!resp.ok || !data.ok || !data.backup) {
+            throw new Error(data.error || "Failed to export full backup.");
+          }
+          const filename = `mynetworth_full_backup_${todayIso()}.json`;
+          const jsonStr = JSON.stringify(data.backup, null, 2);
+          if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.saveFile === "function") {
+            window.MyNetWorthAndroid.saveFile(filename, "application/json", jsonStr, false);
+            showToast("Keep this full backup file private — it includes your SnapTrade & Plaid keys.", "info", 5500);
+            return;
+          }
+          const blob = new Blob([jsonStr], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const a = el("a", { href: url, download: filename });
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast("Exported full backup (Data + Sync Keys) — keep this file private!", "ok", 5200);
+        } catch (err) {
+          showToast(err.message || "Full backup export failed", "err", 4800);
+        } finally {
+          expFullBtn.disabled = false;
+        }
+      });
+    }
+
     const impVaultBtn = document.getElementById("btn-import-vault");
     const impVaultIn = document.getElementById("vault-file-input");
     if (impVaultBtn && impVaultIn) {
@@ -24650,19 +24693,52 @@
         if (!f) return;
         try {
           const parsed = JSON.parse(await f.text());
-          if (!parsed || typeof parsed !== "object" || !parsed.accounts) {
-            throw new Error("Invalid vault JSON file.");
+          if (!parsed || typeof parsed !== "object") {
+            throw new Error("Invalid backup JSON file.");
           }
-          const base = createEmptyVault();
-          Object.assign(base, parsed);
-          APP.vault = base;
-          await persistVault({ replaceFull: true });
-          APP.scope = { kind: "all", value: "all", label: "All Accounts" };
-          notify("vault-import");
-          renderSyncModalState();
-          showToast(`Restored vault from ${f.name}`, "ok");
+          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig);
+          if (isFullBundle && APP.serverMode) {
+            const resp = await fetch("/api/backup/restore", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(parsed),
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.ok) {
+              throw new Error(data.error || "Failed to restore full backup.");
+            }
+            if (data.vault) {
+              const base = createEmptyVault();
+              Object.assign(base, data.vault);
+              APP.vault = base;
+            }
+            if (data.rev) APP.serverRev = data.rev;
+            if (data.snaptrade) APP.snaptrade = data.snaptrade;
+            if (data.plaid) APP.plaid = data.plaid;
+            APP.scope = { kind: "all", value: "all", label: "All Accounts" };
+            notify("vault-import");
+            renderSyncModalState();
+            const parts = [];
+            if (data.restoredVault) parts.push("Vault");
+            if (data.restoredSnapTrade) parts.push("SnapTrade");
+            if (data.restoredPlaid) parts.push("Plaid");
+            showToast(`Restored full backup (${parts.join(" + ")}) from ${f.name}`, "ok", 5200);
+          } else {
+            const vaultObj = (isFullBundle && parsed.vault && typeof parsed.vault === "object") ? parsed.vault : parsed;
+            if (!vaultObj || !vaultObj.accounts) {
+              throw new Error("Invalid vault JSON file.");
+            }
+            const base = createEmptyVault();
+            Object.assign(base, vaultObj);
+            APP.vault = base;
+            await persistVault({ replaceFull: true });
+            APP.scope = { kind: "all", value: "all", label: "All Accounts" };
+            notify("vault-import");
+            renderSyncModalState();
+            showToast(`Restored vault from ${f.name}`, "ok");
+          }
         } catch (err) {
-          showToast(err.message, "err");
+          showToast(err.message, "err", 5200);
         } finally {
           impVaultIn.value = "";
         }
@@ -25237,6 +25313,9 @@
         }
       }
     }
+
+    const expFullBtn = document.getElementById("btn-export-full-backup");
+    if (expFullBtn) expFullBtn.hidden = !APP.serverMode;
 
     // Populate single-account clear picker inside Vault Tools
     const clearAcctSel = document.getElementById("clear-acct-select");

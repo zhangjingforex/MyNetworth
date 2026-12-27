@@ -105,22 +105,27 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle assembleDebug -PversionCode="${{ steps.ver.outputs.code }}" -PversionName="${{ steps.ver.outputs.name }}" --no-daemon --stacktrace
           if [ -n "$ANDROID_KEYSTORE_PATH" ]; then
+            echo "Building permanently-signed release APK (supports in-place upgrades without data loss)..."
             gradle assembleRelease -PversionCode="${{ steps.ver.outputs.code }}" -PversionName="${{ steps.ver.outputs.name }}" --no-daemon --stacktrace
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set — building ephemeral debug APK (in-place upgrades across runs require release keystore secrets)."
+            gradle assembleDebug -PversionCode="${{ steps.ver.outputs.code }}" -PversionName="${{ steps.ver.outputs.name }}" --no-daemon --stacktrace
           fi
 
-      - name: Stage APK outputs
+      - name: Stage APK outputs & verify signing certificate
         shell: bash
         run: |
           mkdir -p dist-apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk "dist-apk/MyNetWorth-v${{ steps.ver.outputs.name }}-debug.apk"
-          cp android/app/build/outputs/apk/debug/app-debug.apk "dist-apk/MyNetWorth.apk"
           if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
             cp android/app/build/outputs/apk/release/app-release.apk "dist-apk/MyNetWorth-v${{ steps.ver.outputs.name }}-release.apk"
             cp android/app/build/outputs/apk/release/app-release.apk "dist-apk/MyNetWorth.apk"
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk "dist-apk/MyNetWorth-v${{ steps.ver.outputs.name }}-debug.apk"
+            cp android/app/build/outputs/apk/debug/app-debug.apk "dist-apk/MyNetWorth.apk"
           fi
           ls -lh dist-apk/
+          keytool -printcert -jarfile dist-apk/MyNetWorth.apk | grep -E "Owner:|Valid from:|SHA256:" || true
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

@@ -50,6 +50,9 @@ android {
         debug {
             applicationIdSuffix = ""
             isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         release {
             isMinifyEnabled = false

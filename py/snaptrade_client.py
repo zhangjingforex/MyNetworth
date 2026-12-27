@@ -2642,6 +2642,37 @@ class SnapTradeManager:
           pass
       return self._public_status_locked()
 
+  def export_raw_config(self) -> dict[str, Any] | None:
+    """Return full local SnapTrade config (including keys) for encrypted/local device backup only."""
+    with self._lock:
+      if not (self._cfg.get("clientId") and self._cfg.get("consumerKey")):
+        return None
+      return json.loads(json.dumps(self._cfg))
+
+  def import_raw_config(self, raw_cfg: dict[str, Any]) -> dict[str, Any]:
+    """Restore local SnapTrade config (0600) from a full device backup bundle."""
+    if not isinstance(raw_cfg, dict):
+      raise ValueError("Invalid snaptradeConfig object.")
+    cid = str(raw_cfg.get("clientId") or "").strip()
+    ckey = str(raw_cfg.get("consumerKey") or "").strip()
+    if not cid or not ckey:
+      raise ValueError("SnapTrade backup config is missing clientId or consumerKey.")
+    with self._lock:
+      base = self._default_cfg()
+      base.update(raw_cfg)
+      base["clientId"] = cid
+      base["consumerKey"] = ckey
+      base["authMode"] = "commercial" if base.get("authMode") == "commercial" else "personal"
+      base["verified"] = True
+      self._cfg = base
+      self._consecutive_failures = 0
+      self._init_next_auto_sync_locked()
+      self._save_locked()
+      status = self._public_status_locked()
+    if self._auto_sync_started:
+      self.start_auto_sync()
+    return status
+
   def start_auto_sync(self) -> None:
     self._auto_sync_started = True
     if self._thread and self._thread.is_alive():
