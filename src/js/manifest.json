@@ -24,6 +24,7 @@
   "03-ui/kpi-sidebar.js",
   "03-ui/holdings-view.js",
   "03-ui/trading-view.js",
+  "03-ui/trading-ai-view.js",
   "03-ui/spending-view.js",
   "03-ui/fixed-assets-view.js",
   "03-ui/retirement-view.js",

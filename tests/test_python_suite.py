@@ -3844,6 +3844,243 @@ class WatcherBuilderServerTests(unittest.TestCase):
       res_mac = install_macos(home_dir=fake_home, python_bin="/usr/bin/python3")
       self.assertTrue((Path(res_mac["appBundle"]) / "Contents" / "MacOS" / "MyNetWorth").is_file())
 
+  def test_trading_analysis_metrics_networth_risk_and_pluggable_ai_providers(self) -> None:
+    """Verify full-history carry-in FIFO trading metrics, Total Net Worth risk ratios,
+    dollar anonymization, all 6 pluggable AI providers, server endpoints, and AI backup/restore."""
+    import datetime as dt
+    import os
+    import stat
+    import subprocess
+    import threading
+    import urllib.request
+    from py.ai_client import invoke_ai_provider
+    from py.server import create_server
+    from py.state_schema import empty_vault
+    from py.trading_analysis import (
+        build_ai_trading_prompt,
+        compute_trading_analysis_metrics,
+        resolve_analysis_period,
+    )
+
+    # 1. Period resolution accuracy
+    ref_today = dt.date(2026, 12, 27)
+    self.assertEqual(resolve_analysis_period("1M", today=ref_today)[:2], ("2026-11-27", "2026-12-27"))
+    self.assertEqual(resolve_analysis_period("PREV_M", today=ref_today)[:2], ("2026-11-01", "2026-11-30"))
+    self.assertEqual(resolve_analysis_period("PREV_Q", today=ref_today)[:2], ("2026-07-01", "2026-09-30"))
+    self.assertEqual(resolve_analysis_period("PREV_Y", today=ref_today)[:2], ("2025-01-01", "2025-12-31"))
+    self.assertEqual(resolve_analysis_period("CUSTOM", start_date="2026-10-15", end_date="2026-10-01", today=ref_today)[:2], ("2026-10-01", "2026-10-15"))
+
+    # 2. Construct realistic $2,000,000 Total Net Worth vault with carry-in FIFO lot,
+    #    leveraged/inverse ETF flips (ETHT -> ETHD), revenge trade size-up, and tax buckets
+    v = empty_vault()
+    v["accounts"] = {
+        "FID_IRA": {
+            "id": "FID_IRA", "name": "JING IRA", "institution": "Fidelity",
+            "type": "IRA", "taxBucket": "tax_deferred", "currentValue": 1200000.0,
+            "cashValue": 100000.0, "investedValue": 1100000.0, "asOf": "2026-12-27",
+        },
+        "FID_TAX": {
+            "id": "FID_TAX", "name": "Individual Brokerage", "institution": "Fidelity",
+            "type": "Brokerage", "taxBucket": "taxable", "currentValue": 600000.0,
+            "cashValue": 50000.0, "investedValue": 550000.0, "asOf": "2026-12-27",
+        },
+        "BOA_CHK": {
+            "id": "BOA_CHK", "name": "BoA Checking", "institution": "Bank of America",
+            "type": "Cash & Banking", "taxBucket": "cash", "currentValue": 200000.0,
+            "cashValue": 200000.0, "investedValue": 0.0, "asOf": "2026-12-27",
+        },
+    }
+    v["positions"] = [
+        {"accountId": "FID_IRA", "symbol": "VOO", "description": "Vanguard S&P 500 ETF", "quantity": 1500, "lastPrice": 500.0, "currentValue": 750000.0, "isCoreCash": False},
+        {"accountId": "FID_IRA", "symbol": "ETHD", "description": "ProShares UltraShort Ether -2x", "quantity": 7000, "lastPrice": 50.0, "currentValue": 350000.0, "isCoreCash": False},
+        {"accountId": "FID_TAX", "symbol": "TQQQ", "description": "ProShares UltraPro QQQ 3x", "quantity": 5500, "lastPrice": 100.0, "currentValue": 550000.0, "isCoreCash": False},
+    ]
+    v["balanceHistory"] = [
+        {"date": "2026-11-27", "accountId": "FID_IRA", "balance": 1180000.0},
+        {"date": "2026-11-27", "accountId": "FID_TAX", "balance": 590000.0},
+        {"date": "2026-11-27", "accountId": "BOA_CHK", "balance": 200000.0},
+        {"date": "2026-12-10", "accountId": "FID_IRA", "balance": 1100000.0},
+        {"date": "2026-12-10", "accountId": "FID_TAX", "balance": 520000.0},
+        {"date": "2026-12-10", "accountId": "BOA_CHK", "balance": 200000.0},
+        {"date": "2026-12-27", "accountId": "FID_IRA", "balance": 1200000.0},
+        {"date": "2026-12-27", "accountId": "FID_TAX", "balance": 600000.0},
+        {"date": "2026-12-27", "accountId": "BOA_CHK", "balance": 200000.0},
+    ]
+    v["transactions"] = [
+        # Carry-in lot opened BEFORE 1M window (Nov 10) and sold INSIDE 1M window (Dec 02) -> +$25,000
+        {"id": "tx01", "date": "2026-11-10", "accountId": "FID_IRA", "symbol": "NVDA", "description": "NVIDIA", "category": "trade_buy", "quantity": 1000, "price": 125.0, "amount": -125000.0, "fees": 0.0, "commission": 0.0},
+        {"id": "tx02", "date": "2026-12-02", "accountId": "FID_IRA", "symbol": "NVDA", "description": "NVIDIA", "category": "trade_sell", "quantity": -1000, "price": 150.0, "amount": 150000.0, "fees": 5.0, "commission": 0.0},
+        # ETHT 2x bull loss held 8 days -> -$20,000, followed by same-day ETHD 2x bear flip + bigger size-up -> +$30,000
+        {"id": "tx03", "date": "2026-12-05", "accountId": "FID_IRA", "symbol": "ETHT", "description": "2x Ether ETF", "category": "trade_buy", "quantity": 10000, "price": 10.0, "amount": -100000.0, "fees": 0.0, "commission": 0.0},
+        {"id": "tx04", "date": "2026-12-13", "accountId": "FID_IRA", "symbol": "ETHT", "description": "2x Ether ETF", "category": "trade_sell", "quantity": -10000, "price": 8.0, "amount": 80000.0, "fees": 2.0, "commission": 0.0},
+        # Same-day revenge re-entry in ETHT (larger size $120k) + flip into ETHD
+        {"id": "tx05", "date": "2026-12-13", "accountId": "FID_IRA", "symbol": "ETHT", "description": "2x Ether ETF", "category": "trade_buy", "quantity": 15000, "price": 8.0, "amount": -120000.0, "fees": 0.0, "commission": 0.0},
+        {"id": "tx06", "date": "2026-12-14", "accountId": "FID_IRA", "symbol": "ETHT", "description": "2x Ether ETF", "category": "trade_sell", "quantity": -15000, "price": 7.5, "amount": 112500.0, "fees": 2.0, "commission": 0.0},
+        {"id": "tx07", "date": "2026-12-14", "accountId": "FID_IRA", "symbol": "ETHD", "description": "ProShares UltraShort Ether", "category": "trade_buy", "quantity": 3000, "price": 50.0, "amount": -150000.0, "fees": 0.0, "commission": 0.0},
+        {"id": "tx08", "date": "2026-12-16", "accountId": "FID_IRA", "symbol": "ETHD", "description": "ProShares UltraShort Ether", "category": "trade_sell", "quantity": -3000, "price": 60.0, "amount": 180000.0, "fees": 3.0, "commission": 0.0},
+        # Taxable account trade in TQQQ (3x) -> +$10,000
+        {"id": "tx09", "date": "2026-12-18", "accountId": "FID_TAX", "symbol": "TQQQ", "description": "ProShares UltraPro QQQ", "category": "trade_buy", "quantity": 1000, "price": 90.0, "amount": -90000.0, "fees": 0.0, "commission": 0.0},
+        {"id": "tx10", "date": "2026-12-20", "accountId": "FID_TAX", "symbol": "TQQQ", "description": "ProShares UltraPro QQQ", "category": "trade_sell", "quantity": -1000, "price": 100.0, "amount": 100000.0, "fees": 2.0, "commission": 0.0},
+    ]
+
+    m = compute_trading_analysis_metrics(v, preset="1M", today=ref_today)
+    self.assertEqual(m["netWorthContext"]["totalNetWorth"], 2000000.0)
+    self.assertEqual(m["performance"]["closedTrades"], 5)  # includes carry-in NVDA lot!
+    # Realized PnL: +24995 - 20002 - 7502 + 29997 + 9998 = +37486
+    self.assertAlmostEqual(m["performance"]["totalRealizedPnl"], 37486.0, places=1)
+    self.assertAlmostEqual(m["performance"]["winRatePct"], 60.0, places=1)
+    self.assertGreater(m["performance"]["profitFactor"], 1.5)
+    # Net-Worth-aware risk: $350k ETHD (2x) + $550k TQQQ (3x) = $900k leveraged (45% of $2M NW)!
+    self.assertAlmostEqual(m["riskMetrics"]["currentLeveragedPctOfNetWorth"], 45.0, places=1)
+    self.assertGreater(m["riskMetrics"]["impliedGrossLeverage"], 1.4)
+    self.assertGreater(m["riskMetrics"]["leveragedEtfPctOfVolume"], 70.0)
+    self.assertIn(m["riskMetrics"]["riskLevel"], ("High", "Extreme"))
+    self.assertGreaterEqual(m["styleAndBehavior"]["bullBearDirectionFlips"], 1)
+    self.assertGreaterEqual(m["styleAndBehavior"]["revengeTradeSignals"], 1)
+    self.assertGreater(m["styleAndBehavior"]["sizeUpAfterLossPct"], 0.0)
+    self.assertEqual({b["taxBucket"] for b in m["breakdowns"]["byTaxBucket"]}, {"tax_deferred", "taxable"})
+
+    # 3. Privacy anonymization & Chinese prompt generation
+    sys_en, usr_en = build_ai_trading_prompt(m, language="en", anonymize_dollars=True)
+    self.assertIn("Total Net Worth", sys_en)
+    self.assertIn("[REDACTED]", usr_en)
+    self.assertNotIn("2000000.0", usr_en)
+    self.assertIn("45.0", usr_en)  # % of Net Worth preserved!
+    sys_zh, usr_zh = build_ai_trading_prompt(m, language="zh", anonymize_dollars=False)
+    self.assertIn("简体中文", sys_zh)
+    self.assertIn("基于总净资产的风险审计", usr_zh)
+
+    # 4. All 6 pluggable AI providers via mocked HTTP / CLI runners
+    def _mock_http(url, payload, *, headers=None, timeout=90.0):
+      if "generativelanguage.googleapis.com" in url:
+        return {"candidates": [{"content": {"parts": [{"text": "## Gemini Review\nSolid edge."}]}}]}
+      if "anthropic.com" in url:
+        return {"content": [{"type": "text", "text": "## Claude Review\nWatch leverage."}]}
+      if "/api/chat" in url:
+        return {"message": {"content": "## Ollama Review\nLocal privacy OK."}}
+      return {"choices": [{"message": {"content": "## OpenAI Review\nTrim 3x ETF size."}}]}
+
+    r_gem = invoke_ai_provider({"provider": "gemini", "apiKey": "g-key", "model": "gemini-2.5-flash"}, "sys", "usr", http_post=_mock_http)
+    self.assertIn("Gemini Review", r_gem["text"])
+    r_oai = invoke_ai_provider({"provider": "openai", "apiKey": "o-key", "model": "gpt-4o"}, "sys", "usr", http_post=_mock_http)
+    self.assertIn("OpenAI Review", r_oai["text"])
+    r_ant = invoke_ai_provider({"provider": "anthropic", "apiKey": "a-key", "model": "claude-3-7-sonnet-latest"}, "sys", "usr", http_post=_mock_http)
+    self.assertIn("Claude Review", r_ant["text"])
+    r_oll = invoke_ai_provider({"provider": "ollama", "baseUrl": "http://127.0.0.1:11434", "model": "llama3.1:8b"}, "sys", "usr", http_post=_mock_http)
+    self.assertIn("Ollama Review", r_oll["text"])
+    r_cmp = invoke_ai_provider({"provider": "openai_compatible", "baseUrl": "https://api.deepseek.com/v1", "apiKey": "d-key", "model": "deepseek-chat"}, "sys", "usr", http_post=_mock_http)
+    self.assertIn("OpenAI Review", r_cmp["text"])
+
+    cli_seen: dict[str, object] = {}
+
+    def _mock_cli(argv, **kwargs):
+      cli_seen["argv"] = argv
+      cli_seen["stdin"] = kwargs.get("input", "")
+      return subprocess.CompletedProcess(argv, 0, stdout="## Jetski CLI Review\nGreat discipline.", stderr="")
+
+    r_cli = invoke_ai_provider({"provider": "cli", "cliCommand": "jetski --fast"}, "sys-p", "usr-p", cli_runner=_mock_cli)
+    self.assertIn("Jetski CLI Review", r_cli["text"])
+    self.assertEqual(cli_seen["argv"], ["jetski", "--fast"])
+    self.assertIn("usr-p", str(cli_seen["stdin"]))
+
+    # 5. Server HTTP API: config (0600 + secret redaction), metrics, analyze, persistence, delete, backup/restore
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      vpath = tmp / "vault.json"
+      vpath.write_text(json.dumps(v), encoding="utf-8")
+      ai_cfg_path = tmp / "ai_config.json"
+
+      def _fake_invoker(cfg, sys_p, usr_p):
+        return {
+            "text": f"## Executive Verdict\nProvider={cfg['provider']} Model={cfg['model']}",
+            "provider": cfg["provider"],
+            "model": cfg.get("model") or cfg.get("cliCommand") or "mock",
+        }
+
+      srv = create_server(
+          host="127.0.0.1", port=0, html_path=ROOT / "networth_dashboard.html",
+          vault_path=vpath, imports_dir=tmp / "imp", archive_dir=tmp / "arch",
+          snaptrade_config_path=tmp / "st.json", plaid_config_path=tmp / "pl.json",
+          ai_config_path=ai_cfg_path, ai_invoker=_fake_invoker,
+      )
+      t = threading.Thread(target=srv.serve_forever, daemon=True)
+      t.start()
+      base = f"http://127.0.0.1:{srv.server_address[1]}"
+      try:
+        def post_j(ep: str, body: dict) -> dict:
+          req = urllib.request.Request(
+              f"{base}{ep}",
+              data=json.dumps(body).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=5) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+        # Configure Gemini with secret API key -> verify 0600 & redacted from public status
+        c_res = post_j("/api/ai/config", {
+            "provider": "gemini",
+            "model": "gemini-2.5-pro",
+            "apiKey": "SUPER-SECRET-AI-KEY-999",
+            "anonymizeDollars": True,
+        })
+        self.assertTrue(c_res["ok"] and c_res["ai"]["configured"] and c_res["ai"]["hasApiKey"])
+        self.assertNotIn("SUPER-SECRET-AI-KEY-999", json.dumps(c_res["ai"]))
+        self.assertEqual(stat.S_IMODE(os.stat(ai_cfg_path).st_mode), 0o600)
+
+        # Fetch instant verified metrics & prompt
+        m_res = post_j("/api/trading/metrics", {"preset": "ALL", "language": "en"})
+        self.assertTrue(m_res["ok"])
+        self.assertEqual(m_res["metrics"]["performance"]["closedTrades"], 5)
+        self.assertIn("[REDACTED]", m_res["fullPrompt"])
+
+        # Run sync analysis -> persisted in vault.json["aiTradingReports"]
+        a_res = post_j("/api/trading/ai-analyze?wait=1", {"preset": "ALL", "language": "en"})
+        self.assertTrue(a_res["ok"] and a_res["report"]["provider"] == "gemini")
+        self.assertEqual(len(a_res["vault"]["aiTradingReports"]), 1)
+        rid = a_res["report"]["id"]
+
+        # Export full backup -> restore into fresh server preserves aiConfig & reports!
+        b_res = post_j("/api/backup/export", {})
+        bundle = b_res["backup"]
+        self.assertEqual(bundle["aiConfig"]["apiKey"], "SUPER-SECRET-AI-KEY-999")
+
+        dst = tmp / "restored"
+        dst.mkdir()
+        dst_ai = dst / "ai_config.json"
+        srv2 = create_server(
+            host="127.0.0.1", port=0, html_path=ROOT / "networth_dashboard.html",
+            vault_path=dst / "vault.json", imports_dir=dst / "imp", archive_dir=dst / "arch",
+            snaptrade_config_path=dst / "st.json", plaid_config_path=dst / "pl.json",
+            ai_config_path=dst_ai, ai_invoker=_fake_invoker,
+        )
+        t2 = threading.Thread(target=srv2.serve_forever, daemon=True)
+        t2.start()
+        try:
+          req2 = urllib.request.Request(
+              f"http://127.0.0.1:{srv2.server_address[1]}/api/backup/restore",
+              data=json.dumps(bundle).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req2, timeout=5) as r2:
+            rst = json.loads(r2.read().decode("utf-8"))
+          self.assertTrue(rst["ok"] and rst["restoredAI"] and rst["ai"]["configured"])
+          self.assertEqual(len(rst["vault"]["aiTradingReports"]), 1)
+          self.assertNotIn("SUPER-SECRET-AI-KEY-999", json.dumps(rst["ai"]))
+          self.assertEqual(stat.S_IMODE(os.stat(dst_ai).st_mode), 0o600)
+        finally:
+          srv2.shutdown()
+          srv2.server_close()
+
+        # Delete report cleanly
+        d_res = post_j("/api/trading/ai-report/delete", {"id": rid})
+        self.assertTrue(d_res["ok"] and d_res["removed"])
+        self.assertEqual(len(d_res["vault"]["aiTradingReports"]), 0)
+      finally:
+        srv.shutdown()
+        srv.server_close()
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

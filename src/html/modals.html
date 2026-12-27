@@ -506,6 +506,82 @@
     </div>
   </div>
 
+  <!-- AI PROVIDER SETTINGS MODAL -->
+  <div class="modal-backdrop" id="ai-config-modal" hidden role="dialog" aria-modal="true" aria-labelledby="ai-config-title">
+    <div class="modal-card modal-narrow">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="ai-config-title">AI Provider Settings</h2>
+          <p class="modal-subtitle">Use any AI — Gemini, OpenAI, Claude, local Ollama, Custom API, or a local CLI agent (Jetski, Codex, Claude Code). Keys stay strictly in local 0600 ai_config.json.</p>
+        </div>
+        <button type="button" class="modal-close" data-close="ai-config-modal" aria-label="Close">✕</button>
+      </div>
+      <form class="modal-body form-stack" id="ai-config-form">
+        <label class="field">
+          <span>AI Provider</span>
+          <select id="ai-provider-sel">
+            <option value="gemini">Google Gemini API</option>
+            <option value="openai">OpenAI (ChatGPT / GPT / o3)</option>
+            <option value="anthropic">Anthropic Claude API</option>
+            <option value="ollama">Ollama (100% Local &amp; Free)</option>
+            <option value="openai_compatible">Custom OpenAI-Compatible (DeepSeek, OpenRouter, Groq, xAI, vLLM)</option>
+            <option value="cli">Local CLI Agent (Jetski, Codex, Claude Code, Gemini CLI)</option>
+          </select>
+        </label>
+
+        <div class="form-row-2" id="ai-model-url-row">
+          <label class="field">
+            <span>Model Name</span>
+            <input type="text" id="ai-model-in" placeholder="e.g. gemini-2.5-flash, gpt-4o, claude-3-7-sonnet-latest">
+          </label>
+          <label class="field">
+            <span>API Base URL</span>
+            <input type="text" id="ai-baseurl-in" placeholder="https://...">
+          </label>
+        </div>
+
+        <div class="form-stack" id="ai-apikey-row">
+          <label class="field">
+            <span>API Key <span class="muted" id="ai-apikey-hint"></span></span>
+            <input type="password" id="ai-apikey-in" autocomplete="off" placeholder="Paste API key (stored locally with 0600 permissions)">
+          </label>
+          <label class="inline-chk" id="ai-clear-key-wrap" hidden>
+            <input type="checkbox" id="ai-clear-apikey-chk">
+            <span>Clear saved API key</span>
+          </label>
+        </div>
+
+        <div class="form-stack" id="ai-cli-row" hidden>
+          <label class="field">
+            <span>Local CLI Command (receives prompt via stdin)</span>
+            <input type="text" id="ai-cli-in" placeholder="e.g. jetski, codex exec -, claude -p -, gemini">
+          </label>
+          <div class="ai-cli-chips" id="ai-cli-chips"></div>
+        </div>
+
+        <label class="inline-chk" title="Replace exact dollar figures with [REDACTED] before sending to AI while keeping all % of Total Net Worth &amp; risk ratios intact">
+          <input type="checkbox" id="ai-anon-chk">
+          <span>Privacy mode: Anonymize exact dollar amounts (send % of Total Net Worth &amp; ratios only)</span>
+        </label>
+
+        <label class="field">
+          <span>Custom Analysis Focus (Optional)</span>
+          <textarea id="ai-custom-instructions-in" rows="2" placeholder="e.g. Focus on 2x/3x leveraged ETF risk, stop-loss discipline, and tax-location efficiency across IRA vs Taxable accounts."></textarea>
+        </label>
+
+        <div class="import-feedback" id="ai-cfg-feedback" hidden></div>
+
+        <div class="form-actions ai-cfg-actions">
+          <button type="button" class="btn-danger btn-sm" id="btn-ai-disconnect">Clear Config</button>
+          <div class="ai-cfg-actions-right">
+            <button type="button" class="btn-secondary" data-close="ai-config-modal">Cancel</button>
+            <button type="submit" class="btn-primary" id="btn-ai-save">Save AI Settings</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- CONFIRM DIALOG -->
   <div class="modal-backdrop" id="confirm-modal" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-title">
     <div class="modal-card modal-xs">

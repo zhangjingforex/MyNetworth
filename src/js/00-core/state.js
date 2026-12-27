@@ -12,6 +12,7 @@
       balanceHistory: [],
       statements: [],
       fixedAssets: [],
+      aiTradingReports: [],
       imports: [],
       settings: {
         privacyMode: false,
@@ -47,6 +48,7 @@
     watcher: null,
     snaptrade: null,
     plaid: null,
+    ai: null,
     importStatus: null,
     fedBenchmarks: null,
     fedRev: 0,
@@ -70,7 +72,14 @@
     holdingsSort: { key: "currentValue", dir: "desc" },
     holdingsLimit: 150,
     trChartMode: "equity", // equity | monthly | by_symbol
-    trTab: "roundtrips",   // roundtrips | broker_orders | orders
+    trTab: "roundtrips",   // roundtrips | broker_orders | orders | ai_analysis
+    trAiPreset: "1M",      // 7D | 1M | PREV_M | 3M | PREV_Q | YTD | 1Y | PREV_Y | ALL | CUSTOM
+    trAiStart: "",
+    trAiEnd: "",
+    trAiMetrics: null,
+    trAiMetricsKey: "",
+    trAiFullPrompt: "",
+    trAiActiveReportId: "",
     trSearch: "",
     trCategory: "",
     trShowSweeps: false,
@@ -164,6 +173,8 @@
     "plaid-config",
     "plaid-sync-start",
     "plaid-disconnect",
+    "ai-config",
+    "ai-analyze-start",
   ]);
 
   const DATA_MUTATION_REASONS = new Set([

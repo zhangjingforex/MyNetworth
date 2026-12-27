@@ -3313,6 +3313,9 @@
   }
 
   @media (max-width: 1100px) {
+    .tr-ai-metrics-grid {
+      grid-template-columns: 1fr;
+    }
     .overview-bottom-row,
     .spend-mid-grid {
       grid-template-columns: 1fr;
@@ -3336,6 +3339,611 @@
     .us-rank-stage {
       min-height: 190px;
     }
+  }
+
+  /* AI Trading Analysis & Net-Worth Risk Dashboard */
+  .tr-ai-jump-btn {
+    border-color: var(--accent-border);
+    color: var(--accent-hover);
+    background: var(--accent-soft);
+    font-weight: 700;
+  }
+  .tr-ai-jump-btn.active {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+
+  .trading-ai-pane {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .trading-ai-pane[hidden] {
+    display: none !important;
+  }
+
+  .tr-ai-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 9px 11px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+
+  .tr-ai-period-row,
+  .tr-ai-actions-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .tr-ai-period-row {
+    justify-content: flex-start;
+  }
+
+  .tr-ai-lbl {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .tr-ai-period-seg {
+    flex-wrap: wrap;
+  }
+
+  .tr-ai-custom-dates {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .tr-ai-custom-dates[hidden] {
+    display: none !important;
+  }
+
+  .tr-ai-date-in {
+    width: 132px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+  }
+
+  .tr-ai-context-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .tr-ai-ctx-pill,
+  .tr-ai-meta-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-2);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tr-ai-ctx-nw {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+  }
+  .tr-ai-ctx-priv {
+    border-color: rgba(8, 153, 129, 0.35);
+    background: var(--up-soft);
+    color: var(--up);
+  }
+
+  .tr-ai-btn-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .tr-ai-status-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    margin-right: 5px;
+    background: var(--muted);
+    vertical-align: middle;
+  }
+  .tr-ai-status-dot.ok {
+    background: var(--up);
+    box-shadow: 0 0 0 2px rgba(8, 153, 129, 0.22);
+  }
+  .tr-ai-status-dot.busy {
+    background: var(--warn);
+    box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.25);
+  }
+  .tr-ai-status-dot.off {
+    background: var(--muted);
+  }
+
+  .tr-ai-metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+
+  .tr-ai-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 9px 11px;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .tr-ai-loading-card,
+  .tr-ai-err-card {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 18px;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .tr-ai-err-card {
+    color: var(--down);
+    border-color: rgba(217, 45, 32, 0.35);
+    background: var(--down-soft);
+  }
+
+  .tr-ai-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+
+  .tr-ai-card-title {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: var(--text);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .tr-ai-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1.5px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tr-ai-pill.pos { background: var(--up-soft); border-color: rgba(8, 153, 129, 0.35); color: var(--up); }
+  .tr-ai-pill.neg { background: var(--down-soft); border-color: rgba(217, 45, 32, 0.35); color: var(--down); }
+  .tr-ai-style-pill {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent-hover);
+  }
+
+  .tr-ai-risk-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    border: 1px solid transparent;
+  }
+  .tr-ai-risk-badge.conservative {
+    background: var(--up-soft);
+    color: var(--up);
+    border-color: rgba(8, 153, 129, 0.35);
+  }
+  .tr-ai-risk-badge.moderate {
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+    border-color: var(--accent-border);
+  }
+  .tr-ai-risk-badge.high {
+    background: var(--warn-soft);
+    color: var(--warn);
+    border-color: rgba(217, 119, 6, 0.4);
+  }
+  .tr-ai-risk-badge.extreme {
+    background: var(--down-soft);
+    color: var(--down);
+    border-color: rgba(217, 45, 32, 0.45);
+  }
+
+  .tr-ai-mlist {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .tr-ai-mrow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11.5px;
+    padding: 2px 0;
+    border-bottom: 1px dashed rgba(148, 163, 184, 0.18);
+  }
+  .tr-ai-mrow:last-child {
+    border-bottom: 0;
+  }
+
+  .tr-ai-mk {
+    color: var(--muted);
+    font-weight: 600;
+    min-width: 0;
+  }
+
+  .tr-ai-mv-wrap {
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 6px;
+    flex-wrap: wrap;
+    text-align: right;
+  }
+
+  .tr-ai-mv {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .tr-ai-mv.pos { color: var(--up); }
+  .tr-ai-mv.neg { color: var(--down); }
+
+  .tr-ai-msub {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  .tr-ai-horizon-wrap {
+    margin-top: 3px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .tr-ai-horizon-leg {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    flex-wrap: wrap;
+  }
+
+  .tr-ai-horizon-bar {
+    display: flex;
+    height: 6px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+  .tr-ai-horizon-bar .hb-day { background: #ef4444; }
+  .tr-ai-horizon-bar .hb-short { background: #f59e0b; }
+  .tr-ai-horizon-bar .hb-swing { background: #0284c7; }
+  .tr-ai-horizon-bar .hb-pos { background: #6366f1; }
+  .tr-ai-horizon-bar .hb-long { background: #10b981; }
+
+  .tr-ai-breakdowns-strip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    font-size: 11px;
+  }
+  .tr-ai-breakdowns-strip[hidden] {
+    display: none !important;
+  }
+
+  .tr-ai-bd-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+
+  .tr-ai-bd-lbl {
+    font-weight: 700;
+    color: var(--muted);
+    font-size: 10.5px;
+  }
+
+  .tr-ai-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 1.5px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .tr-ai-tag.pos { background: var(--up-soft); border-color: rgba(8, 153, 129, 0.35); color: var(--up); }
+  .tr-ai-tag.neg { background: var(--down-soft); border-color: rgba(217, 45, 32, 0.35); color: var(--down); }
+
+  .tr-ai-report-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .tr-ai-report-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 11px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    flex-wrap: wrap;
+  }
+
+  .tr-ai-report-head-left,
+  .tr-ai-report-head-right {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+
+  .tr-ai-report-title {
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--text);
+  }
+
+  .tr-ai-history-sel {
+    max-width: 280px;
+    font-size: 11.5px;
+  }
+
+  .tr-ai-progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .tr-ai-progress[hidden] {
+    display: none !important;
+  }
+
+  .tr-ai-spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--accent-border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: trAiSpin 0.8s linear infinite;
+    flex-shrink: 0;
+  }
+  @keyframes trAiSpin {
+    to { transform: rotate(360deg); }
+  }
+
+  .tr-ai-error {
+    padding: 9px 12px;
+    border-bottom: 1px solid rgba(217, 45, 32, 0.35);
+    background: var(--down-soft);
+    color: var(--down);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .tr-ai-error[hidden] {
+    display: none !important;
+  }
+
+  .tr-ai-report-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .tr-ai-report-meta[hidden] {
+    display: none !important;
+  }
+
+  .tr-ai-report-body {
+    padding: 12px 15px 16px;
+    font-size: 13px;
+    line-height: 1.62;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+
+  .tr-ai-empty {
+    text-align: center;
+    padding: 20px 12px;
+  }
+  .tr-ai-empty-title {
+    margin: 0 0 6px;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .tr-ai-empty-sub {
+    margin: 0 auto;
+    max-width: 680px;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+
+  /* Safe Rendered Markdown Typography */
+  .tr-ai-md-h1,
+  .tr-ai-md-h2 {
+    margin: 14px 0 6px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--border);
+    font-size: 14.5px;
+    font-weight: 800;
+    color: var(--text);
+  }
+  .tr-ai-md-h1:first-child,
+  .tr-ai-md-h2:first-child {
+    margin-top: 0;
+  }
+  .tr-ai-md-h3,
+  .tr-ai-md-h4 {
+    margin: 10px 0 4px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .tr-ai-md-p {
+    margin: 6px 0;
+  }
+  .tr-ai-md-list {
+    margin: 5px 0 8px;
+    padding-left: 20px;
+  }
+  .tr-ai-md-list li {
+    margin: 3px 0;
+  }
+  .tr-ai-md-quote {
+    margin: 8px 0;
+    padding: 6px 10px;
+    border-left: 3px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-2);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+  .tr-ai-md-pre {
+    margin: 8px 0;
+    padding: 9px 11px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
+  .tr-ai-md code {
+    font-family: var(--mono);
+    font-size: 0.92em;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--surface-2);
+  }
+  .tr-ai-md-pre code {
+    padding: 0;
+    background: transparent;
+  }
+  .tr-ai-md-hr {
+    border: 0;
+    border-top: 1px solid var(--border);
+    margin: 10px 0;
+  }
+  .tr-ai-md-table-wrap {
+    margin: 8px 0 10px;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+  }
+  .tr-ai-md-table {
+    width: 100%;
+    font-size: 12px;
+  }
+  .tr-ai-md-table tbody td {
+    white-space: normal;
+  }
+
+  /* AI Config Modal extras */
+  .ai-cli-chips {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    font-size: 11px;
+  }
+  .ai-cli-chip {
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .ai-cfg-actions {
+    justify-content: space-between;
+    align-items: center;
+  }
+  .ai-cfg-actions-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  #ai-config-modal textarea {
+    width: 100%;
+    padding: 7px 9px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12.5px;
+    resize: vertical;
+  }
+  #ai-config-modal textarea:focus {
+    outline: none;
+    border-color: var(--accent);
   }
 
   @media (max-width: 960px) {
@@ -4779,6 +5387,70 @@
       width: 100%;
     }
 
+    /* Trading AI Analysis mobile layout (zero horizontal overflow) */
+    .trading-ai-pane {
+      padding: 8px 9px 14px;
+      overflow-y: visible;
+    }
+
+    .tr-ai-period-row {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+    }
+
+    .tr-ai-period-seg {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      max-width: 100%;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+    .tr-ai-period-seg::-webkit-scrollbar {
+      display: none;
+    }
+    .tr-ai-period-seg .seg-btn {
+      flex-shrink: 0;
+    }
+
+    .tr-ai-actions-row {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .tr-ai-btn-group {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .tr-ai-btn-group #btn-tr-ai-run {
+      grid-column: 1 / -1;
+    }
+
+    .tr-ai-metrics-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .tr-ai-report-head {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .tr-ai-history-sel {
+      width: 100%;
+      max-width: none;
+    }
+
+    .tr-ai-report-head-right {
+      justify-content: flex-end;
+    }
+
+    .tr-ai-report-body {
+      padding: 10px 11px 14px;
+      font-size: 13px;
+    }
+
     .ctrl-input {
       flex: 1 1 140px;
       width: auto;
@@ -5912,6 +6584,7 @@
                   <button type="button" class="seg-btn" data-mode="monthly">Monthly P&amp;L</button>
                   <button type="button" class="seg-btn" data-mode="by_symbol">By Ticker</button>
                 </div>
+                <button type="button" class="btn-secondary btn-sm tr-ai-jump-btn" id="btn-tr-ai-jump" title="Open AI Trading Style &amp; Net-Worth Risk Analysis">✦ AI Analysis</button>
               </div>
               <div class="panel-bar-right trading-stats-strip" id="trading-stats-strip"></div>
             </div>
@@ -5928,10 +6601,11 @@
                   <button type="button" class="seg-btn active" data-tab="roundtrips">FIFO Round-Trips</button>
                   <button type="button" class="seg-btn" data-tab="orders">All Orders &amp; Activity</button>
                   <button type="button" class="seg-btn" data-tab="broker_orders">Broker Orders</button>
+                  <button type="button" class="seg-btn" data-tab="ai_analysis">✦ AI Analysis</button>
                 </div>
                 <span class="count-pill" id="trading-count-pill">0</span>
               </div>
-              <div class="panel-bar-right table-filters">
+              <div class="panel-bar-right table-filters" id="trading-table-filters">
                 <input type="search" id="trading-search" class="ctrl-input" placeholder="Search ticker or action...">
                 <select id="trading-cat-sel" class="ctrl-select" aria-label="Filter category">
                   <option value="">All Categories</option>
@@ -5952,6 +6626,66 @@
                 <thead id="trading-thead"></thead>
                 <tbody id="trading-tbody"></tbody>
               </table>
+            </div>
+            <div class="trading-ai-pane" id="trading-ai-pane" hidden>
+              <div class="tr-ai-toolbar">
+                <div class="tr-ai-period-row">
+                  <span class="tr-ai-lbl">Period</span>
+                  <div class="seg-group tr-ai-period-seg" id="tr-ai-period-seg">
+                    <button type="button" class="seg-btn" data-preset="7D">7D</button>
+                    <button type="button" class="seg-btn active" data-preset="1M">1M</button>
+                    <button type="button" class="seg-btn" data-preset="PREV_M">Prev M</button>
+                    <button type="button" class="seg-btn" data-preset="3M">3M</button>
+                    <button type="button" class="seg-btn" data-preset="PREV_Q">Prev Q</button>
+                    <button type="button" class="seg-btn" data-preset="YTD">YTD</button>
+                    <button type="button" class="seg-btn" data-preset="1Y">1Y</button>
+                    <button type="button" class="seg-btn" data-preset="PREV_Y">Prev Y</button>
+                    <button type="button" class="seg-btn" data-preset="ALL">ALL</button>
+                    <button type="button" class="seg-btn" data-preset="CUSTOM">Custom</button>
+                  </div>
+                  <div class="tr-ai-custom-dates" id="tr-ai-custom-dates" hidden>
+                    <input type="date" id="tr-ai-start" class="ctrl-input tr-ai-date-in" aria-label="Analysis start date">
+                    <span class="muted">→</span>
+                    <input type="date" id="tr-ai-end" class="ctrl-input tr-ai-date-in" aria-label="Analysis end date">
+                    <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-apply-custom">Apply</button>
+                  </div>
+                </div>
+                <div class="tr-ai-actions-row">
+                  <div class="tr-ai-context-meta" id="tr-ai-context-meta"></div>
+                  <div class="tr-ai-btn-group">
+                    <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-settings" title="Configure AI provider (Gemini, OpenAI, Claude, Ollama, Custom API, or Local CLI like Jetski)">
+                      <span class="tr-ai-status-dot" id="tr-ai-status-dot"></span>
+                      <span id="tr-ai-settings-lbl">AI Settings</span>
+                    </button>
+                    <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-copy-prompt" title="Copy verified metrics &amp; analysis prompt to paste into Jetski or any AI chat">Copy AI Prompt</button>
+                    <button type="button" class="btn-primary btn-sm" id="btn-tr-ai-run">✦ Generate AI Analysis</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="tr-ai-metrics-grid" id="tr-ai-metrics-grid"></div>
+              <div class="tr-ai-breakdowns-strip" id="tr-ai-breakdowns-strip" hidden></div>
+
+              <div class="tr-ai-report-card" id="tr-ai-report-card">
+                <div class="tr-ai-report-head">
+                  <div class="tr-ai-report-head-left">
+                    <h3 class="tr-ai-report-title">AI Trading Style &amp; Net-Worth Risk Report</h3>
+                    <select id="tr-ai-history-sel" class="ctrl-select tr-ai-history-sel" aria-label="Saved AI analysis reports"></select>
+                  </div>
+                  <div class="tr-ai-report-head-right">
+                    <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-copy-report" disabled>Copy Report</button>
+                    <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-export-md" disabled>Export .md</button>
+                    <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-delete-report" disabled>Delete</button>
+                  </div>
+                </div>
+                <div class="tr-ai-progress" id="tr-ai-progress" hidden>
+                  <span class="tr-ai-spinner" aria-hidden="true"></span>
+                  <span id="tr-ai-progress-msg">Generating AI trading analysis…</span>
+                </div>
+                <div class="tr-ai-error" id="tr-ai-error" hidden></div>
+                <div class="tr-ai-report-meta" id="tr-ai-report-meta" hidden></div>
+                <div class="tr-ai-report-body tr-ai-md" id="tr-ai-report-body" data-no-i18n="1"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -7351,6 +8085,82 @@
     </div>
   </div>
 
+  <!-- AI PROVIDER SETTINGS MODAL -->
+  <div class="modal-backdrop" id="ai-config-modal" hidden role="dialog" aria-modal="true" aria-labelledby="ai-config-title">
+    <div class="modal-card modal-narrow">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="ai-config-title">AI Provider Settings</h2>
+          <p class="modal-subtitle">Use any AI — Gemini, OpenAI, Claude, local Ollama, Custom API, or a local CLI agent (Jetski, Codex, Claude Code). Keys stay strictly in local 0600 ai_config.json.</p>
+        </div>
+        <button type="button" class="modal-close" data-close="ai-config-modal" aria-label="Close">✕</button>
+      </div>
+      <form class="modal-body form-stack" id="ai-config-form">
+        <label class="field">
+          <span>AI Provider</span>
+          <select id="ai-provider-sel">
+            <option value="gemini">Google Gemini API</option>
+            <option value="openai">OpenAI (ChatGPT / GPT / o3)</option>
+            <option value="anthropic">Anthropic Claude API</option>
+            <option value="ollama">Ollama (100% Local &amp; Free)</option>
+            <option value="openai_compatible">Custom OpenAI-Compatible (DeepSeek, OpenRouter, Groq, xAI, vLLM)</option>
+            <option value="cli">Local CLI Agent (Jetski, Codex, Claude Code, Gemini CLI)</option>
+          </select>
+        </label>
+
+        <div class="form-row-2" id="ai-model-url-row">
+          <label class="field">
+            <span>Model Name</span>
+            <input type="text" id="ai-model-in" placeholder="e.g. gemini-2.5-flash, gpt-4o, claude-3-7-sonnet-latest">
+          </label>
+          <label class="field">
+            <span>API Base URL</span>
+            <input type="text" id="ai-baseurl-in" placeholder="https://...">
+          </label>
+        </div>
+
+        <div class="form-stack" id="ai-apikey-row">
+          <label class="field">
+            <span>API Key <span class="muted" id="ai-apikey-hint"></span></span>
+            <input type="password" id="ai-apikey-in" autocomplete="off" placeholder="Paste API key (stored locally with 0600 permissions)">
+          </label>
+          <label class="inline-chk" id="ai-clear-key-wrap" hidden>
+            <input type="checkbox" id="ai-clear-apikey-chk">
+            <span>Clear saved API key</span>
+          </label>
+        </div>
+
+        <div class="form-stack" id="ai-cli-row" hidden>
+          <label class="field">
+            <span>Local CLI Command (receives prompt via stdin)</span>
+            <input type="text" id="ai-cli-in" placeholder="e.g. jetski, codex exec -, claude -p -, gemini">
+          </label>
+          <div class="ai-cli-chips" id="ai-cli-chips"></div>
+        </div>
+
+        <label class="inline-chk" title="Replace exact dollar figures with [REDACTED] before sending to AI while keeping all % of Total Net Worth &amp; risk ratios intact">
+          <input type="checkbox" id="ai-anon-chk">
+          <span>Privacy mode: Anonymize exact dollar amounts (send % of Total Net Worth &amp; ratios only)</span>
+        </label>
+
+        <label class="field">
+          <span>Custom Analysis Focus (Optional)</span>
+          <textarea id="ai-custom-instructions-in" rows="2" placeholder="e.g. Focus on 2x/3x leveraged ETF risk, stop-loss discipline, and tax-location efficiency across IRA vs Taxable accounts."></textarea>
+        </label>
+
+        <div class="import-feedback" id="ai-cfg-feedback" hidden></div>
+
+        <div class="form-actions ai-cfg-actions">
+          <button type="button" class="btn-danger btn-sm" id="btn-ai-disconnect">Clear Config</button>
+          <div class="ai-cfg-actions-right">
+            <button type="button" class="btn-secondary" data-close="ai-config-modal">Cancel</button>
+            <button type="submit" class="btn-primary" id="btn-ai-save">Save AI Settings</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- CONFIRM DIALOG -->
   <div class="modal-backdrop" id="confirm-modal" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-title">
     <div class="modal-card modal-xs">
@@ -8401,6 +9211,97 @@
     "Restore either a Vault JSON or a Full Backup (Data + Sync Keys)": "恢复普通数据备份 JSON 或完整备份（数据 + 同步密钥）",
     "Exported full backup (Data + Sync Keys) — keep this file private!": "已导出完整备份（数据 + 同步密钥）— 请妥善私密保存此文件！",
     "Keep this full backup file private — it includes your SnapTrade & Plaid keys.": "请妥善私密保存此完整备份文件 — 其中包含您的 SnapTrade 与 Plaid 密钥。",
+
+    // AI Trading Analysis View & Settings Modal
+    "✦ AI Analysis": "✦ AI 交易分析",
+    "AI Analysis": "AI 交易分析",
+    "Open AI Trading Style & Net-Worth Risk Analysis": "打开 AI 交易风格与净资产风控分析",
+    "Period": "分析周期",
+    "Prev M": "上月",
+    "Prev Q": "上季度",
+    "Prev Y": "去年",
+    "Custom": "自定义",
+    "Apply": "应用",
+    "AI Settings": "AI 设置",
+    "Copy AI Prompt": "复制 AI 提示词",
+    "✦ Generate AI Analysis": "✦ 生成 AI 分析报告",
+    "Analyzing…": "AI 分析中…",
+    "Generating AI trading analysis…": "正在生成 AI 交易分析报告…",
+    "AI Trading Style & Net-Worth Risk Report": "AI 交易风格与净资产风控报告",
+    "No saved reports yet": "暂无已保存报告",
+    "Copy Report": "复制报告",
+    "Export .md": "导出 .md",
+    "Delete": "删除",
+    "Performance & Expectancy": "交易绩效与期望值",
+    "Realized P&L": "已实现盈亏",
+    "Profit Factor / Payoff": "盈利因子 / 盈亏比",
+    "Expectancy / Trade": "单笔期望值",
+    "Avg Win / Avg Loss": "平均盈利 / 平均亏损",
+    "Sharpe / Sortino / SQN": "夏普 / 索提诺 / SQN",
+    "Fees & Drag": "手续费与损耗",
+    "Risk & Drawdown vs Net Worth": "基于总净资产的风险与回撤",
+    "Portfolio NW Max DD": "组合净资产最大回撤",
+    "Realized Trade Max DD": "已实现交易最大回撤",
+    "95% VaR / CVaR (Tail)": "95% VaR / CVaR 尾部风险",
+    "Kelly / Half-Kelly": "凯利 / 半凯利建议仓位",
+    "Recovery / Calmar / Ulcer": "恢复因子 / 卡玛 / 溃疡指数",
+    "Max Win / Loss Streak": "最大连胜 / 连亏",
+    "Period NW Change": "周期内净资产变动",
+    "Sizing, Leverage & Concentration": "仓位、杠杆与集中度（占总净资产）",
+    "Total / Liquid Net Worth": "总净资产 / 流动净资产",
+    "Avg / Median Trade Size": "平均 / 中位单笔仓位",
+    "Max Single Trade": "最大单笔交易",
+    "Leveraged ETF Exposure": "杠杆 ETF 敞口",
+    "Inverse / Crypto / Options": "反向 / 加密 / 期权敞口",
+    "Top 1 / Top 3 / Top 5 NW": "前1 / 前3 / 前5持仓占比",
+    "Traded Volume / Turnover": "总成交额 / 换手率",
+    "Trading Style & Behavior": "交易风格与行为诊断",
+    "Pace / Heavy Days": "交易频率 / 高频交易日",
+    "Avg Hold (Win vs Loss)": "平均持仓天数（盈 vs 亏）",
+    "Disposition Ratio": "处置效应比 (亏/盈持仓比)",
+    "Holds losers longer": "亏损持仓更久",
+    "Balanced": "较为均衡",
+    "Win After Win / Loss": "胜后胜率 / 亏后胜率",
+    "Post-Loss Size-Up / Revenge": "亏后加仓率 / 报复交易信号",
+    "Bull ↔ Bear Direction Flips": "多空方向频繁反转",
+    "Style Tags:": "风格标签：",
+    "Top Winners:": "主要盈利标的：",
+    "Top Losers:": "主要亏损标的：",
+    "Tax Buckets:": "税务账户分布：",
+    "Privacy: % of NW only": "隐私模式：仅发净资产占比",
+    "Dollars Anonymized": "金额已脱敏",
+    "Computing quantitative trading & net-worth risk metrics…": "正在计算量化交易与净资产风险指标…",
+    "Ready to generate an institutional AI trading & net-worth risk review.": "已就绪：可生成基于总净资产的机构级 AI 交易风格与风控分析报告。",
+    "Select any period above (Last Month, Last Quarter, Last Year, or Custom) and click 'Generate AI Analysis', or click 'Copy AI Prompt' to paste the verified dossier into Jetski or any AI chat.": "在上方选择任意分析周期（上月、上季度、去年或自定义日期）并点击“生成 AI 分析报告”，或点击“复制 AI 提示词”直接粘贴到 Jetski 或任意 AI 对话框中。",
+    "Click 'AI Settings' to connect Gemini, OpenAI, Claude, local Ollama, any OpenAI-compatible API, or a local CLI agent (Jetski, Codex, Claude Code) — or click 'Copy AI Prompt' to paste straight into Jetski chat with zero API key needed.": "点击“AI 设置”连接 Gemini、OpenAI、Claude、本地 Ollama、任意 OpenAI 兼容接口或本地 CLI 代理（Jetski / Codex / Claude Code）；也可无需密钥直接点击“复制 AI 提示词”粘贴给 Jetski 分析。",
+    "AI Provider Settings": "AI 引擎设置",
+    "Use any AI — Gemini, OpenAI, Claude, local Ollama, Custom API, or a local CLI agent (Jetski, Codex, Claude Code). Keys stay strictly in local 0600 ai_config.json.": "支持任意 AI — Gemini、OpenAI、Claude、本地 Ollama、自定义兼容 API 或本地 CLI 代理（Jetski、Codex、Claude Code）。密钥仅保存在本地 0600 权限的 ai_config.json。",
+    "AI Provider": "AI 提供商",
+    "Google Gemini API": "Google Gemini API",
+    "OpenAI (ChatGPT / GPT / o3)": "OpenAI (ChatGPT / GPT / o3)",
+    "Anthropic Claude API": "Anthropic Claude API",
+    "Ollama (100% Local & Free)": "Ollama（100% 本地离线免费）",
+    "Custom OpenAI-Compatible (DeepSeek, OpenRouter, Groq, xAI, vLLM)": "自定义 OpenAI 兼容接口（DeepSeek / OpenRouter / Groq / xAI / vLLM）",
+    "Local CLI Agent (Jetski, Codex, Claude Code, Gemini CLI)": "本地 CLI 代理（Jetski / Codex / Claude Code / Gemini CLI）",
+    "Model Name": "模型名称",
+    "API Base URL": "API 接口地址",
+    "API Key": "API 密钥",
+    "(Saved — leave blank to keep)": "（已保存 — 留空则保持不变）",
+    "Clear saved API key": "清除已保存的 API 密钥",
+    "Local CLI Command (receives prompt via stdin)": "本地 CLI 命令（通过标准输入接收提示词）",
+    "Detected on this machine: ": "本机已检测到：",
+    "Privacy mode: Anonymize exact dollar amounts (send % of Total Net Worth & ratios only)": "隐私保护模式：隐藏具体美元金额（仅向 AI 发送占总净资产百分比与量化比率）",
+    "Custom Analysis Focus (Optional)": "自定义分析侧重点（可选）",
+    "Clear Config": "清除配置",
+    "Save AI Settings": "保存 AI 设置",
+    "Copied full AI trading prompt & verified metrics — paste into Jetski or any AI chat!": "已复制完整 AI 交易分析提示词与验证指标 — 可直接粘贴到 Jetski 或任意 AI 聊天！",
+    "Copied AI trading report Markdown": "已复制 AI 交易分析报告 Markdown",
+    "AI trading analysis started in background — UI stays responsive.": "AI 交易分析已在后台启动 — 界面可继续操作。",
+    "AI trading analysis report is ready!": "AI 交易分析报告已生成！",
+    "Delete AI Report?": "删除此 AI 报告？",
+    "Remove this saved AI trading analysis report from the local vault?": "确定从本地记录中移除这份已保存的 AI 交易分析报告吗？",
+    "Deleted saved AI report": "已删除保存的 AI 报告",
+    "Cleared local AI provider settings": "已清除本地 AI 引擎配置",
   };
 
   // Dynamic phrase patterns for templated UI strings (applied only when isZh() is true)
@@ -9009,6 +9910,7 @@
       balanceHistory: [],
       statements: [],
       fixedAssets: [],
+      aiTradingReports: [],
       imports: [],
       settings: {
         privacyMode: false,
@@ -9044,6 +9946,7 @@
     watcher: null,
     snaptrade: null,
     plaid: null,
+    ai: null,
     importStatus: null,
     fedBenchmarks: null,
     fedRev: 0,
@@ -9067,7 +9970,14 @@
     holdingsSort: { key: "currentValue", dir: "desc" },
     holdingsLimit: 150,
     trChartMode: "equity", // equity | monthly | by_symbol
-    trTab: "roundtrips",   // roundtrips | broker_orders | orders
+    trTab: "roundtrips",   // roundtrips | broker_orders | orders | ai_analysis
+    trAiPreset: "1M",      // 7D | 1M | PREV_M | 3M | PREV_Q | YTD | 1Y | PREV_Y | ALL | CUSTOM
+    trAiStart: "",
+    trAiEnd: "",
+    trAiMetrics: null,
+    trAiMetricsKey: "",
+    trAiFullPrompt: "",
+    trAiActiveReportId: "",
     trSearch: "",
     trCategory: "",
     trShowSweeps: false,
@@ -9161,6 +10071,8 @@
     "plaid-config",
     "plaid-sync-start",
     "plaid-disconnect",
+    "ai-config",
+    "ai-analyze-start",
   ]);
 
   const DATA_MUTATION_REASONS = new Set([
@@ -9800,6 +10712,86 @@
     return APP.plaid;
   }
 
+  async function saveAiConfigApi(payload) {
+    const resp = await fetch("/api/ai/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+    const res = await resp.json();
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to save AI settings");
+    if (res.ai) APP.ai = res.ai;
+    notify("ai-config");
+    return APP.ai;
+  }
+
+  async function disconnectAiApi() {
+    const resp = await fetch("/api/ai/disconnect", { method: "POST" });
+    const res = await resp.json();
+    if (res && res.ai) APP.ai = res.ai;
+    notify("ai-config");
+    return APP.ai;
+  }
+
+  async function fetchTradingMetricsApi(payload) {
+    const resp = await fetch("/api/trading/metrics", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+    const res = await resp.json();
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to compute trading metrics");
+    if (res.ai) APP.ai = res.ai;
+    return res;
+  }
+
+  async function runTradingAiAnalysisApi(payload, { wait = false } = {}) {
+    const url = wait ? "/api/trading/ai-analyze?wait=1" : "/api/trading/ai-analyze";
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+    const res = await resp.json();
+    if (res && res.ai) APP.ai = res.ai;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "AI trading analysis failed");
+    if (res.vault) {
+      APP.vault = res.vault;
+      APP.serverRev = res.rev || APP.serverRev;
+      if (res.report && res.report.id) APP.trAiActiveReportId = res.report.id;
+      notify("server-sync");
+      return res;
+    }
+    wasAiAnalyzing = true;
+    notify("ai-analyze-start");
+    if (APP.ai && APP.ai.analyzing) {
+      scheduleFastPoll(900);
+    }
+    return res;
+  }
+
+  async function deleteAiReportApi(reportId) {
+    if (!APP.serverMode) {
+      APP.vault.aiTradingReports = (APP.vault.aiTradingReports || []).filter((r) => r && r.id !== reportId);
+      saveLocalStorageVault(APP.vault);
+      notify("update");
+      return { ok: true, removed: true };
+    }
+    const resp = await fetch("/api/trading/ai-report/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: reportId }),
+    });
+    const res = await resp.json();
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to delete report");
+    if (res.vault) {
+      APP.vault = res.vault;
+      APP.serverRev = res.rev || APP.serverRev;
+      notify("update");
+    }
+    return res;
+  }
+
   async function refreshMarketQuotes() {
     if (!APP.serverMode) throw new Error("Live quote refresh requires local server mode.");
     const resp = await fetch("/api/quotes/refresh", {
@@ -9996,6 +10988,7 @@
   let wasPlaidSyncing = false;
   let wasPlaidLinking = false;
   let wasImporting = false;
+  let wasAiAnalyzing = false;
   let pollInFlight = false;
 
   async function pollServerOnce() {
@@ -10010,9 +11003,11 @@
       const prevPlaidLinking = wasPlaidLinking || Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
       const prevPlaidItems = Number((APP.plaid && APP.plaid.linkedItemsCount) || 0);
       const prevImporting = wasImporting || Boolean(APP.importStatus && APP.importStatus.importing);
+      const prevAiAnalyzing = wasAiAnalyzing || Boolean(APP.ai && APP.ai.analyzing);
       APP.watcher = data.watcher || APP.watcher;
       APP.snaptrade = data.snaptrade || APP.snaptrade;
       APP.plaid = data.plaid || APP.plaid;
+      APP.ai = data.ai || APP.ai;
       APP.importStatus = data.importStatus || APP.importStatus;
       if (data.fedMeta && data.fedMeta.rev && data.fedMeta.rev !== APP.fedRev) {
         fetchFedBenchmarks();
@@ -10022,10 +11017,12 @@
       const nowPlaidLinking = Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
       const nowPlaidItems = Number((APP.plaid && APP.plaid.linkedItemsCount) || 0);
       const nowImporting = Boolean(APP.importStatus && APP.importStatus.importing);
+      const nowAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
       wasSnapSyncing = nowSyncing;
       wasPlaidSyncing = nowPlaidSyncing;
       wasPlaidLinking = nowPlaidLinking;
       wasImporting = nowImporting;
+      wasAiAnalyzing = nowAiAnalyzing;
 
       if (prevPlaidLinking && !nowPlaidLinking && (nowPlaidItems > prevPlaidItems || nowPlaidSyncing)) {
         showToast("Plaid bank linked! Pulling balances & up to 24 months of transactions…", "ok", 5200);
@@ -10037,12 +11034,22 @@
       if (!data.unchanged && data.vault) {
         APP.vault = data.vault;
         APP.serverRev = data.rev;
+        if (prevAiAnalyzing && !nowAiAnalyzing && APP.ai && APP.ai.lastReportId) {
+          APP.trAiActiveReportId = APP.ai.lastReportId;
+        }
         if (APP.vault.settings && typeof APP.vault.settings.includeFixedAssetsInNetWorth === "boolean") {
           APP.includeFixedAssets = APP.vault.settings.includeFixedAssetsInNetWorth;
         }
         notify("server-sync");
         if (typeof renderSyncModalState === "function") renderSyncModalState();
-        if (prevImporting && !nowImporting) {
+        if (prevAiAnalyzing && !nowAiAnalyzing) {
+          if (APP.ai && APP.ai.lastError) {
+            showToast(`AI trading analysis failed: ${APP.ai.lastError}`, "err", 6500);
+          } else {
+            showToast("AI trading analysis report is ready!", "ok", 5200);
+          }
+          if (typeof renderTradingAiReportAndStatus === "function") renderTradingAiReportAndStatus();
+        } else if (prevImporting && !nowImporting) {
           const ist = APP.importStatus || {};
           const okLines = (ist.lastSummaries || []).map(formatImportSummaryLine);
           const errLines = ist.lastErrors || [];
@@ -10071,6 +11078,11 @@
             showToast(`Synced ${latest.filename} (+${(latest.rowsAdded || 0).toLocaleString("en-US")})`, "ok");
           }
         }
+      } else if (prevAiAnalyzing && !nowAiAnalyzing) {
+        if (APP.ai && APP.ai.lastError) {
+          showToast(`AI trading analysis failed: ${APP.ai.lastError}`, "err", 6500);
+        }
+        if (typeof renderTradingAiReportAndStatus === "function") renderTradingAiReportAndStatus();
       } else if (prevImporting && !nowImporting) {
         const ist = APP.importStatus || {};
         const errLines = ist.lastErrors || [];
@@ -10103,15 +11115,16 @@
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
-      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowImporting) {
+      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowImporting || nowAiAnalyzing) {
         // Live progress update without triggering heavy chart recompute
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
+        if (nowAiAnalyzing && typeof renderTradingAiReportAndStatus === "function") renderTradingAiReportAndStatus();
       }
 
       if (nowImporting) {
         scheduleFastPoll(300);
-      } else if (nowSyncing || nowPlaidSyncing) {
+      } else if (nowSyncing || nowPlaidSyncing || nowAiAnalyzing) {
         scheduleFastPoll(1000);
       } else if (nowPlaidLinking) {
         scheduleFastPoll(2200);
@@ -10139,14 +11152,16 @@
     wasPlaidSyncing = Boolean(APP.plaid && APP.plaid.syncing);
     wasPlaidLinking = Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
     wasImporting = Boolean(APP.importStatus && APP.importStatus.importing);
+    wasAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
     if (wasImporting) scheduleFastPoll(300);
-    else if (wasSnapSyncing || wasPlaidSyncing) scheduleFastPoll(1000);
+    else if (wasSnapSyncing || wasPlaidSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
     else if (wasPlaidLinking) scheduleFastPoll(2200);
     pollTimer = setInterval(() => {
       const busy = Boolean(
         (APP.snaptrade && APP.snaptrade.syncing)
         || (APP.plaid && (APP.plaid.syncing || (APP.plaid.pendingLink && APP.plaid.pendingLink.active)))
         || (APP.importStatus && APP.importStatus.importing)
+        || (APP.ai && APP.ai.analyzing)
       );
       if (document.hidden && !busy) return;
       pollServerOnce();
@@ -21599,6 +22614,19 @@
       });
     });
 
+    const aiJumpBtn = document.getElementById("btn-tr-ai-jump");
+    if (aiJumpBtn) {
+      aiJumpBtn.addEventListener("click", () => {
+        APP.trTab = "ai_analysis";
+        document.querySelectorAll("#tr-ledger-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === "ai_analysis"));
+        renderTradingView();
+        const aiPane = document.getElementById("trading-ai-pane");
+        if (aiPane && typeof aiPane.scrollIntoView === "function") {
+          aiPane.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      });
+    }
+
     const trSearch = document.getElementById("trading-search");
     if (trSearch) {
       trSearch.addEventListener("input", () => {
@@ -21690,6 +22718,24 @@
     const tbody = document.getElementById("trading-tbody");
     const pill = document.getElementById("trading-count-pill");
     const catSel = document.getElementById("trading-cat-sel");
+    const tableWrap = document.getElementById("trading-table-wrap");
+    const filtersEl = document.getElementById("trading-table-filters");
+    const aiPane = document.getElementById("trading-ai-pane");
+    const aiJumpBtn = document.getElementById("btn-tr-ai-jump");
+    const isAiTab = APP.trTab === "ai_analysis";
+
+    if (tableWrap) tableWrap.hidden = isAiTab;
+    if (filtersEl) filtersEl.hidden = isAiTab;
+    if (aiPane) aiPane.hidden = !isAiTab;
+    if (aiJumpBtn) aiJumpBtn.classList.toggle("active", isAiTab);
+
+    if (isAiTab) {
+      const repCount = (APP.vault && Array.isArray(APP.vault.aiTradingReports)) ? APP.vault.aiTradingReports.length : 0;
+      if (pill) pill.textContent = String(repCount);
+      if (typeof renderTradingAiView === "function") renderTradingAiView();
+      return;
+    }
+
     if (!thead || !tbody) return;
 
     clearEl(thead);
@@ -22034,6 +23080,1267 @@
       ]));
     }
     tbody.appendChild(frag);
+  }
+
+  /* === 03-ui/trading-ai-view.js === */
+  // --- AI Trading Style & Net-Worth Risk Analysis View Controller ---
+  const AI_DEFAULT_MODELS = {
+    gemini: "gemini-2.5-flash",
+    openai: "gpt-4o",
+    anthropic: "claude-3-7-sonnet-latest",
+    ollama: "llama3.1:8b",
+    openai_compatible: "deepseek-chat",
+    cli: "",
+  };
+  const AI_DEFAULT_BASE_URLS = {
+    gemini: "https://generativelanguage.googleapis.com/v1beta",
+    openai: "https://api.openai.com/v1",
+    anthropic: "https://api.anthropic.com/v1",
+    ollama: "http://127.0.0.1:11434",
+    openai_compatible: "https://api.openai.com/v1",
+    cli: "",
+  };
+  const AI_PROVIDER_LABELS = {
+    gemini: "Gemini",
+    openai: "OpenAI",
+    anthropic: "Claude",
+    ollama: "Ollama",
+    openai_compatible: "Custom API",
+    cli: "Local CLI",
+  };
+
+  let trAiReqSeq = 0;
+  let trAiLoading = false;
+  let trAiLoadError = "";
+
+  function copyTextUniversal(text) {
+    const str = String(text || "");
+    if (!str) return Promise.resolve(false);
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      return navigator.clipboard.writeText(str).then(() => true).catch(() => fallbackCopyText(str));
+    }
+    return Promise.resolve(fallbackCopyText(str));
+  }
+
+  function fallbackCopyText(str) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = str;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return Boolean(ok);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function getTrAiMetricsKey() {
+    const sc = APP.scope || { kind: "all", value: "all" };
+    return `${APP.vaultSeq}|${sc.kind}:${sc.value}|${APP.trAiPreset}|${APP.trAiStart}|${APP.trAiEnd}|${APP.lang || "en"}|${APP.ai && APP.ai.anonymizeDollars ? 1 : 0}`;
+  }
+
+  function resolveClientPeriodWindow(preset, startDate, endDate) {
+    const now = new Date();
+    const today = todayIso();
+    const iso = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    const p = String(preset || "1M").toUpperCase();
+    if (p === "CUSTOM" && startDate && endDate) {
+      const s = startDate <= endDate ? startDate : endDate;
+      const e = startDate <= endDate ? endDate : startDate;
+      return { preset: "CUSTOM", startDate: s, endDate: e, label: `${s} to ${e}` };
+    }
+    if (p === "7D") {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
+      return { preset: "7D", startDate: iso(d), endDate: today, label: "Last 7 Days" };
+    }
+    if (p === "1M") {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
+      return { preset: "1M", startDate: iso(d), endDate: today, label: "Last 30 Days" };
+    }
+    if (p === "PREV_M") {
+      const s = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const e = new Date(now.getFullYear(), now.getMonth(), 0);
+      return { preset: "PREV_M", startDate: iso(s), endDate: iso(e), label: "Last Month" };
+    }
+    if (p === "3M") {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 90);
+      return { preset: "3M", startDate: iso(d), endDate: today, label: "Last 90 Days" };
+    }
+    if (p === "PREV_Q") {
+      const qIdx = Math.floor(now.getMonth() / 3);
+      const prevQStartMonth = (qIdx - 1) * 3;
+      const s = new Date(now.getFullYear(), prevQStartMonth, 1);
+      const e = new Date(now.getFullYear(), prevQStartMonth + 3, 0);
+      return { preset: "PREV_Q", startDate: iso(s), endDate: iso(e), label: "Last Quarter" };
+    }
+    if (p === "YTD") {
+      return { preset: "YTD", startDate: `${now.getFullYear()}-01-01`, endDate: today, label: `YTD ${now.getFullYear()}` };
+    }
+    if (p === "1Y") {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 365);
+      return { preset: "1Y", startDate: iso(d), endDate: today, label: "Last 12 Months" };
+    }
+    if (p === "PREV_Y") {
+      const y = now.getFullYear() - 1;
+      return { preset: "PREV_Y", startDate: `${y}-01-01`, endDate: `${y}-12-31`, label: `Full Year ${y}` };
+    }
+    return { preset: "ALL", startDate: "2000-01-01", endDate: today, label: "All Time" };
+  }
+
+  function computeClientFallbackTradingMetrics() {
+    // Offline file:// fallback when local server is not running
+    const d = APP.derived;
+    const win = resolveClientPeriodWindow(APP.trAiPreset, APP.trAiStart, APP.trAiEnd);
+    const totalNw = (d && d.kpis && d.kpis.totalNetWorth) || 0;
+    const cash = (d && d.kpis && d.kpis.totalCash) || 0;
+    const nwBase = Math.max(Math.abs(totalNw), 1);
+    const allRts = (d && d.trading && d.trading.roundTrips) || [];
+    const rts = allRts.filter((rt) => rt.closeDate >= win.startDate && rt.closeDate <= win.endDate);
+    const wins = rts.filter((r) => r.pnl > 0.01);
+    const losses = rts.filter((r) => r.pnl < -0.01);
+    const realized = rts.reduce((s, r) => s + Number(r.pnl || 0), 0);
+    const gProf = wins.reduce((s, r) => s + Number(r.pnl || 0), 0);
+    const gLoss = Math.abs(losses.reduce((s, r) => s + Number(r.pnl || 0), 0));
+    const avgWin = wins.length ? gProf / wins.length : 0;
+    const avgLoss = losses.length ? -(gLoss / losses.length) : 0;
+    const winRate = rts.length ? (wins.length / rts.length) * 100 : 0;
+    const pf = gLoss > 0 ? +(gProf / gLoss).toFixed(2) : (gProf > 0 ? 999 : 0);
+    const payoff = gLoss > 0 && wins.length && losses.length ? +(avgWin / Math.abs(avgLoss)).toFixed(2) : 0;
+    const expD = rts.length ? realized / rts.length : 0;
+    const avgHold = rts.length ? rts.reduce((s, r) => s + Number(r.holdDays || 0), 0) / rts.length : 0;
+    const avgHoldW = wins.length ? wins.reduce((s, r) => s + Number(r.holdDays || 0), 0) / wins.length : 0;
+    const avgHoldL = losses.length ? losses.reduce((s, r) => s + Number(r.holdDays || 0), 0) / losses.length : 0;
+    const disp = avgHoldW > 0 ? +(avgHoldL / avgHoldW).toFixed(2) : 0;
+    const sizes = rts.map((r) => Math.abs((r.quantity || 0) * (r.entryPrice || 0)));
+    const avgSize = sizes.length ? sizes.reduce((s, v) => s + v, 0) / sizes.length : 0;
+    const maxSize = sizes.length ? Math.max(...sizes) : 0;
+    const days = Math.max(1, Math.round((isoToMs(win.endDate) - isoToMs(win.startDate)) / 86400000) + 1);
+
+    const metrics = {
+      period: {
+        preset: win.preset,
+        label: win.label,
+        startDate: win.startDate,
+        endDate: win.endDate,
+        calendarDays: days,
+        scope: APP.scope || { kind: "all", value: "all", label: "All Accounts" },
+      },
+      netWorthContext: {
+        totalNetWorth: +totalNw.toFixed(2),
+        liquidNetWorth: +totalNw.toFixed(2),
+        scopedNetWorth: +totalNw.toFixed(2),
+        fixedAssetsTotal: 0,
+        cashReserve: +cash.toFixed(2),
+        cashReservePctOfNetWorth: +((cash / nwBase) * 100).toFixed(2),
+        liabilitiesTotal: 0,
+        periodStartNetWorth: +totalNw.toFixed(2),
+        periodEndNetWorth: +totalNw.toFixed(2),
+        periodNetWorthChange: 0,
+        periodNetWorthChangePct: 0,
+        periodNetWorthMaxDrawdown: 0,
+        periodNetWorthMaxDrawdownPct: 0,
+        ulcerIndex: 0,
+      },
+      performance: {
+        closedTrades: rts.length,
+        rawOrderFills: rts.length * 2,
+        unsettledOrdersIncluded: 0,
+        longTrades: rts.filter((r) => r.side === "LONG").length,
+        shortTrades: rts.filter((r) => r.side === "SHORT").length,
+        optionFills: 0,
+        totalRealizedPnl: +realized.toFixed(2),
+        realizedPnlPctOfNetWorth: +((realized / nwBase) * 100).toFixed(2),
+        grossProfit: +gProf.toFixed(2),
+        grossLoss: +(-gLoss).toFixed(2),
+        totalFees: 0,
+        feesPctOfGrossProfit: 0,
+        wins: wins.length,
+        losses: losses.length,
+        breakeven: rts.length - wins.length - losses.length,
+        winRatePct: +winRate.toFixed(1),
+        lossRatePct: +(100 - winRate).toFixed(1),
+        profitFactor: pf,
+        payoffRatio: payoff,
+        avgWin: +avgWin.toFixed(2),
+        avgLoss: +avgLoss.toFixed(2),
+        expectancyDollar: +expD.toFixed(2),
+        expectancyPct: 0,
+        medianTradePnl: 0,
+        medianTradeReturnPct: 0,
+        stdDevTradeReturnPct: 0,
+        largestWin: null,
+        largestLoss: null,
+      },
+      riskMetrics: {
+        riskScore: maxSize / nwBase > 0.15 ? 55 : 25,
+        riskLevel: maxSize / nwBase > 0.15 ? "MODERATE" : "CONSERVATIVE",
+        realizedMaxDrawdown: 0,
+        realizedMaxDrawdownPctOfNetWorth: 0,
+        recoveryFactor: 0,
+        sharpeRatio: 0,
+        sortinoRatio: 0,
+        calmarRatio: 0,
+        sqn: 0,
+        kellyCriterionPct: 0,
+        halfKellyPct: 0,
+        var95Dollar: 0,
+        var95PctOfNetWorth: 0,
+        cvar95Dollar: 0,
+        cvar95PctOfNetWorth: 0,
+        tailRatio: 0,
+        returnSkewness: 0,
+        maxWinStreak: 0,
+        maxLossStreak: 0,
+        avgPositionSizeDollar: +avgSize.toFixed(2),
+        avgPositionSizePctOfNetWorth: +((avgSize / nwBase) * 100).toFixed(2),
+        medianPositionSizeDollar: +avgSize.toFixed(2),
+        medianPositionSizePctOfNetWorth: +((avgSize / nwBase) * 100).toFixed(2),
+        maxSingleTradeDollar: +maxSize.toFixed(2),
+        maxSingleTradePctOfNetWorth: +((maxSize / nwBase) * 100).toFixed(2),
+        maxSingleTradeSymbol: "",
+        maxSingleTradeDate: "",
+        totalTradedVolume: +sizes.reduce((s, v) => s + v, 0).toFixed(2),
+        turnoverRatio: +(sizes.reduce((s, v) => s + v, 0) / nwBase).toFixed(2),
+        annualizedTurnoverRatio: 0,
+        leveragedEtfPctOfVolume: 0,
+        cryptoPctOfVolume: 0,
+        currentLeveragedExposure: 0,
+        currentLeveragedPctOfNetWorth: 0,
+        currentInverseExposure: 0,
+        currentInversePctOfNetWorth: 0,
+        currentCryptoExposure: 0,
+        currentCryptoPctOfNetWorth: 0,
+        currentOptionsExposure: 0,
+        currentOptionsPctOfNetWorth: 0,
+        impliedGrossLeverage: 1.0,
+        top1HoldingPctOfNetWorth: 0,
+        top3HoldingsPctOfNetWorth: 0,
+        top5HoldingsPctOfNetWorth: 0,
+        herfindahlIndex: 0,
+        effectivePositionCount: 0,
+        topOpenHoldings: [],
+      },
+      styleAndBehavior: {
+        primaryStyle: rts.length === 0 ? "Passive / Buy-and-Hold" : (avgHold <= 5 ? "Active Short-Term Swing Trader" : "Swing / Position Trader"),
+        styleTags: ["Offline Mode Preview"],
+        tradesPerWeek: +((rts.length / Math.max(days / 7, 1))).toFixed(2),
+        avgHoldDays: +avgHold.toFixed(1),
+        medianHoldDays: +avgHold.toFixed(1),
+        avgHoldDaysWins: +avgHoldW.toFixed(1),
+        avgHoldDaysLosses: +avgHoldL.toFixed(1),
+        dispositionRatio: disp,
+        horizonBreakdownPct: { dayTrades0d: 0, shortSwing1to7d: 0, swing8to30d: 0, position31to180d: 0, longTerm180dPlus: 0 },
+        winAfterWinRatePct: 0,
+        winAfterLossRatePct: 0,
+        sizeUpAfterLossPct: 0,
+        revengeTradeSignals: 0,
+        revengeTradePnl: 0,
+        bullBearDirectionFlips: 0,
+        flipExamples: [],
+        overtradingDayCount: 0,
+        busiestDay: null,
+      },
+      breakdowns: { topWinners: [], topLosers: [], mostActiveTickers: [], byWeekday: [], byMonth: [], byTaxBucket: [] },
+    };
+    const prompt = `Analyze my trading performance, trading style, and net-worth-aware risk profile for ${win.label} (${win.startDate} to ${win.endDate}).\n\nVerified Metrics JSON:\n\`\`\`json\n${JSON.stringify(metrics, null, 2)}\n\`\`\``;
+    return { metrics, fullPrompt: prompt };
+  }
+
+  // --- XSS-Safe Zero-Dependency Markdown Renderer (NEVER uses innerHTML) ---
+  function appendInlineMarkdown(parent, text) {
+    const s = String(text || "");
+    const tokRe = /(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*)/g;
+    let last = 0;
+    let m;
+    while ((m = tokRe.exec(s)) !== null) {
+      if (m.index > last) {
+        parent.appendChild(document.createTextNode(s.slice(last, m.index)));
+      }
+      const tok = m[0];
+      if (tok.startsWith("`") && tok.endsWith("`")) {
+        const code = document.createElement("code");
+        code.textContent = tok.slice(1, -1);
+        parent.appendChild(code);
+      } else if ((tok.startsWith("**") && tok.endsWith("**")) || (tok.startsWith("__") && tok.endsWith("__"))) {
+        const strong = document.createElement("strong");
+        strong.textContent = tok.slice(2, -2);
+        parent.appendChild(strong);
+      } else if (tok.startsWith("*") && tok.endsWith("*")) {
+        const em = document.createElement("em");
+        em.textContent = tok.slice(1, -1);
+        parent.appendChild(em);
+      } else {
+        parent.appendChild(document.createTextNode(tok));
+      }
+      last = tokRe.lastIndex;
+    }
+    if (last < s.length) {
+      parent.appendChild(document.createTextNode(s.slice(last)));
+    }
+  }
+
+  function splitMdTableRow(line) {
+    const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+    return trimmed.split("|").map((c) => c.trim());
+  }
+
+  function isMdTableSep(line) {
+    return /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(line || "");
+  }
+
+  function renderSafeMarkdown(container, mdText) {
+    clearEl(container);
+    const lines = String(mdText || "").replace(/\r\n/g, "\n").split("\n");
+    const frag = document.createDocumentFragment();
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      if (!trimmed) {
+        i++;
+        continue;
+      }
+
+      // Fenced code block
+      if (trimmed.startsWith("```")) {
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith("```")) {
+          codeLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) i++;
+        const pre = document.createElement("pre");
+        pre.className = "tr-ai-md-pre";
+        const code = document.createElement("code");
+        code.textContent = codeLines.join("\n");
+        pre.appendChild(code);
+        frag.appendChild(pre);
+        continue;
+      }
+
+      // Horizontal rule
+      if (/^([-*_])\1{2,}$/.test(trimmed)) {
+        const hr = document.createElement("hr");
+        hr.className = "tr-ai-md-hr";
+        frag.appendChild(hr);
+        i++;
+        continue;
+      }
+
+      // Heading (# to ####)
+      const hMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
+      if (hMatch) {
+        const lvl = hMatch[1].length;
+        const tag = lvl === 1 ? "h2" : (lvl === 2 ? "h3" : (lvl === 3 ? "h4" : "h5"));
+        const h = document.createElement(tag);
+        h.className = `tr-ai-md-h${lvl}`;
+        appendInlineMarkdown(h, hMatch[2].trim());
+        frag.appendChild(h);
+        i++;
+        continue;
+      }
+
+      // Markdown pipe table
+      if (trimmed.includes("|") && i + 1 < lines.length && isMdTableSep(lines[i + 1])) {
+        const headers = splitMdTableRow(trimmed);
+        i += 2;
+        const wrap = document.createElement("div");
+        wrap.className = "tr-ai-md-table-wrap";
+        const tbl = document.createElement("table");
+        tbl.className = "data-table tr-ai-md-table";
+        const thead = document.createElement("thead");
+        const htr = document.createElement("tr");
+        for (const hc of headers) {
+          const th = document.createElement("th");
+          appendInlineMarkdown(th, hc);
+          htr.appendChild(th);
+        }
+        thead.appendChild(htr);
+        tbl.appendChild(thead);
+
+        const tbody = document.createElement("tbody");
+        while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+          const cells = splitMdTableRow(lines[i]);
+          const tr = document.createElement("tr");
+          for (let ci = 0; ci < Math.max(headers.length, cells.length); ci++) {
+            const td = document.createElement("td");
+            appendInlineMarkdown(td, cells[ci] || "");
+            tr.appendChild(td);
+          }
+          tbody.appendChild(tr);
+          i++;
+        }
+        tbl.appendChild(tbody);
+        wrap.appendChild(tbl);
+        frag.appendChild(wrap);
+        continue;
+      }
+
+      // Blockquote
+      if (trimmed.startsWith(">")) {
+        const qLines = [];
+        while (i < lines.length && lines[i].trim().startsWith(">")) {
+          qLines.push(lines[i].trim().replace(/^>\s?/, ""));
+          i++;
+        }
+        const bq = document.createElement("blockquote");
+        bq.className = "tr-ai-md-quote";
+        appendInlineMarkdown(bq, qLines.join(" "));
+        frag.appendChild(bq);
+        continue;
+      }
+
+      // Unordered list
+      if (/^[-*•]\s+/.test(trimmed)) {
+        const ul = document.createElement("ul");
+        ul.className = "tr-ai-md-list";
+        while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+          const li = document.createElement("li");
+          appendInlineMarkdown(li, lines[i].replace(/^\s*[-*•]\s+/, ""));
+          ul.appendChild(li);
+          i++;
+        }
+        frag.appendChild(ul);
+        continue;
+      }
+
+      // Ordered list
+      if (/^\d+\.\s+/.test(trimmed)) {
+        const ol = document.createElement("ol");
+        ol.className = "tr-ai-md-list";
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          const li = document.createElement("li");
+          appendInlineMarkdown(li, lines[i].replace(/^\s*\d+\.\s+/, ""));
+          ol.appendChild(li);
+          i++;
+        }
+        frag.appendChild(ol);
+        continue;
+      }
+
+      // Paragraph (accumulate consecutive plain lines)
+      const pLines = [];
+      while (
+        i < lines.length
+        && lines[i].trim()
+        && !/^(#{1,4}\s+|```|[-*_]{3,}$|>|[-*•]\s+|\d+\.\s+)/.test(lines[i].trim())
+        && !(lines[i].includes("|") && i + 1 < lines.length && isMdTableSep(lines[i + 1]))
+      ) {
+        pLines.push(lines[i].trim());
+        i++;
+      }
+      const p = document.createElement("p");
+      p.className = "tr-ai-md-p";
+      appendInlineMarkdown(p, pLines.join(" "));
+      frag.appendChild(p);
+    }
+
+    container.appendChild(frag);
+  }
+
+  // --- Quant Metrics Cards Renderer ---
+  function fmtRatioVal(val, suffix = "") {
+    if (val === null || val === undefined || !Number.isFinite(Number(val))) return "--";
+    const n = Number(val);
+    if (n >= 999) return `∞${suffix}`;
+    return `${n.toFixed(2)}${suffix}`;
+  }
+
+  function makeMetricRow(label, value, { cls = "", sub = "", title = "" } = {}) {
+    return el("div", { class: "tr-ai-mrow", title: title || "" }, [
+      el("span", { class: "tr-ai-mk", text: label }),
+      el("span", { class: "tr-ai-mv-wrap" }, [
+        el("span", { class: `tr-ai-mv ${cls}`, text: value }),
+        sub ? el("span", { class: "tr-ai-msub", text: sub }) : null,
+      ]),
+    ]);
+  }
+
+  function renderTradingAiMetricsCards() {
+    const grid = document.getElementById("tr-ai-metrics-grid");
+    const strip = document.getElementById("tr-ai-breakdowns-strip");
+    const ctxEl = document.getElementById("tr-ai-context-meta");
+    if (!grid) return;
+
+    if (trAiLoading && !APP.trAiMetrics) {
+      clearEl(grid);
+      grid.appendChild(el("div", { class: "tr-ai-card tr-ai-loading-card", text: "Computing quantitative trading & net-worth risk metrics…" }));
+      if (strip) strip.hidden = true;
+      return;
+    }
+
+    if (trAiLoadError && !APP.trAiMetrics) {
+      clearEl(grid);
+      grid.appendChild(el("div", { class: "tr-ai-card tr-ai-err-card", text: trAiLoadError }));
+      if (strip) strip.hidden = true;
+      return;
+    }
+
+    const m = APP.trAiMetrics;
+    if (!m) return;
+
+    const per = m.period || {};
+    const nw = m.netWorthContext || {};
+    const pf = m.performance || {};
+    const rk = m.riskMetrics || {};
+    const sb = m.styleAndBehavior || {};
+    const bd = m.breakdowns || {};
+
+    if (ctxEl) {
+      clearEl(ctxEl);
+      const scopeLabel = (per.scope && per.scope.label) || (APP.scope && APP.scope.label) || "All Accounts";
+      ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill", text: `${per.startDate || "--"} → ${per.endDate || "--"} (${per.calendarDays || 0}d)` }));
+      ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill", text: `Scope: ${scopeLabel}` }));
+      ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill tr-ai-ctx-nw", text: `Total Net Worth: ${fmtMoney(nw.totalNetWorth || 0, { compact: true })}` }));
+      if (APP.ai && APP.ai.anonymizeDollars) {
+        ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill tr-ai-ctx-priv", text: "Privacy: % of NW only" }));
+      }
+    }
+
+    clearEl(grid);
+
+    // Card 1: Performance & Expectancy
+    const pnlCls = (pf.totalRealizedPnl || 0) >= 0 ? "pos" : "neg";
+    const card1 = el("div", { class: "tr-ai-card" }, [
+      el("div", { class: "tr-ai-card-head" }, [
+        el("span", { class: "tr-ai-card-title", text: "Performance & Expectancy" }),
+        el("span", { class: `tr-ai-pill ${pnlCls}`, text: `${pf.closedTrades || 0} trades • ${pf.rawOrderFills || 0} fills` }),
+      ]),
+      el("div", { class: "tr-ai-mlist" }, [
+        makeMetricRow(
+          "Realized P&L",
+          fmtMoney(pf.totalRealizedPnl || 0, { signed: true }),
+          { cls: pnlCls, sub: `${fmtPct(pf.realizedPnlPctOfNetWorth || 0)} NW` }
+        ),
+        makeMetricRow(
+          "Win Rate",
+          `${Number(pf.winRatePct || 0).toFixed(1)}%`,
+          { sub: `${pf.wins || 0}W / ${pf.losses || 0}L${pf.unsettledOrdersIncluded ? ` (+${pf.unsettledOrdersIncluded} today)` : ""}` }
+        ),
+        makeMetricRow(
+          "Profit Factor / Payoff",
+          `${fmtRatioVal(pf.profitFactor)} / ${fmtRatioVal(pf.payoffRatio)}x`,
+          { cls: (pf.profitFactor || 0) >= 1.2 ? "pos" : ((pf.profitFactor || 0) > 0 && (pf.profitFactor || 0) < 1 ? "neg" : "") }
+        ),
+        makeMetricRow(
+          "Expectancy / Trade",
+          fmtMoney(pf.expectancyDollar || 0, { signed: true }),
+          { cls: (pf.expectancyDollar || 0) >= 0 ? "pos" : "neg", sub: fmtPct(pf.expectancyPct || 0) }
+        ),
+        makeMetricRow(
+          "Avg Win / Avg Loss",
+          `${fmtMoney(pf.avgWin || 0, { compact: true, signed: true })} / ${fmtMoney(pf.avgLoss || 0, { compact: true, signed: true })}`
+        ),
+        makeMetricRow(
+          "Sharpe / Sortino / SQN",
+          `${fmtRatioVal(rk.sharpeRatio)} / ${fmtRatioVal(rk.sortinoRatio)} / ${fmtRatioVal(rk.sqn)}`
+        ),
+        makeMetricRow(
+          "Fees & Drag",
+          fmtMoney(pf.totalFees || 0),
+          { sub: pf.feesPctOfGrossProfit ? `${Number(pf.feesPctOfGrossProfit).toFixed(1)}% of gross` : "" }
+        ),
+      ]),
+    ]);
+
+    // Card 2: Risk & Drawdown vs Total Net Worth
+    const riskLvl = String(rk.riskLevel || "CONSERVATIVE").toUpperCase();
+    const riskCls = riskLvl === "EXTREME" ? "extreme" : (riskLvl === "HIGH" ? "high" : (riskLvl === "MODERATE" ? "moderate" : "conservative"));
+    const card2 = el("div", { class: "tr-ai-card" }, [
+      el("div", { class: "tr-ai-card-head" }, [
+        el("span", { class: "tr-ai-card-title", text: "Risk & Drawdown vs Net Worth" }),
+        el("span", { class: `tr-ai-risk-badge ${riskCls}`, text: `${riskLvl} (${rk.riskScore || 0}/100)` }),
+      ]),
+      el("div", { class: "tr-ai-mlist" }, [
+        makeMetricRow(
+          "Portfolio NW Max DD",
+          fmtMoney(-(nw.periodNetWorthMaxDrawdown || 0), { compact: true, signed: true }),
+          { cls: (nw.periodNetWorthMaxDrawdownPct || 0) >= 10 ? "neg" : "", sub: `-${Number(nw.periodNetWorthMaxDrawdownPct || 0).toFixed(2)}% NW` }
+        ),
+        makeMetricRow(
+          "Realized Trade Max DD",
+          fmtMoney(-(rk.realizedMaxDrawdown || 0), { compact: true, signed: true }),
+          { cls: (rk.realizedMaxDrawdownPctOfNetWorth || 0) >= 5 ? "neg" : "", sub: `-${Number(rk.realizedMaxDrawdownPctOfNetWorth || 0).toFixed(2)}% NW` }
+        ),
+        makeMetricRow(
+          "95% VaR / CVaR (Tail)",
+          `${Number(rk.var95PctOfNetWorth || 0).toFixed(2)}% / ${Number(rk.cvar95PctOfNetWorth || 0).toFixed(2)}% NW`,
+          { sub: `${fmtMoney(-(rk.var95Dollar || 0), { compact: true })} / ${fmtMoney(-(rk.cvar95Dollar || 0), { compact: true })}` }
+        ),
+        makeMetricRow(
+          "Kelly / Half-Kelly",
+          `${Number(rk.kellyCriterionPct || 0).toFixed(1)}% / ${Number(rk.halfKellyPct || 0).toFixed(1)}%`,
+          { title: "Theoretical optimal bankroll fraction based on period win rate & payoff ratio" }
+        ),
+        makeMetricRow(
+          "Recovery / Calmar / Ulcer",
+          `${fmtRatioVal(rk.recoveryFactor)} / ${fmtRatioVal(rk.calmarRatio)} / ${Number(nw.ulcerIndex || 0).toFixed(2)}`
+        ),
+        makeMetricRow(
+          "Max Win / Loss Streak",
+          `${rk.maxWinStreak || 0}W / ${rk.maxLossStreak || 0}L`,
+          { sub: `Tail ${fmtRatioVal(rk.tailRatio)} • Skew ${fmtRatioVal(rk.returnSkewness)}` }
+        ),
+        makeMetricRow(
+          "Period NW Change",
+          fmtMoney(nw.periodNetWorthChange || 0, { compact: true, signed: true }),
+          { cls: (nw.periodNetWorthChange || 0) >= 0 ? "pos" : "neg", sub: fmtPct(nw.periodNetWorthChangePct || 0) }
+        ),
+      ]),
+    ]);
+
+    // Card 3: Position Sizing, Leverage & Concentration vs Net Worth
+    const levWarn = (rk.currentLeveragedPctOfNetWorth || 0) >= 15 || (rk.leveragedEtfPctOfVolume || 0) >= 40;
+    const card3 = el("div", { class: "tr-ai-card" }, [
+      el("div", { class: "tr-ai-card-head" }, [
+        el("span", { class: "tr-ai-card-title", text: "Sizing, Leverage & Concentration" }),
+        el("span", { class: `tr-ai-pill ${levWarn ? "neg" : ""}`, text: `Implied Lev ${Number(rk.impliedGrossLeverage || 1).toFixed(2)}x` }),
+      ]),
+      el("div", { class: "tr-ai-mlist" }, [
+        makeMetricRow(
+          "Total / Liquid Net Worth",
+          `${fmtMoney(nw.totalNetWorth || 0, { compact: true })} / ${fmtMoney(nw.liquidNetWorth || 0, { compact: true })}`,
+          { sub: `Cash ${Number(nw.cashReservePctOfNetWorth || 0).toFixed(1)}%` }
+        ),
+        makeMetricRow(
+          "Avg / Median Trade Size",
+          `${Number(rk.avgPositionSizePctOfNetWorth || 0).toFixed(2)}% / ${Number(rk.medianPositionSizePctOfNetWorth || 0).toFixed(2)}% NW`,
+          { sub: fmtMoney(rk.avgPositionSizeDollar || 0, { compact: true }) }
+        ),
+        makeMetricRow(
+          "Max Single Trade",
+          `${Number(rk.maxSingleTradePctOfNetWorth || 0).toFixed(2)}% NW`,
+          {
+            cls: (rk.maxSingleTradePctOfNetWorth || 0) >= 10 ? "neg" : "",
+            sub: rk.maxSingleTradeSymbol ? `${rk.maxSingleTradeSymbol} (${fmtMoney(rk.maxSingleTradeDollar || 0, { compact: true })})` : "",
+          }
+        ),
+        makeMetricRow(
+          "Leveraged ETF Exposure",
+          `${Number(rk.currentLeveragedPctOfNetWorth || 0).toFixed(2)}% NW`,
+          { cls: levWarn ? "neg" : "", sub: `${Number(rk.leveragedEtfPctOfVolume || 0).toFixed(1)}% of vol` }
+        ),
+        makeMetricRow(
+          "Inverse / Crypto / Options",
+          `${Number(rk.currentInversePctOfNetWorth || 0).toFixed(1)}% / ${Number(rk.currentCryptoPctOfNetWorth || 0).toFixed(1)}% / ${Number(rk.currentOptionsPctOfNetWorth || 0).toFixed(1)}% NW`
+        ),
+        makeMetricRow(
+          "Top 1 / Top 3 / Top 5 NW",
+          `${Number(rk.top1HoldingPctOfNetWorth || 0).toFixed(1)}% / ${Number(rk.top3HoldingsPctOfNetWorth || 0).toFixed(1)}% / ${Number(rk.top5HoldingsPctOfNetWorth || 0).toFixed(1)}%`,
+          { sub: `HHI ${Math.round(rk.herfindahlIndex || 0)} (${Number(rk.effectivePositionCount || 0).toFixed(1)} eff)` }
+        ),
+        makeMetricRow(
+          "Traded Volume / Turnover",
+          fmtMoney(rk.totalTradedVolume || 0, { compact: true }),
+          { sub: `${Number(rk.turnoverRatio || 0).toFixed(2)}x (${Number(rk.annualizedTurnoverRatio || 0).toFixed(1)}x/yr)` }
+        ),
+      ]),
+    ]);
+
+    // Card 4: Trading Style & Behavioral Diagnostics
+    const hb = sb.horizonBreakdownPct || {};
+    const dispVal = Number(sb.dispositionRatio || 0);
+    const horizonBar = el("div", {
+      class: "tr-ai-horizon-bar",
+      title: `0d: ${hb.dayTrades0d || 0}% | 1-7d: ${hb.shortSwing1to7d || 0}% | 8-30d: ${hb.swing8to30d || 0}% | 31-180d: ${hb.position31to180d || 0}% | 180d+: ${hb.longTerm180dPlus || 0}%`,
+    }, [
+      el("span", { class: "hb-seg hb-day", style: { width: `${hb.dayTrades0d || 0}%` } }),
+      el("span", { class: "hb-seg hb-short", style: { width: `${hb.shortSwing1to7d || 0}%` } }),
+      el("span", { class: "hb-seg hb-swing", style: { width: `${hb.swing8to30d || 0}%` } }),
+      el("span", { class: "hb-seg hb-pos", style: { width: `${hb.position31to180d || 0}%` } }),
+      el("span", { class: "hb-seg hb-long", style: { width: `${hb.longTerm180dPlus || 0}%` } }),
+    ]);
+
+    const card4 = el("div", { class: "tr-ai-card" }, [
+      el("div", { class: "tr-ai-card-head" }, [
+        el("span", { class: "tr-ai-card-title", text: "Trading Style & Behavior" }),
+        el("span", { class: "tr-ai-pill tr-ai-style-pill", text: sb.primaryStyle || "Passive" }),
+      ]),
+      el("div", { class: "tr-ai-mlist" }, [
+        makeMetricRow(
+          "Pace / Heavy Days",
+          `${Number(sb.tradesPerWeek || 0).toFixed(1)} / wk`,
+          { sub: `${sb.overtradingDayCount || 0} high-activity day(s)` }
+        ),
+        makeMetricRow(
+          "Avg Hold (Win vs Loss)",
+          `${Number(sb.avgHoldDays || 0).toFixed(1)}d`,
+          { sub: `W: ${Number(sb.avgHoldDaysWins || 0).toFixed(1)}d • L: ${Number(sb.avgHoldDaysLosses || 0).toFixed(1)}d` }
+        ),
+        makeMetricRow(
+          "Disposition Ratio",
+          dispVal > 0 ? `${dispVal.toFixed(2)}x` : "--",
+          {
+            cls: dispVal >= 1.5 ? "neg" : (dispVal > 0 && dispVal <= 1.0 ? "pos" : ""),
+            sub: dispVal >= 1.5 ? "Holds losers longer" : (dispVal > 0 ? "Balanced" : ""),
+            title: "Avg Loss Hold Days / Avg Win Hold Days (>1.5x suggests holding losers too long)",
+          }
+        ),
+        makeMetricRow(
+          "Win After Win / Loss",
+          `${Number(sb.winAfterWinRatePct || 0).toFixed(0)}% / ${Number(sb.winAfterLossRatePct || 0).toFixed(0)}%`
+        ),
+        makeMetricRow(
+          "Post-Loss Size-Up / Revenge",
+          `${Number(sb.sizeUpAfterLossPct || 0).toFixed(0)}% / ${sb.revengeTradeSignals || 0}`,
+          { cls: (sb.revengeTradeSignals || 0) >= 2 ? "neg" : "" }
+        ),
+        makeMetricRow(
+          "Bull ↔ Bear Direction Flips",
+          String(sb.bullBearDirectionFlips || 0),
+          {
+            cls: (sb.bullBearDirectionFlips || 0) >= 2 ? "neg" : "",
+            sub: (sb.flipExamples && sb.flipExamples.length) ? sb.flipExamples[0] : "",
+          }
+        ),
+        el("div", { class: "tr-ai-horizon-wrap" }, [
+          el("div", { class: "tr-ai-horizon-leg" }, [
+            el("span", { text: `0d ${Math.round(hb.dayTrades0d || 0)}%` }),
+            el("span", { text: `1–7d ${Math.round(hb.shortSwing1to7d || 0)}%` }),
+            el("span", { text: `8–30d ${Math.round(hb.swing8to30d || 0)}%` }),
+            el("span", { text: `31d+ ${Math.round((hb.position31to180d || 0) + (hb.longTerm180dPlus || 0))}%` }),
+          ]),
+          horizonBar,
+        ]),
+      ]),
+    ]);
+
+    grid.appendChild(card1);
+    grid.appendChild(card2);
+    grid.appendChild(card3);
+    grid.appendChild(card4);
+
+    // Breakdowns mini-strip (Top Winners, Top Losers, Tax Buckets)
+    if (strip) {
+      const topW = bd.topWinners || [];
+      const topL = bd.topLosers || [];
+      const taxB = bd.byTaxBucket || [];
+      const tags = sb.styleTags || [];
+      if (topW.length || topL.length || taxB.length || tags.length) {
+        strip.hidden = false;
+        clearEl(strip);
+        if (tags.length) {
+          strip.appendChild(el("div", { class: "tr-ai-bd-group" }, [
+            el("span", { class: "tr-ai-bd-lbl", text: "Style Tags:" }),
+            ...tags.slice(0, 5).map((tg) => el("span", { class: "tr-ai-tag", text: tg })),
+          ]));
+        }
+        if (topW.length) {
+          strip.appendChild(el("div", { class: "tr-ai-bd-group" }, [
+            el("span", { class: "tr-ai-bd-lbl", text: "Top Winners:" }),
+            ...topW.slice(0, 4).map((w) => el("span", { class: "tr-ai-tag pos", text: `${w.symbol} ${fmtMoney(w.pnl, { compact: true, signed: true })}` })),
+          ]));
+        }
+        if (topL.length) {
+          strip.appendChild(el("div", { class: "tr-ai-bd-group" }, [
+            el("span", { class: "tr-ai-bd-lbl", text: "Top Losers:" }),
+            ...topL.slice(0, 4).map((l) => el("span", { class: "tr-ai-tag neg", text: `${l.symbol} ${fmtMoney(l.pnl, { compact: true, signed: true })}` })),
+          ]));
+        }
+        if (taxB.length) {
+          strip.appendChild(el("div", { class: "tr-ai-bd-group" }, [
+            el("span", { class: "tr-ai-bd-lbl", text: "Tax Buckets:" }),
+            ...taxB.slice(0, 4).map((tb) => el("span", {
+              class: "tr-ai-tag",
+              text: `${tb.taxBucket}: ${Number(tb.volumePct || 0).toFixed(0)}% vol (${fmtMoney(tb.realizedPnl || 0, { compact: true, signed: true })})`,
+            })),
+          ]));
+        }
+      } else {
+        strip.hidden = true;
+      }
+    }
+
+    if (isZh()) {
+      translateDomTree(grid);
+      if (strip && !strip.hidden) translateDomTree(strip);
+    }
+  }
+
+  // --- AI Status, Saved Reports & Report Body Renderer ---
+  function getActiveAiReport() {
+    const list = (APP.vault && Array.isArray(APP.vault.aiTradingReports)) ? APP.vault.aiTradingReports : [];
+    if (!list.length) return null;
+    if (APP.trAiActiveReportId) {
+      const hit = list.find((r) => r && r.id === APP.trAiActiveReportId);
+      if (hit) return hit;
+    }
+    return list[0];
+  }
+
+  function renderTradingAiReportAndStatus() {
+    const ai = APP.ai || {};
+    const dot = document.getElementById("tr-ai-status-dot");
+    const setLbl = document.getElementById("tr-ai-settings-lbl");
+    const runBtn = document.getElementById("btn-tr-ai-run");
+    const progWrap = document.getElementById("tr-ai-progress");
+    const progMsg = document.getElementById("tr-ai-progress-msg");
+    const errEl = document.getElementById("tr-ai-error");
+    const histSel = document.getElementById("tr-ai-history-sel");
+    const metaEl = document.getElementById("tr-ai-report-meta");
+    const bodyEl = document.getElementById("tr-ai-report-body");
+    const copyBtn = document.getElementById("btn-tr-ai-copy-report");
+    const expBtn = document.getElementById("btn-tr-ai-export-md");
+    const delBtn = document.getElementById("btn-tr-ai-delete-report");
+
+    const configured = Boolean(ai.configured);
+    const analyzing = Boolean(ai.analyzing);
+
+    if (dot) {
+      dot.className = `tr-ai-status-dot ${analyzing ? "busy" : (configured ? "ok" : "off")}`;
+    }
+    if (setLbl) {
+      const pName = AI_PROVIDER_LABELS[ai.provider] || ai.provider || "AI";
+      setLbl.textContent = configured ? `AI: ${pName}` : nwTr("AI Settings");
+    }
+    if (runBtn) {
+      runBtn.disabled = analyzing;
+      runBtn.textContent = analyzing ? nwTr("Analyzing…") : nwTr("✦ Generate AI Analysis");
+    }
+    if (progWrap) {
+      progWrap.hidden = !analyzing;
+      if (progMsg && analyzing) {
+        progMsg.textContent = ai.progressMessage || nwTr("Generating AI trading analysis…");
+      }
+    }
+    if (errEl) {
+      if (ai.lastError && !analyzing) {
+        errEl.hidden = false;
+        errEl.textContent = ai.lastError;
+      } else {
+        errEl.hidden = true;
+      }
+    }
+
+    const reports = (APP.vault && Array.isArray(APP.vault.aiTradingReports)) ? APP.vault.aiTradingReports : [];
+    const active = getActiveAiReport();
+    if (active && APP.trAiActiveReportId !== active.id) {
+      APP.trAiActiveReportId = active.id;
+    }
+
+    if (histSel) {
+      clearEl(histSel);
+      if (!reports.length) {
+        histSel.appendChild(el("option", { value: "", text: "No saved reports yet" }));
+        histSel.disabled = true;
+      } else {
+        histSel.disabled = false;
+        for (const r of reports) {
+          const perLbl = (r.period && (r.period.label || `${r.period.startDate}–${r.period.endDate}`)) || "Report";
+          const provLbl = AI_PROVIDER_LABELS[r.provider] || r.provider || "AI";
+          const dtLbl = r.createdAt ? fmtLocalDateTime(r.createdAt, { style: "iso" }) : "";
+          const opt = el("option", { value: r.id, text: `${perLbl} • ${provLbl} (${dtLbl})` });
+          if (active && r.id === active.id) opt.selected = true;
+          histSel.appendChild(opt);
+        }
+      }
+    }
+
+    const hasReport = Boolean(active && active.markdown);
+    if (copyBtn) copyBtn.disabled = !hasReport;
+    if (expBtn) expBtn.disabled = !hasReport;
+    if (delBtn) delBtn.disabled = !hasReport;
+
+    if (metaEl) {
+      if (hasReport) {
+        metaEl.hidden = false;
+        clearEl(metaEl);
+        const per = active.period || {};
+        const sum = active.summary || {};
+        const provLbl = AI_PROVIDER_LABELS[active.provider] || active.provider || "AI";
+        metaEl.appendChild(el("span", { class: "tr-ai-meta-pill", text: `${provLbl}: ${active.model || "--"}` }));
+        metaEl.appendChild(el("span", { class: "tr-ai-meta-pill", text: `${per.startDate || "--"} → ${per.endDate || "--"}` }));
+        if (sum.riskLevel) {
+          metaEl.appendChild(el("span", { class: `tr-ai-meta-pill`, text: `Risk: ${sum.riskLevel} (${sum.riskScore || 0}/100)` }));
+        }
+        if (active.createdAt) {
+          metaEl.appendChild(el("span", { class: "tr-ai-meta-pill muted", text: fmtLocalDateTime(active.createdAt) }));
+        }
+        if (active.anonymized) {
+          metaEl.appendChild(el("span", { class: "tr-ai-meta-pill tr-ai-ctx-priv", text: "Dollars Anonymized" }));
+        }
+      } else {
+        metaEl.hidden = true;
+      }
+    }
+
+    if (bodyEl) {
+      if (hasReport) {
+        renderSafeMarkdown(bodyEl, active.markdown);
+      } else {
+        clearEl(bodyEl);
+        bodyEl.appendChild(el("div", { class: "tr-ai-empty" }, [
+          el("p", {
+            class: "tr-ai-empty-title",
+            text: nwTr("Ready to generate an institutional AI trading & net-worth risk review."),
+          }),
+          el("p", {
+            class: "tr-ai-empty-sub",
+            text: configured
+              ? nwTr("Select any period above (Last Month, Last Quarter, Last Year, or Custom) and click 'Generate AI Analysis', or click 'Copy AI Prompt' to paste the verified dossier into Jetski or any AI chat.")
+              : nwTr("Click 'AI Settings' to connect Gemini, OpenAI, Claude, local Ollama, any OpenAI-compatible API, or a local CLI agent (Jetski, Codex, Claude Code) — or click 'Copy AI Prompt' to paste straight into Jetski chat with zero API key needed."),
+          }),
+        ]));
+      }
+    }
+  }
+
+  async function refreshTradingAiMetrics({ force = false } = {}) {
+    const key = getTrAiMetricsKey();
+    if (!force && APP.trAiMetrics && APP.trAiMetricsKey === key) {
+      renderTradingAiMetricsCards();
+      return;
+    }
+
+    if (!APP.serverMode) {
+      const fb = computeClientFallbackTradingMetrics();
+      APP.trAiMetrics = fb.metrics;
+      APP.trAiFullPrompt = fb.fullPrompt;
+      APP.trAiMetricsKey = key;
+      trAiLoadError = "";
+      renderTradingAiMetricsCards();
+      return;
+    }
+
+    const reqId = ++trAiReqSeq;
+    trAiLoading = true;
+    trAiLoadError = "";
+    renderTradingAiMetricsCards();
+    try {
+      const res = await fetchTradingMetricsApi({
+        preset: APP.trAiPreset,
+        startDate: APP.trAiPreset === "CUSTOM" ? APP.trAiStart : undefined,
+        endDate: APP.trAiPreset === "CUSTOM" ? APP.trAiEnd : undefined,
+        scope: APP.scope,
+        language: APP.lang || "en",
+      });
+      if (reqId !== trAiReqSeq) return;
+      APP.trAiMetrics = res.metrics;
+      APP.trAiFullPrompt = res.fullPrompt || "";
+      APP.trAiMetricsKey = key;
+      trAiLoading = false;
+      renderTradingAiMetricsCards();
+      renderTradingAiReportAndStatus();
+    } catch (err) {
+      if (reqId !== trAiReqSeq) return;
+      trAiLoading = false;
+      trAiLoadError = err.message || "Failed to compute trading metrics.";
+      renderTradingAiMetricsCards();
+    }
+  }
+
+  function renderTradingAiView({ forceMetrics = false } = {}) {
+    // Sync preset buttons & custom date inputs
+    document.querySelectorAll("#tr-ai-period-seg .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.preset === APP.trAiPreset);
+    });
+    const customWrap = document.getElementById("tr-ai-custom-dates");
+    if (customWrap) customWrap.hidden = APP.trAiPreset !== "CUSTOM";
+
+    renderTradingAiReportAndStatus();
+    refreshTradingAiMetrics({ force: forceMetrics });
+  }
+
+  // --- AI Settings Modal Controller ---
+  function syncAiModalProviderFields(provider, { applyDefaults = false } = {}) {
+    const p = String(provider || "gemini");
+    const isCli = p === "cli";
+    const needsKey = p !== "ollama" && p !== "cli";
+    const modelRow = document.getElementById("ai-model-url-row");
+    const keyRow = document.getElementById("ai-apikey-row");
+    const cliRow = document.getElementById("ai-cli-row");
+    const modelIn = document.getElementById("ai-model-in");
+    const urlIn = document.getElementById("ai-baseurl-in");
+
+    if (modelRow) modelRow.hidden = isCli;
+    if (keyRow) keyRow.hidden = !needsKey;
+    if (cliRow) cliRow.hidden = !isCli;
+
+    if (applyDefaults) {
+      if (modelIn) modelIn.value = AI_DEFAULT_MODELS[p] || "";
+      if (urlIn) urlIn.value = AI_DEFAULT_BASE_URLS[p] || "";
+    }
+  }
+
+  function setAiConfigFeedback(msg, kind = "ok") {
+    const fb = document.getElementById("ai-cfg-feedback");
+    if (!fb) return;
+    if (!msg) { fb.hidden = true; return; }
+    fb.hidden = false;
+    fb.className = `import-feedback ${kind}`;
+    fb.textContent = msg;
+  }
+
+  function openAiConfigModal() {
+    const ai = APP.ai || {};
+    const provSel = document.getElementById("ai-provider-sel");
+    const modelIn = document.getElementById("ai-model-in");
+    const urlIn = document.getElementById("ai-baseurl-in");
+    const keyIn = document.getElementById("ai-apikey-in");
+    const keyHint = document.getElementById("ai-apikey-hint");
+    const clrKeyWrap = document.getElementById("ai-clear-key-wrap");
+    const clrKeyChk = document.getElementById("ai-clear-apikey-chk");
+    const cliIn = document.getElementById("ai-cli-in");
+    const cliChips = document.getElementById("ai-cli-chips");
+    const anonChk = document.getElementById("ai-anon-chk");
+    const customIn = document.getElementById("ai-custom-instructions-in");
+
+    // Hide CLI option on Android standalone mode
+    if (provSel) {
+      const cliOpt = provSel.querySelector('option[value="cli"]');
+      if (cliOpt) cliOpt.hidden = Boolean(APP.androidMode || ai.androidMode);
+      provSel.value = ai.provider || "gemini";
+    }
+    if (modelIn) modelIn.value = ai.model || AI_DEFAULT_MODELS[ai.provider || "gemini"] || "";
+    if (urlIn) urlIn.value = ai.baseUrl || AI_DEFAULT_BASE_URLS[ai.provider || "gemini"] || "";
+    if (keyIn) keyIn.value = "";
+    if (keyHint) keyHint.textContent = ai.hasApiKey ? nwTr("(Saved — leave blank to keep)") : "";
+    if (clrKeyWrap) clrKeyWrap.hidden = !ai.hasApiKey;
+    if (clrKeyChk) clrKeyChk.checked = false;
+    if (cliIn) cliIn.value = ai.cliCommand || "";
+    if (anonChk) anonChk.checked = Boolean(ai.anonymizeDollars);
+    if (customIn) customIn.value = ai.customInstructions || "";
+
+    if (cliChips) {
+      clearEl(cliChips);
+      const installed = Array.isArray(ai.installedClis) ? ai.installedClis : [];
+      if (installed.length) {
+        cliChips.appendChild(el("span", { class: "muted", text: "Detected on this machine: " }));
+        for (const item of installed) {
+          cliChips.appendChild(el("button", {
+            type: "button",
+            class: "btn-secondary btn-sm ai-cli-chip",
+            text: `${item.label} (${item.command})`,
+            onClick: () => {
+              if (cliIn) cliIn.value = item.command;
+            },
+          }));
+        }
+      } else {
+        cliChips.appendChild(el("span", {
+          class: "muted",
+          text: "Examples: jetski • gemini • claude -p - • codex exec -",
+        }));
+      }
+    }
+
+    syncAiModalProviderFields(ai.provider || "gemini", { applyDefaults: false });
+    setAiConfigFeedback("");
+    openModal("ai-config-modal");
+  }
+
+  function initTradingAiView() {
+    // Initialize default custom dates (past 30 days)
+    const startIn = document.getElementById("tr-ai-start");
+    const endIn = document.getElementById("tr-ai-end");
+    const now = new Date();
+    const d30 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
+    APP.trAiStart = `${d30.getFullYear()}-${pad2(d30.getMonth() + 1)}-${pad2(d30.getDate())}`;
+    APP.trAiEnd = todayIso();
+    if (startIn) startIn.value = APP.trAiStart;
+    if (endIn) endIn.value = APP.trAiEnd;
+
+    // Period preset buttons
+    document.querySelectorAll("#tr-ai-period-seg .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.trAiPreset = btn.dataset.preset || "1M";
+        renderTradingAiView({ forceMetrics: true });
+      });
+    });
+
+    const applyCustomBtn = document.getElementById("btn-tr-ai-apply-custom");
+    if (applyCustomBtn) {
+      applyCustomBtn.addEventListener("click", () => {
+        if (startIn && startIn.value) APP.trAiStart = startIn.value;
+        if (endIn && endIn.value) APP.trAiEnd = endIn.value;
+        APP.trAiPreset = "CUSTOM";
+        renderTradingAiView({ forceMetrics: true });
+      });
+    }
+
+    // Open AI Settings modal
+    const settingsBtn = document.getElementById("btn-tr-ai-settings");
+    if (settingsBtn) {
+      settingsBtn.addEventListener("click", () => openAiConfigModal());
+    }
+
+    // Copy AI Prompt button (works with ZERO API keys — paste directly into Jetski / ChatGPT / Gemini / Claude!)
+    const copyPromptBtn = document.getElementById("btn-tr-ai-copy-prompt");
+    if (copyPromptBtn) {
+      copyPromptBtn.addEventListener("click", async () => {
+        if (!APP.trAiFullPrompt) {
+          await refreshTradingAiMetrics({ force: true });
+        }
+        const ok = await copyTextUniversal(APP.trAiFullPrompt || "");
+        if (ok) {
+          showToast("Copied full AI trading prompt & verified metrics — paste into Jetski or any AI chat!", "ok", 4500);
+        } else {
+          showToast("Could not access clipboard automatically.", "err", 3500);
+        }
+      });
+    }
+
+    // Generate AI Analysis button
+    const runBtn = document.getElementById("btn-tr-ai-run");
+    if (runBtn) {
+      runBtn.addEventListener("click", async () => {
+        if (!APP.serverMode) {
+          showToast("Direct AI generation requires the local app/server. Click 'Copy AI Prompt' to paste into Jetski or any AI chat.", "info", 5200);
+          return;
+        }
+        if (!APP.ai || !APP.ai.configured) {
+          showToast("Configure your preferred AI provider first (Gemini, OpenAI, Claude, Ollama, Custom API, or Local CLI).", "info", 4500);
+          openAiConfigModal();
+          return;
+        }
+        try {
+          const res = await runTradingAiAnalysisApi({
+            preset: APP.trAiPreset,
+            startDate: APP.trAiPreset === "CUSTOM" ? APP.trAiStart : undefined,
+            endDate: APP.trAiPreset === "CUSTOM" ? APP.trAiEnd : undefined,
+            scope: APP.scope,
+            language: APP.lang || "en",
+          });
+          if (res && res.analyzing) {
+            showToast("AI trading analysis started in background — UI stays responsive.", "info", 3200);
+          }
+          renderTradingAiReportAndStatus();
+        } catch (err) {
+          showToast(err.message || "AI trading analysis failed", "err", 5500);
+          renderTradingAiReportAndStatus();
+        }
+      });
+    }
+
+    // Report history dropdown
+    const histSel = document.getElementById("tr-ai-history-sel");
+    if (histSel) {
+      histSel.addEventListener("change", () => {
+        APP.trAiActiveReportId = histSel.value;
+        renderTradingAiReportAndStatus();
+      });
+    }
+
+    // Copy report Markdown
+    const copyRepBtn = document.getElementById("btn-tr-ai-copy-report");
+    if (copyRepBtn) {
+      copyRepBtn.addEventListener("click", async () => {
+        const rep = getActiveAiReport();
+        if (!rep || !rep.markdown) return;
+        const ok = await copyTextUniversal(rep.markdown);
+        showToast(ok ? "Copied AI trading report Markdown" : "Clipboard copy failed", ok ? "ok" : "err", 3000);
+      });
+    }
+
+    // Export report .md
+    const expMdBtn = document.getElementById("btn-tr-ai-export-md");
+    if (expMdBtn) {
+      expMdBtn.addEventListener("click", () => {
+        const rep = getActiveAiReport();
+        if (!rep || !rep.markdown) return;
+        const per = rep.period || {};
+        const fname = `trading_analysis_${per.startDate || todayIso()}_to_${per.endDate || todayIso()}.md`;
+        if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.saveFile === "function") {
+          window.MyNetWorthAndroid.saveFile(fname, "text/markdown", rep.markdown, false);
+          showToast(`Exported ${fname}`, "ok", 3200);
+          return;
+        }
+        const blob = new Blob([rep.markdown], { type: "text/markdown;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = el("a", { href: url, download: fname });
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(`Exported ${fname}`, "ok", 3200);
+      });
+    }
+
+    // Delete report
+    const delRepBtn = document.getElementById("btn-tr-ai-delete-report");
+    if (delRepBtn) {
+      delRepBtn.addEventListener("click", async () => {
+        const rep = getActiveAiReport();
+        if (!rep || !rep.id) return;
+        const yes = await askConfirm("Delete AI Report?", "Remove this saved AI trading analysis report from the local vault?");
+        if (!yes) return;
+        try {
+          await deleteAiReportApi(rep.id);
+          APP.trAiActiveReportId = "";
+          renderTradingAiReportAndStatus();
+          showToast("Deleted saved AI report", "info", 2800);
+        } catch (err) {
+          showToast(err.message || "Failed to delete report", "err", 4000);
+        }
+      });
+    }
+
+    // AI Config Modal interactions
+    const provSel = document.getElementById("ai-provider-sel");
+    if (provSel) {
+      provSel.addEventListener("change", () => {
+        syncAiModalProviderFields(provSel.value, { applyDefaults: true });
+      });
+    }
+
+    const cfgForm = document.getElementById("ai-config-form");
+    if (cfgForm) {
+      cfgForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!APP.serverMode) {
+          setAiConfigFeedback("Saving AI credentials requires the local app/server. In offline file:// mode, use 'Copy AI Prompt'.", "err");
+          return;
+        }
+        const saveBtn = document.getElementById("btn-ai-save");
+        if (saveBtn) saveBtn.disabled = true;
+        try {
+          const payload = {
+            provider: document.getElementById("ai-provider-sel")?.value || "gemini",
+            model: document.getElementById("ai-model-in")?.value || "",
+            baseUrl: document.getElementById("ai-baseurl-in")?.value || "",
+            apiKey: document.getElementById("ai-apikey-in")?.value || "",
+            clearApiKey: Boolean(document.getElementById("ai-clear-apikey-chk")?.checked),
+            cliCommand: document.getElementById("ai-cli-in")?.value || "",
+            anonymizeDollars: Boolean(document.getElementById("ai-anon-chk")?.checked),
+            customInstructions: document.getElementById("ai-custom-instructions-in")?.value || "",
+          };
+          await saveAiConfigApi(payload);
+          APP.trAiMetricsKey = "";
+          closeModal("ai-config-modal");
+          showToast(`Saved AI provider settings (${AI_PROVIDER_LABELS[payload.provider] || payload.provider})`, "ok", 3800);
+          if (APP.activeView === "trading" && APP.trTab === "ai_analysis") {
+            renderTradingAiView({ forceMetrics: true });
+          }
+        } catch (err) {
+          setAiConfigFeedback(err.message || "Failed to save AI settings", "err");
+        } finally {
+          if (saveBtn) saveBtn.disabled = false;
+        }
+      });
+    }
+
+    const discBtn = document.getElementById("btn-ai-disconnect");
+    if (discBtn) {
+      discBtn.addEventListener("click", async () => {
+        if (!APP.serverMode) return;
+        try {
+          await disconnectAiApi();
+          closeModal("ai-config-modal");
+          showToast("Cleared local AI provider settings", "info", 3200);
+          renderTradingAiReportAndStatus();
+        } catch (err) {
+          setAiConfigFeedback(err.message || "Failed to clear AI config", "err");
+        }
+      });
+    }
   }
 
   /* === 03-ui/spending-view.js === */
@@ -24696,7 +27003,7 @@
           if (!parsed || typeof parsed !== "object") {
             throw new Error("Invalid backup JSON file.");
           }
-          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig);
+          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig || parsed.aiConfig);
           if (isFullBundle && APP.serverMode) {
             const resp = await fetch("/api/backup/restore", {
               method: "POST",
@@ -24715,6 +27022,7 @@
             if (data.rev) APP.serverRev = data.rev;
             if (data.snaptrade) APP.snaptrade = data.snaptrade;
             if (data.plaid) APP.plaid = data.plaid;
+            if (data.ai) APP.ai = data.ai;
             APP.scope = { kind: "all", value: "all", label: "All Accounts" };
             notify("vault-import");
             renderSyncModalState();
@@ -24722,6 +27030,7 @@
             if (data.restoredVault) parts.push("Vault");
             if (data.restoredSnapTrade) parts.push("SnapTrade");
             if (data.restoredPlaid) parts.push("Plaid");
+            if (data.restoredAI) parts.push("AI");
             showToast(`Restored full backup (${parts.join(" + ")}) from ${f.name}`, "ok", 5200);
           } else {
             const vaultObj = (isFullBundle && parsed.vault && typeof parsed.vault === "object") ? parsed.vault : parsed;
@@ -25764,6 +28073,10 @@
       if (typeof renderSyncModalState === "function") renderSyncModalState();
       return;
     }
+    if (reason === "ai-config" || reason === "ai-analyze-start") {
+      if (typeof renderTradingAiReportAndStatus === "function") renderTradingAiReportAndStatus();
+      return;
+    }
     if (reason === "analytics-pending") {
       renderHeaderAndStatus();
       return;
@@ -25834,6 +28147,7 @@
     initHeaderNav();
     initHoldingsView();
     initTradingAndCashflowViews();
+    initTradingAiView();
     initSpendingView();
     initFixedAssetsView();
     initRetirementView();
@@ -25854,6 +28168,7 @@
       APP.watcher = srvBoot.watcher || null;
       APP.snaptrade = srvBoot.snaptrade || null;
       APP.plaid = srvBoot.plaid || null;
+      APP.ai = srvBoot.ai || null;
       APP.importStatus = srvBoot.importStatus || null;
       APP.fedBenchmarks = srvBoot.fedBenchmarks || (SCHEMA && SCHEMA.fedBenchmarks) || null;
       APP.fedRev = (APP.fedBenchmarks && APP.fedBenchmarks.rev) || 0;
@@ -25974,6 +28289,11 @@
         spendAcctSelection: APP.spendAcctSelection || {},
         snaptrade: APP.snaptrade,
         plaid: APP.plaid,
+        ai: APP.ai,
+        aiReportCount: (APP.vault.aiTradingReports || []).length,
+        trTab: APP.trTab,
+        trAiPreset: APP.trAiPreset,
+        trAiMetrics: APP.trAiMetrics,
         importStatus: APP.importStatus,
         analyticsStats: AnalyticsEngine.getStats(),
         analyticsPending: APP.analyticsPending,

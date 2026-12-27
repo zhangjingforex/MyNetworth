@@ -514,7 +514,7 @@
           if (!parsed || typeof parsed !== "object") {
             throw new Error("Invalid backup JSON file.");
           }
-          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig);
+          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig || parsed.aiConfig);
           if (isFullBundle && APP.serverMode) {
             const resp = await fetch("/api/backup/restore", {
               method: "POST",
@@ -533,6 +533,7 @@
             if (data.rev) APP.serverRev = data.rev;
             if (data.snaptrade) APP.snaptrade = data.snaptrade;
             if (data.plaid) APP.plaid = data.plaid;
+            if (data.ai) APP.ai = data.ai;
             APP.scope = { kind: "all", value: "all", label: "All Accounts" };
             notify("vault-import");
             renderSyncModalState();
@@ -540,6 +541,7 @@
             if (data.restoredVault) parts.push("Vault");
             if (data.restoredSnapTrade) parts.push("SnapTrade");
             if (data.restoredPlaid) parts.push("Plaid");
+            if (data.restoredAI) parts.push("AI");
             showToast(`Restored full backup (${parts.join(" + ")}) from ${f.name}`, "ok", 5200);
           } else {
             const vaultObj = (isFullBundle && parsed.vault && typeof parsed.vault === "object") ? parsed.vault : parsed;

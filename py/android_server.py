@@ -78,6 +78,7 @@ def start_embedded_server(
         archive_dir=base_dir / "statements_archive",
         snaptrade_config_path=base_dir / "snaptrade_config.json",
         plaid_config_path=base_dir / "plaid_config.json",
+        ai_config_path=base_dir / "ai_config.json",
         fed_cache_path=base_dir / "fed_benchmarks.json",
         watch_downloads=False,
         quote_fetcher=fetch_market_quotes,

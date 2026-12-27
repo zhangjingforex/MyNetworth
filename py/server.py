@@ -22,6 +22,7 @@ import threading
 from urllib.parse import parse_qs, unquote, urlparse
 import webbrowser
 
+from py.ai_client import AIApiError, AIConfigManager
 from py.builder import build_html
 from py.fed_benchmarks import FedBenchmarkManager
 from py.fidelity_parser import (
@@ -51,6 +52,7 @@ from py.snaptrade_client import (
     repair_snaptrade_vault_anomalies,
 )
 from py.state_schema import empty_vault
+from py.trading_analysis import build_ai_trading_prompt, compute_trading_analysis_metrics
 from py.watcher import FidelityFolderWatcher
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
@@ -58,6 +60,7 @@ DEFAULT_HTML = PROJECT_DIR / "networth_dashboard.html"
 DEFAULT_VAULT = PROJECT_DIR / "vault.json"
 DEFAULT_SNAPTRADE_CFG = PROJECT_DIR / "snaptrade_config.json"
 DEFAULT_PLAID_CFG = PROJECT_DIR / "plaid_config.json"
+DEFAULT_AI_CFG = PROJECT_DIR / "ai_config.json"
 DEFAULT_FED_CACHE = PROJECT_DIR / "fed_benchmarks.json"
 DEFAULT_IMPORTS = PROJECT_DIR / "imports"
 DEFAULT_ARCHIVE = PROJECT_DIR / "statements_archive"
@@ -166,7 +169,7 @@ class VaultStore:
       if payload.get("replaceFull") and isinstance(payload.get("vault"), dict):
         base = empty_vault()
         incoming = payload["vault"]
-        for k in ("isDemo", "accounts", "positions", "positionSnapshots", "priceSnapshots", "transactions", "orders", "balanceHistory", "statements", "fixedAssets", "imports"):
+        for k in ("isDemo", "accounts", "positions", "positionSnapshots", "priceSnapshots", "transactions", "orders", "balanceHistory", "statements", "fixedAssets", "aiTradingReports", "imports"):
           if k in incoming:
             base[k] = incoming[k]
         if isinstance(incoming.get("settings"), dict):
@@ -234,6 +237,35 @@ class VaultStore:
       removed = len(self._vault["fixedAssets"]) < before
       if removed:
         sync_fixed_assets_into_vault(self._vault)
+        self._save_locked()
+      return (removed, self._rev)
+
+  def save_ai_trading_report(self, report: dict[str, object]) -> int:
+    with self._lock:
+      reports = self._vault.get("aiTradingReports")
+      if not isinstance(reports, list):
+        reports = []
+      rid = str(report.get("id") or "")
+      filtered = [r for r in reports if isinstance(r, dict) and str(r.get("id") or "") != rid]
+      filtered.insert(0, report)
+      self._vault["aiTradingReports"] = filtered[:12]
+      self._save_locked()
+      return self._rev
+
+  def delete_ai_trading_report(self, report_id: str) -> tuple[bool, int]:
+    rid = str(report_id or "").strip()
+    if not rid:
+      return (False, self.rev())
+    with self._lock:
+      reports = self._vault.get("aiTradingReports")
+      if not isinstance(reports, list):
+        return (False, self._rev)
+      before = len(reports)
+      self._vault["aiTradingReports"] = [
+          r for r in reports if not (isinstance(r, dict) and str(r.get("id") or "") == rid)
+      ]
+      removed = len(self._vault["aiTradingReports"]) < before
+      if removed:
         self._save_locked()
       return (removed, self._rev)
 
@@ -696,6 +728,7 @@ class NetWorthServer(ThreadingHTTPServer):
       snaptrade_mgr: SnapTradeManager,
       plaid_mgr: PlaidManager,
       fed_mgr: FedBenchmarkManager,
+      ai_mgr: AIConfigManager,
       quote_fetcher: object = None,
       fixed_asset_fetcher: object = None,
       fixed_asset_stream_opener: object = None,
@@ -709,6 +742,7 @@ class NetWorthServer(ThreadingHTTPServer):
     self.snaptrade_mgr = snaptrade_mgr
     self.plaid_mgr = plaid_mgr
     self.fed_mgr = fed_mgr
+    self.ai_mgr = ai_mgr
     self.quote_fetcher = quote_fetcher
     self.fixed_asset_fetcher = fixed_asset_fetcher
     self.fixed_asset_stream_opener = fixed_asset_stream_opener
@@ -819,6 +853,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
           "watcher": self.server.watcher.status(),
           "snaptrade": self.server.snaptrade_mgr.public_status(),
           "plaid": self.server.plaid_mgr.public_status(),
+          "ai": self.server.ai_mgr.public_status(),
           "importStatus": self.server.import_mgr.public_status(),
           "fedBenchmarks": self.server.fed_mgr.public_payload(),
       })
@@ -839,6 +874,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
             "watcher": self.server.watcher.status(),
             "snaptrade": self.server.snaptrade_mgr.public_status(),
             "plaid": self.server.plaid_mgr.public_status(),
+            "ai": self.server.ai_mgr.public_status(),
             "importStatus": self.server.import_mgr.public_status(),
             "fedMeta": self.server.fed_mgr.public_meta(),
         })
@@ -852,6 +888,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
               "watcher": self.server.watcher.status(),
               "snaptrade": self.server.snaptrade_mgr.public_status(),
               "plaid": self.server.plaid_mgr.public_status(),
+              "ai": self.server.ai_mgr.public_status(),
               "importStatus": self.server.import_mgr.public_status(),
               "fedMeta": self.server.fed_mgr.public_meta(),
           },
@@ -885,6 +922,10 @@ class NetWorthHandler(BaseHTTPRequestHandler):
 
     if path == "/api/plaid/status":
       self._send_json(HTTPStatus.OK, self.server.plaid_mgr.public_status())
+      return
+
+    if path == "/api/ai/status":
+      self._send_json(HTTPStatus.OK, self.server.ai_mgr.public_status())
       return
 
     if path.startswith("/api/statements/"):
@@ -1351,6 +1392,158 @@ class NetWorthHandler(BaseHTTPRequestHandler):
       self._send_json(HTTPStatus.OK, {"ok": True, "plaid": st})
       return
 
+    if path == "/api/ai/config":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          raise ValueError("Expected JSON object")
+        st = self.server.ai_mgr.configure(
+            provider=payload.get("provider"),
+            model=payload.get("model"),
+            base_url=payload.get("baseUrl"),
+            api_key=payload.get("apiKey"),
+            clear_api_key=bool(payload.get("clearApiKey", False)),
+            cli_command=payload.get("cliCommand"),
+            anonymize_dollars=payload.get("anonymizeDollars") if "anonymizeDollars" in payload else None,
+            custom_instructions=payload.get("customInstructions"),
+        )
+        self._send_json(HTTPStatus.OK, {"ok": True, "ai": st})
+      except (ValueError, AIApiError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/ai/disconnect":
+      st = self.server.ai_mgr.disconnect()
+      self._send_json(HTTPStatus.OK, {"ok": True, "ai": st})
+      return
+
+    if path == "/api/trading/metrics":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          raise ValueError("Expected JSON object")
+        _, vault_snap = self.server.vault_store.snapshot()
+        preset = str(payload.get("preset") or "1M")
+        start_date = payload.get("startDate")
+        end_date = payload.get("endDate")
+        scope = payload.get("scope") if isinstance(payload.get("scope"), dict) else None
+        lang = str(payload.get("language") or "en")
+        ai_stat = self.server.ai_mgr.public_status()
+        anon = (
+            bool(payload["anonymizeDollars"])
+            if "anonymizeDollars" in payload and payload["anonymizeDollars"] is not None
+            else bool(ai_stat.get("anonymizeDollars", False))
+        )
+        extra = str(payload.get("customInstructions") or ai_stat.get("customInstructions") or "")
+        metrics = compute_trading_analysis_metrics(
+            vault_snap,
+            preset=preset,
+            start_date=str(start_date) if start_date else None,
+            end_date=str(end_date) if end_date else None,
+            scope=scope,
+        )
+        sys_p, usr_p = build_ai_trading_prompt(
+            metrics,
+            language=lang,
+            anonymize_dollars=anon,
+            custom_instructions=extra,
+        )
+        self._send_json(HTTPStatus.OK, {
+            "ok": True,
+            "metrics": metrics,
+            "systemPrompt": sys_p,
+            "userPrompt": usr_p,
+            "fullPrompt": f"{sys_p}\n\n{usr_p}",
+            "ai": ai_stat,
+        })
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/trading/ai-analyze":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          raise ValueError("Expected JSON object")
+        _, vault_snap = self.server.vault_store.snapshot()
+        preset = str(payload.get("preset") or "1M")
+        start_date = payload.get("startDate")
+        end_date = payload.get("endDate")
+        scope = payload.get("scope") if isinstance(payload.get("scope"), dict) else None
+        lang = str(payload.get("language") or "en")
+        extra = str(payload.get("customInstructions") or "")
+        anon = (
+            bool(payload["anonymizeDollars"])
+            if "anonymizeDollars" in payload and payload["anonymizeDollars"] is not None
+            else None
+        )
+        qs = parse_qs(urlparse(self.path).query)
+        wait_sync = (qs.get("wait") or ["0"])[0] in ("1", "true", "yes")
+        if wait_sync:
+          report, rev = self.server.ai_mgr.analyze_sync(
+              vault_snap,
+              preset=preset,
+              start_date=str(start_date) if start_date else None,
+              end_date=str(end_date) if end_date else None,
+              scope=scope,
+              language=lang,
+              custom_instructions=extra,
+              anonymize_dollars=anon,
+          )
+          cur_rev, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+          self._send_json_with_vault_bytes(
+              HTTPStatus.OK,
+              {
+                  "ok": True,
+                  "analyzing": False,
+                  "report": report,
+                  "rev": rev or cur_rev,
+                  "ai": self.server.ai_mgr.public_status(),
+              },
+              vault_bytes,
+          )
+        else:
+          started, st = self.server.ai_mgr.start_analyze_async(
+              vault_snap,
+              preset=preset,
+              start_date=str(start_date) if start_date else None,
+              end_date=str(end_date) if end_date else None,
+              scope=scope,
+              language=lang,
+              custom_instructions=extra,
+              anonymize_dollars=anon,
+          )
+          self._send_json(HTTPStatus.ACCEPTED, {
+              "ok": True,
+              "started": started,
+              "analyzing": True,
+              "rev": self.server.vault_store.rev(),
+              "ai": st,
+          })
+      except (ValueError, AIApiError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {
+            "ok": False,
+            "error": str(exc),
+            "ai": self.server.ai_mgr.public_status(),
+        })
+      return
+
+    if path == "/api/trading/ai-report/delete":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict) or not payload.get("id"):
+          raise ValueError("Missing report id")
+        removed, rev = self.server.vault_store.delete_ai_trading_report(str(payload["id"]))
+        _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+        self._send_json_with_vault_bytes(
+            HTTPStatus.OK,
+            {"ok": True, "removed": removed, "rev": rev},
+            vault_bytes,
+        )
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
     if path == "/api/account/clear":
       try:
         payload = json.loads(body.decode("utf-8")) if body else {}
@@ -1385,6 +1578,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
             "vault": vault_snap,
             "snaptradeConfig": self.server.snaptrade_mgr.export_raw_config(),
             "plaidConfig": self.server.plaid_mgr.export_raw_config(),
+            "aiConfig": self.server.ai_mgr.export_raw_config(),
         }
         self._send_json(HTTPStatus.OK, {"ok": True, "backup": bundle})
       except Exception as exc:
@@ -1399,6 +1593,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         restored_vault = False
         restored_snaptrade = False
         restored_plaid = False
+        restored_ai = False
         vault_obj = payload.get("vault") if isinstance(payload.get("vault"), dict) else (
             payload if "accounts" in payload else None
         )
@@ -1413,8 +1608,12 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         if isinstance(pl_cfg, dict) and (pl_cfg.get("clientId") or pl_cfg.get("items")):
           self.server.plaid_mgr.import_raw_config(pl_cfg)
           restored_plaid = True
-        if not (restored_vault or restored_snaptrade or restored_plaid):
-          raise ValueError("Backup JSON does not contain a valid vault, SnapTrade, or Plaid configuration.")
+        ai_cfg = payload.get("aiConfig")
+        if isinstance(ai_cfg, dict) and ai_cfg.get("provider"):
+          self.server.ai_mgr.import_raw_config(ai_cfg)
+          restored_ai = True
+        if not (restored_vault or restored_snaptrade or restored_plaid or restored_ai):
+          raise ValueError("Backup JSON does not contain a valid vault, SnapTrade, Plaid, or AI configuration.")
         rev, vault_bytes = self.server.vault_store.snapshot_json_bytes()
         self._send_json_with_vault_bytes(
             HTTPStatus.OK,
@@ -1424,8 +1623,10 @@ class NetWorthHandler(BaseHTTPRequestHandler):
                 "restoredVault": restored_vault,
                 "restoredSnapTrade": restored_snaptrade,
                 "restoredPlaid": restored_plaid,
+                "restoredAI": restored_ai,
                 "snaptrade": self.server.snaptrade_mgr.public_status(),
                 "plaid": self.server.plaid_mgr.public_status(),
+                "ai": self.server.ai_mgr.public_status(),
             },
             vault_bytes,
         )
@@ -1459,6 +1660,8 @@ def create_server(
     snaptrade_base_url: str = DEFAULT_SNAPTRADE_BASE_URL,
     plaid_config_path: Path | None = None,
     plaid_base_url: str | None = None,
+    ai_config_path: Path | None = None,
+    ai_invoker: object = None,
     fed_cache_path: Path | None = None,
     fed_fetcher: object = None,
     watch_downloads: bool = False,
@@ -1503,6 +1706,13 @@ def create_server(
       cache_path=eff_fed_cache,
       fetcher=fed_fetcher,  # type: ignore[arg-type]
   )
+  eff_ai_cfg = ai_config_path or (vault_path.resolve().parent / "ai_config.json")
+  ai_mgr = AIConfigManager(
+      config_path=eff_ai_cfg,
+      on_report_saved=store.save_ai_trading_report,
+      ai_invoker=ai_invoker,  # type: ignore[arg-type]
+      android_mode=android_mode,
+  )
   return NetWorthServer(
       (host, port),
       html_path=html_path,
@@ -1512,6 +1722,7 @@ def create_server(
       snaptrade_mgr=snaptrade_mgr,
       plaid_mgr=plaid_mgr,
       fed_mgr=fed_mgr,
+      ai_mgr=ai_mgr,
       quote_fetcher=quote_fetcher,
       fixed_asset_fetcher=fixed_asset_fetcher,
       fixed_asset_stream_opener=fixed_asset_stream_opener,
@@ -1526,6 +1737,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
   p.add_argument("--vault", type=Path, default=DEFAULT_VAULT, help="Vault JSON path")
   p.add_argument("--snaptrade-config", type=Path, default=DEFAULT_SNAPTRADE_CFG, help="SnapTrade local 0600 credentials JSON path")
   p.add_argument("--plaid-config", type=Path, default=DEFAULT_PLAID_CFG, help="Plaid local 0600 credentials JSON path")
+  p.add_argument("--ai-config", type=Path, default=DEFAULT_AI_CFG, help="AI provider local 0600 config JSON path")
   p.add_argument("--imports", type=Path, default=DEFAULT_IMPORTS, help="Watched imports folder")
   p.add_argument("--archive", type=Path, default=DEFAULT_ARCHIVE, help="Archived statement PDF folder")
   p.add_argument("--watch-downloads", action="store_true", help="Also watch ~/Downloads for brokerage/bank CSV & Statement PDF exports")
@@ -1548,6 +1760,7 @@ def main(argv: list[str] | None = None) -> int:
       archive_dir=args.archive,
       snaptrade_config_path=args.snaptrade_config,
       plaid_config_path=args.plaid_config,
+      ai_config_path=args.ai_config,
       watch_downloads=args.watch_downloads,
       quote_fetcher=fetch_market_quotes,
   )

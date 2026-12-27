@@ -77,6 +77,10 @@
       if (typeof renderSyncModalState === "function") renderSyncModalState();
       return;
     }
+    if (reason === "ai-config" || reason === "ai-analyze-start") {
+      if (typeof renderTradingAiReportAndStatus === "function") renderTradingAiReportAndStatus();
+      return;
+    }
     if (reason === "analytics-pending") {
       renderHeaderAndStatus();
       return;
@@ -147,6 +151,7 @@
     initHeaderNav();
     initHoldingsView();
     initTradingAndCashflowViews();
+    initTradingAiView();
     initSpendingView();
     initFixedAssetsView();
     initRetirementView();
@@ -167,6 +172,7 @@
       APP.watcher = srvBoot.watcher || null;
       APP.snaptrade = srvBoot.snaptrade || null;
       APP.plaid = srvBoot.plaid || null;
+      APP.ai = srvBoot.ai || null;
       APP.importStatus = srvBoot.importStatus || null;
       APP.fedBenchmarks = srvBoot.fedBenchmarks || (SCHEMA && SCHEMA.fedBenchmarks) || null;
       APP.fedRev = (APP.fedBenchmarks && APP.fedBenchmarks.rev) || 0;
@@ -287,6 +293,11 @@
         spendAcctSelection: APP.spendAcctSelection || {},
         snaptrade: APP.snaptrade,
         plaid: APP.plaid,
+        ai: APP.ai,
+        aiReportCount: (APP.vault.aiTradingReports || []).length,
+        trTab: APP.trTab,
+        trAiPreset: APP.trAiPreset,
+        trAiMetrics: APP.trAiMetrics,
         importStatus: APP.importStatus,
         analyticsStats: AnalyticsEngine.getStats(),
         analyticsPending: APP.analyticsPending,

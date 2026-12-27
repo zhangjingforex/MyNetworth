@@ -1684,6 +1684,175 @@ def main() -> int:
         srv_ext.shutdown()
         srv_ext.server_close()
 
+    # === 21. AI Trading Style & Net-Worth Risk Analysis (Quant Cards, Pluggable AI, Safe Markdown XSS Immunity, EN/中文 & Mobile) ===
+    with tempfile.TemporaryDirectory() as td_ai:
+      tmp_ai = Path(td_ai)
+      import datetime as _adt
+      _ai_today = _adt.date.today()
+      _d1 = (_ai_today - _adt.timedelta(days=15)).isoformat()
+      _d2 = (_ai_today - _adt.timedelta(days=10)).isoformat()
+      _d3 = (_ai_today - _adt.timedelta(days=5)).isoformat()
+      _d4 = (_ai_today - _adt.timedelta(days=2)).isoformat()
+      _ai_vault = {
+          "version": 1,
+          "isDemo": False,
+          "accounts": {
+              "FID_IRA": {
+                  "id": "FID_IRA", "name": "JING IRA", "institution": "Fidelity",
+                  "type": "IRA", "taxBucket": "tax_deferred", "currentValue": 1000000.0,
+                  "cashValue": 100000.0, "investedValue": 900000.0, "asOf": _ai_today.isoformat(),
+              },
+              "BOA_CHK": {
+                  "id": "BOA_CHK", "name": "BoA Checking", "institution": "Bank of America",
+                  "type": "Cash & Banking", "taxBucket": "cash", "currentValue": 250000.0,
+                  "cashValue": 250000.0, "investedValue": 0.0, "asOf": _ai_today.isoformat(),
+              },
+          },
+          "positions": [
+              {"accountId": "FID_IRA", "symbol": "VOO", "description": "Vanguard S&P 500", "quantity": 1200, "lastPrice": 500.0, "currentValue": 600000.0, "costBasis": 540000.0, "isCoreCash": False},
+              {"accountId": "FID_IRA", "symbol": "ETHD", "description": "ProShares UltraShort Ether -2x", "quantity": 6000, "lastPrice": 50.0, "currentValue": 300000.0, "costBasis": 280000.0, "isCoreCash": False},
+          ],
+          "transactions": [
+              {"id": "at1", "date": _d1, "accountId": "FID_IRA", "symbol": "ETHT", "description": "2x Ether ETF", "category": "trade_buy", "quantity": 10000, "price": 10.0, "amount": -100000.0, "fees": 0, "commission": 0},
+              {"id": "at2", "date": _d2, "accountId": "FID_IRA", "symbol": "ETHT", "description": "2x Ether ETF", "category": "trade_sell", "quantity": -10000, "price": 9.0, "amount": 90000.0, "fees": 1, "commission": 0},
+              {"id": "at3", "date": _d3, "accountId": "FID_IRA", "symbol": "ETHD", "description": "ProShares UltraShort Ether", "category": "trade_buy", "quantity": 4000, "price": 45.0, "amount": -180000.0, "fees": 0, "commission": 0},
+              {"id": "at4", "date": _d4, "accountId": "FID_IRA", "symbol": "ETHD", "description": "ProShares UltraShort Ether", "category": "trade_sell", "quantity": -4000, "price": 52.0, "amount": 208000.0, "fees": 2, "commission": 0},
+          ],
+          "orders": [],
+          "balanceHistory": [
+              {"date": _d1, "accountId": "FID_IRA", "balance": 980000.0},
+              {"date": _d1, "accountId": "BOA_CHK", "balance": 250000.0},
+              {"date": _ai_today.isoformat(), "accountId": "FID_IRA", "balance": 1000000.0},
+              {"date": _ai_today.isoformat(), "accountId": "BOA_CHK", "balance": 250000.0},
+          ],
+          "statements": [],
+          "fixedAssets": [],
+          "aiTradingReports": [],
+          "imports": [],
+          "settings": {"privacyMode": False, "theme": "light", "language": "en"},
+      }
+      (tmp_ai / "vault.json").write_text(json.dumps(_ai_vault), encoding="utf-8")
+
+      def _mock_e2e_ai(cfg, sys_p, usr_p):
+        time.sleep(0.15)
+        md = (
+            "## 1. Executive Verdict\n"
+            "- Strong realized recovery (+$18k) across **2 closed trades**, with elevated leveraged ETF concentration.\n\n"
+            "## 2. Quantitative Summary\n"
+            "| Metric | Value | Assessment |\n"
+            "| --- | --- | --- |\n"
+            "| Leveraged ETF % of NW | 24.0% | High |\n"
+            "| Win Rate | 50.0% | Positive payoff |\n\n"
+            "## 3. Security Sanitization Probe\n"
+            "<img src=x onerror=\"window.__XSS_PWNED__=1\"><script>window.__XSS_PWNED__=2</script>\n"
+            "1. Cap single leveraged trade at `5%` of Total Net Worth.\n"
+        )
+        return {"text": md, "provider": cfg["provider"], "model": cfg.get("model") or "mock-ai"}
+
+      srv_ai = create_server(
+          host="127.0.0.1", port=0, html_path=html_path,
+          vault_path=tmp_ai / "vault.json", imports_dir=tmp_ai / "imp",
+          archive_dir=tmp_ai / "arch", snaptrade_config_path=tmp_ai / "st.json",
+          plaid_config_path=tmp_ai / "pl.json", ai_config_path=tmp_ai / "ai.json",
+          ai_invoker=_mock_e2e_ai,
+      )
+      port_ai = srv_ai.server_address[1]
+      threading.Thread(target=srv_ai.serve_forever, daemon=True).start()
+      try:
+        cdp.call("Page.navigate", {"url": f"http://127.0.0.1:{port_ai}/"})
+        wait_ms(500)
+        cdp.eval("window.__MYNETWORTH__.setView('trading')")
+        wait_ms(200)
+        # Click the ✦ AI Analysis shortcut CTA
+        cdp.eval("document.getElementById('btn-tr-ai-jump').click()")
+        wait_ms(400)
+        ai_cards = cdp.eval("""(() => ({
+          trTab: window.__MYNETWORTH__.getState().trTab,
+          paneHidden: document.getElementById('trading-ai-pane').hidden,
+          tableHidden: document.getElementById('trading-table-wrap').hidden,
+          cards: document.querySelectorAll('#tr-ai-metrics-grid .tr-ai-card').length,
+          ctxText: document.getElementById('tr-ai-context-meta')?.textContent || '',
+          riskBadge: document.querySelector('.tr-ai-risk-badge')?.textContent || '',
+          promptLen: (window.__MYNETWORTH__.getState().trAiMetrics && window.__MYNETWORTH__.getState().trAiMetrics.netWorthContext.totalNetWorth) || 0,
+        }))()""")
+        assert ai_cards["trTab"] == "ai_analysis" and not ai_cards["paneHidden"] and ai_cards["tableHidden"], ai_cards
+        assert ai_cards["cards"] == 4 and "$1.25M" in ai_cards["ctxText"] and ai_cards["riskBadge"], ai_cards
+
+        # Switch periods: 1Y and CUSTOM
+        cdp.eval("document.querySelector('#tr-ai-period-seg [data-preset=\"1Y\"]').click()")
+        wait_ms(250)
+        assert cdp.eval("window.__MYNETWORTH__.getState().trAiPreset") == "1Y"
+        cdp.eval("document.querySelector('#tr-ai-period-seg [data-preset=\"CUSTOM\"]').click()")
+        wait_ms(120)
+        assert not cdp.eval("document.getElementById('tr-ai-custom-dates').hidden")
+        cdp.eval(f"""(() => {{
+          document.getElementById('tr-ai-start').value = '{_d1}';
+          document.getElementById('tr-ai-end').value = '{_ai_today.isoformat()}';
+          document.getElementById('btn-tr-ai-apply-custom').click();
+        }})()""")
+        wait_ms(250)
+        assert cdp.eval("window.__MYNETWORTH__.getState().trAiMetrics.performance.closedTrades") == 2
+
+        # Open AI Settings modal, configure Gemini + privacy mode, save
+        cdp.eval("document.getElementById('btn-tr-ai-settings').click()")
+        wait_ms(140)
+        assert not cdp.eval("document.getElementById('ai-config-modal').hidden")
+        cdp.eval("""(() => {
+          document.getElementById('ai-provider-sel').value = 'gemini';
+          document.getElementById('ai-provider-sel').dispatchEvent(new Event('change'));
+          document.getElementById('ai-apikey-in').value = 'e2e-mock-gemini-key';
+          document.getElementById('ai-anon-chk').checked = true;
+          document.getElementById('ai-config-form').dispatchEvent(new Event('submit', { cancelable: true }));
+        })()""")
+        wait_ms(300)
+        assert cdp.eval("document.getElementById('ai-config-modal').hidden")
+        assert cdp.eval("document.getElementById('tr-ai-settings-lbl').textContent") == "AI: Gemini"
+
+        # Trigger async AI Trading Analysis generation & wait for report rendering
+        cdp.eval("document.getElementById('btn-tr-ai-run').click()")
+        deadline_ai = time.time() + 6.0
+        rep_cnt = 0
+        while time.time() < deadline_ai:
+          st_ai = cdp.eval("window.__MYNETWORTH__.getState()")
+          rep_cnt = st_ai["aiReportCount"]
+          if rep_cnt >= 1 and st_ai["ai"] and not st_ai["ai"]["analyzing"]:
+            break
+          wait_ms(200)
+        assert rep_cnt == 1, f"Expected 1 saved AI report, got {rep_cnt}"
+
+        rep_dom = cdp.eval("""(() => ({
+          hCount: document.querySelectorAll('#tr-ai-report-body h3').length,
+          tblCount: document.querySelectorAll('#tr-ai-report-body table').length,
+          liCount: document.querySelectorAll('#tr-ai-report-body li').length,
+          xssFlag: window.__XSS_PWNED__ || null,
+          badTags: document.querySelectorAll('#tr-ai-report-body script, #tr-ai-report-body img').length,
+          metaTxt: document.getElementById('tr-ai-report-meta')?.textContent || '',
+          copyDisabled: document.getElementById('btn-tr-ai-copy-report').disabled,
+          expDisabled: document.getElementById('btn-tr-ai-export-md').disabled,
+        }))()""")
+        assert rep_dom["hCount"] >= 3 and rep_dom["tblCount"] == 1 and rep_dom["liCount"] >= 2, rep_dom
+        assert rep_dom["xssFlag"] is None and rep_dom["badTags"] == 0, f"XSS immunity failed: {rep_dom}"
+        assert "Dollars Anonymized" in rep_dom["metaTxt"] and not rep_dom["copyDisabled"] and not rep_dom["expDisabled"], rep_dom
+
+        # Bilingual 简体中文 check
+        cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+        wait_ms(250)
+        zh_ai = cdp.eval("Array.from(document.querySelectorAll('#tr-ai-metrics-grid .tr-ai-card-title')).map(e => e.textContent)")
+        assert "交易绩效与期望值" in zh_ai and "基于总净资产的风险与回撤" in zh_ai, zh_ai
+        cdp.eval("window.__MYNETWORTH__.setLang('en')")
+        wait_ms(150)
+
+        # Mobile 412x915 zero horizontal overflow check on AI Analysis pane
+        cdp.call("Emulation.setDeviceMetricsOverride", {"width": 412, "height": 915, "deviceScaleFactor": 2, "mobile": True})
+        wait_ms(200)
+        mob_ov = cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
+        assert mob_ov <= 1, f"Mobile AI Analysis horizontal overflow: {mob_ov}px"
+        cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False})
+        print(f"[PASS] 21. AI Trading Style & Net-Worth Risk Analysis E2E OK (4 cards, risk={ai_cards['riskBadge']}, report tables={rep_dom['tblCount']}, XSS=0, mobileOverflow={mob_ov}px)")
+      finally:
+        srv_ai.shutdown()
+        srv_ai.server_close()
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

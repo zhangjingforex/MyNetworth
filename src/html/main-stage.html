@@ -382,6 +382,7 @@
                   <button type="button" class="seg-btn" data-mode="monthly">Monthly P&amp;L</button>
                   <button type="button" class="seg-btn" data-mode="by_symbol">By Ticker</button>
                 </div>
+                <button type="button" class="btn-secondary btn-sm tr-ai-jump-btn" id="btn-tr-ai-jump" title="Open AI Trading Style &amp; Net-Worth Risk Analysis">✦ AI Analysis</button>
               </div>
               <div class="panel-bar-right trading-stats-strip" id="trading-stats-strip"></div>
             </div>
@@ -398,10 +399,11 @@
                   <button type="button" class="seg-btn active" data-tab="roundtrips">FIFO Round-Trips</button>
                   <button type="button" class="seg-btn" data-tab="orders">All Orders &amp; Activity</button>
                   <button type="button" class="seg-btn" data-tab="broker_orders">Broker Orders</button>
+                  <button type="button" class="seg-btn" data-tab="ai_analysis">✦ AI Analysis</button>
                 </div>
                 <span class="count-pill" id="trading-count-pill">0</span>
               </div>
-              <div class="panel-bar-right table-filters">
+              <div class="panel-bar-right table-filters" id="trading-table-filters">
                 <input type="search" id="trading-search" class="ctrl-input" placeholder="Search ticker or action...">
                 <select id="trading-cat-sel" class="ctrl-select" aria-label="Filter category">
                   <option value="">All Categories</option>
@@ -422,6 +424,66 @@
                 <thead id="trading-thead"></thead>
                 <tbody id="trading-tbody"></tbody>
               </table>
+            </div>
+            <div class="trading-ai-pane" id="trading-ai-pane" hidden>
+              <div class="tr-ai-toolbar">
+                <div class="tr-ai-period-row">
+                  <span class="tr-ai-lbl">Period</span>
+                  <div class="seg-group tr-ai-period-seg" id="tr-ai-period-seg">
+                    <button type="button" class="seg-btn" data-preset="7D">7D</button>
+                    <button type="button" class="seg-btn active" data-preset="1M">1M</button>
+                    <button type="button" class="seg-btn" data-preset="PREV_M">Prev M</button>
+                    <button type="button" class="seg-btn" data-preset="3M">3M</button>
+                    <button type="button" class="seg-btn" data-preset="PREV_Q">Prev Q</button>
+                    <button type="button" class="seg-btn" data-preset="YTD">YTD</button>
+                    <button type="button" class="seg-btn" data-preset="1Y">1Y</button>
+                    <button type="button" class="seg-btn" data-preset="PREV_Y">Prev Y</button>
+                    <button type="button" class="seg-btn" data-preset="ALL">ALL</button>
+                    <button type="button" class="seg-btn" data-preset="CUSTOM">Custom</button>
+                  </div>
+                  <div class="tr-ai-custom-dates" id="tr-ai-custom-dates" hidden>
+                    <input type="date" id="tr-ai-start" class="ctrl-input tr-ai-date-in" aria-label="Analysis start date">
+                    <span class="muted">→</span>
+                    <input type="date" id="tr-ai-end" class="ctrl-input tr-ai-date-in" aria-label="Analysis end date">
+                    <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-apply-custom">Apply</button>
+                  </div>
+                </div>
+                <div class="tr-ai-actions-row">
+                  <div class="tr-ai-context-meta" id="tr-ai-context-meta"></div>
+                  <div class="tr-ai-btn-group">
+                    <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-settings" title="Configure AI provider (Gemini, OpenAI, Claude, Ollama, Custom API, or Local CLI like Jetski)">
+                      <span class="tr-ai-status-dot" id="tr-ai-status-dot"></span>
+                      <span id="tr-ai-settings-lbl">AI Settings</span>
+                    </button>
+                    <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-copy-prompt" title="Copy verified metrics &amp; analysis prompt to paste into Jetski or any AI chat">Copy AI Prompt</button>
+                    <button type="button" class="btn-primary btn-sm" id="btn-tr-ai-run">✦ Generate AI Analysis</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="tr-ai-metrics-grid" id="tr-ai-metrics-grid"></div>
+              <div class="tr-ai-breakdowns-strip" id="tr-ai-breakdowns-strip" hidden></div>
+
+              <div class="tr-ai-report-card" id="tr-ai-report-card">
+                <div class="tr-ai-report-head">
+                  <div class="tr-ai-report-head-left">
+                    <h3 class="tr-ai-report-title">AI Trading Style &amp; Net-Worth Risk Report</h3>
+                    <select id="tr-ai-history-sel" class="ctrl-select tr-ai-history-sel" aria-label="Saved AI analysis reports"></select>
+                  </div>
+                  <div class="tr-ai-report-head-right">
+                    <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-copy-report" disabled>Copy Report</button>
+                    <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-export-md" disabled>Export .md</button>
+                    <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-delete-report" disabled>Delete</button>
+                  </div>
+                </div>
+                <div class="tr-ai-progress" id="tr-ai-progress" hidden>
+                  <span class="tr-ai-spinner" aria-hidden="true"></span>
+                  <span id="tr-ai-progress-msg">Generating AI trading analysis…</span>
+                </div>
+                <div class="tr-ai-error" id="tr-ai-error" hidden></div>
+                <div class="tr-ai-report-meta" id="tr-ai-report-meta" hidden></div>
+                <div class="tr-ai-report-body tr-ai-md" id="tr-ai-report-body" data-no-i18n="1"></div>
+              </div>
             </div>
           </div>
         </div>

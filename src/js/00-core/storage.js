@@ -526,6 +526,86 @@
     return APP.plaid;
   }
 
+  async function saveAiConfigApi(payload) {
+    const resp = await fetch("/api/ai/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+    const res = await resp.json();
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to save AI settings");
+    if (res.ai) APP.ai = res.ai;
+    notify("ai-config");
+    return APP.ai;
+  }
+
+  async function disconnectAiApi() {
+    const resp = await fetch("/api/ai/disconnect", { method: "POST" });
+    const res = await resp.json();
+    if (res && res.ai) APP.ai = res.ai;
+    notify("ai-config");
+    return APP.ai;
+  }
+
+  async function fetchTradingMetricsApi(payload) {
+    const resp = await fetch("/api/trading/metrics", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+    const res = await resp.json();
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to compute trading metrics");
+    if (res.ai) APP.ai = res.ai;
+    return res;
+  }
+
+  async function runTradingAiAnalysisApi(payload, { wait = false } = {}) {
+    const url = wait ? "/api/trading/ai-analyze?wait=1" : "/api/trading/ai-analyze";
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+    const res = await resp.json();
+    if (res && res.ai) APP.ai = res.ai;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "AI trading analysis failed");
+    if (res.vault) {
+      APP.vault = res.vault;
+      APP.serverRev = res.rev || APP.serverRev;
+      if (res.report && res.report.id) APP.trAiActiveReportId = res.report.id;
+      notify("server-sync");
+      return res;
+    }
+    wasAiAnalyzing = true;
+    notify("ai-analyze-start");
+    if (APP.ai && APP.ai.analyzing) {
+      scheduleFastPoll(900);
+    }
+    return res;
+  }
+
+  async function deleteAiReportApi(reportId) {
+    if (!APP.serverMode) {
+      APP.vault.aiTradingReports = (APP.vault.aiTradingReports || []).filter((r) => r && r.id !== reportId);
+      saveLocalStorageVault(APP.vault);
+      notify("update");
+      return { ok: true, removed: true };
+    }
+    const resp = await fetch("/api/trading/ai-report/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: reportId }),
+    });
+    const res = await resp.json();
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to delete report");
+    if (res.vault) {
+      APP.vault = res.vault;
+      APP.serverRev = res.rev || APP.serverRev;
+      notify("update");
+    }
+    return res;
+  }
+
   async function refreshMarketQuotes() {
     if (!APP.serverMode) throw new Error("Live quote refresh requires local server mode.");
     const resp = await fetch("/api/quotes/refresh", {
@@ -722,6 +802,7 @@
   let wasPlaidSyncing = false;
   let wasPlaidLinking = false;
   let wasImporting = false;
+  let wasAiAnalyzing = false;
   let pollInFlight = false;
 
   async function pollServerOnce() {
@@ -736,9 +817,11 @@
       const prevPlaidLinking = wasPlaidLinking || Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
       const prevPlaidItems = Number((APP.plaid && APP.plaid.linkedItemsCount) || 0);
       const prevImporting = wasImporting || Boolean(APP.importStatus && APP.importStatus.importing);
+      const prevAiAnalyzing = wasAiAnalyzing || Boolean(APP.ai && APP.ai.analyzing);
       APP.watcher = data.watcher || APP.watcher;
       APP.snaptrade = data.snaptrade || APP.snaptrade;
       APP.plaid = data.plaid || APP.plaid;
+      APP.ai = data.ai || APP.ai;
       APP.importStatus = data.importStatus || APP.importStatus;
       if (data.fedMeta && data.fedMeta.rev && data.fedMeta.rev !== APP.fedRev) {
         fetchFedBenchmarks();
@@ -748,10 +831,12 @@
       const nowPlaidLinking = Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
       const nowPlaidItems = Number((APP.plaid && APP.plaid.linkedItemsCount) || 0);
       const nowImporting = Boolean(APP.importStatus && APP.importStatus.importing);
+      const nowAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
       wasSnapSyncing = nowSyncing;
       wasPlaidSyncing = nowPlaidSyncing;
       wasPlaidLinking = nowPlaidLinking;
       wasImporting = nowImporting;
+      wasAiAnalyzing = nowAiAnalyzing;
 
       if (prevPlaidLinking && !nowPlaidLinking && (nowPlaidItems > prevPlaidItems || nowPlaidSyncing)) {
         showToast("Plaid bank linked! Pulling balances & up to 24 months of transactions…", "ok", 5200);
@@ -763,12 +848,22 @@
       if (!data.unchanged && data.vault) {
         APP.vault = data.vault;
         APP.serverRev = data.rev;
+        if (prevAiAnalyzing && !nowAiAnalyzing && APP.ai && APP.ai.lastReportId) {
+          APP.trAiActiveReportId = APP.ai.lastReportId;
+        }
         if (APP.vault.settings && typeof APP.vault.settings.includeFixedAssetsInNetWorth === "boolean") {
           APP.includeFixedAssets = APP.vault.settings.includeFixedAssetsInNetWorth;
         }
         notify("server-sync");
         if (typeof renderSyncModalState === "function") renderSyncModalState();
-        if (prevImporting && !nowImporting) {
+        if (prevAiAnalyzing && !nowAiAnalyzing) {
+          if (APP.ai && APP.ai.lastError) {
+            showToast(`AI trading analysis failed: ${APP.ai.lastError}`, "err", 6500);
+          } else {
+            showToast("AI trading analysis report is ready!", "ok", 5200);
+          }
+          if (typeof renderTradingAiReportAndStatus === "function") renderTradingAiReportAndStatus();
+        } else if (prevImporting && !nowImporting) {
           const ist = APP.importStatus || {};
           const okLines = (ist.lastSummaries || []).map(formatImportSummaryLine);
           const errLines = ist.lastErrors || [];
@@ -797,6 +892,11 @@
             showToast(`Synced ${latest.filename} (+${(latest.rowsAdded || 0).toLocaleString("en-US")})`, "ok");
           }
         }
+      } else if (prevAiAnalyzing && !nowAiAnalyzing) {
+        if (APP.ai && APP.ai.lastError) {
+          showToast(`AI trading analysis failed: ${APP.ai.lastError}`, "err", 6500);
+        }
+        if (typeof renderTradingAiReportAndStatus === "function") renderTradingAiReportAndStatus();
       } else if (prevImporting && !nowImporting) {
         const ist = APP.importStatus || {};
         const errLines = ist.lastErrors || [];
@@ -829,15 +929,16 @@
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
-      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowImporting) {
+      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowImporting || nowAiAnalyzing) {
         // Live progress update without triggering heavy chart recompute
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
+        if (nowAiAnalyzing && typeof renderTradingAiReportAndStatus === "function") renderTradingAiReportAndStatus();
       }
 
       if (nowImporting) {
         scheduleFastPoll(300);
-      } else if (nowSyncing || nowPlaidSyncing) {
+      } else if (nowSyncing || nowPlaidSyncing || nowAiAnalyzing) {
         scheduleFastPoll(1000);
       } else if (nowPlaidLinking) {
         scheduleFastPoll(2200);
@@ -865,14 +966,16 @@
     wasPlaidSyncing = Boolean(APP.plaid && APP.plaid.syncing);
     wasPlaidLinking = Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
     wasImporting = Boolean(APP.importStatus && APP.importStatus.importing);
+    wasAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
     if (wasImporting) scheduleFastPoll(300);
-    else if (wasSnapSyncing || wasPlaidSyncing) scheduleFastPoll(1000);
+    else if (wasSnapSyncing || wasPlaidSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
     else if (wasPlaidLinking) scheduleFastPoll(2200);
     pollTimer = setInterval(() => {
       const busy = Boolean(
         (APP.snaptrade && APP.snaptrade.syncing)
         || (APP.plaid && (APP.plaid.syncing || (APP.plaid.pendingLink && APP.plaid.pendingLink.active)))
         || (APP.importStatus && APP.importStatus.importing)
+        || (APP.ai && APP.ai.analyzing)
       );
       if (document.hidden && !busy) return;
       pollServerOnce();

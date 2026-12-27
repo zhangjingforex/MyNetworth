@@ -348,6 +348,7 @@ def empty_vault() -> dict[str, object]:
       "statements": [],
       "fixedAssets": [],
       "imports": [],
+      "aiTradingReports": [],
       "settings": {
           "privacyMode": False,
           "theme": "system",

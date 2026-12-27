@@ -20,6 +20,19 @@
       });
     });
 
+    const aiJumpBtn = document.getElementById("btn-tr-ai-jump");
+    if (aiJumpBtn) {
+      aiJumpBtn.addEventListener("click", () => {
+        APP.trTab = "ai_analysis";
+        document.querySelectorAll("#tr-ledger-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === "ai_analysis"));
+        renderTradingView();
+        const aiPane = document.getElementById("trading-ai-pane");
+        if (aiPane && typeof aiPane.scrollIntoView === "function") {
+          aiPane.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      });
+    }
+
     const trSearch = document.getElementById("trading-search");
     if (trSearch) {
       trSearch.addEventListener("input", () => {
@@ -111,6 +124,24 @@
     const tbody = document.getElementById("trading-tbody");
     const pill = document.getElementById("trading-count-pill");
     const catSel = document.getElementById("trading-cat-sel");
+    const tableWrap = document.getElementById("trading-table-wrap");
+    const filtersEl = document.getElementById("trading-table-filters");
+    const aiPane = document.getElementById("trading-ai-pane");
+    const aiJumpBtn = document.getElementById("btn-tr-ai-jump");
+    const isAiTab = APP.trTab === "ai_analysis";
+
+    if (tableWrap) tableWrap.hidden = isAiTab;
+    if (filtersEl) filtersEl.hidden = isAiTab;
+    if (aiPane) aiPane.hidden = !isAiTab;
+    if (aiJumpBtn) aiJumpBtn.classList.toggle("active", isAiTab);
+
+    if (isAiTab) {
+      const repCount = (APP.vault && Array.isArray(APP.vault.aiTradingReports)) ? APP.vault.aiTradingReports.length : 0;
+      if (pill) pill.textContent = String(repCount);
+      if (typeof renderTradingAiView === "function") renderTradingAiView();
+      return;
+    }
+
     if (!thead || !tbody) return;
 
     clearEl(thead);
