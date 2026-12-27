@@ -2116,6 +2116,505 @@ def _propagate_account_name(vault: dict[str, Any], account_id: str, new_name: st
         item["accountName"] = new_name
 
 
+_GENERIC_INST_KEYS = frozenset({"", "other", "connected account", "plaid bank", "unknown"})
+
+
+def _norm_inst_key(raw: Any) -> str:
+  """Normalize institution string to canonical lowercase key (empty string if generic)."""
+  s = str(raw or "").strip().lower()
+  if not s or s in _GENERIC_INST_KEYS:
+    return ""
+  if "bank of america" in s or s in ("boa", "bofa"):
+    return "bank of america"
+  if "fidelity" in s:
+    return "fidelity"
+  if "schwab" in s:
+    return "charles schwab"
+  if "citi" in s:
+    return "citi"
+  if "chase" in s or "jpmorgan" in s or "jp morgan" in s:
+    return "chase"
+  if "vanguard" in s:
+    return "vanguard"
+  if "american express" in s or s == "amex":
+    return "american express"
+  if "discover" in s:
+    return "discover"
+  if "wells fargo" in s:
+    return "wells fargo"
+  if "capital one" in s:
+    return "capital one"
+  return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def _insts_compatible(a_inst: Any, b_inst: Any, *, require_known: bool = False) -> bool:
+  ka = _norm_inst_key(a_inst)
+  kb = _norm_inst_key(b_inst)
+  if require_known and (not ka or not kb):
+    return False
+  if not ka or not kb:
+    return True
+  return ka == kb
+
+
+def _buckets_compatible(a_bk: Any, b_bk: Any) -> bool:
+  ba = str(a_bk or "").strip().lower()
+  bb = str(b_bk or "").strip().lower()
+  if not ba or ba == "other" or not bb or bb == "other":
+    return True
+  return ba == bb
+
+
+def _strip_trailing_mask_from_name(name: Any) -> str:
+  """Normalize account name ignoring trailing masked digits (e.g. 'Adv Plus Banking - 5753' -> 'adv plus banking')."""
+  s = re.sub(r"[\s\-–—•*xX]+\d{4}\s*$", "", str(name or "").strip())
+  return _norm_acct_name(s)
+
+
+def _bal_point_priority(p: dict[str, Any]) -> float:
+  src = p.get("source", "")
+  if src == "manual":
+    return 5.0
+  if src == "statement_pdf":
+    return 4.0
+  if src == "positions_csv":
+    return 3.0
+  if src == "plaid_api":
+    if p.get("cash") is not None:
+      return 3.0  # Live Plaid balance snapshot
+    return 2.2  # Transaction-reconstructed daily bank/card history
+  if src == "snaptrade_api":
+    if p.get("cash") is not None:
+      return 3.0  # Live balances/v2 snapshot
+    if p.get("eodSnapshot"):
+      return 2.4 if p.get("eodFallback") else 2.8
+    return 2.0  # Reconstructed /balanceHistory estimate
+  if src in ("balances_csv", "empower_csv"):
+    return 2.0
+  return 1.0
+
+
+def _match_cross_provider_accounts(
+    existing_accts: dict[str, dict[str, Any]],
+    incoming_accts: dict[str, dict[str, Any]],
+    incoming_kind: str,
+) -> dict[str, str]:
+  """Deterministic 1-to-1 matcher linking SnapTrade <-> Plaid accounts for the same physical account.
+
+  Prevents double-counting when an institution (such as Bank of America) is connected
+  through both SnapTrade and Plaid regardless of which provider finishes syncing first.
+  Never links two accounts that belong to different institutions, conflicting tax buckets,
+  different non-empty last-4 digits, or already carry a different ID from the same provider.
+  """
+  if not existing_accts or not incoming_accts:
+    return {}
+
+  same_provider_key = "snapTradeId" if incoming_kind == "snaptrade_api" else (
+      "plaidAccountId" if incoming_kind == "plaid_api" else ""
+  )
+
+  # Candidate pool: existing accounts that do not already hold a different ID for incoming_kind
+  candidates: dict[str, dict[str, Any]] = {}
+  for eid, ea in existing_accts.items():
+    if not isinstance(ea, dict):
+      continue
+    if str(eid).startswith("FA_"):
+      continue
+    candidates[eid] = ea
+
+  if not candidates:
+    return {}
+
+  cand_l4 = {eid: _extract_last4_from_acct(ea) for eid, ea in candidates.items()}
+  cand_inst = {eid: _norm_inst_key(ea.get("institution")) for eid, ea in candidates.items()}
+  cand_norm = {eid: _norm_acct_name(ea.get("name", "")) for eid, ea in candidates.items()}
+  cand_base = {eid: _strip_trailing_mask_from_name(ea.get("name", "")) for eid, ea in candidates.items()}
+
+  mapping: dict[str, str] = {}
+  claimed: set[str] = set()
+
+  def _pair_allowed(inc_acct: dict[str, Any], eid: str) -> bool:
+    if eid in claimed:
+      return False
+    ea = candidates[eid]
+    if same_provider_key:
+      inc_pid = str(inc_acct.get(same_provider_key) or "").strip()
+      ex_pid = str(ea.get(same_provider_key) or "").strip()
+      if ex_pid and inc_pid and ex_pid != inc_pid:
+        return False
+      if ex_pid and not inc_pid:
+        return False
+    if not _insts_compatible(inc_acct.get("institution"), ea.get("institution")):
+      return False
+    if not _buckets_compatible(inc_acct.get("taxBucket"), ea.get("taxBucket")):
+      return False
+    inc_l4 = _extract_last4_from_acct(inc_acct)
+    ex_l4 = cand_l4[eid]
+    if inc_l4 and ex_l4 and inc_l4 != ex_l4:
+      return False
+    return True
+
+  def _pick_best(inc_acct: dict[str, Any], hits: list[str]) -> str | None:
+    if not hits:
+      return None
+    if len(hits) == 1:
+      return hits[0]
+    inc_norm = _norm_acct_name(inc_acct.get("name", ""))
+    exact_nm = [eid for eid in hits if inc_norm and cand_norm[eid] == inc_norm]
+    if len(exact_nm) == 1:
+      return exact_nm[0]
+    inc_base = _strip_trailing_mask_from_name(inc_acct.get("name", ""))
+    base_nm = [eid for eid in hits if inc_base and cand_base[eid] == inc_base]
+    if len(base_nm) == 1:
+      return base_nm[0]
+    # Disambiguate by closest currentValue when balances are clearly separated
+    inc_val = float(inc_acct.get("currentValue") or 0.0)
+    scored = sorted(
+        ((abs(float(candidates[eid].get("currentValue") or 0.0) - inc_val), eid) for eid in hits),
+        key=lambda x: x[0],
+    )
+    if len(scored) >= 2 and scored[0][0] <= max(25.0, abs(inc_val) * 0.02) and scored[1][0] > scored[0][0] + 50.0:
+      return scored[0][1]
+    return None
+
+  # Pass 1: Exact last-4 digits + compatible institution & taxBucket (100% deterministic for BofA/Citi/Chase)
+  for orig_aid, inc_acct in incoming_accts.items():
+    inc_l4 = _extract_last4_from_acct(inc_acct)
+    if not inc_l4:
+      continue
+    hits = [eid for eid in candidates if cand_l4[eid] == inc_l4 and _pair_allowed(inc_acct, eid)]
+    # Prefer candidates whose normalized institution strictly matches when known
+    inc_ik = _norm_inst_key(inc_acct.get("institution"))
+    if inc_ik:
+      exact_inst = [eid for eid in hits if cand_inst[eid] == inc_ik]
+      if exact_inst:
+        hits = exact_inst
+    chosen = _pick_best(inc_acct, hits)
+    if chosen:
+      mapping[orig_aid] = chosen
+      claimed.add(chosen)
+
+  # Pass 2: Exact normalized account name + compatible institution & taxBucket (non-conflicting last-4)
+  for orig_aid, inc_acct in incoming_accts.items():
+    if orig_aid in mapping:
+      continue
+    inc_norm = _norm_acct_name(inc_acct.get("name", ""))
+    if not inc_norm:
+      continue
+    hits = [eid for eid in candidates if cand_norm[eid] == inc_norm and _pair_allowed(inc_acct, eid)]
+    chosen = _pick_best(inc_acct, hits)
+    if chosen:
+      mapping[orig_aid] = chosen
+      claimed.add(chosen)
+
+  # Pass 3: Fallback when one side omitted mask/last-4 — same known institution + same taxBucket +
+  #         same base name (ignoring trailing digits), requiring unique or close-balance match.
+  for orig_aid, inc_acct in incoming_accts.items():
+    if orig_aid in mapping:
+      continue
+    inc_ik = _norm_inst_key(inc_acct.get("institution"))
+    inc_base = _strip_trailing_mask_from_name(inc_acct.get("name", ""))
+    if not inc_ik or not inc_base:
+      continue
+    hits = [
+        eid for eid in candidates
+        if cand_inst[eid] == inc_ik
+        and cand_base[eid] == inc_base
+        and _pair_allowed(inc_acct, eid)
+        and (not _extract_last4_from_acct(inc_acct) or not cand_l4[eid])
+    ]
+    if len(hits) == 1:
+      mapping[orig_aid] = hits[0]
+      claimed.add(hits[0])
+    elif len(hits) > 1:
+      chosen = _pick_best(inc_acct, hits)
+      if chosen:
+        mapping[orig_aid] = chosen
+        claimed.add(chosen)
+
+  return mapping
+
+
+def deduplicate_cross_provider_accounts(vault: dict[str, Any]) -> int:
+  """Idempotently merge already-duplicated SnapTrade + Plaid accounts in a vault.
+
+  Self-heals vaults (e.g. Android installs where Plaid synced Bank of America before
+  SnapTrade) by unifying each matching (snapTradeId-only, plaidAccountId-only) pair
+  into a single canonical account while preserving all transactions, balance history,
+  orders, positions, statements, and spending account selections with zero double-counting.
+  Returns the number of duplicate accounts merged.
+  """
+  if not isinstance(vault, dict):
+    return 0
+  accts = vault.get("accounts")
+  if not isinstance(accts, dict) or len(accts) < 2:
+    return 0
+
+  snap_only = {
+      aid: a for aid, a in accts.items()
+      if isinstance(a, dict) and a.get("snapTradeId") and not a.get("plaidAccountId")
+  }
+  plaid_only = {
+      aid: a for aid, a in accts.items()
+      if isinstance(a, dict) and a.get("plaidAccountId") and not a.get("snapTradeId")
+  }
+  if not snap_only or not plaid_only:
+    return 0
+
+  # Match Plaid-only accounts onto their SnapTrade-only counterparts
+  pair_map = _match_cross_provider_accounts(snap_only, plaid_only, "plaid_api")
+  if not pair_map:
+    return 0
+
+  # Verify strict known-institution equality on every matched pair before merging
+  merges: dict[str, str] = {}  # drop_plaid_aid -> keep_snap_aid
+  for pl_aid, st_aid in pair_map.items():
+    if pl_aid == st_aid or pl_aid not in accts or st_aid not in accts:
+      continue
+    if not _insts_compatible(accts[pl_aid].get("institution"), accts[st_aid].get("institution"), require_known=True):
+      continue
+    merges[pl_aid] = st_aid
+
+  if not merges:
+    return 0
+
+  # 1. Merge account metadata onto surviving SnapTrade canonical account
+  for drop_aid, keep_aid in merges.items():
+    keep = accts[keep_aid]
+    drop = accts[drop_aid]
+    for pk in ("plaidAccountId", "plaidItemId"):
+      if drop.get(pk):
+        keep[pk] = drop[pk]
+    keep["txSyncPending"] = False
+    for k in ("last4", "maskedNumber", "number", "institution"):
+      if drop.get(k) and not keep.get(k):
+        keep[k] = drop[k]
+    keep_name = str(keep.get("name") or "").strip()
+    drop_name = str(drop.get("name") or "").strip()
+    if drop_name and not _is_masked_acct_name(drop_name) and (not keep_name or _is_masked_acct_name(keep_name)):
+      keep["name"] = drop_name
+    if drop.get("taxBucket") and drop.get("taxBucket") != "other" and keep.get("taxBucket") in (None, "", "other"):
+      keep["taxBucket"] = drop["taxBucket"]
+      if drop.get("type"):
+        keep["type"] = drop["type"]
+
+    keep_asof = str(keep.get("asOf") or "")
+    drop_asof = str(drop.get("asOf") or "")
+    # Prefer strictly newer balance; on same date, prefer live Plaid balance for cash/liability accounts
+    prefer_drop_bal = (drop_asof > keep_asof) or (
+        drop_asof == keep_asof and keep.get("taxBucket") in ("cash", "liability")
+    )
+    if prefer_drop_bal and drop.get("currentValue") is not None:
+      keep["currentValue"] = drop["currentValue"]
+      if keep.get("taxBucket") in ("cash", "liability"):
+        keep["cashValue"] = drop.get("cashValue", drop["currentValue"])
+        keep["investedValue"] = drop.get("investedValue", 0.0)
+      if drop_asof:
+        keep["asOf"] = drop_asof
+    keep.pop("clearedAt", None)
+
+  # 2. Remap & deduplicate positions (keep surviving account's positions; sync synthetic CASH if needed)
+  old_pos = vault.get("positions") or []
+  keep_has_pos = {p.get("accountId") for p in old_pos if isinstance(p, dict) and p.get("accountId") in merges.values()}
+  new_pos: list[dict[str, Any]] = []
+  for p in old_pos:
+    if not isinstance(p, dict):
+      continue
+    aid = p.get("accountId")
+    if aid in merges:
+      target = merges[aid]
+      if target in keep_has_pos:
+        continue
+      p_copy = dict(p)
+      p_copy["accountId"] = target
+      p_copy["accountName"] = accts[target].get("name") or p_copy.get("accountName")
+      new_pos.append(p_copy)
+    else:
+      new_pos.append(p)
+  # Sync single synthetic CASH row on merged deposit accounts to unified currentValue
+  pos_by_aid: dict[str, list[dict[str, Any]]] = defaultdict(list)
+  for p in new_pos:
+    pos_by_aid[str(p.get("accountId") or "")].append(p)
+  for keep_aid in set(merges.values()):
+    k_pos = pos_by_aid.get(keep_aid, [])
+    k_val = float(accts[keep_aid].get("currentValue") or 0.0)
+    if len(k_pos) == 1 and k_pos[0].get("isCoreCash") and k_pos[0].get("symbol") == "CASH" and k_val > 0.0:
+      k_pos[0]["currentValue"] = round(k_val, 2)
+      k_pos[0]["quantity"] = round(k_val, 2)
+      k_pos[0]["costBasis"] = round(k_val, 2)
+  vault["positions"] = new_pos
+
+  # 3. Remap & deduplicate transactions (by ID and cross-source (accountId, date, amount))
+  old_txs = vault.get("transactions") or []
+  # Prioritize Plaid / SnapTrade non-Empower rows first so Empower/legacy CSV overlaps drop cleanly
+  remapped_txs: list[dict[str, Any]] = []
+  seen_tx_ids: set[str] = set()
+  for t in old_txs:
+    if not isinstance(t, dict):
+      continue
+    tid = t.get("id")
+    if tid and tid in seen_tx_ids:
+      continue
+    if tid:
+      seen_tx_ids.add(tid)
+    t_copy = dict(t)
+    aid = t_copy.get("accountId")
+    if aid in merges:
+      target = merges[aid]
+      t_copy["accountId"] = target
+      t_copy["accountName"] = accts[target].get("name") or t_copy.get("accountName")
+    remapped_txs.append(t_copy)
+  # Drop duplicate Empower / BofA CSV / SnapTrade rows overlapping a Plaid tx on the merged accounts
+  merged_targets = set(merges.values())
+  plaid_sig_counts: Counter[tuple[str, str, float]] = Counter()
+  for t in remapped_txs:
+    if t.get("accountId") in merged_targets and t.get("accountTypeFlag") == "Plaid":
+      plaid_sig_counts[(str(t.get("accountId")), str(t.get("date") or ""), round(float(t.get("amount") or 0.0), 2))] += 1
+  if plaid_sig_counts:
+    deduped_txs: list[dict[str, Any]] = []
+    consumed: Counter[tuple[str, str, float]] = Counter()
+    for t in remapped_txs:
+      aid = str(t.get("accountId") or "")
+      if aid in merged_targets and t.get("accountTypeFlag") != "Plaid":
+        sig = (aid, str(t.get("date") or ""), round(float(t.get("amount") or 0.0), 2))
+        if consumed[sig] < plaid_sig_counts[sig]:
+          consumed[sig] += 1
+          continue
+      deduped_txs.append(t)
+    remapped_txs = deduped_txs
+  remapped_txs.sort(key=lambda t: (t.get("date") or "", t.get("id") or ""))
+  vault["transactions"] = remapped_txs
+
+  # 4. Remap orders
+  if isinstance(vault.get("orders"), list):
+    by_oid: dict[str, dict[str, Any]] = {}
+    for o in vault["orders"]:
+      if not isinstance(o, dict):
+        continue
+      o_copy = dict(o)
+      aid = o_copy.get("accountId")
+      if aid in merges:
+        target = merges[aid]
+        o_copy["accountId"] = target
+        o_copy["accountName"] = accts[target].get("name") or o_copy.get("accountName")
+      oid = o_copy.get("id")
+      if oid:
+        by_oid[oid] = o_copy
+    vault["orders"] = sorted(
+        by_oid.values(),
+        key=lambda o: o.get("timePlaced") or o.get("timeUpdated") or "",
+        reverse=True,
+    )[:500]
+
+  # 5. Remap & deduplicate balanceHistory (keeping higher priority point per (date, accountId))
+  by_bh_key: dict[tuple[str, str], dict[str, Any]] = {}
+  for pt in vault.get("balanceHistory") or []:
+    if not isinstance(pt, dict) or not pt.get("date") or not pt.get("accountId"):
+      continue
+    pt_copy = dict(pt)
+    if pt_copy["accountId"] in merges:
+      pt_copy["accountId"] = merges[pt_copy["accountId"]]
+    key = (pt_copy["date"], pt_copy["accountId"])
+    prev = by_bh_key.get(key)
+    if prev is None or _bal_point_priority(pt_copy) >= _bal_point_priority(prev):
+      by_bh_key[key] = pt_copy
+  vault["balanceHistory"] = sorted(by_bh_key.values(), key=lambda p: (p["date"], p["accountId"]))
+
+  # 6. Remap & deduplicate positionSnapshots so historical snapshot totals don't double-count
+  if isinstance(vault.get("positionSnapshots"), list):
+    new_snaps: list[dict[str, Any]] = []
+    for snap in vault["positionSnapshots"]:
+      if not isinstance(snap, dict):
+        continue
+      sa = snap.get("accounts")
+      if not isinstance(sa, dict) or not any(k in merges for k in sa):
+        new_snaps.append(snap)
+        continue
+      merged_sa: dict[str, float] = {}
+      for k, v in sa.items():
+        tk = merges.get(k, k)
+        if tk not in merged_sa or k == tk:
+          merged_sa[tk] = v
+      s_copy = dict(snap)
+      s_copy["accounts"] = merged_sa
+      s_copy["totalValue"] = round(sum(float(v or 0.0) for v in merged_sa.values()), 2)
+      s_copy["key"] = f"{s_copy.get('date', '')}|" + ",".join(sorted(merged_sa.keys()))
+      new_snaps.append(s_copy)
+    vault["positionSnapshots"] = new_snaps
+
+  # 7. Remap statements
+  if isinstance(vault.get("statements"), list):
+    for st in vault["statements"]:
+      if not isinstance(st, dict) or not isinstance(st.get("accounts"), list):
+        continue
+      seen_sa: set[str] = set()
+      remapped_sa: list[dict[str, Any]] = []
+      for sa in st["accounts"]:
+        if not isinstance(sa, dict):
+          continue
+        sa_copy = dict(sa)
+        if sa_copy.get("accountId") in merges:
+          target = merges[sa_copy["accountId"]]
+          sa_copy["accountId"] = target
+          sa_copy["accountName"] = accts[target].get("name") or sa_copy.get("accountName")
+        aid = str(sa_copy.get("accountId") or "")
+        if aid and aid in seen_sa:
+          continue
+        if aid:
+          seen_sa.add(aid)
+        remapped_sa.append(sa_copy)
+      st["accounts"] = remapped_sa
+
+  # 8. Remap Spending per-institution saved account selection cleanly
+  settings = vault.get("settings")
+  if isinstance(settings, dict) and isinstance(settings.get("spendingAccountSelection"), dict):
+    sel_map = settings["spendingAccountSelection"]
+    for inst_k, id_list in list(sel_map.items()):
+      if isinstance(id_list, list):
+        dedup_ids: list[str] = []
+        for raw_id in id_list:
+          mapped = merges.get(str(raw_id), str(raw_id))
+          if mapped not in dedup_ids:
+            dedup_ids.append(mapped)
+        sel_map[inst_k] = dedup_ids
+
+  # 9. Remove duplicate account shells & refresh dayGain on surviving accounts
+  for drop_aid in merges:
+    accts.pop(drop_aid, None)
+
+  bh_by_aid: dict[str, list[dict[str, Any]]] = defaultdict(list)
+  for pt in vault["balanceHistory"]:
+    bh_by_aid[pt["accountId"]].append(pt)
+  for keep_aid in merged_targets:
+    acct_obj = accts.get(keep_aid)
+    if not isinstance(acct_obj, dict) or acct_obj.get("dayGainSource") == "broker":
+      continue
+    as_of = str(acct_obj.get("asOf") or "")
+    pts = bh_by_aid.get(keep_aid, [])
+    if not as_of or not pts:
+      continue
+    try:
+      cur_d = dt.date.fromisoformat(as_of)
+    except ValueError:
+      continue
+    prev_pt = None
+    for pt in reversed(pts):
+      if pt["date"] < as_of and pt.get("balance") is not None:
+        prev_pt = pt
+        break
+    if prev_pt is not None:
+      try:
+        gap = (cur_d - dt.date.fromisoformat(prev_pt["date"])).days
+      except ValueError:
+        gap = 99
+      if 1 <= gap <= 7:
+        acct_obj["dayGain"] = round(float(acct_obj.get("currentValue") or 0.0) - float(prev_pt["balance"]), 2)
+        acct_obj["dayPrevDate"] = prev_pt["date"]
+        acct_obj["dayGainSource"] = "balance_history"
+
+  return len(merges)
+
+
 def _parse_iso_utc(raw: Any) -> dt.datetime | None:
   s = str(raw or "").strip()
   if not s:
@@ -2219,6 +2718,24 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
         parsed.get("transactions") or [],
     )
     accounts_linked = len(acct_map)
+  elif kind == "snaptrade_api":
+    existing_accts_all = vault.get("accounts") or {}
+    by_snap_aid = {
+        str(ea.get("snapTradeId")): ea_id
+        for ea_id, ea in existing_accts_all.items()
+        if isinstance(ea, dict) and ea.get("snapTradeId")
+    }
+    unseen_accts: dict[str, dict[str, Any]] = {}
+    for orig_aid, pa in (parsed.get("accounts") or {}).items():
+      s_aid = str(pa.get("snapTradeId") or "")
+      if s_aid and s_aid in by_snap_aid:
+        acct_map[orig_aid] = by_snap_aid[s_aid]
+      elif orig_aid not in existing_accts_all:
+        unseen_accts[orig_aid] = pa
+    if unseen_accts:
+      matched = _match_cross_provider_accounts(existing_accts_all, unseen_accts, "snaptrade_api")
+      acct_map.update(matched)
+    accounts_linked = len(acct_map)
   elif kind == "plaid_api":
     existing_accts_all = vault.get("accounts") or {}
     by_plaid_aid = {
@@ -2234,8 +2751,17 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
       elif orig_aid not in existing_accts_all:
         unseen_accts[orig_aid] = pa
     if unseen_accts:
-      matched = _match_empower_accounts(vault, unseen_accts, parsed.get("transactions") or [])
+      matched = _match_cross_provider_accounts(existing_accts_all, unseen_accts, "plaid_api")
       acct_map.update(matched)
+      still_unseen = {k: v for k, v in unseen_accts.items() if k not in acct_map}
+      if still_unseen:
+        emp_matched = _match_empower_accounts(vault, still_unseen, parsed.get("transactions") or [])
+        for orig_aid, target_aid in emp_matched.items():
+          if target_aid not in acct_map.values() and _insts_compatible(
+              still_unseen[orig_aid].get("institution"),
+              (existing_accts_all.get(target_aid) or {}).get("institution"),
+          ):
+            acct_map[orig_aid] = target_aid
     accounts_linked = len(acct_map)
   elif kind in ("statement_pdf", "positions_csv", "activity_csv", "balances_csv", "bofa_bank_csv", "bofa_card_csv", "citi_csv"):
     existing_ids = set((vault.get("accounts") or {}).keys())
@@ -2315,10 +2841,17 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
             if acct.get(pk):
               cur[pk] = acct[pk]
           cur["txSyncPending"] = False
+          if acct.get("taxBucket") and acct.get("taxBucket") != "other" and cur.get("taxBucket") in (None, "", "other"):
+            cur["taxBucket"] = acct["taxBucket"]
+            if acct.get("type"):
+              cur["type"] = acct["type"]
         if kind == "snaptrade_api":
           for mk in ("institutionFreshness", "snaptradeFreshness", "brokerSyncedAt", "snapTradeId", "snapKind", "txSyncPending"):
             if mk in acct and acct[mk] not in (None, ""):
-              cur[mk] = acct[mk]
+              if mk == "txSyncPending" and cur.get("plaidAccountId"):
+                cur["txSyncPending"] = False
+              else:
+                cur[mk] = acct[mk]
           if _should_preserve_csv_override(cur, acct, new_asof or snap_date_top):
             preserved_csv_aids.add(aid)
             preserved_csv_dates[aid] = str(cur.get("csvOverrideDate") or cur.get("asOf") or "")[:10]
@@ -2480,6 +3013,23 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
       snaps.sort(key=lambda s: s["date"])
     vault["positionSnapshots"] = snaps
 
+  # 3b. Keep single synthetic CASH position on Plaid-linked bank accounts in sync with live Plaid balance
+  if kind == "plaid_api" and (vault.get("positions") or []):
+    plaid_pos_by_aid: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for p in vault.get("positions") or []:
+      if isinstance(p, dict) and p.get("accountId"):
+        plaid_pos_by_aid[str(p["accountId"])].append(p)
+    for orig_aid, pa in (parsed.get("accounts") or {}).items():
+      aid = acct_map.get(orig_aid, orig_aid)
+      acct_pos = plaid_pos_by_aid.get(aid, [])
+      cur_val = float((existing_accts.get(aid) or {}).get("currentValue") or 0.0)
+      if len(acct_pos) == 1 and acct_pos[0].get("isCoreCash") and acct_pos[0].get("symbol") == "CASH" and cur_val > 0.0:
+        acct_pos[0]["currentValue"] = round(cur_val, 2)
+        acct_pos[0]["quantity"] = round(cur_val, 2)
+        acct_pos[0]["costBasis"] = round(cur_val, 2)
+        if pa.get("asOf"):
+          acct_pos[0]["asOf"] = pa["asOf"]
+
   # 4. Transactions merge with deterministic ID + cross-source deduplication
   if kind in ("activity_csv", "snaptrade_api", "plaid_api", "empower_transactions_csv", "bofa_bank_csv", "bofa_card_csv", "citi_csv"):
     txs = list(vault.get("transactions") or [])
@@ -2526,14 +3076,19 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
     else:
       # SnapTrade / Plaid / Fidelity Activity CSV: also supersede any overlapping Empower (or legacy Bank CSV for Plaid) row on same account
       emp_idx_queues: dict[tuple[str, str, float], list[int]] = defaultdict(list)
+      plaid_existing_counts: Counter[tuple[str, str, float]] = Counter()
       for idx, et in enumerate(txs):
         supersede_ok = _is_empower_tx(et) or (
-            kind == "plaid_api" and et.get("accountTypeFlag") in ("BofA", "Citi")
+            kind == "plaid_api" and et.get("accountTypeFlag") in ("BofA", "Citi", "SnapTrade")
         )
         if supersede_ok:
           k = (et.get("accountId", ""), et.get("date", ""), round(float(et.get("amount") or 0.0), 2))
           emp_idx_queues[k].append(idx)
+        if kind == "snaptrade_api" and et.get("accountTypeFlag") == "Plaid":
+          pk = (et.get("accountId", ""), et.get("date", ""), round(float(et.get("amount") or 0.0), 2))
+          plaid_existing_counts[pk] += 1
       remove_emp_indices: set[int] = set()
+      snap_skipped_plaid: Counter[tuple[str, str, float]] = Counter()
 
       for raw_t in parsed.get("transactions") or []:
         tid = raw_t["id"]
@@ -2554,6 +3109,11 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
           skipped_dup += 1
           continue
         k = (aid, t_copy["date"], round(float(t_copy.get("amount") or 0.0), 2))
+        if kind == "snaptrade_api" and snap_skipped_plaid[k] < plaid_existing_counts[k]:
+          snap_skipped_plaid[k] += 1
+          skipped_dup += 1
+          cross_source_dedup += 1
+          continue
         eq = emp_idx_queues.get(k)
         if eq:
           old_i = eq.pop()
@@ -2586,7 +3146,8 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
       oid = o.get("id")
       if oid:
         o_copy = dict(o)
-        aid = o_copy.get("accountId")
+        aid = acct_map.get(o_copy.get("accountId", ""), o_copy.get("accountId"))
+        o_copy["accountId"] = aid
         if aid in existing_accts and existing_accts[aid].get("name"):
           o_copy["accountName"] = existing_accts[aid]["name"]
         by_oid[oid] = o_copy
@@ -2602,27 +3163,7 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
     by_key: dict[tuple[str, str], dict[str, Any]] = {}
     for pt in vault.get("balanceHistory") or []:
       by_key[(pt["date"], pt["accountId"])] = pt
-    def _bal_priority(p: dict[str, Any]) -> float:
-      src = p.get("source", "")
-      if src == "manual":
-        return 5.0
-      if src == "statement_pdf":
-        return 4.0
-      if src == "positions_csv":
-        return 3.0
-      if src == "plaid_api":
-        if p.get("cash") is not None:
-          return 3.0  # Live Plaid balance snapshot
-        return 2.2  # Transaction-reconstructed daily bank/card history
-      if src == "snaptrade_api":
-        if p.get("cash") is not None:
-          return 3.0  # Live balances/v2 snapshot
-        if p.get("eodSnapshot"):
-          return 2.4 if p.get("eodFallback") else 2.8
-        return 2.0  # Reconstructed /balanceHistory estimate
-      if src in ("balances_csv", "empower_csv"):
-        return 2.0
-      return 1.0
+    _bal_priority = _bal_point_priority
 
     is_bal_import = kind in ("balances_csv", "empower_balances_wide_csv")
     for pt in new_bal:

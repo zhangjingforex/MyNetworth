@@ -3479,6 +3479,141 @@ class WatcherBuilderServerTests(unittest.TestCase):
     self.assertAlmostEqual(by_sym["ETHD"]["prevClose"], 48.89, places=4)
     self.assertNotIn("todayBuyQty", by_sym["ETHD"])
 
+  def test_bofa_dual_sync_snaptrade_plaid_no_double_counting_and_auto_heal(self) -> None:
+    """Bank of America synced via both Plaid and SnapTrade in either order never double-counts
+    Net Worth, and already-duplicated vaults (e.g. Android) auto-heal losslessly on load."""
+    from py.fidelity_parser import deduplicate_cross_provider_accounts
+    from py.server import VaultStore
+
+    def _plaid_payload(bal_5753: float = 18604.07) -> dict:
+      return {
+          "kind": "plaid_api",
+          "filename": "Plaid Sync (2026-12-27)",
+          "sha256": f"plaid_{bal_5753}",
+          "sizeBytes": 0,
+          "asOf": "2026-12-27",
+          "accounts": {
+              "PLAID_CHK5753": {"id": "PLAID_CHK5753", "plaidAccountId": "p_5753", "plaidItemId": "it_boa", "number": "5753", "last4": "5753", "maskedNumber": "•••5753", "name": "Adv Plus Banking - 5753", "type": "Checking", "taxBucket": "cash", "institution": "Bank of America", "currentValue": bal_5753, "cashValue": bal_5753, "investedValue": 0.0, "costBasis": 0.0, "dayGain": 0.0, "totalGain": 0.0, "asOf": "2026-12-27", "txSyncPending": False},
+              "PLAID_CHK2379": {"id": "PLAID_CHK2379", "plaidAccountId": "p_2379", "plaidItemId": "it_boa", "number": "2379", "last4": "2379", "maskedNumber": "•••2379", "name": "Adv Plus Banking - 2379", "type": "Checking", "taxBucket": "cash", "institution": "Bank of America", "currentValue": 2501.81, "cashValue": 2501.81, "investedValue": 0.0, "costBasis": 0.0, "dayGain": 0.0, "totalGain": 0.0, "asOf": "2026-12-27", "txSyncPending": False},
+              "PLAID_SAV0251": {"id": "PLAID_SAV0251", "plaidAccountId": "p_0251", "plaidItemId": "it_boa", "number": "0251", "last4": "0251", "maskedNumber": "•••0251", "name": "Advantage Savings - 0251", "type": "Savings", "taxBucket": "cash", "institution": "Bank of America", "currentValue": 184.65, "cashValue": 184.65, "investedValue": 0.0, "costBasis": 0.0, "dayGain": 0.0, "totalGain": 0.0, "asOf": "2026-12-27", "txSyncPending": False},
+              "PLAID_CC6618": {"id": "PLAID_CC6618", "plaidAccountId": "p_6618", "plaidItemId": "it_boa", "number": "6618", "last4": "6618", "maskedNumber": "•••6618", "name": "Customized Cash Rewards Visa Signature - 6618", "type": "Credit Card", "taxBucket": "liability", "institution": "Bank of America", "currentValue": -3702.09, "cashValue": -3702.09, "investedValue": 0.0, "costBasis": 0.0, "dayGain": 0.0, "totalGain": 0.0, "asOf": "2026-12-27", "txSyncPending": False},
+          },
+          "transactions": [
+              {"id": "plaid_tx1", "date": "2026-12-26", "settlementDate": "2026-12-26", "accountId": "PLAID_CC6618", "accountName": "Customized Cash Rewards Visa Signature - 6618", "action": "Costco", "category": "spending", "isSweep": False, "isOption": False, "symbol": "", "description": "COSTCO WHSE", "quantity": 0.0, "price": 0.0, "commission": 0.0, "fees": 0.0, "accruedInterest": 0.0, "amount": -125.50, "cashBalance": None, "accountTypeFlag": "Plaid", "empowerCategory": "Groceries"},
+          ],
+          "balanceHistory": [
+              {"date": "2026-12-26", "accountId": "PLAID_CHK5753", "balance": bal_5753, "source": "plaid_api"},
+              {"date": "2026-12-27", "accountId": "PLAID_CHK5753", "balance": bal_5753, "cash": bal_5753, "invested": 0.0, "source": "plaid_api"},
+              {"date": "2026-12-27", "accountId": "PLAID_CHK2379", "balance": 2501.81, "cash": 2501.81, "invested": 0.0, "source": "plaid_api"},
+              {"date": "2026-12-27", "accountId": "PLAID_SAV0251", "balance": 184.65, "cash": 184.65, "invested": 0.0, "source": "plaid_api"},
+              {"date": "2026-12-27", "accountId": "PLAID_CC6618", "balance": -3702.09, "cash": -3702.09, "invested": 0.0, "source": "plaid_api"},
+          ],
+      }
+
+    def _snap_payload(include_citi_5753: bool = False) -> dict:
+      accts = {
+          "B46B061B3A61C429": {"id": "B46B061B3A61C429", "snapTradeId": "st_5753", "snapKind": "deposit", "txSyncPending": True, "number": "b46b061b3a61c429", "maskedNumber": "****5753", "name": "Adv Plus Banking- 5753", "type": "Cash & Banking", "taxBucket": "cash", "institution": "Bank of America", "currentValue": 18604.07, "cashValue": 18604.07, "investedValue": 0.0, "costBasis": 18604.07, "dayGain": 0.0, "totalGain": 0.0, "asOf": "2026-12-27"},
+          "BBAD94733D471A81": {"id": "BBAD94733D471A81", "snapTradeId": "st_2379", "snapKind": "deposit", "txSyncPending": True, "number": "bbad94733d471a81", "maskedNumber": "****2379", "name": "Adv Plus Banking- 2379", "type": "Cash & Banking", "taxBucket": "cash", "institution": "Bank of America", "currentValue": 2501.81, "cashValue": 2501.81, "investedValue": 0.0, "costBasis": 2501.81, "dayGain": 0.0, "totalGain": 0.0, "asOf": "2026-12-27"},
+          "616819884BAEBB08": {"id": "616819884BAEBB08", "snapTradeId": "st_0251", "snapKind": "deposit", "txSyncPending": True, "number": "616819884baebb08", "maskedNumber": "****0251", "name": "Advantage Savings- 0251", "type": "Cash & Banking", "taxBucket": "cash", "institution": "Bank of America", "currentValue": 184.65, "cashValue": 184.65, "investedValue": 0.0, "costBasis": 184.65, "dayGain": 0.0, "totalGain": 0.0, "asOf": "2026-12-27"},
+          "BFB2A260FAE23636": {"id": "BFB2A260FAE23636", "snapTradeId": "st_6618", "snapKind": "line_of_credit", "txSyncPending": True, "number": "bfb2a260fae23636", "maskedNumber": "****6618", "name": "Customized Cash Rewards Visa Signature- 6618", "type": "Credit Card", "taxBucket": "liability", "institution": "Bank of America", "currentValue": -3702.09, "cashValue": 0.0, "investedValue": 0.0, "costBasis": 0.0, "dayGain": 0.0, "totalGain": 0.0, "asOf": "2026-12-27"},
+          "FID_IRA_1659": {"id": "FID_IRA_1659", "snapTradeId": "st_fid", "snapKind": "investment", "txSyncPending": False, "number": "1140838769", "maskedNumber": "****1659", "name": "JING IRA", "type": "Traditional IRA", "taxBucket": "tax_deferred", "institution": "Fidelity", "currentValue": 100000.0, "cashValue": 0.0, "investedValue": 100000.0, "costBasis": 90000.0, "dayGain": 0.0, "totalGain": 10000.0, "asOf": "2026-12-27"},
+      }
+      if include_citi_5753:
+        accts["CITI_CD_5753"] = {"id": "CITI_CD_5753", "snapTradeId": "st_citi_5753", "snapKind": "deposit", "txSyncPending": False, "number": "citi5753", "maskedNumber": "****5753", "name": "Citi CD - 5753", "type": "Certificate of Deposit", "taxBucket": "cash", "institution": "Citi", "currentValue": 50000.0, "cashValue": 50000.0, "investedValue": 0.0, "costBasis": 50000.0, "dayGain": 0.0, "totalGain": 0.0, "asOf": "2026-12-27"}
+      return {
+          "kind": "snaptrade_api",
+          "filename": "SnapTrade Sync (2026-12-27)",
+          "sha256": f"st_{include_citi_5753}",
+          "sizeBytes": 0,
+          "asOf": "2026-12-27",
+          "accounts": accts,
+          "positions": [
+              {"accountId": "B46B061B3A61C429", "accountName": "Adv Plus Banking- 5753", "symbol": "CASH", "description": "Bank of America Deposit Balance", "quantity": 18604.07, "lastPrice": 1.0, "currentValue": 18604.07, "costBasis": 18604.07, "avgCost": 1.0, "dayGain": 0.0, "dayGainPct": 0.0, "totalGain": 0.0, "totalGainPct": 0.0, "assetClass": "Cash & Core", "isCoreCash": True, "asOf": "2026-12-27"},
+          ],
+          "transactions": [],
+          "orders": [],
+          "balanceHistory": [
+              {"date": "2026-12-27", "accountId": aid, "balance": a["currentValue"], "cash": a["cashValue"], "invested": a["investedValue"], "source": "snaptrade_api"}
+              for aid, a in accts.items()
+          ],
+      }
+
+    # Scenario A: Plaid syncs FIRST -> SnapTrade syncs SECOND (Android fresh setup order!)
+    v_a = empty_vault()
+    merge_parsed_into_vault(v_a, _plaid_payload())
+    sum_st = merge_parsed_into_vault(v_a, _snap_payload())
+    self.assertEqual(len(v_a["accounts"]), 5, f"Expected 5 unique accounts, got {list(v_a['accounts'].keys())}")
+    self.assertEqual(sum_st["accountsLinked"], 4)
+    tot_a = round(sum(a["currentValue"] for a in v_a["accounts"].values()), 2)
+    self.assertAlmostEqual(tot_a, 117588.44, places=2)
+    # Every BofA account carries BOTH snapTradeId and plaidAccountId, and keeps txSyncPending=False
+    for aid in ("PLAID_CHK5753", "PLAID_CHK2379", "PLAID_SAV0251", "PLAID_CC6618"):
+      self.assertTrue(v_a["accounts"][aid].get("snapTradeId"), aid)
+      self.assertTrue(v_a["accounts"][aid].get("plaidAccountId"), aid)
+      self.assertFalse(v_a["accounts"][aid].get("txSyncPending"), aid)
+    # Re-syncing both again stays idempotent at 5 accounts and 5 today balanceHistory points
+    merge_parsed_into_vault(v_a, _snap_payload())
+    merge_parsed_into_vault(v_a, _plaid_payload(bal_5753=19100.00))
+    self.assertEqual(len(v_a["accounts"]), 5)
+    self.assertAlmostEqual(v_a["accounts"]["PLAID_CHK5753"]["currentValue"], 19100.00, places=2)
+    today_bh_a = [pt for pt in v_a["balanceHistory"] if pt["date"] == "2026-12-27"]
+    self.assertEqual(len(today_bh_a), 5)
+    # Synthetic CASH position on linked deposit account tracks updated Plaid balance too!
+    cash_pos = [p for p in v_a["positions"] if p["accountId"] == "PLAID_CHK5753"]
+    self.assertEqual(len(cash_pos), 1)
+    self.assertAlmostEqual(cash_pos[0]["currentValue"], 19100.00, places=2)
+
+    # Scenario B: SnapTrade syncs FIRST (with Citi CD also ending in 5753!) -> Plaid syncs SECOND
+    v_b = empty_vault()
+    merge_parsed_into_vault(v_b, _snap_payload(include_citi_5753=True))
+    sum_pl = merge_parsed_into_vault(v_b, _plaid_payload(bal_5753=19000.00))
+    self.assertEqual(len(v_b["accounts"]), 6)
+    self.assertEqual(sum_pl["accountsLinked"], 4)
+    # Plaid BofA 5753 must link onto BofA 5753, NEVER Citi 5753!
+    self.assertEqual(v_b["accounts"]["B46B061B3A61C429"]["plaidAccountId"], "p_5753")
+    self.assertIsNone(v_b["accounts"]["CITI_CD_5753"].get("plaidAccountId"))
+    self.assertAlmostEqual(v_b["accounts"]["CITI_CD_5753"]["currentValue"], 50000.0, places=2)
+    tot_b = round(sum(a["currentValue"] for a in v_b["accounts"].values()), 2)
+    self.assertAlmostEqual(tot_b, 167984.37, places=2)
+
+    # Scenario C: Already-duplicated Android vault.json on disk auto-heals on VaultStore load!
+    dup_vault = empty_vault()
+    sp = _snap_payload()
+    pp = _plaid_payload(bal_5753=18900.00)
+    # Inject both sets of BofA accounts directly (simulating pre-fix duplicated Android vault!)
+    dup_vault["accounts"].update(sp["accounts"])
+    dup_vault["accounts"].update(pp["accounts"])
+    dup_vault["positions"] = list(sp["positions"])
+    dup_vault["transactions"] = list(pp["transactions"])
+    dup_vault["balanceHistory"] = list(sp["balanceHistory"]) + list(pp["balanceHistory"])
+    dup_vault["positionSnapshots"] = [{
+        "key": "2026-12-27|all",
+        "date": "2026-12-27",
+        "accounts": {aid: a["currentValue"] for aid, a in dup_vault["accounts"].items()},
+        "totalValue": round(sum(a["currentValue"] for a in dup_vault["accounts"].values()), 2),
+    }]
+    dup_vault["settings"]["spendingAccountSelection"] = {"Bank of America": ["PLAID_CC6618"]}
+    self.assertEqual(len(dup_vault["accounts"]), 9)
+    self.assertAlmostEqual(sum(a["currentValue"] for a in dup_vault["accounts"].values()), 135472.81, places=2)
+
+    with tempfile.TemporaryDirectory() as td:
+      vp = Path(td) / "vault.json"
+      vp.write_text(json.dumps(dup_vault), encoding="utf-8")
+      store = VaultStore(vp)
+      _, healed = store.snapshot()
+      self.assertEqual(len(healed["accounts"]), 5, list(healed["accounts"].keys()))
+      healed_nw = round(sum(a["currentValue"] for a in healed["accounts"].values()), 2)
+      # 100000 + 18900 (newer/live Plaid) + 2501.81 + 184.65 - 3702.09 = 117884.37
+      self.assertAlmostEqual(healed_nw, 117884.37, places=2)
+      # Plaid tx remapped cleanly onto surviving SnapTrade CC account & spending selection updated!
+      self.assertEqual(len(healed["transactions"]), 1)
+      self.assertEqual(healed["transactions"][0]["accountId"], "BFB2A260FAE23636")
+      self.assertEqual(healed["settings"]["spendingAccountSelection"]["Bank of America"], ["BFB2A260FAE23636"])
+      # positionSnapshots deduplicated too
+      self.assertEqual(len(healed["positionSnapshots"][0]["accounts"]), 5)
+      # Second run is 100% idempotent
+      self.assertEqual(deduplicate_cross_provider_accounts(healed), 0)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

@@ -24,7 +24,11 @@ import webbrowser
 
 from py.builder import build_html
 from py.fed_benchmarks import FedBenchmarkManager
-from py.fidelity_parser import merge_parsed_into_vault, parse_fidelity_file
+from py.fidelity_parser import (
+    deduplicate_cross_provider_accounts,
+    merge_parsed_into_vault,
+    parse_fidelity_file,
+)
 from py.fixed_assets import (
     decode_vin_nhtsa,
     estimate_car_value,
@@ -150,6 +154,10 @@ class VaultStore:
       summary = merge_parsed_into_vault(self._vault, parsed)
       if parsed.get("kind") == "snaptrade_api":
         repair_snaptrade_vault_anomalies(self._vault)
+      elif parsed.get("kind") == "plaid_api":
+        merged_dups = deduplicate_cross_provider_accounts(self._vault)
+        if merged_dups:
+          summary["duplicateAccountsMerged"] = merged_dups
       self._save_locked()
       return (summary, self._rev)
 
@@ -166,6 +174,7 @@ class VaultStore:
           s.update(incoming["settings"])
           base["settings"] = s
         self._vault = base
+        deduplicate_cross_provider_accounts(self._vault)
         if base.get("fixedAssets"):
           sync_fixed_assets_into_vault(self._vault)
       else:

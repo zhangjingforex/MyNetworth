@@ -1344,9 +1344,12 @@ def _repair_split_corrupted_balance_history(
 
 
 def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
-  """Idempotently repair SnapTrade vaults affected by par-quoted CDs, split CUSIPs & FDIC sweeps."""
+  """Idempotently repair SnapTrade vaults affected by par-quoted CDs, split CUSIPs, FDIC sweeps & cross-provider dupes."""
   if not isinstance(vault, dict):
     return {"balancePointsFixed": 0, "parTxPricesFixed": 0, "fdicSweepsFixed": 0, "institutionsFixed": 0, "bankingFixed": 0, "dayGainsFixed": 0}
+
+  from py.fidelity_parser import deduplicate_cross_provider_accounts  # local import avoids cycle
+  dup_accts_merged = deduplicate_cross_provider_accounts(vault)
 
   txs = vault.get("transactions") or []
   bh = vault.get("balanceHistory") or []
@@ -1519,7 +1522,7 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
       "parTxPricesFixed": par_tx_fixed,
       "fdicSweepsFixed": fdic_sweeps_fixed,
       "institutionsFixed": inst_fixed,
-      "bankingFixed": banking_fixed,
+      "bankingFixed": banking_fixed + dup_accts_merged,
       "dayGainsFixed": day_gains_fixed,
   }
 
