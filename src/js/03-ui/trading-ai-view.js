@@ -234,30 +234,10 @@
       isOption: r.isOption,
     })).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
 
-    const allRts = (d && d.trading && d.trading.roundTrips) || [];
-    let rts = allRts.filter((rt) => rt.closeDate >= win.startDate && rt.closeDate <= win.endDate);
-    if (aggOn && rts.length) {
-      const rtMap = new Map();
-      for (const rt of rts) {
-        const k = `${rt.closeDate}|${rt.symbol}|${rt.side}`;
-        const cost = Math.abs((rt.quantity || 0) * (rt.entryPrice || 0));
-        let m = rtMap.get(k);
-        if (!m) {
-          m = Object.assign({}, rt, { _cost: 0, _holdW: 0, _qty: 0, pnl: 0 });
-          rtMap.set(k, m);
-        }
-        const q = Math.abs(Number(rt.quantity || 0));
-        m._qty += q;
-        m._cost += cost;
-        m._holdW += Number(rt.holdDays || 0) * q;
-        m.pnl += Number(rt.pnl || 0);
-      }
-      rts = Array.from(rtMap.values()).map((m) => Object.assign(m, {
-        quantity: m._qty,
-        entryPrice: m._qty > 0 ? m._cost / m._qty : m.entryPrice,
-        holdDays: m._qty > 0 ? m._holdW / m._qty : m.holdDays,
-      }));
-    }
+    const allRts = aggOn && d && d.trading && d.trading.aggregatedPerformance
+      ? (d.trading.aggregatedPerformance.roundTrips || [])
+      : ((d && d.trading && d.trading.roundTrips) || []);
+    const rts = allRts.filter((rt) => rt.closeDate >= win.startDate && rt.closeDate <= win.endDate);
     const wins = rts.filter((r) => r.pnl > 0.01);
     const losses = rts.filter((r) => r.pnl < -0.01);
     const realized = rts.reduce((s, r) => s + Number(r.pnl || 0), 0);
@@ -275,9 +255,22 @@
     const disp = avgHoldW > 0 ? +(avgHoldL / avgHoldW).toFixed(2) : 0;
     const sizes = aggOn && aggregatedOrders.length
       ? aggregatedOrders.map((a) => a.notional)
-      : rts.map((r) => Math.abs((r.quantity || 0) * (r.entryPrice || 0)));
+      : rts.map((r) => Math.abs(Number(r.notional || ((r.quantity || 0) * (r.entryPrice || 0)))));
     const avgSize = sizes.length ? sizes.reduce((s, v) => s + v, 0) / sizes.length : 0;
     const maxSize = sizes.length ? Math.max(...sizes) : 0;
+    const maxOrd = aggOn && aggregatedOrders.length
+      ? aggregatedOrders.reduce((best, cur) => (cur.notional > (best ? best.notional : -1) ? cur : best), null)
+      : null;
+    const totalFees = aggOn && aggregatedOrders.length
+      ? +aggregatedOrders.reduce((s, a) => s + Number(a.fees || 0), 0).toFixed(2)
+      : +rts.reduce((s, r) => s + Number(r.fees || 0), 0).toFixed(2);
+    const symPnl = new Map();
+    for (const rt of rts) {
+      symPnl.set(rt.symbol, (symPnl.get(rt.symbol) || 0) + Number(rt.pnl || 0));
+    }
+    const symArr = Array.from(symPnl.entries()).map(([symbol, pnl]) => ({ symbol, pnl: +pnl.toFixed(2) }));
+    const topWinners = symArr.filter((x) => x.pnl > 0).sort((a, b) => b.pnl - a.pnl).slice(0, 6);
+    const topLosers = symArr.filter((x) => x.pnl < 0).sort((a, b) => a.pnl - b.pnl).slice(0, 6);
     const days = Math.max(1, Math.round((isoToMs(win.endDate) - isoToMs(win.startDate)) / 86400000) + 1);
 
     const metrics = {
@@ -319,7 +312,8 @@
       },
       performance: {
         closedTrades: rts.length,
-        rawOrderFills: rts.length * 2,
+        rawOrderFills: aggOn ? aggregatedOrders.length : rawOrderCount,
+        rawUnaggregatedFills: rawOrderCount,
         unsettledOrdersIncluded: 0,
         longTrades: rts.filter((r) => r.side === "LONG").length,
         shortTrades: rts.filter((r) => r.side === "SHORT").length,
@@ -328,8 +322,8 @@
         realizedPnlPctOfNetWorth: +((realized / nwBase) * 100).toFixed(2),
         grossProfit: +gProf.toFixed(2),
         grossLoss: +(-gLoss).toFixed(2),
-        totalFees: 0,
-        feesPctOfGrossProfit: 0,
+        totalFees,
+        feesPctOfGrossProfit: gProf > 0 ? +((totalFees / gProf) * 100).toFixed(2) : 0,
         wins: wins.length,
         losses: losses.length,
         breakeven: rts.length - wins.length - losses.length,
@@ -373,8 +367,8 @@
         medianPositionSizePctOfNetWorth: +((avgSize / nwBase) * 100).toFixed(2),
         maxSingleTradeDollar: +maxSize.toFixed(2),
         maxSingleTradePctOfNetWorth: +((maxSize / nwBase) * 100).toFixed(2),
-        maxSingleTradeSymbol: "",
-        maxSingleTradeDate: "",
+        maxSingleTradeSymbol: maxOrd ? maxOrd.symbol : "",
+        maxSingleTradeDate: maxOrd ? maxOrd.date : "",
         totalTradedVolume: +sizes.reduce((s, v) => s + v, 0).toFixed(2),
         turnoverRatio: +(sizes.reduce((s, v) => s + v, 0) / nwBase).toFixed(2),
         annualizedTurnoverRatio: 0,
@@ -416,10 +410,10 @@
         overtradingDayCount: 0,
         busiestDay: null,
       },
-      breakdowns: { topWinners: [], topLosers: [], mostActiveTickers: [], byWeekday: [], byMonth: [], byTaxBucket: [] },
+      breakdowns: { topWinners, topLosers, mostActiveTickers: [], byWeekday: [], byMonth: [], byTaxBucket: [] },
     };
-    const aggNoteZh = aggOn ? "（采用跨账户按日聚合模式，不区分账户类型）" : "";
-    const aggNoteEn = aggOn ? " (using aggregated same-day cross-account trades, ignoring account types)" : "";
+    const aggNoteZh = aggOn ? "（采用跨账户按日聚合模式，不区分账户类型：请完全忽略不同账户类型与税务分类，仅将全部交易视为统一账簿并结合总净资产评估）" : "";
+    const aggNoteEn = aggOn ? " (AGGREGATED ACCOUNT-TYPE-AGNOSTIC MODE: all same-day orders with the same symbol & activity type across all accounts are merged into 1 trade; do NOT segment or recommend by account/tax bucket types)" : "";
     const prompt = isZh()
       ? `请全程使用简体中文，结合我的总净资产全面分析我在 ${win.label}（${win.startDate} 至 ${win.endDate}）的交易绩效、交易风格、量化指标与基于总净资产的风险审计${aggNoteZh}，并给出可执行的风控规则。\n\n已验证指标 JSON：\n\`\`\`json\n${JSON.stringify(metrics, null, 2)}\n\`\`\``
       : `Analyze my trading performance, trading style, and net-worth-aware risk profile for ${win.label} (${win.startDate} to ${win.endDate})${aggNoteEn}.\n\nVerified Metrics JSON:\n\`\`\`json\n${JSON.stringify(metrics, null, 2)}\n\`\`\``;
@@ -1369,15 +1363,25 @@
         aggregateTrades: Boolean(APP.trAiAggregate),
       });
       if (reqId !== trAiReqSeq) return;
-      // Defensive guard: if user selected Aggregated mode against a stale long-running server that predates aggregation support, warn clearly!
+      // Defensive guard: if an older running server predates `aggregateTrades`, fall back to client-computed
+      // aggregated metrics + prompt immediately AND surface a clear restart notice so raw metrics are NEVER shown!
       if (APP.trAiAggregate && (!res.metrics || !res.metrics.aggregation || !res.metrics.aggregation.enabled)) {
-        showToast(
-          isZh()
-            ? "后台服务版本较旧，尚未启用按日聚合接口 — 请关闭并重新打开 MyNetWorth 桌面应用以启用最新聚合分析。"
-            : "Running backend predates trade aggregation — please close and reopen MyNetWorth to activate Aggregated AI analysis.",
-          "err",
-          7000
-        );
+        const fb = computeClientFallbackTradingMetrics();
+        APP.trAiMetrics = fb.metrics;
+        APP.trAiFullPrompt = fb.fullPrompt;
+        APP.trAiMetricsKey = key;
+        trAiLoading = false;
+        const staleMsg = isZh()
+          ? "当前后台服务启动于更新前，尚未加载服务端按日聚合引擎。界面指标与复制提示词已自动切换为本地聚合计算；请关闭并重新打开 MyNetWorth 桌面窗口一次，即可启用完整服务端聚合 AI 报告生成。"
+          : "The running local backend predates server-side trade aggregation. Metrics & Copy AI Prompt are using client-computed Aggregated Trades right now — close and reopen the MyNetWorth window once to enable full server-side Aggregated AI report generation.";
+        const errEl = document.getElementById("tr-ai-error");
+        if (errEl) {
+          errEl.hidden = false;
+          errEl.textContent = staleMsg;
+        }
+        showToast(staleMsg, "err", 7500);
+        renderTradingAiMetricsCards();
+        return;
       }
       APP.trAiMetrics = res.metrics;
       APP.trAiFullPrompt = res.fullPrompt || "";
@@ -1537,7 +1541,11 @@
         if (Boolean(APP.trAiAggregate) === nextAgg) return;
         APP.trAiAggregate = nextAgg;
         try { localStorage.setItem("mynetworth_ai_agg_v1", nextAgg ? "1" : "0"); } catch (_) {}
-        renderTradingAiView({ forceMetrics: true });
+        if (typeof renderTradingView === "function") {
+          renderTradingView();
+        } else {
+          renderTradingAiView({ forceMetrics: true });
+        }
       });
     });
 

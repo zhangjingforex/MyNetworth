@@ -2126,6 +2126,8 @@ def main() -> int:
         assert not en_sym["bannerHidden"] and en_sym["btn"] == "✦ Translate to English", en_sym
 
         # Inspect the dedicated 'Aggregated Trades' ledger tab right beside FIFO Round-Trips & All Orders & Activity!
+        raw_strip_txt = cdp.eval("document.getElementById('trading-stats-strip')?.textContent || ''")
+        assert "3W/1L" in raw_strip_txt and "Aggregated" not in raw_strip_txt, raw_strip_txt
         cdp.eval("document.querySelector('#tr-ledger-tabs [data-tab=\"aggregated\"]').click()")
         wait_ms(220)
         agg_tab_info = cdp.eval("""(() => ({
@@ -2136,9 +2138,11 @@ def main() -> int:
           csvBtnHidden: document.getElementById('btn-tr-agg-csv').hidden,
           actSelHidden: document.getElementById('trading-agg-act-sel').hidden,
           pillTxt: document.getElementById('trading-count-pill')?.textContent || '',
+          stripTxt: document.getElementById('trading-stats-strip')?.textContent || '',
         }))()""")
         assert agg_tab_info["trTab"] == "aggregated" and agg_tab_info["rows"] == 4 and agg_tab_info["mergedMulti"] == 2, agg_tab_info
         assert not agg_tab_info["aiBtnHidden"] and not agg_tab_info["csvBtnHidden"] and not agg_tab_info["actSelHidden"], agg_tab_info
+        assert "Aggregated" in agg_tab_info["stripTxt"] and "2W/1L" in agg_tab_info["stripTxt"], agg_tab_info
         # Filter by BUY activity -> 1 aggregated BUY row (ETHD 2x across IRA+Roth)
         cdp.eval("(() => { const s = document.getElementById('trading-agg-act-sel'); s.value = 'BUY'; s.dispatchEvent(new Event('change')); })()")
         wait_ms(120)
@@ -2160,8 +2164,10 @@ def main() -> int:
           mergedMulti: document.querySelectorAll('#tr-ai-agg-tbody .tr-ai-merged-pill.multi').length,
           ctxTxt: document.getElementById('tr-ai-context-meta')?.textContent || '',
           stripTxt: document.getElementById('tr-ai-breakdowns-strip')?.textContent || '',
+          topStripTxt: document.getElementById('trading-stats-strip')?.textContent || '',
         }))()""")
         assert agg_ui["trTab"] == "ai_analysis" and agg_ui["aggOn"] is True and agg_ui["closed"] == 3 and abs(agg_ui["pnl"] - 29997.0) < 0.05, agg_ui
+        assert "Aggregated" in agg_ui["topStripTxt"] and "2W/1L" in agg_ui["topStripTxt"], agg_ui
         assert agg_ui["taxLen"] == 0 and not agg_ui["cardHidden"] and agg_ui["rows"] == 4 and agg_ui["mergedMulti"] == 2, agg_ui
         assert "Aggregated • All Account Types" in agg_ui["ctxTxt"] and "Tax Buckets:" not in agg_ui["stripTxt"], agg_ui
 

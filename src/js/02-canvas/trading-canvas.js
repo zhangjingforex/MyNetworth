@@ -37,13 +37,15 @@
       if (!this.dc || APP.activeView !== "trading") return;
       this.dc.resize();
       if (!this.dc.w || !this.dc.h) return;
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.trChartMode}`;
+      const useAggPerf = Boolean(APP.trTab === "aggregated" || (APP.trTab === "ai_analysis" && APP.trAiAggregate));
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.trChartMode}|${useAggPerf ? 1 : 0}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       this.dc.clearBase();
       this.dc.clearOverlay();
 
-      const tr = APP.derived && APP.derived.trading;
+      const rawTr = APP.derived && APP.derived.trading;
+      const tr = (useAggPerf && rawTr && rawTr.aggregatedPerformance) ? rawTr.aggregatedPerformance : rawTr;
       const ctx = this.dc.bctx;
       const W = this.dc.w;
       const H = this.dc.h;

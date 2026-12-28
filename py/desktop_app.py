@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -182,19 +183,49 @@ def _choose_bind_port(host: str, preferred_port: int) -> int:
       return 0
 
 
+def compute_backend_code_fingerprint() -> str:
+  """Return a lightweight fingerprint of `py/*.py` so stale running engines auto-restart on relaunch."""
+  py_dir = Path(__file__).resolve().parent
+  parts: list[str] = []
+  if py_dir.is_dir():
+    for p in sorted(py_dir.glob("*.py")):
+      try:
+        st = p.stat()
+        parts.append(f"{p.name}:{st.st_size}:{int(st.st_mtime)}")
+      except OSError:
+        pass
+  return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:16]
+
+
 def read_running_instance_url(
     runtime_dir: Path,
     *,
     preferred_host: str = DEFAULT_HOST,
     preferred_port: int = DEFAULT_PORT,
+    require_fresh_code: bool = False,
 ) -> str | None:
-  """Return the URL of an already-running healthy local MyNetWorth instance, if any."""
+  """Return the URL of an already-running healthy local MyNetWorth instance, if any.
+  When `require_fresh_code=True` and the existing desktop instance was started before backend
+  Python files changed on disk, gracefully stops the stale PID so a fresh engine launches."""
   inst_file = runtime_dir / "desktop_instance.json"
   if inst_file.is_file():
     try:
       info = json.loads(inst_file.read_text(encoding="utf-8"))
       url = str(info.get("url") or "").strip()
       if url and is_server_healthy(url, timeout=1.0):
+        cur_fp = compute_backend_code_fingerprint()
+        old_fp = str(info.get("codeFingerprint") or "")
+        pid = int(info.get("pid") or 0)
+        if require_fresh_code and old_fp != cur_fp and pid > 1 and pid != os.getpid():
+          try:
+            os.kill(pid, signal.SIGTERM)
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline and is_server_healthy(url, timeout=0.3):
+              time.sleep(0.15)
+          except OSError:
+            pass
+          if not is_server_healthy(url, timeout=0.3):
+            return None
         return url
     except Exception:
       pass
@@ -269,6 +300,7 @@ class DesktopAppSession:
         "port": port,
         "url": self.url,
         "vault": str(self.vault_path),
+        "codeFingerprint": compute_backend_code_fingerprint(),
         "startedAt": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     inst_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -293,6 +325,7 @@ class DesktopAppSession:
         self.runtime_dir,
         preferred_host=self.host,
         preferred_port=self.preferred_port,
+        require_fresh_code=True,
     )
     if existing:
       self.url = existing

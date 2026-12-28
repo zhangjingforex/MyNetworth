@@ -284,23 +284,35 @@
     const d = APP.derived;
     if (!d) return;
     const tr = d.trading;
+    const useAggPerf = Boolean(APP.trTab === "aggregated" || (APP.trTab === "ai_analysis" && APP.trAiAggregate));
+    const perf = (useAggPerf && tr && tr.aggregatedPerformance) ? tr.aggregatedPerformance : tr;
 
-    // Stats strip
+    // Stats strip (recalculates for Aggregated Trades when viewing Aggregated tab or Aggregated AI mode!)
     const strip = document.getElementById("trading-stats-strip");
     if (strip) {
       clearEl(strip);
+      if (useAggPerf) {
+        strip.appendChild(el("span", {
+          class: "tr-ai-pill tr-ai-ctx-agg",
+          text: isZh() ? "按日聚合" : "Aggregated",
+          title: isZh() ? "以下盈亏曲线与胜率/盈利因子按同日跨账户聚合交易计算" : "Chart & metrics computed on same-day cross-account aggregated trades",
+        }));
+      }
       const addStat = (k, v, cls = "") => {
         strip.appendChild(el("span", { class: "mini-stat" }, [
           el("span", { class: "mini-stat-k", text: k }),
           el("span", { class: `mini-stat-v ${cls}`, text: v }),
         ]));
       };
-      addStat("Realized", fmtMoney(tr.totalRealizedPnl, { signed: true }), tr.totalRealizedPnl >= 0 ? "pos" : "neg");
-      addStat("Win Rate", `${tr.winRate.toFixed(1)}% (${tr.wins}W/${tr.losses}L)`);
-      addStat("Profit Factor", Number.isFinite(tr.profitFactor) ? tr.profitFactor.toFixed(2) : "∞");
-      addStat("Avg Win", fmtMoney(tr.avgWin, { compact: true, signed: true }), "pos");
-      addStat("Avg Loss", fmtMoney(tr.avgLoss, { compact: true, signed: true }), "neg");
-      addStat("Fees", fmtMoney(tr.totalFees));
+      addStat("Realized", fmtMoney(perf.totalRealizedPnl, { signed: true }), perf.totalRealizedPnl >= 0 ? "pos" : "neg");
+      addStat("Win Rate", `${perf.winRate.toFixed(1)}% (${perf.wins}W/${perf.losses}L)`);
+      addStat("Profit Factor", Number.isFinite(perf.profitFactor) ? perf.profitFactor.toFixed(2) : "∞");
+      addStat("Avg Win", fmtMoney(perf.avgWin, { compact: true, signed: true }), "pos");
+      addStat("Avg Loss", fmtMoney(perf.avgLoss, { compact: true, signed: true }), "neg");
+      addStat("Fees", fmtMoney(perf.totalFees));
+    }
+    if (typeof tradingChart !== "undefined" && tradingChart) {
+      tradingChart.draw();
     }
 
     const thead = document.getElementById("trading-thead");

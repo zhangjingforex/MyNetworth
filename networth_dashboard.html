@@ -14577,12 +14577,71 @@
         scopedList.push(ti);
       }
 
-      // Build same-day cross-account aggregated trades list across aggIds (ignoring account types!)
+      // Build full-history same-day cross-account aggregated trades & pooled FIFO performance (ignores account types!)
+      const splitByDS = new Map(); // "date|SYM" -> ratio (applied ONCE per date+symbol across all accounts)
+      const aggCaByAD = new Map();
+      for (let p = 0; p < tradeIndices.length; p++) {
+        const tx = txs[tradeIndices[p]];
+        if (!tx || !aggIds.has(tx.accountId) || tx.category !== "corporate_action") continue;
+        const k = `${tx.accountId}|${tx.date}`;
+        let list = aggCaByAD.get(k);
+        if (!list) { list = []; aggCaByAD.set(k, list); }
+        list.push(tx);
+      }
+      for (const list of aggCaByAD.values()) {
+        const pos = list.filter((t) => (t.quantity || 0) > 1e-6);
+        const neg = list.filter((t) => (t.quantity || 0) < -1e-6);
+        if (pos.length && neg.length) {
+          for (const pt of pos) {
+            const ps = String(pt.symbol || "").toUpperCase();
+            const matchNeg = neg.find((nt) => String(nt.symbol || "").toUpperCase() !== ps);
+            if (matchNeg) {
+              const r = Math.abs(pt.quantity) / Math.abs(matchNeg.quantity);
+              if (r > 0 && Number.isFinite(r) && !splitByDS.has(`${pt.date}|${ps}`)) {
+                splitByDS.set(`${pt.date}|${ps}`, r);
+              }
+            }
+          }
+        }
+      }
+
+      const histAggMap = new Map(); // Full history up to latest date for carry-in pooled FIFO
+      const addHistAgg = (td, symUp, desc, atype, qty, notional, fees, mult, pnl = 0, cost = 0, proceeds = 0) => {
+        const ak = `${td}|${symUp}|${atype}`;
+        let rec = histAggMap.get(ak);
+        if (!rec) {
+          rec = {
+            date: td,
+            symbol: symUp,
+            description: desc || symUp,
+            activityType: atype,
+            side: (atype === "BUY" || atype === "COVER" || atype === "REINVESTMENT") ? "BUY" : "SELL",
+            quantity: 0,
+            notional: 0,
+            fees: 0,
+            mult: mult > 0 ? mult : 1,
+            mergedCount: 0,
+            pnl: 0,
+            cost: 0,
+            proceeds: 0,
+          };
+          histAggMap.set(ak, rec);
+        }
+        rec.quantity += qty;
+        rec.notional += notional;
+        rec.fees += fees;
+        rec.mergedCount += 1;
+        rec.pnl += pnl;
+        rec.cost += cost;
+        rec.proceeds += proceeds;
+        if ((!rec.description || rec.description === symUp) && desc) rec.description = desc;
+      };
+
       for (let p = 0; p < tradeIndices.length; p++) {
         const tx = txs[tradeIndices[p]];
         if (!tx || !aggIds.has(tx.accountId)) continue;
         const td = String(tx.date || "").slice(0, 10);
-        if (cutoff && td < cutoff) continue;
+        const inWin = !cutoff || td >= cutoff;
         const actUp = String(tx.action || "").toUpperCase();
         if (actUp.includes("EXCHANGEOUT") || tx.category === "corporate_action") continue;
         const symUp = String(tx.symbol || "").trim().toUpperCase();
@@ -14592,8 +14651,10 @@
             const exch = aggExchOutByKey.get(`${tx.accountId}|${td}|${symUp}`);
             const eqty = exch && exch.qty > 1e-6 ? exch.qty : 1;
             const proceeds = exch && exch.amount > 1e-6 ? exch.amount : 0;
+            const cost = proceeds > 0 ? Math.max(0, proceeds - pnl) : 0;
             const notional = proceeds > 0 ? proceeds : Math.abs(pnl);
-            addAggFill(td, symUp || "401K", tx.description || tx.action || "Fund Exchange", "EXCHANGE_REALIZED", eqty, notional, 0, 1);
+            addHistAgg(td, symUp || "401K", tx.description || tx.action || "Fund Exchange", "EXCHANGE_REALIZED", eqty, notional, 0, 1, pnl, cost, proceeds);
+            if (inWin) addAggFill(td, symUp || "401K", tx.description || tx.action || "Fund Exchange", "EXCHANGE_REALIZED", eqty, notional, 0, 1);
           }
           continue;
         }
@@ -14615,8 +14676,174 @@
         }
         if (!(px > 0)) continue;
         const atype = canonActType(tx.category, actUp, false);
-        addAggFill(td, symUp, tx.description || symUp, atype, qty, qty * px * mult, fees, mult);
+        addHistAgg(td, symUp, tx.description || symUp, atype, qty, qty * px * mult, fees, mult);
+        if (inWin) addAggFill(td, symUp, tx.description || symUp, atype, qty, qty * px * mult, fees, mult);
       }
+
+      // Run pooled cross-account FIFO on full-history aggregated daily trades (matching py/trading_analysis.py!)
+      const aggActRank = (at) => (at === "BUY" || at === "COVER" || at === "REINVESTMENT" ? 1 : (at === "SELL" || at === "SHORT" ? 2 : 3));
+      const histAggByDate = new Map();
+      for (const r of histAggMap.values()) {
+        let dl = histAggByDate.get(r.date);
+        if (!dl) { dl = []; histAggByDate.set(r.date, dl); }
+        dl.push(r);
+      }
+      for (const dl of histAggByDate.values()) {
+        dl.sort((a, b) => aggActRank(a.activityType) - aggActRank(b.activityType) || a.symbol.localeCompare(b.symbol));
+      }
+      const aggAllDatesSet = new Set(histAggByDate.keys());
+      for (const dsKey of splitByDS.keys()) aggAllDatesSet.add(dsKey.slice(0, 10));
+      const aggAllDates = Array.from(aggAllDatesSet).sort();
+
+      const aggQueues = new Map(); // sym -> { longLots, shortLots }
+      const aggRoundTrips = [];
+      let aggTotalFees = 0;
+      for (let di = 0; di < aggAllDates.length; di++) {
+        const td = aggAllDates[di];
+        const inWin = !cutoff || td >= cutoff;
+        for (const [dsKey, ratio] of splitByDS.entries()) {
+          if (dsKey.startsWith(`${td}|`)) {
+            const sSym = dsKey.slice(11);
+            const q = aggQueues.get(sSym);
+            if (q) {
+              for (const lot of q.longLots) { lot.qty *= ratio; lot.px /= ratio; lot.feePerUnit /= ratio; }
+              for (const lot of q.shortLots) { lot.qty *= ratio; lot.px /= ratio; lot.feePerUnit /= ratio; }
+            }
+          }
+        }
+        const dayEvents = histAggByDate.get(td) || [];
+        for (let ei = 0; ei < dayEvents.length; ei++) {
+          const af = dayEvents[ei];
+          const qty = af.quantity;
+          const mult = af.mult;
+          if (af.activityType === "EXCHANGE_REALIZED") {
+            if (inWin && Math.abs(af.pnl) > 0.005) {
+              const entryPx = af.cost > 0 && qty > 1e-6 ? af.cost / qty : 0;
+              const exitPx = af.proceeds > 0 && qty > 1e-6 ? af.proceeds / qty : 0;
+              aggRoundTrips.push({
+                id: `agg_${td}_${af.symbol}_${aggRoundTrips.length}`,
+                accountId: "ALL",
+                accountName: "All Accounts",
+                symbol: af.symbol,
+                description: af.description,
+                side: "LONG",
+                openDate: td,
+                closeDate: td,
+                quantity: +qty.toFixed(6),
+                entryPrice: +entryPx.toFixed(4),
+                exitPrice: +exitPx.toFixed(4),
+                notional: +(af.cost > 0 ? af.cost : af.notional).toFixed(2),
+                pnl: +af.pnl.toFixed(2),
+                pnlPct: af.cost > 1e-6 ? +((af.pnl / af.cost) * 100).toFixed(2) : 0,
+                fees: 0,
+                holdDays: 0,
+              });
+            }
+            continue;
+          }
+          if (qty <= 1e-8) continue;
+          const px = af.notional / (qty * mult);
+          if (!(px > 0)) continue;
+          if (inWin) aggTotalFees += af.fees;
+          const feePerUnit = af.fees / qty;
+          const isBuy = af.activityType === "BUY" || af.activityType === "COVER" || af.activityType === "REINVESTMENT";
+          let q = aggQueues.get(af.symbol);
+          if (!q) { q = { longLots: [], shortLots: [] }; aggQueues.set(af.symbol, q); }
+          let rem = qty;
+          let mQty = 0, mCost = 0, mPnl = 0, mFees = 0, mHoldW = 0;
+          let earliestOpen = "";
+          if (isBuy) {
+            while (rem > 1e-7 && q.shortLots.length) {
+              const lot = q.shortLots[0];
+              const take = Math.min(rem, lot.qty);
+              const pnl = (lot.px - px) * take * mult - (lot.feePerUnit + feePerUnit) * take;
+              const cost = lot.px * take * mult;
+              if (inWin) {
+                const hd = Math.max(0, Math.round((isoToMs(td) - isoToMs(lot.date)) / 86400000));
+                mQty += take; mCost += cost; mPnl += pnl; mFees += (lot.feePerUnit + feePerUnit) * take; mHoldW += hd * take;
+                if (!earliestOpen || lot.date < earliestOpen) earliestOpen = lot.date;
+              }
+              lot.qty -= take; rem -= take;
+              if (lot.qty <= 1e-7) q.shortLots.shift();
+            }
+            if (rem > 1e-7) q.longLots.push({ date: td, qty: rem, px, feePerUnit });
+          } else {
+            while (rem > 1e-7 && q.longLots.length) {
+              const lot = q.longLots[0];
+              const take = Math.min(rem, lot.qty);
+              const pnl = (px - lot.px) * take * mult - (lot.feePerUnit + feePerUnit) * take;
+              const cost = lot.px * take * mult;
+              if (inWin) {
+                const hd = Math.max(0, Math.round((isoToMs(td) - isoToMs(lot.date)) / 86400000));
+                mQty += take; mCost += cost; mPnl += pnl; mFees += (lot.feePerUnit + feePerUnit) * take; mHoldW += hd * take;
+                if (!earliestOpen || lot.date < earliestOpen) earliestOpen = lot.date;
+              }
+              lot.qty -= take; rem -= take;
+              if (lot.qty <= 1e-7) q.longLots.shift();
+            }
+            if (rem > 1e-7 && af.activityType === "SHORT") q.shortLots.push({ date: td, qty: rem, px, feePerUnit });
+          }
+          if (mQty > 1e-7 && inWin) {
+            aggRoundTrips.push({
+              id: `agg_${td}_${af.symbol}_${aggRoundTrips.length}`,
+              accountId: "ALL",
+              accountName: "All Accounts",
+              symbol: af.symbol,
+              description: af.description,
+              side: isBuy ? "SHORT" : "LONG",
+              openDate: earliestOpen || td,
+              closeDate: td,
+              quantity: +mQty.toFixed(6),
+              entryPrice: +(mCost / Math.max(mQty * mult, 1e-9)).toFixed(4),
+              exitPrice: +px.toFixed(4),
+              notional: +mCost.toFixed(2),
+              pnl: +mPnl.toFixed(2),
+              pnlPct: mCost > 1e-6 ? +((mPnl / mCost) * 100).toFixed(2) : 0,
+              fees: +mFees.toFixed(2),
+              holdDays: +(mHoldW / Math.max(mQty, 1e-9)).toFixed(1),
+            });
+          }
+        }
+      }
+
+      const summarizeRoundTrips = (rts, feesTotal) => {
+        const sorted = rts.slice().sort((a, b) => (a.closeDate < b.closeDate ? -1 : a.closeDate > b.closeDate ? 1 : a.id.localeCompare(b.id)));
+        let cum = 0, wins = 0, losses = 0, grossWin = 0, grossLoss = 0;
+        const eqCurve = new Array(sorted.length);
+        const mMap = new Map();
+        const sMap = new Map();
+        for (let i = 0; i < sorted.length; i++) {
+          const rt = sorted[i];
+          cum = +(cum + rt.pnl).toFixed(2);
+          eqCurve[i] = { date: rt.closeDate, cumPnl: cum, tradePnl: rt.pnl, symbol: rt.symbol };
+          if (rt.pnl >= 0) { wins++; grossWin += rt.pnl; }
+          else { losses++; grossLoss += Math.abs(rt.pnl); }
+          const ym = rt.closeDate.slice(0, 7);
+          mMap.set(ym, +((mMap.get(ym) || 0) + rt.pnl).toFixed(2));
+          let sp = sMap.get(rt.symbol);
+          if (!sp) { sp = { symbol: rt.symbol, pnl: 0, trades: 0, wins: 0 }; sMap.set(rt.symbol, sp); }
+          sp.pnl = +(sp.pnl + rt.pnl).toFixed(2);
+          sp.trades += 1;
+          if (rt.pnl >= 0) sp.wins += 1;
+        }
+        const tot = sorted.length;
+        return {
+          roundTrips: sorted.slice().reverse(),
+          equityCurve: eqCurve,
+          monthlyPnl: Array.from(mMap.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([month, pnl]) => ({ month, pnl })),
+          bySymbol: Array.from(sMap.values()).sort((a, b) => b.pnl - a.pnl),
+          totalRealizedPnl: +cum.toFixed(2),
+          totalTrades: tot,
+          wins,
+          losses,
+          winRate: tot ? (wins / tot) * 100 : 0,
+          profitFactor: grossLoss > 0 ? grossWin / grossLoss : (grossWin > 0 ? Infinity : 0),
+          avgWin: wins ? grossWin / wins : 0,
+          avgLoss: losses ? -grossLoss / losses : 0,
+          totalFees: +feesTotal.toFixed(2),
+        };
+      };
+      const aggregatedPerformance = summarizeRoundTrips(aggRoundTrips, aggTotalFees);
 
       // Include unsettled executed broker orders newer than settled txs (exact parity with Python AI backend!)
       if (Array.isArray(orders) && orders.length) {
@@ -14903,6 +15130,7 @@
       return {
         roundTrips: roundTrips.slice().reverse(),
         aggregatedTrades,
+        aggregatedPerformance,
         rawTradeFillCount,
         equityCurve,
         monthlyPnl,
@@ -19911,13 +20139,15 @@
       if (!this.dc || APP.activeView !== "trading") return;
       this.dc.resize();
       if (!this.dc.w || !this.dc.h) return;
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.trChartMode}`;
+      const useAggPerf = Boolean(APP.trTab === "aggregated" || (APP.trTab === "ai_analysis" && APP.trAiAggregate));
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.trChartMode}|${useAggPerf ? 1 : 0}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       this.dc.clearBase();
       this.dc.clearOverlay();
 
-      const tr = APP.derived && APP.derived.trading;
+      const rawTr = APP.derived && APP.derived.trading;
+      const tr = (useAggPerf && rawTr && rawTr.aggregatedPerformance) ? rawTr.aggregatedPerformance : rawTr;
       const ctx = this.dc.bctx;
       const W = this.dc.w;
       const H = this.dc.h;
@@ -24082,23 +24312,35 @@
     const d = APP.derived;
     if (!d) return;
     const tr = d.trading;
+    const useAggPerf = Boolean(APP.trTab === "aggregated" || (APP.trTab === "ai_analysis" && APP.trAiAggregate));
+    const perf = (useAggPerf && tr && tr.aggregatedPerformance) ? tr.aggregatedPerformance : tr;
 
-    // Stats strip
+    // Stats strip (recalculates for Aggregated Trades when viewing Aggregated tab or Aggregated AI mode!)
     const strip = document.getElementById("trading-stats-strip");
     if (strip) {
       clearEl(strip);
+      if (useAggPerf) {
+        strip.appendChild(el("span", {
+          class: "tr-ai-pill tr-ai-ctx-agg",
+          text: isZh() ? "按日聚合" : "Aggregated",
+          title: isZh() ? "以下盈亏曲线与胜率/盈利因子按同日跨账户聚合交易计算" : "Chart & metrics computed on same-day cross-account aggregated trades",
+        }));
+      }
       const addStat = (k, v, cls = "") => {
         strip.appendChild(el("span", { class: "mini-stat" }, [
           el("span", { class: "mini-stat-k", text: k }),
           el("span", { class: `mini-stat-v ${cls}`, text: v }),
         ]));
       };
-      addStat("Realized", fmtMoney(tr.totalRealizedPnl, { signed: true }), tr.totalRealizedPnl >= 0 ? "pos" : "neg");
-      addStat("Win Rate", `${tr.winRate.toFixed(1)}% (${tr.wins}W/${tr.losses}L)`);
-      addStat("Profit Factor", Number.isFinite(tr.profitFactor) ? tr.profitFactor.toFixed(2) : "∞");
-      addStat("Avg Win", fmtMoney(tr.avgWin, { compact: true, signed: true }), "pos");
-      addStat("Avg Loss", fmtMoney(tr.avgLoss, { compact: true, signed: true }), "neg");
-      addStat("Fees", fmtMoney(tr.totalFees));
+      addStat("Realized", fmtMoney(perf.totalRealizedPnl, { signed: true }), perf.totalRealizedPnl >= 0 ? "pos" : "neg");
+      addStat("Win Rate", `${perf.winRate.toFixed(1)}% (${perf.wins}W/${perf.losses}L)`);
+      addStat("Profit Factor", Number.isFinite(perf.profitFactor) ? perf.profitFactor.toFixed(2) : "∞");
+      addStat("Avg Win", fmtMoney(perf.avgWin, { compact: true, signed: true }), "pos");
+      addStat("Avg Loss", fmtMoney(perf.avgLoss, { compact: true, signed: true }), "neg");
+      addStat("Fees", fmtMoney(perf.totalFees));
+    }
+    if (typeof tradingChart !== "undefined" && tradingChart) {
+      tradingChart.draw();
     }
 
     const thead = document.getElementById("trading-thead");
@@ -24811,30 +25053,10 @@
       isOption: r.isOption,
     })).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
 
-    const allRts = (d && d.trading && d.trading.roundTrips) || [];
-    let rts = allRts.filter((rt) => rt.closeDate >= win.startDate && rt.closeDate <= win.endDate);
-    if (aggOn && rts.length) {
-      const rtMap = new Map();
-      for (const rt of rts) {
-        const k = `${rt.closeDate}|${rt.symbol}|${rt.side}`;
-        const cost = Math.abs((rt.quantity || 0) * (rt.entryPrice || 0));
-        let m = rtMap.get(k);
-        if (!m) {
-          m = Object.assign({}, rt, { _cost: 0, _holdW: 0, _qty: 0, pnl: 0 });
-          rtMap.set(k, m);
-        }
-        const q = Math.abs(Number(rt.quantity || 0));
-        m._qty += q;
-        m._cost += cost;
-        m._holdW += Number(rt.holdDays || 0) * q;
-        m.pnl += Number(rt.pnl || 0);
-      }
-      rts = Array.from(rtMap.values()).map((m) => Object.assign(m, {
-        quantity: m._qty,
-        entryPrice: m._qty > 0 ? m._cost / m._qty : m.entryPrice,
-        holdDays: m._qty > 0 ? m._holdW / m._qty : m.holdDays,
-      }));
-    }
+    const allRts = aggOn && d && d.trading && d.trading.aggregatedPerformance
+      ? (d.trading.aggregatedPerformance.roundTrips || [])
+      : ((d && d.trading && d.trading.roundTrips) || []);
+    const rts = allRts.filter((rt) => rt.closeDate >= win.startDate && rt.closeDate <= win.endDate);
     const wins = rts.filter((r) => r.pnl > 0.01);
     const losses = rts.filter((r) => r.pnl < -0.01);
     const realized = rts.reduce((s, r) => s + Number(r.pnl || 0), 0);
@@ -24852,9 +25074,22 @@
     const disp = avgHoldW > 0 ? +(avgHoldL / avgHoldW).toFixed(2) : 0;
     const sizes = aggOn && aggregatedOrders.length
       ? aggregatedOrders.map((a) => a.notional)
-      : rts.map((r) => Math.abs((r.quantity || 0) * (r.entryPrice || 0)));
+      : rts.map((r) => Math.abs(Number(r.notional || ((r.quantity || 0) * (r.entryPrice || 0)))));
     const avgSize = sizes.length ? sizes.reduce((s, v) => s + v, 0) / sizes.length : 0;
     const maxSize = sizes.length ? Math.max(...sizes) : 0;
+    const maxOrd = aggOn && aggregatedOrders.length
+      ? aggregatedOrders.reduce((best, cur) => (cur.notional > (best ? best.notional : -1) ? cur : best), null)
+      : null;
+    const totalFees = aggOn && aggregatedOrders.length
+      ? +aggregatedOrders.reduce((s, a) => s + Number(a.fees || 0), 0).toFixed(2)
+      : +rts.reduce((s, r) => s + Number(r.fees || 0), 0).toFixed(2);
+    const symPnl = new Map();
+    for (const rt of rts) {
+      symPnl.set(rt.symbol, (symPnl.get(rt.symbol) || 0) + Number(rt.pnl || 0));
+    }
+    const symArr = Array.from(symPnl.entries()).map(([symbol, pnl]) => ({ symbol, pnl: +pnl.toFixed(2) }));
+    const topWinners = symArr.filter((x) => x.pnl > 0).sort((a, b) => b.pnl - a.pnl).slice(0, 6);
+    const topLosers = symArr.filter((x) => x.pnl < 0).sort((a, b) => a.pnl - b.pnl).slice(0, 6);
     const days = Math.max(1, Math.round((isoToMs(win.endDate) - isoToMs(win.startDate)) / 86400000) + 1);
 
     const metrics = {
@@ -24896,7 +25131,8 @@
       },
       performance: {
         closedTrades: rts.length,
-        rawOrderFills: rts.length * 2,
+        rawOrderFills: aggOn ? aggregatedOrders.length : rawOrderCount,
+        rawUnaggregatedFills: rawOrderCount,
         unsettledOrdersIncluded: 0,
         longTrades: rts.filter((r) => r.side === "LONG").length,
         shortTrades: rts.filter((r) => r.side === "SHORT").length,
@@ -24905,8 +25141,8 @@
         realizedPnlPctOfNetWorth: +((realized / nwBase) * 100).toFixed(2),
         grossProfit: +gProf.toFixed(2),
         grossLoss: +(-gLoss).toFixed(2),
-        totalFees: 0,
-        feesPctOfGrossProfit: 0,
+        totalFees,
+        feesPctOfGrossProfit: gProf > 0 ? +((totalFees / gProf) * 100).toFixed(2) : 0,
         wins: wins.length,
         losses: losses.length,
         breakeven: rts.length - wins.length - losses.length,
@@ -24950,8 +25186,8 @@
         medianPositionSizePctOfNetWorth: +((avgSize / nwBase) * 100).toFixed(2),
         maxSingleTradeDollar: +maxSize.toFixed(2),
         maxSingleTradePctOfNetWorth: +((maxSize / nwBase) * 100).toFixed(2),
-        maxSingleTradeSymbol: "",
-        maxSingleTradeDate: "",
+        maxSingleTradeSymbol: maxOrd ? maxOrd.symbol : "",
+        maxSingleTradeDate: maxOrd ? maxOrd.date : "",
         totalTradedVolume: +sizes.reduce((s, v) => s + v, 0).toFixed(2),
         turnoverRatio: +(sizes.reduce((s, v) => s + v, 0) / nwBase).toFixed(2),
         annualizedTurnoverRatio: 0,
@@ -24993,10 +25229,10 @@
         overtradingDayCount: 0,
         busiestDay: null,
       },
-      breakdowns: { topWinners: [], topLosers: [], mostActiveTickers: [], byWeekday: [], byMonth: [], byTaxBucket: [] },
+      breakdowns: { topWinners, topLosers, mostActiveTickers: [], byWeekday: [], byMonth: [], byTaxBucket: [] },
     };
-    const aggNoteZh = aggOn ? "（采用跨账户按日聚合模式，不区分账户类型）" : "";
-    const aggNoteEn = aggOn ? " (using aggregated same-day cross-account trades, ignoring account types)" : "";
+    const aggNoteZh = aggOn ? "（采用跨账户按日聚合模式，不区分账户类型：请完全忽略不同账户类型与税务分类，仅将全部交易视为统一账簿并结合总净资产评估）" : "";
+    const aggNoteEn = aggOn ? " (AGGREGATED ACCOUNT-TYPE-AGNOSTIC MODE: all same-day orders with the same symbol & activity type across all accounts are merged into 1 trade; do NOT segment or recommend by account/tax bucket types)" : "";
     const prompt = isZh()
       ? `请全程使用简体中文，结合我的总净资产全面分析我在 ${win.label}（${win.startDate} 至 ${win.endDate}）的交易绩效、交易风格、量化指标与基于总净资产的风险审计${aggNoteZh}，并给出可执行的风控规则。\n\n已验证指标 JSON：\n\`\`\`json\n${JSON.stringify(metrics, null, 2)}\n\`\`\``
       : `Analyze my trading performance, trading style, and net-worth-aware risk profile for ${win.label} (${win.startDate} to ${win.endDate})${aggNoteEn}.\n\nVerified Metrics JSON:\n\`\`\`json\n${JSON.stringify(metrics, null, 2)}\n\`\`\``;
@@ -25946,15 +26182,25 @@
         aggregateTrades: Boolean(APP.trAiAggregate),
       });
       if (reqId !== trAiReqSeq) return;
-      // Defensive guard: if user selected Aggregated mode against a stale long-running server that predates aggregation support, warn clearly!
+      // Defensive guard: if an older running server predates `aggregateTrades`, fall back to client-computed
+      // aggregated metrics + prompt immediately AND surface a clear restart notice so raw metrics are NEVER shown!
       if (APP.trAiAggregate && (!res.metrics || !res.metrics.aggregation || !res.metrics.aggregation.enabled)) {
-        showToast(
-          isZh()
-            ? "后台服务版本较旧，尚未启用按日聚合接口 — 请关闭并重新打开 MyNetWorth 桌面应用以启用最新聚合分析。"
-            : "Running backend predates trade aggregation — please close and reopen MyNetWorth to activate Aggregated AI analysis.",
-          "err",
-          7000
-        );
+        const fb = computeClientFallbackTradingMetrics();
+        APP.trAiMetrics = fb.metrics;
+        APP.trAiFullPrompt = fb.fullPrompt;
+        APP.trAiMetricsKey = key;
+        trAiLoading = false;
+        const staleMsg = isZh()
+          ? "当前后台服务启动于更新前，尚未加载服务端按日聚合引擎。界面指标与复制提示词已自动切换为本地聚合计算；请关闭并重新打开 MyNetWorth 桌面窗口一次，即可启用完整服务端聚合 AI 报告生成。"
+          : "The running local backend predates server-side trade aggregation. Metrics & Copy AI Prompt are using client-computed Aggregated Trades right now — close and reopen the MyNetWorth window once to enable full server-side Aggregated AI report generation.";
+        const errEl = document.getElementById("tr-ai-error");
+        if (errEl) {
+          errEl.hidden = false;
+          errEl.textContent = staleMsg;
+        }
+        showToast(staleMsg, "err", 7500);
+        renderTradingAiMetricsCards();
+        return;
       }
       APP.trAiMetrics = res.metrics;
       APP.trAiFullPrompt = res.fullPrompt || "";
@@ -26114,7 +26360,11 @@
         if (Boolean(APP.trAiAggregate) === nextAgg) return;
         APP.trAiAggregate = nextAgg;
         try { localStorage.setItem("mynetworth_ai_agg_v1", nextAgg ? "1" : "0"); } catch (_) {}
-        renderTradingAiView({ forceMetrics: true });
+        if (typeof renderTradingView === "function") {
+          renderTradingView();
+        } else {
+          renderTradingAiView({ forceMetrics: true });
+        }
       });
     });
 
