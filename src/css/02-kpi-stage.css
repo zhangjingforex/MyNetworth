@@ -559,6 +559,79 @@
     min-height: 206px;
   }
 
+  /* Overview Window Resize States (Minimize / Maximize / Restore) */
+  #view-overview.ov-max-mode {
+    overflow: hidden;
+  }
+  .overview-grid.ov-has-max {
+    flex: 1 1 0;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .next-day-card.win-hidden-by-max,
+  .nw-main-panel.win-hidden-by-max,
+  .overview-bottom-row.win-hidden-by-max,
+  .movers-panel.win-hidden-by-max,
+  .us-rank-panel.win-hidden-by-max {
+    display: none !important;
+  }
+
+  .nw-main-panel.win-minimized {
+    flex: 0 0 auto !important;
+    min-height: 0 !important;
+  }
+  .nw-main-panel.win-minimized .panel-bar,
+  .alloc-panel.win-minimized .panel-bar {
+    border-bottom: 0;
+  }
+  .nw-main-panel.win-minimized #nw-mode-group,
+  .nw-main-panel.win-minimized #nw-scale-group,
+  .nw-main-panel.win-minimized .inline-chk,
+  .nw-main-panel.win-minimized #nw-legend-bar,
+  .nw-main-panel.win-minimized #nw-stage {
+    display: none !important;
+  }
+
+  .nw-main-panel.win-maximized {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: 100%;
+  }
+
+  .overview-bottom-row.ov-alloc-min {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(180px, 1fr);
+  }
+  .alloc-panel.win-minimized {
+    align-self: start;
+    flex: 0 0 auto !important;
+    min-height: 0 !important;
+  }
+  .alloc-panel.win-minimized #alloc-dim-group,
+  .alloc-panel.win-minimized .alloc-body {
+    display: none !important;
+  }
+
+  .overview-bottom-row.ov-row-has-max {
+    grid-template-columns: 1fr !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: 100%;
+  }
+  .alloc-panel.win-maximized {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: 100%;
+  }
+  .alloc-panel.win-maximized .alloc-body {
+    grid-template-columns: minmax(280px, 1.15fr) minmax(260px, 1fr);
+  }
+  .alloc-panel.win-maximized .alloc-legend {
+    padding: 14px 18px 14px 8px;
+  }
+
   /* US Nationwide Net Worth Rank Panel */
   .us-rank-panel {
     flex: 0 0 222px;

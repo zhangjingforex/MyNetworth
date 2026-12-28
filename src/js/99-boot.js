@@ -49,6 +49,7 @@
       renderAllocationLegend();
       renderTopHoldings();
       renderUsNetWorthRank();
+      if (typeof applyOverviewWindowLayout === "function") applyOverviewWindowLayout();
     } else if (v === "holdings") {
       renderHoldingsTable();
     } else if (v === "trading") {
@@ -296,6 +297,7 @@
         ai: APP.ai,
         aiReportCount: (APP.vault.aiTradingReports || []).length,
         trTab: APP.trTab,
+        ovWinState: { networth: APP.ovNwWin, alloc: APP.ovAllocWin },
         trWinState: { chart: APP.trChartWin, bottom: APP.trBottomWin, aiReport: APP.trAiReportWin },
         trAiPreset: APP.trAiPreset,
         trAiMetrics: APP.trAiMetrics,

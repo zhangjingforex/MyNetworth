@@ -62,6 +62,8 @@
     nwScale: "linear",     // linear | log | pct
     showDrawdown: true,
     showCashflow: true,
+    ovNwWin: "normal",     // normal | minimized | maximized
+    ovAllocWin: "normal",  // normal | minimized | maximized
     allocDim: "assetClass", // assetClass | institution | taxBucket | account
     flowMode: "sankey",    // sankey | institution_flow | network | capital_flow
     tmMetric: "totalGainPct", // totalGainPct | dayGainPct | assetClass

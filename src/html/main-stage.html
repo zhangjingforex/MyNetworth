@@ -76,7 +76,7 @@
 
       <!-- VIEW 1: OVERVIEW -->
       <section class="view-pane active" id="view-overview" data-view="overview">
-        <div class="overview-grid">
+        <div class="overview-grid" id="overview-grid">
           <!-- Next Trading Day Estimate (Pre-Market / After-Hours) -->
           <div class="canvas-panel next-day-card" id="next-day-card" hidden aria-label="Next Trading Day Estimate">
             <div class="nd-top-row">
@@ -113,7 +113,7 @@
             <div class="nd-movers-row" id="nd-movers-row"></div>
           </div>
 
-          <div class="canvas-panel nw-main-panel">
+          <div class="canvas-panel nw-main-panel" id="ov-nw-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
                 <h2 class="panel-title">Net Worth Trajectory</h2>
@@ -139,6 +139,10 @@
                   <input type="checkbox" id="chk-cfbars" checked>
                   <span>Cash Flow</span>
                 </label>
+                <div class="win-ctrl-group" id="ov-nw-win-ctrls" role="group" aria-label="Net Worth window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-ov-nw-min" title="Minimize to title bar" aria-label="Minimize Net Worth window" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-ov-nw-max" title="Maximize to full space" aria-label="Maximize Net Worth window" aria-pressed="false">⤢</button>
+                </div>
               </div>
             </div>
 
@@ -158,8 +162,8 @@
             </div>
           </div>
 
-          <div class="overview-bottom-row">
-            <div class="canvas-panel alloc-panel">
+          <div class="overview-bottom-row" id="ov-bottom-row">
+            <div class="canvas-panel alloc-panel" id="ov-alloc-panel">
               <div class="panel-bar">
                 <div class="panel-bar-left">
                   <h2 class="panel-title">Asset Allocation</h2>
@@ -168,6 +172,12 @@
                     <button type="button" class="seg-btn" data-dim="institution">Institution</button>
                     <button type="button" class="seg-btn" data-dim="taxBucket">Tax Bucket</button>
                     <button type="button" class="seg-btn" data-dim="account">Account</button>
+                  </div>
+                </div>
+                <div class="panel-bar-right">
+                  <div class="win-ctrl-group" id="ov-alloc-win-ctrls" role="group" aria-label="Asset Allocation window controls">
+                    <button type="button" class="win-ctrl-btn" id="btn-ov-alloc-min" title="Minimize to title bar" aria-label="Minimize Asset Allocation window" aria-pressed="false">─</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-ov-alloc-max" title="Maximize to full space" aria-label="Maximize Asset Allocation window" aria-pressed="false">⤢</button>
                   </div>
                 </div>
               </div>
@@ -180,7 +190,7 @@
               </div>
             </div>
 
-            <div class="canvas-panel movers-panel">
+            <div class="canvas-panel movers-panel" id="ov-movers-panel">
               <div class="panel-bar">
                 <div class="panel-bar-left">
                   <h2 class="panel-title">Top Holdings &amp; Concentration</h2>

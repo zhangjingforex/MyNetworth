@@ -1,4 +1,71 @@
   // --- Header Navigation, Account Scope Picker, Chart Controls & Statusbar ---
+  function applyOverviewWindowLayout() {
+    const viewEl = document.getElementById("view-overview");
+    const gridEl = document.getElementById("overview-grid");
+    const nextDayEl = document.getElementById("next-day-card");
+    const nwPanel = document.getElementById("ov-nw-panel");
+    const botRow = document.getElementById("ov-bottom-row");
+    const allocPanel = document.getElementById("ov-alloc-panel");
+    const moversPanel = document.getElementById("ov-movers-panel");
+    const rankPanel = document.getElementById("us-rank-panel");
+
+    const nwWin = APP.ovNwWin || "normal";
+    const alWin = APP.ovAllocWin || "normal";
+    const anyMax = nwWin === "maximized" || alWin === "maximized";
+
+    if (viewEl) viewEl.classList.toggle("ov-max-mode", anyMax);
+    if (gridEl) gridEl.classList.toggle("ov-has-max", anyMax);
+    if (nextDayEl) nextDayEl.classList.toggle("win-hidden-by-max", anyMax);
+    if (rankPanel) rankPanel.classList.toggle("win-hidden-by-max", anyMax);
+
+    if (nwPanel) {
+      nwPanel.classList.toggle("win-minimized", nwWin === "minimized");
+      nwPanel.classList.toggle("win-maximized", nwWin === "maximized");
+      nwPanel.classList.toggle("win-hidden-by-max", alWin === "maximized");
+    }
+    if (botRow) {
+      botRow.classList.toggle("win-hidden-by-max", nwWin === "maximized");
+      botRow.classList.toggle("ov-row-has-max", alWin === "maximized");
+      botRow.classList.toggle("ov-alloc-min", alWin === "minimized");
+    }
+    if (allocPanel) {
+      allocPanel.classList.toggle("win-minimized", alWin === "minimized");
+      allocPanel.classList.toggle("win-maximized", alWin === "maximized");
+    }
+    if (moversPanel) {
+      moversPanel.classList.toggle("win-hidden-by-max", alWin === "maximized");
+    }
+
+    const syncBtn = (id, active, symActive, symIdle, tipActive, tipIdle) => {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      btn.classList.toggle("active", Boolean(active));
+      btn.setAttribute("aria-pressed", String(Boolean(active)));
+      btn.textContent = active ? symActive : symIdle;
+      btn.title = nwTr(active ? tipActive : tipIdle);
+    };
+    syncBtn("btn-ov-nw-min", nwWin === "minimized", "＋", "─", "Restore Net Worth window", "Minimize to title bar");
+    syncBtn("btn-ov-nw-max", nwWin === "maximized", "⤡", "⤢", "Restore overview layout", "Maximize to full space");
+    syncBtn("btn-ov-alloc-min", alWin === "minimized", "＋", "─", "Restore Asset Allocation window", "Minimize to title bar");
+    syncBtn("btn-ov-alloc-max", alWin === "maximized", "⤡", "⤢", "Restore overview layout", "Maximize to full space");
+
+    if (APP.activeView === "overview") {
+      requestAnimationFrame(() => {
+        if (nwWin !== "minimized" && alWin !== "maximized" && typeof nwChart !== "undefined" && nwChart) {
+          nwChart.lastDrawKey = "";
+          nwChart.draw();
+        }
+        if (alWin !== "minimized" && nwWin !== "maximized" && typeof donutChart !== "undefined" && donutChart) {
+          donutChart.lastDrawKey = "";
+          donutChart.draw();
+        }
+        if (!anyMax && typeof usRankChart !== "undefined" && usRankChart) {
+          usRankChart.draw(true);
+        }
+      });
+    }
+  }
+
   function initHeaderNav() {
     const pickerBtn = document.getElementById("acct-picker-btn");
     const pickerPop = document.getElementById("acct-pop");
@@ -133,6 +200,39 @@
         donutChart.draw();
       });
     });
+
+    // Overview window resize controls (Minimize / Maximize / Restore) for Net Worth & Asset Allocation
+    const bindOvBtn = (id, fn) => {
+      const btn = document.getElementById(id);
+      if (btn) btn.addEventListener("click", fn);
+    };
+    bindOvBtn("btn-ov-nw-min", () => {
+      APP.ovNwWin = APP.ovNwWin === "minimized" ? "normal" : "minimized";
+      applyOverviewWindowLayout();
+    });
+    bindOvBtn("btn-ov-nw-max", () => {
+      if (APP.ovNwWin === "maximized") {
+        APP.ovNwWin = "normal";
+      } else {
+        APP.ovNwWin = "maximized";
+        if (APP.ovAllocWin === "maximized") APP.ovAllocWin = "normal";
+      }
+      applyOverviewWindowLayout();
+    });
+    bindOvBtn("btn-ov-alloc-min", () => {
+      APP.ovAllocWin = APP.ovAllocWin === "minimized" ? "normal" : "minimized";
+      applyOverviewWindowLayout();
+    });
+    bindOvBtn("btn-ov-alloc-max", () => {
+      if (APP.ovAllocWin === "maximized") {
+        APP.ovAllocWin = "normal";
+      } else {
+        APP.ovAllocWin = "maximized";
+        if (APP.ovNwWin === "maximized") APP.ovNwWin = "normal";
+      }
+      applyOverviewWindowLayout();
+    });
+    applyOverviewWindowLayout();
 
     // US Nationwide Net Worth Rank cohort selector, dataset basis toggle & Fed refresh
     const rankAgeSel = document.getElementById("us-rank-age-sel");

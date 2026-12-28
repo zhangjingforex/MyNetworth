@@ -421,6 +421,30 @@
       min-height: 304px;
     }
 
+    #view-overview.ov-max-mode {
+      overflow-y: auto;
+    }
+
+    .overview-grid.ov-has-max {
+      flex: 0 0 auto;
+      height: auto;
+      overflow: visible;
+    }
+
+    .nw-main-panel.win-maximized .nw-stage {
+      height: calc(100vh - 210px);
+      min-height: 380px;
+    }
+
+    .alloc-panel.win-maximized .alloc-body {
+      grid-template-columns: 1fr;
+    }
+
+    .alloc-panel.win-maximized .donut-stage {
+      height: 280px;
+      min-height: 280px;
+    }
+
     .overview-bottom-row {
       grid-template-columns: 1fr;
       flex: 0 0 auto;

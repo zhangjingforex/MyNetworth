@@ -304,6 +304,67 @@ def main() -> int:
     wait_ms(120)
     print(f"[PASS] 1b. US Nationwide Net Worth Rank OK (DFA={rank_all['pct']:.1f}th, 2025 SCF={rank_scf['percentile']:.1f}th, <35={pct_u35:.1f}th, 55-64={pct_55:.1f}th, ov_px={rank_ov_px})")
 
+    # === 1c. Overview Window Resizing (Minimize & Maximize for Net Worth and Asset Allocation) ===
+    cdp.eval("document.getElementById('btn-ov-nw-min').click()")
+    wait_ms(160)
+    ov_nw_min = cdp.eval("""(() => ({
+      st: window.__MYNETWORTH__.getState().ovWinState,
+      nwH: Math.round(document.getElementById('ov-nw-panel').getBoundingClientRect().height),
+      stageH: Math.round(document.getElementById('nw-stage').getBoundingClientRect().height),
+      legH: Math.round(document.getElementById('nw-legend-bar').getBoundingClientRect().height),
+      botH: Math.round(document.getElementById('ov-bottom-row').getBoundingClientRect().height),
+    }))()""")
+    assert ov_nw_min["st"]["networth"] == "minimized" and ov_nw_min["stageH"] == 0 and ov_nw_min["legH"] == 0 and ov_nw_min["nwH"] <= 60 and ov_nw_min["botH"] > 180, ov_nw_min
+
+    # Maximize Net Worth -> fills full overview-grid parent space & redraws canvas crisply
+    cdp.eval("document.getElementById('btn-ov-nw-max').click()")
+    wait_ms(200)
+    ov_nw_max = cdp.eval("""(() => ({
+      st: window.__MYNETWORTH__.getState().ovWinState,
+      gridH: Math.round(document.getElementById('overview-grid').getBoundingClientRect().height),
+      nwH: Math.round(document.getElementById('ov-nw-panel').getBoundingClientRect().height),
+      botH: Math.round(document.getElementById('ov-bottom-row').getBoundingClientRect().height),
+      rankH: Math.round(document.getElementById('us-rank-panel').getBoundingClientRect().height),
+    }))()""")
+    nw_max_px = count_non_white_pixels(cdp, "nw-canvas-base")
+    assert ov_nw_max["st"]["networth"] == "maximized" and ov_nw_max["botH"] == 0 and ov_nw_max["rankH"] == 0, ov_nw_max
+    assert abs(ov_nw_max["nwH"] - ov_nw_max["gridH"]) <= 4 and ov_nw_max["nwH"] > 500 and nw_max_px > 500, (ov_nw_max, nw_max_px)
+
+    # Restore Net Worth, then Minimize Asset Allocation -> title bar only while Top Holdings stays visible
+    cdp.eval("document.getElementById('btn-ov-nw-max').click()")
+    wait_ms(140)
+    cdp.eval("document.getElementById('btn-ov-alloc-min').click()")
+    wait_ms(160)
+    ov_al_min = cdp.eval("""(() => ({
+      st: window.__MYNETWORTH__.getState().ovWinState,
+      alH: Math.round(document.getElementById('ov-alloc-panel').getBoundingClientRect().height),
+      donutH: Math.round(document.getElementById('donut-stage').getBoundingClientRect().height),
+      movH: Math.round(document.getElementById('ov-movers-panel').getBoundingClientRect().height),
+    }))()""")
+    assert ov_al_min["st"]["alloc"] == "minimized" and ov_al_min["donutH"] == 0 and ov_al_min["alH"] <= 60 and ov_al_min["movH"] > 120, ov_al_min
+
+    # Maximize Asset Allocation -> fills full overview-grid parent space & expands donut stage
+    cdp.eval("document.getElementById('btn-ov-alloc-max').click()")
+    wait_ms(200)
+    ov_al_max = cdp.eval("""(() => ({
+      st: window.__MYNETWORTH__.getState().ovWinState,
+      gridH: Math.round(document.getElementById('overview-grid').getBoundingClientRect().height),
+      alH: Math.round(document.getElementById('ov-alloc-panel').getBoundingClientRect().height),
+      nwH: Math.round(document.getElementById('ov-nw-panel').getBoundingClientRect().height),
+      movH: Math.round(document.getElementById('ov-movers-panel').getBoundingClientRect().height),
+      rankH: Math.round(document.getElementById('us-rank-panel').getBoundingClientRect().height),
+      donutW: Math.round(document.getElementById('donut-stage').getBoundingClientRect().width),
+    }))()""")
+    donut_max_px = count_non_white_pixels(cdp, "donut-canvas-base")
+    assert ov_al_max["st"]["alloc"] == "maximized" and ov_al_max["nwH"] == 0 and ov_al_max["movH"] == 0 and ov_al_max["rankH"] == 0, ov_al_max
+    assert abs(ov_al_max["alH"] - ov_al_max["gridH"]) <= 4 and ov_al_max["alH"] > 500 and ov_al_max["donutW"] > 300 and donut_max_px > 500, (ov_al_max, donut_max_px)
+
+    # Restore Asset Allocation back to normal Overview layout
+    cdp.eval("document.getElementById('btn-ov-alloc-max').click()")
+    wait_ms(180)
+    assert cdp.eval("window.__MYNETWORTH__.getState().ovWinState") == {"networth": "normal", "alloc": "normal"}
+    print(f"[PASS] 1c. Overview Window Resizing OK (NW min={ov_nw_min['nwH']}px max={ov_nw_max['nwH']}px, Alloc min={ov_al_min['alH']}px max={ov_al_max['alH']}px donutW={ov_al_max['donutW']}px)")
+
     # Hover crosshair on Net Worth canvas
     box = cdp.eval("(() => { const r = document.getElementById('nw-canvas-overlay').getBoundingClientRect(); return {x: r.left + r.width*0.62, y: r.top + r.height*0.35}; })()")
     cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": box["x"], "y": box["y"]})
