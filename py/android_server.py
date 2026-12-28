@@ -89,6 +89,7 @@ def start_embedded_server(
       srv.snaptrade_mgr.start_auto_sync()
       srv.plaid_mgr.start_auto_sync()
       srv.fed_mgr.start_auto_refresh()
+      srv.ext_quote_mgr.start_auto_sync()
       threading.Thread(
           target=lambda: srv.vault_store.enrich_market_quotes(fetch_market_quotes, force=False),
           name="android-startup-quote-enricher",
@@ -121,6 +122,10 @@ def stop_embedded_server() -> None:
     _SERVER_THREAD = None
     _SERVER_PORT = 0
   if srv is not None:
+    try:
+      srv.ext_quote_mgr.stop_auto_sync()
+    except Exception:
+      pass
     try:
       srv.fed_mgr.stop_auto_refresh()
     except Exception:

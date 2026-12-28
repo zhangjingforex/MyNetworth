@@ -84,6 +84,60 @@ def _us_market_holidays(year: int) -> set[dt.date]:
   return hols
 
 
+def is_us_regular_market_open(now_ts: float | None = None) -> bool:
+  """Return True during NYSE/NASDAQ regular trading hours (Mon-Fri 9:30 AM - 4:00 PM ET, non-holiday)."""
+  now_et = dt.datetime.fromtimestamp(time.time() if now_ts is None else now_ts, _US_EASTERN)
+  if now_et.weekday() >= 5:
+    return False
+  if now_et.date() in _us_market_holidays(now_et.year):
+    return False
+  mins = now_et.hour * 60 + now_et.minute
+  return (9 * 60 + 30) <= mins < (16 * 60)
+
+
+def is_us_extended_hours_window(now_ts: float | None = None) -> bool:
+  """Return True when US extended-hours / overnight quote feeds (pre-market, after-hours, 24h) are active.
+
+  Active:
+    - Mon-Fri non-holiday outside 9:30 AM - 4:00 PM ET (00:00-09:30 & 16:00-24:00 ET)
+    - Sunday >= 7:55 PM ET (overnight session open)
+    - Weekday holiday >= 6:00 PM ET (overnight reopen ahead of next trading day)
+  Inactive:
+    - Regular market hours (Mon-Fri 9:30 AM - 4:00 PM ET, non-holiday)
+    - Weekend dead zone (Sat 00:05 ET - Sun 7:55 PM ET)
+  """
+  now_et = dt.datetime.fromtimestamp(time.time() if now_ts is None else now_ts, _US_EASTERN)
+  wd = now_et.weekday()
+  mins = now_et.hour * 60 + now_et.minute
+  if wd == 5:  # Saturday
+    return mins < 5  # brief post-Friday midnight buffer only
+  if wd == 6:  # Sunday
+    return mins >= (19 * 60 + 55)
+  if now_et.date() in _us_market_holidays(now_et.year):
+    return mins >= (18 * 60)
+  return not ((9 * 60 + 30) <= mins < (16 * 60))
+
+
+def next_us_extended_hours_ts(now_ts: float | None = None) -> float:
+  """Return epoch timestamp of the next active extended-hours window (or now_ts if already active)."""
+  base_ts = time.time() if now_ts is None else now_ts
+  if is_us_extended_hours_window(base_ts):
+    return base_ts
+  now_et = dt.datetime.fromtimestamp(base_ts, _US_EASTERN)
+  wd = now_et.weekday()
+  d = now_et.date()
+  if wd < 5 and d not in _us_market_holidays(d.year):
+    target = dt.datetime(d.year, d.month, d.day, 16, 0, 0, tzinfo=_US_EASTERN)
+    return target.timestamp()
+  if wd < 5 and d in _us_market_holidays(d.year):
+    target = dt.datetime(d.year, d.month, d.day, 18, 0, 0, tzinfo=_US_EASTERN)
+    return target.timestamp()
+  days_to_sun = (6 - wd) % 7
+  sun_d = d + dt.timedelta(days=days_to_sun)
+  target = dt.datetime(sun_d.year, sun_d.month, sun_d.day, 19, 55, 0, tzinfo=_US_EASTERN)
+  return target.timestamp()
+
+
 def next_us_trading_day(date_iso: str) -> str:
   """Return the next NYSE/NASDAQ regular trading day strictly after date_iso (YYYY-MM-DD)."""
   try:
@@ -734,6 +788,80 @@ def fetch_market_quotes(
         _QUOTE_CACHE[sym] = (done_ts, val)
       if val is not None:
         out[sym] = dict(val)
+  return out
+
+
+_EXT_REG_CACHE_TTL_SEC = 900.0  # Reuse cached regular-hours close for 15m during extended-hours polls
+
+
+def fetch_extended_market_quotes(
+    symbols: list[str] | set[str],
+    *,
+    timeout: float = 8.0,
+) -> dict[str, dict[str, Any]]:
+  """Fast, rate-limit-friendly extended-hours quote fetch using a single batched CNBC request.
+
+  Avoids hammering per-ticker Yahoo endpoints during 1m/2m/5m extended-hours auto-sync by
+  reusing recently cached regular-hours quotes (<= 15m old) or CNBC's own `regPrice`/`prevClose`,
+  falling back to Yahoo only for tickers CNBC omits.
+  """
+  clean_syms = sorted({str(s or "").strip().upper() for s in symbols if str(s or "").strip()})
+  if not clean_syms:
+    return {}
+
+  cnbc_quotes = fetch_cnbc_extended_quotes(clean_syms, timeout=timeout)
+  _cnbc_ext_fields = (
+      "extPrice", "extBasePrice", "extChange", "extChangePct",
+      "extSession", "extTime", "extDate", "extNextTradeDate", "extSource",
+  )
+
+  now = time.monotonic()
+  out: dict[str, dict[str, Any]] = {}
+  yahoo_fallback: list[str] = []
+
+  with _CACHE_LOCK:
+    cached_snapshot = {sym: _QUOTE_CACHE.get(sym) for sym in clean_syms}
+
+  for sym in clean_syms:
+    cq = cnbc_quotes.get(sym)
+    cached = cached_snapshot.get(sym)
+    base_val: dict[str, Any] | None = None
+    if cached is not None and cached[1] is not None and (now - cached[0]) < _EXT_REG_CACHE_TTL_SEC:
+      base_val = dict(cached[1])
+      for k in _cnbc_ext_fields:
+        base_val.pop(k, None)
+    elif cq and cq.get("regPrice") and cq.get("prevClose"):
+      rp = float(cq["regPrice"])
+      pc = float(cq["prevClose"])
+      chg = round(rp - pc, 4)
+      base_val = {
+          "symbol": sym,
+          "price": rp,
+          "prevClose": pc,
+          "change": chg,
+          "changePct": round((chg / pc) * 100.0, 2) if pc > 0 else 0.0,
+          "tradeDate": cq.get("regDate") or dt.datetime.now(_US_EASTERN).date().isoformat(),
+          "prevDate": None,
+          "prevCloseSource": "cnbc",
+      }
+    else:
+      yahoo_fallback.append(sym)
+      continue
+
+    if cq and cq.get("extSession") and cq.get("extPrice"):
+      for k in _cnbc_ext_fields:
+        if k in cq:
+          base_val[k] = cq[k]
+    out[sym] = base_val
+
+  if yahoo_fallback:
+    fb = fetch_market_quotes(yahoo_fallback, force_refresh=True, timeout=min(timeout, 5.0))
+    out.update(fb)
+
+  done_ts = time.monotonic()
+  with _CACHE_LOCK:
+    for sym, val in out.items():
+      _QUOTE_CACHE[sym] = (done_ts, dict(val))
   return out
 
 

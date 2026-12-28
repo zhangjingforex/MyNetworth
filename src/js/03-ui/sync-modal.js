@@ -197,6 +197,26 @@
     bindAutoInterval(stAutoOpenSel, "autoSyncMarketOpenMinutes", "US Market Open");
     bindAutoInterval(stAutoClosedSel, "autoSyncMarketClosedMinutes", "Market Closed");
 
+    const stExtAutoSel = document.getElementById("st-ext-autosync-interval");
+    if (stExtAutoSel) {
+      stExtAutoSel.addEventListener("change", async () => {
+        try {
+          const mins = Number(stExtAutoSel.value || 0);
+          await saveExtQuoteConfig(mins);
+          showToast(
+            mins > 0
+              ? `Extended-hours quote auto-sync set to ${fmtIntervalLabel(mins)}`
+              : "Extended-hours quote auto-sync set to manual only",
+            "ok",
+            3400
+          );
+          renderSyncModalState();
+        } catch (err) {
+          showToast(err.message, "err", 4500);
+        }
+      });
+    }
+
     const stDiscBtn = document.getElementById("st-disconnect-btn");
     if (stDiscBtn) {
       stDiscBtn.addEventListener("click", async () => {
@@ -826,6 +846,7 @@
     const stOnlyFid = document.getElementById("st-only-fidelity");
     const stAutoOpenSel = document.getElementById("st-auto-open-interval");
     const stAutoClosedSel = document.getElementById("st-auto-closed-interval");
+    const stExtAutoSel = document.getElementById("st-ext-autosync-interval");
     const stMktDot = document.getElementById("st-mkt-dot");
     const stMktText = document.getElementById("st-mkt-text");
     const stConnBtn = document.getElementById("st-connect-btn");
@@ -856,6 +877,19 @@
       if (stAutoClosedSel) {
         stAutoClosedSel.value = String(closedMins);
         stAutoClosedSel.disabled = !reg;
+      }
+      if (stExtAutoSel) {
+        const eq = APP.extQuotes || {};
+        const eqMins = (typeof eq.autoSyncMinutes === "number")
+          ? eq.autoSyncMinutes
+          : (typeof APP.extQuoteAutoSyncMinutes === "number" ? APP.extQuoteAutoSyncMinutes : 5);
+        stExtAutoSel.value = String(eqMins);
+        stExtAutoSel.disabled = false;
+        stExtAutoSel.title = eqMins > 0
+          ? nwTr(eq.nextSyncAt
+              ? `Extended-hours auto-sync every ${eqMins >= 60 && eqMins % 60 === 0 ? `${eqMins / 60}h` : `${eqMins}m`} • Next: ${fmtLocalDateTime(eq.nextSyncAt)}`
+              : `Extended-hours auto-sync every ${eqMins >= 60 && eqMins % 60 === 0 ? `${eqMins / 60}h` : `${eqMins}m`}`)
+          : nwTr("Extended-hours auto-sync is off (manual refresh only)");
       }
       if (stMktDot && stMktText) {
         const mktOpen = Boolean(st.usMarketOpen);

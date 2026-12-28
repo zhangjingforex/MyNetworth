@@ -88,6 +88,20 @@
               </div>
               <div class="nd-head-right">
                 <span class="muted-meta mono" id="nd-asof-meta">--</span>
+                <label class="nd-autosync-wrap" id="nd-autosync-wrap" hidden title="Automatic periodic sync of extended-hours quotes for Next Trading Day estimate">
+                  <span class="nd-autosync-dot" id="nd-autosync-dot" aria-hidden="true"></span>
+                  <span class="nd-autosync-lbl">Auto</span>
+                  <select id="nd-autosync-sel" class="ctrl-select nd-autosync-sel" aria-label="Extended-hours auto-sync frequency">
+                    <option value="0">Off</option>
+                    <option value="1">1m</option>
+                    <option value="2">2m</option>
+                    <option value="5" selected>5m</option>
+                    <option value="10">10m</option>
+                    <option value="15">15m</option>
+                    <option value="30">30m</option>
+                    <option value="60">1h</option>
+                  </select>
+                </label>
                 <button type="button" class="btn-secondary btn-sm nd-refresh-btn" id="nd-refresh-btn" hidden title="Refresh live regular, pre-market &amp; after-hours quotes">Refresh Quotes</button>
               </div>
             </div>

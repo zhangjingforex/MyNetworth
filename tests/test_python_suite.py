@@ -4780,6 +4780,246 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
       self.assertEqual(snap4["accounts"]["1014436776"]["positionsSource"], "snaptrade_api")
       self.assertAlmostEqual(snap4["accounts"]["1014436776"]["currentValue"], 177700.0, places=2)
 
+  def test_extended_hours_quote_auto_sync_scheduler_and_endpoints(self) -> None:
+    import datetime as dt
+    import time
+    from zoneinfo import ZoneInfo
+    from py.market_quotes import (
+        is_us_extended_hours_window,
+        is_us_regular_market_open,
+        next_us_extended_hours_ts,
+    )
+    from py.server import ExtQuoteAutoSyncManager, VaultStore, create_server
+
+    et = ZoneInfo("America/New_York")
+
+    # 1. Verify US regular-hours / extended-hours / weekend / holiday session windows
+    ts_mon_reg = dt.datetime(2026, 12, 28, 11, 0, tzinfo=et).timestamp()
+    ts_mon_ah = dt.datetime(2026, 12, 28, 17, 0, tzinfo=et).timestamp()
+    ts_tue_pm = dt.datetime(2026, 12, 29, 6, 0, tzinfo=et).timestamp()
+    ts_sat_dead = dt.datetime(2026, 12, 26, 14, 0, tzinfo=et).timestamp()
+    ts_sun_open = dt.datetime(2026, 12, 27, 20, 0, tzinfo=et).timestamp()
+    ts_xmas_noon = dt.datetime(2026, 12, 25, 12, 0, tzinfo=et).timestamp()
+    ts_xmas_eve = dt.datetime(2026, 12, 25, 19, 0, tzinfo=et).timestamp()
+
+    self.assertTrue(is_us_regular_market_open(ts_mon_reg))
+    self.assertFalse(is_us_extended_hours_window(ts_mon_reg))
+    nxt_from_reg = dt.datetime.fromtimestamp(next_us_extended_hours_ts(ts_mon_reg), et)
+    self.assertEqual((nxt_from_reg.date().isoformat(), nxt_from_reg.hour, nxt_from_reg.minute), ("2026-12-28", 16, 0))
+
+    self.assertFalse(is_us_regular_market_open(ts_mon_ah))
+    self.assertTrue(is_us_extended_hours_window(ts_mon_ah))
+    self.assertTrue(is_us_extended_hours_window(ts_tue_pm))
+    self.assertFalse(is_us_regular_market_open(ts_sat_dead))
+    self.assertFalse(is_us_extended_hours_window(ts_sat_dead))
+    nxt_from_sat = dt.datetime.fromtimestamp(next_us_extended_hours_ts(ts_sat_dead), et)
+    self.assertEqual((nxt_from_sat.date().isoformat(), nxt_from_sat.hour, nxt_from_sat.minute), ("2026-12-27", 19, 55))
+    self.assertTrue(is_us_extended_hours_window(ts_sun_open))
+    self.assertFalse(is_us_regular_market_open(ts_xmas_noon))
+    self.assertFalse(is_us_extended_hours_window(ts_xmas_noon))
+    self.assertTrue(is_us_extended_hours_window(ts_xmas_eve))
+
+    # 2. Verify ExtQuoteAutoSyncManager periodic ticks, error recovery, and regular-hours cleanup
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      vpath = tmp / "vault.json"
+      v0 = empty_vault()
+      v0["accounts"] = {
+          "ACCT1": {
+              "id": "ACCT1", "name": "Brokerage", "institution": "Fidelity",
+              "type": "Brokerage", "taxBucket": "taxable", "currentValue": 14000.0,
+              "cashValue": 0.0, "investedValue": 14000.0, "asOf": "2026-12-28",
+          }
+      }
+      v0["positions"] = [{
+          "accountId": "ACCT1", "accountName": "Brokerage", "symbol": "NVDA",
+          "description": "NVIDIA", "quantity": 100.0, "lastPrice": 140.0,
+          "currentValue": 14000.0, "costBasis": 10000.0, "dayGain": 500.0,
+          "dayGainPct": 5.0, "dayGainSource": "broker", "isCoreCash": False,
+          "asOf": "2026-12-28",
+      }]
+      vpath.write_text(json.dumps(v0), encoding="utf-8")
+      store = VaultStore(vpath)
+
+      fake_now = [ts_mon_ah]
+      state = {
+          "calls": 0,
+          "fail": False,
+          "quote": {
+              "NVDA": {
+                  "symbol": "NVDA", "price": 140.0, "prevClose": 135.0, "tradeDate": "2026-12-28",
+                  "extPrice": 142.50, "extBasePrice": 140.0, "extSession": "post",
+                  "extTime": "2026-12-28T22:00:00Z", "extDate": "2026-12-28",
+                  "extNextTradeDate": "2026-12-29", "extSource": "cnbc",
+              }
+          },
+      }
+
+      def _fake_fetcher(_syms: list[str]) -> dict[str, object]:
+        state["calls"] += 1
+        if state["fail"]:
+          raise TimeoutError("simulated CNBC timeout")
+        return dict(state["quote"])
+
+      mgr = ExtQuoteAutoSyncManager(
+          store, quote_fetcher=_fake_fetcher, poll_interval_sec=0.02, clock_fn=lambda: fake_now[0]
+      )
+      try:
+        self.assertEqual(mgr.public_status()["autoSyncMinutes"], 5)
+        mgr.start_auto_sync()
+
+        # Advance 6s -> initial extended-hours tick runs automatically
+        fake_now[0] += 6.0
+        deadline = time.time() + 3.0
+        while state["calls"] < 1 and time.time() < deadline:
+          time.sleep(0.02)
+        self.assertGreaterEqual(state["calls"], 1)
+        _, snap1 = store.snapshot()
+        self.assertAlmostEqual(snap1["positions"][0]["extPrice"], 142.50, places=2)
+        self.assertAlmostEqual(snap1["positions"][0]["extGain"], 250.0, places=2)
+
+        # Change cadence to 2m -> persists to vault.json
+        st_cfg, _ = mgr.set_interval_minutes(2)
+        self.assertEqual(st_cfg["autoSyncMinutes"], 2)
+        self.assertTrue(st_cfg["enabled"])
+        self.assertEqual(json.loads(vpath.read_text(encoding="utf-8"))["settings"]["extQuoteAutoSyncMinutes"], 2)
+
+        # Simulate transient network error on next 2m tick -> thread survives & backs off 30s
+        prev_calls = state["calls"]
+        state["fail"] = True
+        fake_now[0] += 125.0
+        deadline = time.time() + 3.0
+        while state["calls"] <= prev_calls and time.time() < deadline:
+          time.sleep(0.02)
+        deadline = time.time() + 2.0
+        while mgr.public_status()["consecutiveErrors"] < 1 and time.time() < deadline:
+          time.sleep(0.02)
+        st_err = mgr.public_status()
+        self.assertEqual(st_err["consecutiveErrors"], 1)
+        self.assertIn("simulated CNBC timeout", str(st_err["lastError"]))
+
+        # Auto-recover after 35s backoff with updated quote $145.00
+        prev_calls = state["calls"]
+        state["fail"] = False
+        state["quote"] = {
+            "NVDA": {
+                "symbol": "NVDA", "price": 140.0, "prevClose": 135.0, "tradeDate": "2026-12-28",
+                "extPrice": 145.00, "extBasePrice": 140.0, "extSession": "post",
+                "extTime": "2026-12-28T22:05:00Z", "extDate": "2026-12-28",
+                "extNextTradeDate": "2026-12-29", "extSource": "cnbc",
+            }
+        }
+        fake_now[0] += 35.0
+        deadline = time.time() + 3.0
+        while state["calls"] <= prev_calls and time.time() < deadline:
+          time.sleep(0.02)
+        deadline = time.time() + 2.0
+        while mgr.public_status()["consecutiveErrors"] != 0 and time.time() < deadline:
+          time.sleep(0.02)
+        _, snap2 = store.snapshot()
+        self.assertAlmostEqual(snap2["positions"][0]["extPrice"], 145.00, places=2)
+        self.assertAlmostEqual(snap2["positions"][0]["extGain"], 500.0, places=2)
+        self.assertIsNone(mgr.public_status()["lastError"])
+
+        # Transition into regular market hours (Tue 10:30 ET): clears stale ext* fields once, then waits for 16:00 ET
+        prev_calls = state["calls"]
+        state["quote"] = {
+            "NVDA": {"symbol": "NVDA", "price": 146.0, "prevClose": 140.0, "tradeDate": "2026-12-29"}
+        }
+        fake_now[0] = dt.datetime(2026, 12, 29, 10, 30, tzinfo=et).timestamp()
+        deadline = time.time() + 3.0
+        while state["calls"] <= prev_calls and time.time() < deadline:
+          time.sleep(0.02)
+        deadline = time.time() + 2.0
+        while "extPrice" in store.snapshot()[1]["positions"][0] and time.time() < deadline:
+          time.sleep(0.02)
+        _, snap3 = store.snapshot()
+        self.assertNotIn("extPrice", snap3["positions"][0])
+        st_reg = mgr.public_status()
+        self.assertTrue(st_reg["inRegularMarket"])
+        self.assertFalse(st_reg["inExtendedWindow"])
+        self.assertEqual(str(st_reg["nextSyncAt"]), "2026-12-29T21:00:00Z")  # 16:00 ET = 21:00 UTC
+
+        # Turning off (0) disables auto-sync cleanly
+        st_off, _ = mgr.set_interval_minutes(0)
+        self.assertFalse(st_off["enabled"])
+        self.assertIsNone(st_off["nextSyncAt"])
+      finally:
+        mgr.stop_auto_sync()
+
+      # 3. Verify HTTP endpoints (/api/quotes/status, /api/quotes/config, /api/quotes/refresh) & backup/restore persistence
+      html_file = build_html(tmp / "networth_dashboard.html")
+      srv = create_server(
+          host="127.0.0.1", port=0, html_path=html_file,
+          vault_path=vpath, imports_dir=tmp / "imp", archive_dir=tmp / "arch",
+          snaptrade_config_path=tmp / "st.json", plaid_config_path=tmp / "pl.json",
+          ai_config_path=tmp / "ai.json", quote_fetcher=_fake_fetcher,
+      )
+      threading.Thread(target=srv.serve_forever, daemon=True).start()
+      base = f"http://127.0.0.1:{srv.server_address[1]}"
+      try:
+        with urllib.request.urlopen(f"{base}/api/quotes/status", timeout=5) as r:
+          st_get = json.loads(r.read().decode("utf-8"))
+        self.assertEqual(st_get["autoSyncMinutes"], 0)
+        self.assertFalse(st_get["enabled"])
+
+        # Set to 10 minutes via POST /api/quotes/config
+        req = urllib.request.Request(
+            f"{base}/api/quotes/config",
+            data=json.dumps({"autoSyncMinutes": 10}).encode("utf-8"),
+            method="POST",
+            headers={"Content-Type": "application/json", "Origin": base},
+        )
+        with urllib.request.urlopen(req, timeout=5) as r:
+          st_post = json.loads(r.read().decode("utf-8"))
+        self.assertTrue(st_post["ok"])
+        self.assertEqual(st_post["extQuotes"]["autoSyncMinutes"], 10)
+        self.assertEqual(VaultStore(vpath).snapshot()[1]["settings"]["extQuoteAutoSyncMinutes"], 10)
+
+        # Manual POST /api/quotes/refresh returns extQuotes and records lastSyncAt
+        req_ref = urllib.request.Request(
+            f"{base}/api/quotes/refresh",
+            data=b"{}",
+            method="POST",
+            headers={"Content-Type": "application/json", "Origin": base},
+        )
+        with urllib.request.urlopen(req_ref, timeout=5) as r:
+          ref_res = json.loads(r.read().decode("utf-8"))
+        self.assertTrue(ref_res["ok"])
+        self.assertIsNotNone(ref_res["extQuotes"]["lastSyncAt"])
+
+        # Export full backup, change to 0, restore backup -> restores 10m cleanly!
+        req_exp = urllib.request.Request(
+            f"{base}/api/backup/export",
+            data=b"{}",
+            method="POST",
+            headers={"Content-Type": "application/json", "Origin": base},
+        )
+        with urllib.request.urlopen(req_exp, timeout=5) as r:
+          backup_bundle = json.loads(r.read().decode("utf-8"))["backup"]
+        req0 = urllib.request.Request(
+            f"{base}/api/quotes/config",
+            data=json.dumps({"autoSyncMinutes": 0}).encode("utf-8"),
+            method="POST",
+            headers={"Content-Type": "application/json", "Origin": base},
+        )
+        urllib.request.urlopen(req0, timeout=5).read()
+        self.assertEqual(srv.ext_quote_mgr.public_status()["autoSyncMinutes"], 0)
+
+        req_res = urllib.request.Request(
+            f"{base}/api/backup/restore",
+            data=json.dumps(backup_bundle).encode("utf-8"),
+            method="POST",
+            headers={"Content-Type": "application/json", "Origin": base},
+        )
+        with urllib.request.urlopen(req_res, timeout=5) as r:
+          res_bk = json.loads(r.read().decode("utf-8"))
+        self.assertTrue(res_bk["ok"])
+        self.assertEqual(srv.ext_quote_mgr.public_status()["autoSyncMinutes"], 10)
+      finally:
+        srv.shutdown()
+        srv.server_close()
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

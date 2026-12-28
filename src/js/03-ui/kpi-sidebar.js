@@ -70,6 +70,14 @@
   }
 
   let ndRefreshBound = false;
+  let ndAutoSyncBound = false;
+
+  function fmtExtSyncFreqShort(mins) {
+    const m = Number(mins || 0);
+    if (!m || m <= 0) return "Off";
+    if (m >= 60 && m % 60 === 0) return `${m / 60}h`;
+    return `${m}m`;
+  }
 
   function renderNextDayEstimate() {
     const card = document.getElementById("next-day-card");
@@ -104,8 +112,58 @@
     }
 
     const asofEl = document.getElementById("nd-asof-meta");
+    const eq = APP.extQuotes || {};
+    const eqMins = (typeof eq.autoSyncMinutes === "number")
+      ? eq.autoSyncMinutes
+      : (typeof APP.extQuoteAutoSyncMinutes === "number" ? APP.extQuoteAutoSyncMinutes : 5);
     if (asofEl) {
       asofEl.textContent = nd.latestExtTime ? nwTr(`CNBC • ${fmtLocalDateTime(nd.latestExtTime)}`) : "";
+      if (APP.serverMode) {
+        if (eqMins > 0) {
+          const nextTxt = eq.nextSyncAt ? ` • Next: ${fmtLocalDateTime(eq.nextSyncAt)}` : "";
+          asofEl.title = nwTr(`Extended-hours auto-sync every ${fmtExtSyncFreqShort(eqMins)}${nextTxt}`);
+        } else {
+          asofEl.title = nwTr("Extended-hours auto-sync is off (manual refresh only)");
+        }
+      }
+    }
+
+    const autoWrap = document.getElementById("nd-autosync-wrap");
+    const autoSel = document.getElementById("nd-autosync-sel");
+    const autoDot = document.getElementById("nd-autosync-dot");
+    if (autoWrap && autoSel) {
+      autoWrap.hidden = !APP.serverMode;
+      const strVal = String(eqMins);
+      if (Array.from(autoSel.options).some((o) => o.value === strVal)) {
+        autoSel.value = strVal;
+      }
+      if (autoDot) {
+        autoDot.classList.toggle("on", eqMins > 0 && Boolean(eq.inExtendedWindow !== false));
+        autoDot.classList.toggle("paused", eqMins > 0 && eq.inExtendedWindow === false);
+      }
+      autoWrap.title = eqMins > 0
+        ? nwTr(eq.nextSyncAt
+            ? `Extended-hours auto-sync every ${fmtExtSyncFreqShort(eqMins)} • Next: ${fmtLocalDateTime(eq.nextSyncAt)}`
+            : `Extended-hours auto-sync every ${fmtExtSyncFreqShort(eqMins)}`)
+        : nwTr("Extended-hours auto-sync is off (manual refresh only)");
+      if (!ndAutoSyncBound) {
+        ndAutoSyncBound = true;
+        autoSel.addEventListener("change", async () => {
+          const mins = Number(autoSel.value || 0);
+          try {
+            await saveExtQuoteConfig(mins);
+            showToast(
+              mins > 0
+                ? `Extended-hours quote auto-sync set to every ${fmtExtSyncFreqShort(mins)}`
+                : "Extended-hours quote auto-sync set to manual only",
+              "ok",
+              3400
+            );
+          } catch (err) {
+            showToast(err.message, "err", 4500);
+          }
+        });
+      }
     }
 
     const refBtn = document.getElementById("nd-refresh-btn");

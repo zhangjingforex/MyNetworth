@@ -1110,6 +1110,70 @@
     }
   }
 
+  .nd-autosync-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 23px;
+    padding: 0 4px 0 7px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg);
+    font-size: 11px;
+    color: var(--text-2);
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  .nd-autosync-wrap:hover,
+  .nd-autosync-wrap:focus-within {
+    border-color: var(--accent-border);
+  }
+
+  .nd-autosync-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex-shrink: 0;
+  }
+  .nd-autosync-dot.on {
+    background: var(--up);
+    box-shadow: 0 0 0 2px rgba(8, 153, 129, 0.22);
+  }
+  .nd-autosync-dot.paused {
+    background: var(--warn);
+    box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.22);
+  }
+
+  .nd-autosync-lbl {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--muted);
+    user-select: none;
+    white-space: nowrap;
+  }
+
+  .nd-autosync-sel {
+    height: 21px;
+    min-width: 0;
+    padding: 0 4px 0 2px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .nd-autosync-sel:focus {
+    outline: none;
+  }
+  .nd-autosync-sel option {
+    background: var(--bg);
+    color: var(--text);
+  }
+
   .nd-refresh-btn {
     height: 23px;
     padding: 0 8px;
@@ -7001,6 +7065,20 @@
               </div>
               <div class="nd-head-right">
                 <span class="muted-meta mono" id="nd-asof-meta">--</span>
+                <label class="nd-autosync-wrap" id="nd-autosync-wrap" hidden title="Automatic periodic sync of extended-hours quotes for Next Trading Day estimate">
+                  <span class="nd-autosync-dot" id="nd-autosync-dot" aria-hidden="true"></span>
+                  <span class="nd-autosync-lbl">Auto</span>
+                  <select id="nd-autosync-sel" class="ctrl-select nd-autosync-sel" aria-label="Extended-hours auto-sync frequency">
+                    <option value="0">Off</option>
+                    <option value="1">1m</option>
+                    <option value="2">2m</option>
+                    <option value="5" selected>5m</option>
+                    <option value="10">10m</option>
+                    <option value="15">15m</option>
+                    <option value="30">30m</option>
+                    <option value="60">1h</option>
+                  </select>
+                </label>
                 <button type="button" class="btn-secondary btn-sm nd-refresh-btn" id="nd-refresh-btn" hidden title="Refresh live regular, pre-market &amp; after-hours quotes">Refresh Quotes</button>
               </div>
             </div>
@@ -8608,6 +8686,19 @@
                     </select>
                   </label>
                 </div>
+                <label class="field st-auto-field" style="margin-top:6px">
+                  <span>Extended-Hours Quote Auto-Sync (Next-Day Estimate)</span>
+                  <select id="st-ext-autosync-interval">
+                    <option value="0">Manual only</option>
+                    <option value="1">Every 1 minute</option>
+                    <option value="2">Every 2 minutes</option>
+                    <option value="5" selected>Every 5 minutes</option>
+                    <option value="10">Every 10 minutes</option>
+                    <option value="15">Every 15 minutes</option>
+                    <option value="30">Every 30 minutes</option>
+                    <option value="60">Every 1 hour</option>
+                  </select>
+                </label>
                 <div class="st-market-hint" id="st-market-status">
                   <span class="st-mkt-dot" id="st-mkt-dot"></span>
                   <span id="st-mkt-text">US Stock Market (9:30 AM–4:00 PM ET, Mon–Fri)</span>
@@ -10133,7 +10224,24 @@
     "Sync Accounts Now": "立即同步账户",
     "Auto-Sync (Market Open)": "自动同步（美股开盘时段）",
     "Auto-Sync (Market Closed)": "自动同步（美股休市时段）",
+    "Extended-Hours Quote Auto-Sync (Next-Day Estimate)": "盘前/盘后行情自动同步（下个交易日预估）",
+    "Automatic periodic sync of extended-hours quotes for Next Trading Day estimate": "定时自动同步盘前/盘后行情，用于预估下个交易日净资产",
+    "Extended-hours auto-sync frequency": "盘前/盘后行情自动同步频率",
+    "Extended-hours auto-sync is off (manual refresh only)": "盘前/盘后自动同步已关闭（仅手动刷新）",
+    "Extended-hours quote auto-sync set to manual only": "盘前/盘后行情自动同步已设为仅手动刷新",
     "Manual only": "仅手动同步",
+    "Off": "关闭",
+    "1m": "1分",
+    "2m": "2分",
+    "5m": "5分",
+    "10m": "10分",
+    "15m": "15分",
+    "30m": "30分",
+    "1h": "1时",
+    "Every 1 minute": "每 1 分钟",
+    "Every 2 minutes": "每 2 分钟",
+    "Every 5 minutes": "每 5 分钟",
+    "Every 10 minutes": "每 10 分钟",
     "Every 15 minutes": "每 15 分钟",
     "Every 30 minutes": "每 30 分钟",
     "Every 1 hour": "每 1 小时",
@@ -10589,6 +10697,11 @@
     [/^As of (.+)$/, "截至 $1"],
     [/^Updated Day Return % for (\d+) holding\(s\)$/, "已更新 $1 项持仓的当日收益率"],
     [/^Updated regular & extended quotes for (\d+) holding\(s\)$/, "已更新 $1 项持仓的常规与盘前/盘后行情"],
+    [/^Extended-hours auto-sync every (.+) • Next: (.+)$/, (_, freq, nxt) => `盘前/盘后每 ${nwTr(freq)} 自动同步 • 下次：${nxt}`],
+    [/^Extended-hours auto-sync every (.+)$/, (_, freq) => `盘前/盘后每 ${nwTr(freq)} 自动同步`],
+    [/^Extended-hours quote auto-sync set to every (\d+) hours?$/, "盘前/盘后行情自动同步已设为每 $1 小时"],
+    [/^Extended-hours quote auto-sync set to every (\d+) min$/, "盘前/盘后行情自动同步已设为每 $1 分钟"],
+    [/^Extended-hours quote auto-sync set to every (.+)$/, (_, freq) => `盘前/盘后行情自动同步已设为每 ${nwTr(freq)}`],
     [/^Est\. (.+)$/, "预计 $1"],
     [/^Estimated for next trading day \((.+)\)$/, "预计下个交易日 ($1)"],
     [/^Quotes (.+)$/, "行情更新于 $1"],
@@ -11149,6 +11262,7 @@
         spendingCategoryOverrides: {},
         spendingCategoryRules: [],
         holdingClassOverrides: {},
+        extQuoteAutoSyncMinutes: 5,
         watchDownloads: false,
         watchDirs: [],
       },
@@ -11170,6 +11284,8 @@
     plaid: null,
     ai: null,
     importStatus: null,
+    extQuotes: null,
+    extQuoteAutoSyncMinutes: 5,
     fedBenchmarks: null,
     fedRev: 0,
     syncModalTab: "snaptrade",
@@ -11310,6 +11426,7 @@
     "plaid-disconnect",
     "ai-config",
     "ai-analyze-start",
+    "ext-quote-config",
   ]);
 
   const DATA_MUTATION_REASONS = new Set([
@@ -11480,6 +11597,7 @@
       spendingCategoryOverrides: APP.spendCategoryOverrides || {},
       spendingCategoryRules: APP.spendCategoryRules || [],
       holdingClassOverrides: APP.holdingClassOverrides || {},
+      extQuoteAutoSyncMinutes: Number.isFinite(Number(APP.extQuoteAutoSyncMinutes)) ? Number(APP.extQuoteAutoSyncMinutes) : 5,
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);
@@ -12083,12 +12201,38 @@
     });
     const data = await resp.json();
     if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    if (data.extQuotes) APP.extQuotes = data.extQuotes;
     if (data.vault) {
       APP.vault = data.vault;
       APP.serverRev = data.rev || APP.serverRev;
       notify("quotes-refresh");
     }
     return data;
+  }
+
+  async function saveExtQuoteConfig(autoSyncMinutes) {
+    const mins = Math.max(0, Math.min(1440, Math.round(Number(autoSyncMinutes || 0))));
+    APP.extQuoteAutoSyncMinutes = mins;
+    APP.vault.settings = Object.assign({}, APP.vault.settings, { extQuoteAutoSyncMinutes: mins });
+    if (!APP.serverMode) {
+      saveLocalStorageVault(APP.vault);
+      notify("ext-quote-config");
+      return { enabled: false, autoSyncMinutes: mins };
+    }
+    const resp = await fetch("/api/quotes/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ autoSyncMinutes: mins }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    if (data.rev) APP.serverRev = data.rev;
+    if (data.extQuotes) {
+      APP.extQuotes = data.extQuotes;
+      APP.extQuoteAutoSyncMinutes = Number(data.extQuotes.autoSyncMinutes || 0);
+    }
+    notify("ext-quote-config");
+    return APP.extQuotes;
   }
 
   async function fetchFedBenchmarks() {
@@ -12292,6 +12436,28 @@
       APP.plaid = data.plaid || APP.plaid;
       APP.ai = data.ai || APP.ai;
       APP.importStatus = data.importStatus || APP.importStatus;
+      if (data.extQuotes) {
+        const prevExtNext = APP.extQuotes ? APP.extQuotes.nextSyncAt : null;
+        const prevExtMins = APP.extQuotes ? APP.extQuotes.autoSyncMinutes : null;
+        const prevExtLast = APP.extQuotes ? APP.extQuotes.lastSyncAt : null;
+        const prevExtWin = APP.extQuotes ? APP.extQuotes.inExtendedWindow : null;
+        APP.extQuotes = data.extQuotes;
+        if (typeof data.extQuotes.autoSyncMinutes === "number") {
+          APP.extQuoteAutoSyncMinutes = data.extQuotes.autoSyncMinutes;
+        }
+        if (
+          data.unchanged
+          && (
+            prevExtNext !== data.extQuotes.nextSyncAt
+            || prevExtMins !== data.extQuotes.autoSyncMinutes
+            || prevExtLast !== data.extQuotes.lastSyncAt
+            || prevExtWin !== data.extQuotes.inExtendedWindow
+          )
+        ) {
+          if (typeof renderNextDayEstimate === "function") renderNextDayEstimate();
+          if (typeof renderSyncModalState === "function") renderSyncModalState();
+        }
+      }
       if (data.fedMeta && data.fedMeta.rev && data.fedMeta.rev !== APP.fedRev) {
         fetchFedBenchmarks();
       }
@@ -12315,6 +12481,8 @@
       }
 
       if (!data.unchanged && data.vault) {
+        const prevImp0 = (APP.vault && Array.isArray(APP.vault.imports) && APP.vault.imports[0]) ? APP.vault.imports[0] : null;
+        const prevImpSig = prevImp0 ? `${prevImp0.importedAt || ""}|${prevImp0.filename || ""}|${prevImp0.rowsAdded || 0}` : "";
         APP.vault = data.vault;
         APP.serverRev = data.rev;
         if (prevAiAnalyzing && !nowAiAnalyzing && APP.ai && APP.ai.lastReportId) {
@@ -12332,6 +12500,9 @@
           }
           if (APP.vault.settings.holdingClassOverrides && typeof APP.vault.settings.holdingClassOverrides === "object" && !Array.isArray(APP.vault.settings.holdingClassOverrides)) {
             APP.holdingClassOverrides = Object.assign({}, APP.vault.settings.holdingClassOverrides);
+          }
+          if (typeof APP.vault.settings.extQuoteAutoSyncMinutes === "number") {
+            APP.extQuoteAutoSyncMinutes = APP.vault.settings.extQuoteAutoSyncMinutes;
           }
         }
         notify("server-sync");
@@ -12378,7 +12549,8 @@
           if (typeof setSnapTradeFeedback === "function") setSnapTradeFeedback(msg, "ok");
         } else if (!nowImporting) {
           const latest = (data.vault.imports || [])[0];
-          if (latest) {
+          const latestSig = latest ? `${latest.importedAt || ""}|${latest.filename || ""}|${latest.rowsAdded || 0}` : "";
+          if (latest && latestSig !== prevImpSig) {
             showToast(`Synced ${latest.filename} (+${(latest.rowsAdded || 0).toLocaleString("en-US")})`, "ok");
           }
         }
@@ -23993,6 +24165,14 @@
   }
 
   let ndRefreshBound = false;
+  let ndAutoSyncBound = false;
+
+  function fmtExtSyncFreqShort(mins) {
+    const m = Number(mins || 0);
+    if (!m || m <= 0) return "Off";
+    if (m >= 60 && m % 60 === 0) return `${m / 60}h`;
+    return `${m}m`;
+  }
 
   function renderNextDayEstimate() {
     const card = document.getElementById("next-day-card");
@@ -24027,8 +24207,58 @@
     }
 
     const asofEl = document.getElementById("nd-asof-meta");
+    const eq = APP.extQuotes || {};
+    const eqMins = (typeof eq.autoSyncMinutes === "number")
+      ? eq.autoSyncMinutes
+      : (typeof APP.extQuoteAutoSyncMinutes === "number" ? APP.extQuoteAutoSyncMinutes : 5);
     if (asofEl) {
       asofEl.textContent = nd.latestExtTime ? nwTr(`CNBC • ${fmtLocalDateTime(nd.latestExtTime)}`) : "";
+      if (APP.serverMode) {
+        if (eqMins > 0) {
+          const nextTxt = eq.nextSyncAt ? ` • Next: ${fmtLocalDateTime(eq.nextSyncAt)}` : "";
+          asofEl.title = nwTr(`Extended-hours auto-sync every ${fmtExtSyncFreqShort(eqMins)}${nextTxt}`);
+        } else {
+          asofEl.title = nwTr("Extended-hours auto-sync is off (manual refresh only)");
+        }
+      }
+    }
+
+    const autoWrap = document.getElementById("nd-autosync-wrap");
+    const autoSel = document.getElementById("nd-autosync-sel");
+    const autoDot = document.getElementById("nd-autosync-dot");
+    if (autoWrap && autoSel) {
+      autoWrap.hidden = !APP.serverMode;
+      const strVal = String(eqMins);
+      if (Array.from(autoSel.options).some((o) => o.value === strVal)) {
+        autoSel.value = strVal;
+      }
+      if (autoDot) {
+        autoDot.classList.toggle("on", eqMins > 0 && Boolean(eq.inExtendedWindow !== false));
+        autoDot.classList.toggle("paused", eqMins > 0 && eq.inExtendedWindow === false);
+      }
+      autoWrap.title = eqMins > 0
+        ? nwTr(eq.nextSyncAt
+            ? `Extended-hours auto-sync every ${fmtExtSyncFreqShort(eqMins)} • Next: ${fmtLocalDateTime(eq.nextSyncAt)}`
+            : `Extended-hours auto-sync every ${fmtExtSyncFreqShort(eqMins)}`)
+        : nwTr("Extended-hours auto-sync is off (manual refresh only)");
+      if (!ndAutoSyncBound) {
+        ndAutoSyncBound = true;
+        autoSel.addEventListener("change", async () => {
+          const mins = Number(autoSel.value || 0);
+          try {
+            await saveExtQuoteConfig(mins);
+            showToast(
+              mins > 0
+                ? `Extended-hours quote auto-sync set to every ${fmtExtSyncFreqShort(mins)}`
+                : "Extended-hours quote auto-sync set to manual only",
+              "ok",
+              3400
+            );
+          } catch (err) {
+            showToast(err.message, "err", 4500);
+          }
+        });
+      }
     }
 
     const refBtn = document.getElementById("nd-refresh-btn");
@@ -30685,6 +30915,26 @@
     bindAutoInterval(stAutoOpenSel, "autoSyncMarketOpenMinutes", "US Market Open");
     bindAutoInterval(stAutoClosedSel, "autoSyncMarketClosedMinutes", "Market Closed");
 
+    const stExtAutoSel = document.getElementById("st-ext-autosync-interval");
+    if (stExtAutoSel) {
+      stExtAutoSel.addEventListener("change", async () => {
+        try {
+          const mins = Number(stExtAutoSel.value || 0);
+          await saveExtQuoteConfig(mins);
+          showToast(
+            mins > 0
+              ? `Extended-hours quote auto-sync set to ${fmtIntervalLabel(mins)}`
+              : "Extended-hours quote auto-sync set to manual only",
+            "ok",
+            3400
+          );
+          renderSyncModalState();
+        } catch (err) {
+          showToast(err.message, "err", 4500);
+        }
+      });
+    }
+
     const stDiscBtn = document.getElementById("st-disconnect-btn");
     if (stDiscBtn) {
       stDiscBtn.addEventListener("click", async () => {
@@ -31314,6 +31564,7 @@
     const stOnlyFid = document.getElementById("st-only-fidelity");
     const stAutoOpenSel = document.getElementById("st-auto-open-interval");
     const stAutoClosedSel = document.getElementById("st-auto-closed-interval");
+    const stExtAutoSel = document.getElementById("st-ext-autosync-interval");
     const stMktDot = document.getElementById("st-mkt-dot");
     const stMktText = document.getElementById("st-mkt-text");
     const stConnBtn = document.getElementById("st-connect-btn");
@@ -31344,6 +31595,19 @@
       if (stAutoClosedSel) {
         stAutoClosedSel.value = String(closedMins);
         stAutoClosedSel.disabled = !reg;
+      }
+      if (stExtAutoSel) {
+        const eq = APP.extQuotes || {};
+        const eqMins = (typeof eq.autoSyncMinutes === "number")
+          ? eq.autoSyncMinutes
+          : (typeof APP.extQuoteAutoSyncMinutes === "number" ? APP.extQuoteAutoSyncMinutes : 5);
+        stExtAutoSel.value = String(eqMins);
+        stExtAutoSel.disabled = false;
+        stExtAutoSel.title = eqMins > 0
+          ? nwTr(eq.nextSyncAt
+              ? `Extended-hours auto-sync every ${eqMins >= 60 && eqMins % 60 === 0 ? `${eqMins / 60}h` : `${eqMins}m`} • Next: ${fmtLocalDateTime(eq.nextSyncAt)}`
+              : `Extended-hours auto-sync every ${eqMins >= 60 && eqMins % 60 === 0 ? `${eqMins / 60}h` : `${eqMins}m`}`)
+          : nwTr("Extended-hours auto-sync is off (manual refresh only)");
       }
       if (stMktDot && stMktText) {
         const mktOpen = Boolean(st.usMarketOpen);
@@ -32079,6 +32343,11 @@
       if (typeof renderTradingAiReportAndStatus === "function") renderTradingAiReportAndStatus();
       return;
     }
+    if (reason === "ext-quote-config") {
+      if (typeof renderNextDayEstimate === "function") renderNextDayEstimate();
+      if (typeof renderSyncModalState === "function") renderSyncModalState();
+      return;
+    }
     if (reason === "analytics-pending") {
       renderHeaderAndStatus();
       return;
@@ -32172,6 +32441,7 @@
       APP.plaid = srvBoot.plaid || null;
       APP.ai = srvBoot.ai || null;
       APP.importStatus = srvBoot.importStatus || null;
+      APP.extQuotes = srvBoot.extQuotes || null;
       APP.fedBenchmarks = srvBoot.fedBenchmarks || (SCHEMA && SCHEMA.fedBenchmarks) || null;
       APP.fedRev = (APP.fedBenchmarks && APP.fedBenchmarks.rev) || 0;
       APP.vault = srvBoot.vault || createEmptyVault();
@@ -32312,6 +32582,13 @@
       }
     }
     APP.holdingClassOverrides = cleanHoldingOv;
+    if (APP.extQuotes && typeof APP.extQuotes.autoSyncMinutes === "number") {
+      APP.extQuoteAutoSyncMinutes = APP.extQuotes.autoSyncMinutes;
+    } else if (typeof s.extQuoteAutoSyncMinutes === "number") {
+      APP.extQuoteAutoSyncMinutes = Math.max(0, Math.min(1440, Math.round(s.extQuoteAutoSyncMinutes)));
+    } else {
+      APP.extQuoteAutoSyncMinutes = 5;
+    }
 
     // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
     window.__MYNETWORTH__ = {
@@ -32336,6 +32613,8 @@
         spendCategoryOverrides: APP.spendCategoryOverrides || {},
         spendCategoryRules: APP.spendCategoryRules || [],
         holdingClassOverrides: APP.holdingClassOverrides || {},
+        extQuotes: APP.extQuotes,
+        extQuoteAutoSyncMinutes: APP.extQuoteAutoSyncMinutes,
         spendingSummary: APP.derived && APP.derived.spendingIncome ? APP.derived.spendingIncome.summary : null,
         spendingByCategory: APP.derived && APP.derived.spendingIncome ? APP.derived.spendingIncome.byCategory : [],
         allocByClass: APP.derived && APP.derived.allocation ? APP.derived.allocation.assetClass : [],

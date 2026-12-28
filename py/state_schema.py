@@ -366,6 +366,7 @@ def empty_vault() -> dict[str, object]:
           "spendingCategoryOverrides": {},
           "spendingCategoryRules": [],
           "holdingClassOverrides": {},
+          "extQuoteAutoSyncMinutes": 5,
           "watchDownloads": False,
           "watchDirs": [],
       },
@@ -421,6 +422,14 @@ def sanitize_spending_category_settings(settings: dict[str, object]) -> None:
           if sym_clean:
             clean_hc[sym_clean] = vs
     settings["holdingClassOverrides"] = clean_hc
+
+  if "extQuoteAutoSyncMinutes" in settings:
+    raw_ext_m = settings.get("extQuoteAutoSyncMinutes")
+    try:
+      ext_m = int(raw_ext_m) if raw_ext_m is not None else 5
+    except (TypeError, ValueError):
+      ext_m = 5
+    settings["extQuoteAutoSyncMinutes"] = max(0, min(1440, ext_m))
 
 
 def resolve_holding_asset_class(

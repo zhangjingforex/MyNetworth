@@ -32,6 +32,7 @@
         spendingCategoryOverrides: {},
         spendingCategoryRules: [],
         holdingClassOverrides: {},
+        extQuoteAutoSyncMinutes: 5,
         watchDownloads: false,
         watchDirs: [],
       },
@@ -53,6 +54,8 @@
     plaid: null,
     ai: null,
     importStatus: null,
+    extQuotes: null,
+    extQuoteAutoSyncMinutes: 5,
     fedBenchmarks: null,
     fedRev: 0,
     syncModalTab: "snaptrade",
@@ -193,6 +196,7 @@
     "plaid-disconnect",
     "ai-config",
     "ai-analyze-start",
+    "ext-quote-config",
   ]);
 
   const DATA_MUTATION_REASONS = new Set([

@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 import re
 import threading
+import time
 from urllib.parse import parse_qs, unquote, urlparse
 import webbrowser
 
@@ -41,7 +42,11 @@ from py.fixed_assets import (
 from py.io_utils import write_bytes_atomic, write_json_atomic
 from py.market_quotes import (
     enrich_positions_with_quotes,
+    fetch_extended_market_quotes,
     fetch_market_quotes,
+    is_us_extended_hours_window,
+    is_us_regular_market_open,
+    next_us_extended_hours_ts,
     reconcile_stale_position_prices,
 )
 from py.plaid_client import PlaidApiError, PlaidManager
@@ -797,6 +802,239 @@ class ImportJobManager:
           self._last_errors.append(f"{filename}: {exc}")
 
 
+class ExtQuoteAutoSyncManager:
+  """Periodic background scheduler for extended-hours (pre-market / after-hours / overnight) quotes.
+
+  Automatically refreshes extended-hours quotes for the Next Trading Day Net Worth Estimate at the
+  user-configured cadence (persisted in `vault.settings.extQuoteAutoSyncMinutes`) during active
+  extended/overnight windows, clears stale extended quotes once regular market opens, and recovers
+  gracefully from transient network errors without ever shutting itself off.
+  """
+
+  def __init__(
+      self,
+      vault_store: VaultStore,
+      *,
+      quote_fetcher: object = None,
+      poll_interval_sec: float = 5.0,
+      clock_fn: object = None,
+  ) -> None:
+    self._store = vault_store
+    self._custom_fetcher = quote_fetcher
+    self._poll_sec = max(0.02, float(poll_interval_sec))
+    self._clock = clock_fn if callable(clock_fn) else time.time
+    self._lock = threading.RLock()
+    self._stop_event = threading.Event()
+    self._wake_event = threading.Event()
+    self._thread: threading.Thread | None = None
+    self._started = False
+    self._syncing = False
+    self._interval_minutes = self._read_interval_from_vault()
+    self._last_sync_at: str | None = None
+    self._last_updated = 0
+    self._last_error: str | None = None
+    self._consecutive_errors = 0
+    self._weekend_checked = False
+    self._next_sync_ts: float | None = None
+    self._schedule_next_locked(failed=False)
+
+  def _now(self) -> float:
+    return float(self._clock())
+
+  def _read_interval_from_vault(self) -> int:
+    try:
+      _, snap = self._store.snapshot()
+      s = snap.get("settings") if isinstance(snap, dict) else None
+      if isinstance(s, dict) and "extQuoteAutoSyncMinutes" in s and s["extQuoteAutoSyncMinutes"] is not None:
+        return max(0, min(1440, int(s["extQuoteAutoSyncMinutes"])))
+    except Exception:
+      pass
+    return 5
+
+  def _effective_fetcher(self) -> object:
+    if self._custom_fetcher is None:
+      return None
+    if self._custom_fetcher is fetch_market_quotes:
+      return fetch_extended_market_quotes
+    return self._custom_fetcher
+
+  def _vault_has_stale_ext(self) -> bool:
+    try:
+      _, snap = self._store.snapshot()
+      for p in (snap.get("positions") or []):
+        if isinstance(p, dict) and p.get("extSession") and p.get("extPrice"):
+          return True
+    except Exception:
+      pass
+    return False
+
+  def _schedule_next_locked(self, *, failed: bool = False) -> None:
+    mins = self._interval_minutes
+    if mins <= 0 or self._custom_fetcher is None:
+      self._next_sync_ts = None
+      return
+    now = self._now()
+    interval_sec = float(mins * 60)
+    if failed:
+      backoff = min(interval_sec, max(30.0, 30.0 * (2 ** min(4, max(0, self._consecutive_errors - 1)))))
+      self._next_sync_ts = now + backoff
+      return
+    if is_us_extended_hours_window(now):
+      self._weekend_checked = False
+      self._next_sync_ts = (now + min(interval_sec, 5.0)) if self._last_sync_at is None else (now + interval_sec)
+    elif is_us_regular_market_open(now):
+      # If stale ext* quotes remain from pre-market, schedule a quick cleanup tick; else wait until 4 PM ET
+      self._weekend_checked = False
+      self._next_sync_ts = (now + min(interval_sec, 15.0)) if self._vault_has_stale_ext() else next_us_extended_hours_ts(now)
+    else:
+      # Weekend dead zone (Sat 00:05 - Sun 19:55 ET): run once if not yet synced, else wait for Sunday open
+      if not self._weekend_checked and self._last_sync_at is None:
+        self._next_sync_ts = now + min(interval_sec, 30.0)
+      else:
+        self._next_sync_ts = next_us_extended_hours_ts(now)
+
+  def sync_from_vault_settings(self) -> None:
+    mins = self._read_interval_from_vault()
+    with self._lock:
+      if mins != self._interval_minutes:
+        self._interval_minutes = mins
+        self._consecutive_errors = 0
+        self._schedule_next_locked(failed=False)
+        self._wake_event.set()
+        if self._started and mins > 0 and self._custom_fetcher is not None and not (self._thread and self._thread.is_alive()):
+          self._launch_thread_locked()
+
+  def set_interval_minutes(self, minutes: int) -> tuple[dict[str, object], int]:
+    clamped = max(0, min(1440, int(minutes)))
+    rev = self._store.replace_or_update({
+        "settingsOnly": True,
+        "settings": {"extQuoteAutoSyncMinutes": clamped},
+    })
+    with self._lock:
+      self._interval_minutes = clamped
+      self._consecutive_errors = 0
+      self._last_error = None
+      self._schedule_next_locked(failed=False)
+      self._wake_event.set()
+      if self._started and clamped > 0 and self._custom_fetcher is not None and not (self._thread and self._thread.is_alive()):
+        self._launch_thread_locked()
+      return (self.public_status(), rev)
+
+  def record_manual_refresh(self, updated: int) -> None:
+    with self._lock:
+      self._last_sync_at = dt.datetime.fromtimestamp(self._now(), dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+      self._last_updated = int(updated or 0)
+      self._last_error = None
+      self._consecutive_errors = 0
+      if not is_us_extended_hours_window(self._now()) and not is_us_regular_market_open(self._now()):
+        self._weekend_checked = True
+      self._schedule_next_locked(failed=False)
+      self._wake_event.set()
+
+  def public_status(self) -> dict[str, object]:
+    with self._lock:
+      now = self._now()
+      mins = self._interval_minutes
+      enabled = bool(mins > 0 and self._custom_fetcher is not None)
+      next_iso = (
+          dt.datetime.fromtimestamp(self._next_sync_ts, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          if (enabled and self._next_sync_ts is not None)
+          else None
+      )
+      return {
+          "enabled": enabled,
+          "autoSyncMinutes": mins,
+          "running": bool(self._syncing),
+          "inExtendedWindow": bool(is_us_extended_hours_window(now)),
+          "inRegularMarket": bool(is_us_regular_market_open(now)),
+          "lastSyncAt": self._last_sync_at,
+          "nextSyncAt": next_iso,
+          "lastUpdatedCount": self._last_updated,
+          "lastError": self._last_error,
+          "consecutiveErrors": self._consecutive_errors,
+      }
+
+  def _launch_thread_locked(self) -> None:
+    self._stop_event.clear()
+    self._wake_event.clear()
+    t = threading.Thread(target=self._loop, name="ext-quote-auto-sync", daemon=True)
+    self._thread = t
+    t.start()
+
+  def start_auto_sync(self) -> None:
+    with self._lock:
+      self._started = True
+      self._interval_minutes = self._read_interval_from_vault()
+      self._schedule_next_locked(failed=False)
+      if self._interval_minutes > 0 and self._custom_fetcher is not None and not (self._thread and self._thread.is_alive()):
+        self._launch_thread_locked()
+
+  def stop_auto_sync(self) -> None:
+    with self._lock:
+      self._started = False
+      self._stop_event.set()
+      self._wake_event.set()
+      t = self._thread
+      self._thread = None
+    if t and t.is_alive():
+      t.join(timeout=2.0)
+
+  def run_once(self) -> int:
+    fetcher = self._effective_fetcher()
+    if fetcher is None:
+      return 0
+    with self._lock:
+      if self._syncing:
+        return 0
+      self._syncing = True
+    try:
+      updated, _ = self._store.enrich_market_quotes(fetcher, force=True)
+      with self._lock:
+        self._last_sync_at = dt.datetime.fromtimestamp(self._now(), dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self._last_updated = int(updated or 0)
+        self._last_error = None
+        self._consecutive_errors = 0
+        if not is_us_extended_hours_window(self._now()) and not is_us_regular_market_open(self._now()):
+          self._weekend_checked = True
+        self._schedule_next_locked(failed=False)
+      return int(updated or 0)
+    except Exception as exc:
+      with self._lock:
+        self._consecutive_errors += 1
+        self._last_error = str(exc) or exc.__class__.__name__
+        self._schedule_next_locked(failed=True)
+      return 0
+    finally:
+      with self._lock:
+        self._syncing = False
+
+  def _loop(self) -> None:
+    while not self._stop_event.is_set():
+      with self._lock:
+        mins = self._interval_minutes
+        nxt = self._next_sync_ts
+        fetcher_ok = self._custom_fetcher is not None
+      if mins <= 0 or not fetcher_ok:
+        self._wake_event.wait(timeout=self._poll_sec)
+        self._wake_event.clear()
+        continue
+      now = self._now()
+      if nxt is None:
+        with self._lock:
+          self._schedule_next_locked(failed=False)
+          nxt = self._next_sync_ts
+      if nxt is not None and now >= nxt:
+        if is_us_extended_hours_window(now) or (is_us_regular_market_open(now) and self._vault_has_stale_ext()) or (not is_us_regular_market_open(now) and not self._weekend_checked):
+          self.run_once()
+        else:
+          with self._lock:
+            self._schedule_next_locked(failed=False)
+        continue
+      sleep_for = self._poll_sec if nxt is None else max(0.02, min(self._poll_sec, nxt - now))
+      self._wake_event.wait(timeout=sleep_for)
+      self._wake_event.clear()
+
+
 class NetWorthServer(ThreadingHTTPServer):
   allow_reuse_address = True
 
@@ -831,6 +1069,7 @@ class NetWorthServer(ThreadingHTTPServer):
     self.fixed_asset_stream_opener = fixed_asset_stream_opener
     self.android_mode = bool(android_mode)
     self.import_mgr = ImportJobManager(vault_store, self.archive_dir, quote_fetcher=quote_fetcher)
+    self.ext_quote_mgr = ExtQuoteAutoSyncManager(vault_store, quote_fetcher=quote_fetcher)
 
 
 class NetWorthHandler(BaseHTTPRequestHandler):
@@ -938,6 +1177,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
           "plaid": self.server.plaid_mgr.public_status(),
           "ai": self.server.ai_mgr.public_status(),
           "importStatus": self.server.import_mgr.public_status(),
+          "extQuotes": self.server.ext_quote_mgr.public_status(),
           "fedBenchmarks": self.server.fed_mgr.public_payload(),
       })
       boot_json = meta_bytes[:-1] + b',"vault":' + _escape_inline_json_bytes(vault_bytes) + b"}"
@@ -959,6 +1199,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
             "plaid": self.server.plaid_mgr.public_status(),
             "ai": self.server.ai_mgr.public_status(),
             "importStatus": self.server.import_mgr.public_status(),
+            "extQuotes": self.server.ext_quote_mgr.public_status(),
             "fedMeta": self.server.fed_mgr.public_meta(),
         })
         return
@@ -973,6 +1214,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
               "plaid": self.server.plaid_mgr.public_status(),
               "ai": self.server.ai_mgr.public_status(),
               "importStatus": self.server.import_mgr.public_status(),
+              "extQuotes": self.server.ext_quote_mgr.public_status(),
               "fedMeta": self.server.fed_mgr.public_meta(),
           },
           vault_bytes,
@@ -1009,6 +1251,10 @@ class NetWorthHandler(BaseHTTPRequestHandler):
 
     if path == "/api/ai/status":
       self._send_json(HTTPStatus.OK, self.server.ai_mgr.public_status())
+      return
+
+    if path == "/api/quotes/status":
+      self._send_json(HTTPStatus.OK, self.server.ext_quote_mgr.public_status())
       return
 
     if path.startswith("/api/statements/"):
@@ -1105,6 +1351,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         if not isinstance(payload, dict):
           raise ValueError("Expected JSON object")
         rev = self.server.vault_store.replace_or_update(payload)
+        self.server.ext_quote_mgr.sync_from_vault_settings()
         if payload.get("settingsOnly") and not payload.get("replaceFull"):
           self._send_json(HTTPStatus.OK, {"ok": True, "rev": rev})
         else:
@@ -1242,12 +1489,33 @@ class NetWorthHandler(BaseHTTPRequestHandler):
       try:
         fetcher = self.server.quote_fetcher or fetch_market_quotes
         updated, rev = self.server.vault_store.enrich_market_quotes(fetcher, force=True)
+        self.server.ext_quote_mgr.record_manual_refresh(updated)
         _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
         self._send_json_with_vault_bytes(
             HTTPStatus.OK,
-            {"ok": True, "updated": updated, "rev": rev},
+            {
+                "ok": True,
+                "updated": updated,
+                "rev": rev,
+                "extQuotes": self.server.ext_quote_mgr.public_status(),
+            },
             vault_bytes,
         )
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/quotes/config":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          raise ValueError("Expected JSON object")
+        raw_mins = payload.get("autoSyncMinutes")
+        if raw_mins is None:
+          raise ValueError("Missing autoSyncMinutes")
+        mins = max(0, min(1440, int(raw_mins)))
+        status, rev = self.server.ext_quote_mgr.set_interval_minutes(mins)
+        self._send_json(HTTPStatus.OK, {"ok": True, "rev": rev, "extQuotes": status})
       except Exception as exc:
         self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
       return
@@ -1737,6 +2005,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         )
         if isinstance(vault_obj, dict):
           self.server.vault_store.replace_or_update({"replaceFull": True, "vault": vault_obj})
+          self.server.ext_quote_mgr.sync_from_vault_settings()
           restored_vault = True
         st_cfg = payload.get("snaptradeConfig")
         if isinstance(st_cfg, dict) and st_cfg.get("clientId") and st_cfg.get("consumerKey"):
@@ -1918,6 +2187,7 @@ def main(argv: list[str] | None = None) -> int:
   srv.snaptrade_mgr.start_auto_sync()
   srv.plaid_mgr.start_auto_sync()
   srv.fed_mgr.start_auto_refresh()
+  srv.ext_quote_mgr.start_auto_sync()
   threading.Thread(
       target=lambda: srv.vault_store.enrich_market_quotes(fetch_market_quotes, force=False),
       name="startup-quote-enricher",
@@ -1942,6 +2212,7 @@ def main(argv: list[str] | None = None) -> int:
   except KeyboardInterrupt:
     print("\nShutting down MyNetWorth server...")
   finally:
+    srv.ext_quote_mgr.stop_auto_sync()
     srv.fed_mgr.stop_auto_refresh()
     srv.plaid_mgr.stop_auto_sync()
     srv.snaptrade_mgr.stop_auto_sync()

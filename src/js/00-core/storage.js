@@ -57,6 +57,7 @@
       spendingCategoryOverrides: APP.spendCategoryOverrides || {},
       spendingCategoryRules: APP.spendCategoryRules || [],
       holdingClassOverrides: APP.holdingClassOverrides || {},
+      extQuoteAutoSyncMinutes: Number.isFinite(Number(APP.extQuoteAutoSyncMinutes)) ? Number(APP.extQuoteAutoSyncMinutes) : 5,
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);
@@ -660,12 +661,38 @@
     });
     const data = await resp.json();
     if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    if (data.extQuotes) APP.extQuotes = data.extQuotes;
     if (data.vault) {
       APP.vault = data.vault;
       APP.serverRev = data.rev || APP.serverRev;
       notify("quotes-refresh");
     }
     return data;
+  }
+
+  async function saveExtQuoteConfig(autoSyncMinutes) {
+    const mins = Math.max(0, Math.min(1440, Math.round(Number(autoSyncMinutes || 0))));
+    APP.extQuoteAutoSyncMinutes = mins;
+    APP.vault.settings = Object.assign({}, APP.vault.settings, { extQuoteAutoSyncMinutes: mins });
+    if (!APP.serverMode) {
+      saveLocalStorageVault(APP.vault);
+      notify("ext-quote-config");
+      return { enabled: false, autoSyncMinutes: mins };
+    }
+    const resp = await fetch("/api/quotes/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ autoSyncMinutes: mins }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    if (data.rev) APP.serverRev = data.rev;
+    if (data.extQuotes) {
+      APP.extQuotes = data.extQuotes;
+      APP.extQuoteAutoSyncMinutes = Number(data.extQuotes.autoSyncMinutes || 0);
+    }
+    notify("ext-quote-config");
+    return APP.extQuotes;
   }
 
   async function fetchFedBenchmarks() {
@@ -869,6 +896,28 @@
       APP.plaid = data.plaid || APP.plaid;
       APP.ai = data.ai || APP.ai;
       APP.importStatus = data.importStatus || APP.importStatus;
+      if (data.extQuotes) {
+        const prevExtNext = APP.extQuotes ? APP.extQuotes.nextSyncAt : null;
+        const prevExtMins = APP.extQuotes ? APP.extQuotes.autoSyncMinutes : null;
+        const prevExtLast = APP.extQuotes ? APP.extQuotes.lastSyncAt : null;
+        const prevExtWin = APP.extQuotes ? APP.extQuotes.inExtendedWindow : null;
+        APP.extQuotes = data.extQuotes;
+        if (typeof data.extQuotes.autoSyncMinutes === "number") {
+          APP.extQuoteAutoSyncMinutes = data.extQuotes.autoSyncMinutes;
+        }
+        if (
+          data.unchanged
+          && (
+            prevExtNext !== data.extQuotes.nextSyncAt
+            || prevExtMins !== data.extQuotes.autoSyncMinutes
+            || prevExtLast !== data.extQuotes.lastSyncAt
+            || prevExtWin !== data.extQuotes.inExtendedWindow
+          )
+        ) {
+          if (typeof renderNextDayEstimate === "function") renderNextDayEstimate();
+          if (typeof renderSyncModalState === "function") renderSyncModalState();
+        }
+      }
       if (data.fedMeta && data.fedMeta.rev && data.fedMeta.rev !== APP.fedRev) {
         fetchFedBenchmarks();
       }
@@ -892,6 +941,8 @@
       }
 
       if (!data.unchanged && data.vault) {
+        const prevImp0 = (APP.vault && Array.isArray(APP.vault.imports) && APP.vault.imports[0]) ? APP.vault.imports[0] : null;
+        const prevImpSig = prevImp0 ? `${prevImp0.importedAt || ""}|${prevImp0.filename || ""}|${prevImp0.rowsAdded || 0}` : "";
         APP.vault = data.vault;
         APP.serverRev = data.rev;
         if (prevAiAnalyzing && !nowAiAnalyzing && APP.ai && APP.ai.lastReportId) {
@@ -909,6 +960,9 @@
           }
           if (APP.vault.settings.holdingClassOverrides && typeof APP.vault.settings.holdingClassOverrides === "object" && !Array.isArray(APP.vault.settings.holdingClassOverrides)) {
             APP.holdingClassOverrides = Object.assign({}, APP.vault.settings.holdingClassOverrides);
+          }
+          if (typeof APP.vault.settings.extQuoteAutoSyncMinutes === "number") {
+            APP.extQuoteAutoSyncMinutes = APP.vault.settings.extQuoteAutoSyncMinutes;
           }
         }
         notify("server-sync");
@@ -955,7 +1009,8 @@
           if (typeof setSnapTradeFeedback === "function") setSnapTradeFeedback(msg, "ok");
         } else if (!nowImporting) {
           const latest = (data.vault.imports || [])[0];
-          if (latest) {
+          const latestSig = latest ? `${latest.importedAt || ""}|${latest.filename || ""}|${latest.rowsAdded || 0}` : "";
+          if (latest && latestSig !== prevImpSig) {
             showToast(`Synced ${latest.filename} (+${(latest.rowsAdded || 0).toLocaleString("en-US")})`, "ok");
           }
         }

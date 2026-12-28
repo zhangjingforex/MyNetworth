@@ -394,6 +394,7 @@ class DesktopAppSession:
       srv.snaptrade_mgr.start_auto_sync()
       srv.plaid_mgr.start_auto_sync()
       srv.fed_mgr.start_auto_refresh()
+      srv.ext_quote_mgr.start_auto_sync()
       if self.quote_fetcher is not None:
         qf = self.quote_fetcher
         threading.Thread(
@@ -424,6 +425,7 @@ class DesktopAppSession:
     self._server_thread = None
     if srv is not None:
       for stop_fn in (
+          srv.ext_quote_mgr.stop_auto_sync,
           srv.fed_mgr.stop_auto_refresh,
           srv.plaid_mgr.stop_auto_sync,
           srv.snaptrade_mgr.stop_auto_sync,

@@ -84,6 +84,11 @@
       if (typeof renderTradingAiReportAndStatus === "function") renderTradingAiReportAndStatus();
       return;
     }
+    if (reason === "ext-quote-config") {
+      if (typeof renderNextDayEstimate === "function") renderNextDayEstimate();
+      if (typeof renderSyncModalState === "function") renderSyncModalState();
+      return;
+    }
     if (reason === "analytics-pending") {
       renderHeaderAndStatus();
       return;
@@ -177,6 +182,7 @@
       APP.plaid = srvBoot.plaid || null;
       APP.ai = srvBoot.ai || null;
       APP.importStatus = srvBoot.importStatus || null;
+      APP.extQuotes = srvBoot.extQuotes || null;
       APP.fedBenchmarks = srvBoot.fedBenchmarks || (SCHEMA && SCHEMA.fedBenchmarks) || null;
       APP.fedRev = (APP.fedBenchmarks && APP.fedBenchmarks.rev) || 0;
       APP.vault = srvBoot.vault || createEmptyVault();
@@ -317,6 +323,13 @@
       }
     }
     APP.holdingClassOverrides = cleanHoldingOv;
+    if (APP.extQuotes && typeof APP.extQuotes.autoSyncMinutes === "number") {
+      APP.extQuoteAutoSyncMinutes = APP.extQuotes.autoSyncMinutes;
+    } else if (typeof s.extQuoteAutoSyncMinutes === "number") {
+      APP.extQuoteAutoSyncMinutes = Math.max(0, Math.min(1440, Math.round(s.extQuoteAutoSyncMinutes)));
+    } else {
+      APP.extQuoteAutoSyncMinutes = 5;
+    }
 
     // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
     window.__MYNETWORTH__ = {
@@ -341,6 +354,8 @@
         spendCategoryOverrides: APP.spendCategoryOverrides || {},
         spendCategoryRules: APP.spendCategoryRules || [],
         holdingClassOverrides: APP.holdingClassOverrides || {},
+        extQuotes: APP.extQuotes,
+        extQuoteAutoSyncMinutes: APP.extQuoteAutoSyncMinutes,
         spendingSummary: APP.derived && APP.derived.spendingIncome ? APP.derived.spendingIncome.summary : null,
         spendingByCategory: APP.derived && APP.derived.spendingIncome ? APP.derived.spendingIncome.byCategory : [],
         allocByClass: APP.derived && APP.derived.allocation ? APP.derived.allocation.assetClass : [],

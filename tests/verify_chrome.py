@@ -2705,6 +2705,157 @@ def main() -> int:
         srv_cd.shutdown()
         srv_cd.server_close()
 
+    # === 25. Periodic Extended-Hours Quote Auto-Sync Frequency Selector, Sync Modal Sync, Auto-Update & ZH/Mobile ===
+    with tempfile.TemporaryDirectory(prefix="nw_ext_auto_e2e_") as td_eq:
+      tdp_eq = Path(td_eq)
+      v_eq = {
+          "version": 1,
+          "isDemo": False,
+          "accounts": {
+              "FID_EQ": {
+                  "id": "FID_EQ", "name": "Individual Brokerage", "institution": "Fidelity",
+                  "type": "Brokerage", "taxBucket": "taxable", "currentValue": 14000.0,
+                  "cashValue": 0.0, "investedValue": 14000.0, "costBasis": 10000.0,
+                  "dayGain": 500.0, "totalGain": 4000.0, "asOf": "2026-12-28",
+              },
+          },
+          "positions": [{
+              "accountId": "FID_EQ", "accountName": "Individual Brokerage", "symbol": "NVDA",
+              "description": "NVIDIA Corp", "quantity": 100, "lastPrice": 140.0,
+              "currentValue": 14000.0, "costBasis": 10000.0, "avgCost": 100.0,
+              "dayGain": 500.0, "dayGainPct": 5.0, "dayGainSource": "broker",
+              "totalGain": 4000.0, "totalGainPct": 40.0, "assetClass": "US Equities",
+              "isCoreCash": False, "asOf": "2026-12-28",
+              "extPrice": 142.0, "extBasePrice": 140.0, "extChange": 2.0, "extChangePct": 1.43,
+              "extGain": 200.0, "extSession": "post", "extTime": "2026-12-28T21:15:00Z",
+              "extDate": "2026-12-28", "extNextTradeDate": "2026-12-29", "extSource": "cnbc",
+          }],
+          "balanceHistory": [
+              {"date": "2026-12-27", "accountId": "FID_EQ", "balance": 13500.0},
+              {"date": "2026-12-28", "accountId": "FID_EQ", "balance": 14000.0},
+          ],
+          "imports": [
+              {"filename": "Portfolio_Positions_Old.csv", "importedAt": "2026-12-27T18:00:00Z", "rowsAdded": 12},
+          ],
+          "transactions": [],
+          "orders": [],
+          "statements": [],
+          "fixedAssets": [],
+          "settings": {},
+      }
+      (tdp_eq / "vault.json").write_text(json.dumps(v_eq), encoding="utf-8")
+      eq_quote_box = {
+          "NVDA": {
+              "symbol": "NVDA", "price": 140.0, "prevClose": 135.0, "tradeDate": "2026-12-28",
+              "extPrice": 142.0, "extBasePrice": 140.0, "extSession": "post",
+              "extTime": "2026-12-28T21:15:00Z", "extDate": "2026-12-28",
+              "extNextTradeDate": "2026-12-29", "extSource": "cnbc",
+          }
+      }
+      srv_eq = create_server(
+          host="127.0.0.1", port=0, html_path=html_path,
+          vault_path=tdp_eq / "vault.json", imports_dir=tdp_eq / "imp", archive_dir=tdp_eq / "arch",
+          snaptrade_config_path=tdp_eq / "st.json", plaid_config_path=tdp_eq / "pl.json",
+          ai_config_path=tdp_eq / "ai.json", quote_fetcher=lambda _s: dict(eq_quote_box),
+      )
+      threading.Thread(target=srv_eq.serve_forever, daemon=True).start()
+      eq_url = f"http://127.0.0.1:{srv_eq.server_address[1]}/"
+      try:
+        cdp.call("Page.navigate", {"url": eq_url})
+        wait_ms(800)
+
+        init_eq = cdp.eval("""(() => ({
+          cardHidden: document.getElementById('next-day-card').hidden,
+          wrapHidden: document.getElementById('nd-autosync-wrap').hidden,
+          selVal: document.getElementById('nd-autosync-sel').value,
+          estNw: document.getElementById('nd-est-nw').textContent,
+          estProf: document.getElementById('nd-est-profit').textContent,
+          stateMins: window.__MYNETWORTH__.getState().extQuoteAutoSyncMinutes,
+        }))()""")
+        assert not init_eq["cardHidden"] and not init_eq["wrapHidden"], init_eq
+        assert init_eq["selVal"] == "5" and init_eq["stateMins"] == 5, init_eq
+        assert "$14,200.00" in init_eq["estNw"] and "+$200.00" in init_eq["estProf"], init_eq
+
+        # 25a. Change frequency on #next-day-card to 2m -> persists to server & syncs Sync Modal selector
+        cdp.eval("""(() => {
+          const s = document.getElementById('nd-autosync-sel');
+          s.value = '2';
+          s.dispatchEvent(new Event('change'));
+        })()""")
+        wait_ms(320)
+        assert srv_eq.ext_quote_mgr.public_status()["autoSyncMinutes"] == 2
+        cdp.eval("document.getElementById('open-sync-btn').click()")
+        wait_ms(180)
+        assert cdp.eval("document.getElementById('st-ext-autosync-interval').value") == "2"
+
+        # 25b. Change frequency inside Sync Modal to 0 (Off) -> syncs #next-day-card selector & dot
+        cdp.eval("""(() => {
+          const s = document.getElementById('st-ext-autosync-interval');
+          s.value = '0';
+          s.dispatchEvent(new Event('change'));
+        })()""")
+        wait_ms(320)
+        cdp.eval("document.querySelector('#sync-modal [data-close=\"sync-modal\"]').click()")
+        wait_ms(140)
+        off_eq = cdp.eval("""(() => ({
+          selVal: document.getElementById('nd-autosync-sel').value,
+          dotOn: document.getElementById('nd-autosync-dot').classList.contains('on'),
+          dotPaused: document.getElementById('nd-autosync-dot').classList.contains('paused'),
+        }))()""")
+        assert off_eq["selVal"] == "0" and not off_eq["dotOn"] and not off_eq["dotPaused"], off_eq
+
+        # 25c. Set to 1m, reload full page -> verify durable server persistence across reload
+        cdp.eval("""(() => {
+          const s = document.getElementById('nd-autosync-sel');
+          s.value = '1';
+          s.dispatchEvent(new Event('change'));
+        })()""")
+        wait_ms(320)
+        cdp.call("Page.reload")
+        wait_ms(800)
+        assert cdp.eval("document.getElementById('nd-autosync-sel').value") == "1"
+
+        # 25d. Trigger server background extended-hours quote refresh ($142 -> $146 = +$600) ->
+        #      client poller automatically updates #next-day-card without user clicking Refresh and with zero fake import toasts!
+        cdp.eval("document.getElementById('toast-stack').innerHTML = ''")
+        eq_quote_box["NVDA"] = dict(eq_quote_box["NVDA"], extPrice=146.0, extTime="2026-12-28T21:20:00Z")
+        srv_eq.ext_quote_mgr.run_once()
+        # Wait up to 6.5s for the 4.5s server poller to pull the bumped rev automatically
+        deadline_eq = time.time() + 6.5
+        auto_res = None
+        while time.time() < deadline_eq:
+          auto_res = cdp.eval("""(() => ({
+            estNw: document.getElementById('nd-est-nw').textContent,
+            estProf: document.getElementById('nd-est-profit').textContent,
+            toasts: Array.from(document.querySelectorAll('#toast-stack .toast')).map(n => n.textContent),
+          }))()""")
+          if "+$600.00" in auto_res["estProf"]:
+            break
+          wait_ms(250)
+        assert auto_res and "$14,600.00" in auto_res["estNw"] and "+$600.00" in auto_res["estProf"], auto_res
+        assert not any("Portfolio_Positions_Old.csv" in t for t in auto_res["toasts"]), auto_res
+
+        # 25e. Verify Simplified Chinese translation & mobile 412x915 zero horizontal overflow
+        cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+        wait_ms(180)
+        zh_eq = cdp.eval("""(() => ({
+          lbl: document.querySelector('#nd-autosync-wrap .nd-autosync-lbl').textContent,
+          opt0: document.querySelector('#nd-autosync-sel option[value="0"]').textContent,
+          opt5: document.querySelector('#nd-autosync-sel option[value="5"]').textContent,
+        }))()""")
+        assert zh_eq["lbl"] == "自动" and zh_eq["opt0"] == "关闭" and zh_eq["opt5"] == "5分", zh_eq
+        cdp.call("Emulation.setDeviceMetricsOverride", {"width": 412, "height": 915, "deviceScaleFactor": 2, "mobile": True})
+        wait_ms(180)
+        eq_mob_ov = cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
+        assert eq_mob_ov <= 1, f"Mobile Next-Day Auto-Sync card horizontal overflow: {eq_mob_ov}px"
+        cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False})
+        cdp.eval("window.__MYNETWORTH__.setLang('en')")
+        wait_ms(120)
+        print(f"[PASS] 25. Extended-Hours Quote Auto-Sync Frequency, Modal Sync, Background Poll Update & ZH/Mobile E2E OK (+$200->+$600 auto, mobileOverflow={eq_mob_ov}px)")
+      finally:
+        srv_eq.shutdown()
+        srv_eq.server_close()
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")
