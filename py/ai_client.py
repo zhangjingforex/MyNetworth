@@ -681,6 +681,7 @@ class AIConfigManager:
       language: str,
       custom_instructions: str,
       anonymize_dollars: bool | None,
+      aggregate_trades: bool = False,
   ) -> tuple[dict[str, Any], int | None]:
     with self._lock:
       if job_id != self._job_id or cancel_event.is_set():
@@ -696,6 +697,7 @@ class AIConfigManager:
         start_date=start_date,
         end_date=end_date,
         scope=scope,
+        aggregate_trades=bool(aggregate_trades),
     )
     if cancel_event.is_set():
       raise AICancelledError()
@@ -739,6 +741,8 @@ class AIConfigManager:
         "model": ai_res["model"],
         "language": rep_lang,
         "anonymized": eff_anon,
+        "aggregatedTrades": bool(aggregate_trades),
+        "ignoreAccountTypes": bool(aggregate_trades),
         "period": metrics["period"],
         "summary": {
             "totalRealizedPnl": metrics["performance"]["totalRealizedPnl"],
@@ -748,6 +752,8 @@ class AIConfigManager:
             "riskScore": metrics["riskMetrics"]["riskScore"],
             "primaryStyle": metrics["styleAndBehavior"]["primaryStyle"],
             "totalNetWorth": metrics["netWorthContext"]["totalNetWorth"],
+            "rawOrderCount": (metrics.get("aggregation") or {}).get("rawOrderCount", 0),
+            "aggregatedTradeCount": (metrics.get("aggregation") or {}).get("aggregatedTradeCount", 0),
         },
         "markdown": ai_res["text"],
         "translations": {rep_lang: ai_res["text"]},
@@ -774,6 +780,7 @@ class AIConfigManager:
       language: str = "en",
       custom_instructions: str = "",
       anonymize_dollars: bool | None = None,
+      aggregate_trades: bool = False,
   ) -> tuple[dict[str, Any], int | None]:
     with self._lock:
       if not self._is_ready_locked():
@@ -804,6 +811,7 @@ class AIConfigManager:
           language=language,
           custom_instructions=custom_instructions,
           anonymize_dollars=anonymize_dollars,
+          aggregate_trades=bool(aggregate_trades),
       )
     except AICancelledError:
       raise
@@ -831,6 +839,7 @@ class AIConfigManager:
       language: str = "en",
       custom_instructions: str = "",
       anonymize_dollars: bool | None = None,
+      aggregate_trades: bool = False,
   ) -> tuple[bool, dict[str, Any]]:
     with self._lock:
       if not self._is_ready_locked():
@@ -866,6 +875,7 @@ class AIConfigManager:
             language=language,
             custom_instructions=custom_instructions,
             anonymize_dollars=anonymize_dollars,
+            aggregate_trades=bool(aggregate_trades),
         )
       except AICancelledError:
         pass

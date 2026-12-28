@@ -663,10 +663,29 @@
       font-size: 13px;
     }
 
-    .tr-ai-period-row {
+    .tr-ai-period-row,
+    .tr-ai-mode-row {
       flex-direction: column;
       align-items: stretch;
       gap: 6px;
+    }
+
+    .tr-ai-agg-seg {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      width: 100%;
+    }
+    .tr-ai-agg-seg .seg-btn {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tr-ai-agg-head {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .tr-ai-agg-head-right {
+      justify-content: flex-end;
     }
 
     .tr-ai-period-seg {

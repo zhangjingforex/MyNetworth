@@ -120,7 +120,7 @@
 
   function getTrAiMetricsKey() {
     const sc = APP.scope || { kind: "all", value: "all" };
-    return `${APP.vaultSeq}|${sc.kind}:${sc.value}|${APP.trAiPreset}|${APP.trAiStart}|${APP.trAiEnd}|${APP.lang || "en"}|${APP.ai && APP.ai.anonymizeDollars ? 1 : 0}`;
+    return `${APP.vaultSeq}|${sc.kind}:${sc.value}|${APP.trAiPreset}|${APP.trAiStart}|${APP.trAiEnd}|${APP.trAiAggregate ? 1 : 0}|${APP.lang || "en"}|${APP.ai && APP.ai.anonymizeDollars ? 1 : 0}`;
   }
 
   function resolveClientPeriodWindow(preset, startDate, endDate) {
@@ -174,12 +174,90 @@
   function computeClientFallbackTradingMetrics() {
     // Offline file:// fallback when local server is not running
     const d = APP.derived;
+    const aggOn = Boolean(APP.trAiAggregate);
     const win = resolveClientPeriodWindow(APP.trAiPreset, APP.trAiStart, APP.trAiEnd);
     const totalNw = (d && d.kpis && d.kpis.totalNetWorth) || 0;
     const cash = (d && d.kpis && d.kpis.totalCash) || 0;
     const nwBase = Math.max(Math.abs(totalNw), 1);
+
+    // Build period aggregated daily orders (same symbol + activity type on same day across ALL accounts)
+    const rawTxs = (APP.vault && Array.isArray(APP.vault.transactions)) ? APP.vault.transactions : [];
+    const tradeCats = new Set(["trade_buy", "trade_sell", "trade_short", "trade_cover", "reinvestment"]);
+    const aggMap = new Map();
+    let rawOrderCount = 0;
+    for (const tx of rawTxs) {
+      if (!tx || tx.isSweep || !tradeCats.has(tx.category)) continue;
+      const td = String(tx.date || "").slice(0, 10);
+      const sym = String(tx.symbol || "").trim().toUpperCase();
+      if (!td || !sym || td < win.startDate || td > win.endDate) continue;
+      const qty = Math.abs(Number(tx.quantity || 0));
+      if (qty <= 1e-8) continue;
+      const px = Number(tx.price || 0) || (Math.abs(Number(tx.amount || 0)) / qty);
+      if (px <= 0) continue;
+      const atype = tx.category === "trade_buy" ? "BUY"
+        : (tx.category === "trade_sell" ? "SELL"
+          : (tx.category === "trade_short" ? "SHORT"
+            : (tx.category === "trade_cover" ? "COVER" : "REINVESTMENT")));
+      const notional = Math.abs(qty * px);
+      const fees = Math.abs(Number(tx.fees || 0)) + Math.abs(Number(tx.commission || 0));
+      rawOrderCount++;
+      const k = `${td}|${sym}|${atype}`;
+      let rec = aggMap.get(k);
+      if (!rec) {
+        rec = {
+          date: td, symbol: sym, description: String(tx.description || sym),
+          activityType: atype, side: (atype === "BUY" || atype === "COVER" || atype === "REINVESTMENT") ? "BUY" : "SELL",
+          quantity: 0, notional: 0, fees: 0, rawOrderCount: 0,
+          leverage: 1, isInverse: false, isOption: false,
+        };
+        aggMap.set(k, rec);
+      }
+      rec.quantity += qty;
+      rec.notional += notional;
+      rec.fees += fees;
+      rec.rawOrderCount++;
+    }
+    const aggregatedOrders = Array.from(aggMap.values()).map((r) => ({
+      date: r.date,
+      symbol: r.symbol,
+      description: r.description,
+      activityType: r.activityType,
+      side: r.side,
+      quantity: +r.quantity.toFixed(6),
+      avgPrice: r.quantity > 1e-8 ? +(r.notional / r.quantity).toFixed(4) : 0,
+      notional: +r.notional.toFixed(2),
+      pctOfNetWorth: +((r.notional / nwBase) * 100).toFixed(2),
+      fees: +r.fees.toFixed(2),
+      rawOrderCount: r.rawOrderCount,
+      leverage: r.leverage,
+      isInverse: r.isInverse,
+      isOption: r.isOption,
+    })).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
+
     const allRts = (d && d.trading && d.trading.roundTrips) || [];
-    const rts = allRts.filter((rt) => rt.closeDate >= win.startDate && rt.closeDate <= win.endDate);
+    let rts = allRts.filter((rt) => rt.closeDate >= win.startDate && rt.closeDate <= win.endDate);
+    if (aggOn && rts.length) {
+      const rtMap = new Map();
+      for (const rt of rts) {
+        const k = `${rt.closeDate}|${rt.symbol}|${rt.side}`;
+        const cost = Math.abs((rt.quantity || 0) * (rt.entryPrice || 0));
+        let m = rtMap.get(k);
+        if (!m) {
+          m = Object.assign({}, rt, { _cost: 0, _holdW: 0, _qty: 0, pnl: 0 });
+          rtMap.set(k, m);
+        }
+        const q = Math.abs(Number(rt.quantity || 0));
+        m._qty += q;
+        m._cost += cost;
+        m._holdW += Number(rt.holdDays || 0) * q;
+        m.pnl += Number(rt.pnl || 0);
+      }
+      rts = Array.from(rtMap.values()).map((m) => Object.assign(m, {
+        quantity: m._qty,
+        entryPrice: m._qty > 0 ? m._cost / m._qty : m.entryPrice,
+        holdDays: m._qty > 0 ? m._holdW / m._qty : m.holdDays,
+      }));
+    }
     const wins = rts.filter((r) => r.pnl > 0.01);
     const losses = rts.filter((r) => r.pnl < -0.01);
     const realized = rts.reduce((s, r) => s + Number(r.pnl || 0), 0);
@@ -195,7 +273,9 @@
     const avgHoldW = wins.length ? wins.reduce((s, r) => s + Number(r.holdDays || 0), 0) / wins.length : 0;
     const avgHoldL = losses.length ? losses.reduce((s, r) => s + Number(r.holdDays || 0), 0) / losses.length : 0;
     const disp = avgHoldW > 0 ? +(avgHoldL / avgHoldW).toFixed(2) : 0;
-    const sizes = rts.map((r) => Math.abs((r.quantity || 0) * (r.entryPrice || 0)));
+    const sizes = aggOn && aggregatedOrders.length
+      ? aggregatedOrders.map((a) => a.notional)
+      : rts.map((r) => Math.abs((r.quantity || 0) * (r.entryPrice || 0)));
     const avgSize = sizes.length ? sizes.reduce((s, v) => s + v, 0) / sizes.length : 0;
     const maxSize = sizes.length ? Math.max(...sizes) : 0;
     const days = Math.max(1, Math.round((isoToMs(win.endDate) - isoToMs(win.startDate)) / 86400000) + 1);
@@ -208,6 +288,18 @@
         endDate: win.endDate,
         calendarDays: days,
         scope: APP.scope || { kind: "all", value: "all", label: "All Accounts" },
+        aggregatedTrades: aggOn,
+        ignoreAccountTypes: aggOn,
+      },
+      aggregation: {
+        enabled: aggOn,
+        mode: aggOn ? "aggregated_daily_cross_account" : "per_account_raw",
+        ignoreAccountTypes: aggOn,
+        rule: "Same symbol + same activity type on the same day across all accounts treated as 1 trade",
+        rawOrderCount,
+        aggregatedTradeCount: aggregatedOrders.length,
+        reductionPct: rawOrderCount > 0 ? +(((rawOrderCount - aggregatedOrders.length) / rawOrderCount) * 100).toFixed(1) : 0,
+        aggregatedOrders,
       },
       netWorthContext: {
         totalNetWorth: +totalNw.toFixed(2),
@@ -326,9 +418,11 @@
       },
       breakdowns: { topWinners: [], topLosers: [], mostActiveTickers: [], byWeekday: [], byMonth: [], byTaxBucket: [] },
     };
+    const aggNoteZh = aggOn ? "（采用跨账户按日聚合模式，不区分账户类型）" : "";
+    const aggNoteEn = aggOn ? " (using aggregated same-day cross-account trades, ignoring account types)" : "";
     const prompt = isZh()
-      ? `请全程使用简体中文，结合我的总净资产全面分析我在 ${win.label}（${win.startDate} 至 ${win.endDate}）的交易绩效、交易风格、量化指标与基于总净资产的风险审计，并给出可执行的风控规则。\n\n已验证指标 JSON：\n\`\`\`json\n${JSON.stringify(metrics, null, 2)}\n\`\`\``
-      : `Analyze my trading performance, trading style, and net-worth-aware risk profile for ${win.label} (${win.startDate} to ${win.endDate}).\n\nVerified Metrics JSON:\n\`\`\`json\n${JSON.stringify(metrics, null, 2)}\n\`\`\``;
+      ? `请全程使用简体中文，结合我的总净资产全面分析我在 ${win.label}（${win.startDate} 至 ${win.endDate}）的交易绩效、交易风格、量化指标与基于总净资产的风险审计${aggNoteZh}，并给出可执行的风控规则。\n\n已验证指标 JSON：\n\`\`\`json\n${JSON.stringify(metrics, null, 2)}\n\`\`\``
+      : `Analyze my trading performance, trading style, and net-worth-aware risk profile for ${win.label} (${win.startDate} to ${win.endDate})${aggNoteEn}.\n\nVerified Metrics JSON:\n\`\`\`json\n${JSON.stringify(metrics, null, 2)}\n\`\`\``;
     return { metrics, fullPrompt: prompt };
   }
 
@@ -627,18 +721,43 @@
     if (!m) return;
 
     const per = m.period || {};
+    const agg = m.aggregation || {};
     const nw = m.netWorthContext || {};
     const pf = m.performance || {};
     const rk = m.riskMetrics || {};
     const sb = m.styleAndBehavior || {};
     const bd = m.breakdowns || {};
+    const isAggMode = Boolean(agg.enabled || APP.trAiAggregate);
+
+    const aggBadge = document.getElementById("tr-ai-agg-summary-badge");
+    if (aggBadge) {
+      const rawCnt = Number(agg.rawOrderCount || 0);
+      const aggCnt = Number(agg.aggregatedTradeCount || 0);
+      if (rawCnt > 0) {
+        aggBadge.hidden = false;
+        const red = Number(agg.reductionPct || 0);
+        aggBadge.className = `tr-ai-agg-summary-badge${isAggMode ? " active" : ""}`;
+        aggBadge.textContent = isZh()
+          ? `${rawCnt} 笔原始订单 → ${aggCnt} 笔按日聚合交易${red > 0 ? ` (-${red.toFixed(0)}%)` : ""}`
+          : `${rawCnt} raw orders → ${aggCnt} daily trades${red > 0 ? ` (-${red.toFixed(0)}%)` : ""}`;
+      } else {
+        aggBadge.hidden = true;
+      }
+    }
 
     if (ctxEl) {
       clearEl(ctxEl);
       const scopeLabel = per.scopeLabel || (per.scope && per.scope.label) || (APP.scope && APP.scope.label) || "All Accounts";
       const daysTxt = isZh() ? `${per.calendarDays || 0}天` : `${per.calendarDays || 0}d`;
       ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill", text: `${per.startDate || "--"} → ${per.endDate || "--"} (${daysTxt})` }));
-      ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill", text: isZh() ? `范围：${nwTr(scopeLabel)}` : `Scope: ${scopeLabel}` }));
+      if (isAggMode) {
+        ctxEl.appendChild(el("span", {
+          class: "tr-ai-ctx-pill tr-ai-ctx-agg",
+          text: isZh() ? "按日聚合 • 不区分账户类型" : "Aggregated • All Account Types",
+        }));
+      } else {
+        ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill", text: isZh() ? `范围：${nwTr(scopeLabel)}` : `Scope: ${scopeLabel}` }));
+      }
       ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill tr-ai-ctx-nw", text: isZh() ? `总净资产：${fmtMoney(nw.totalNetWorth || 0, { compact: true })}` : `Total Net Worth: ${fmtMoney(nw.totalNetWorth || 0, { compact: true })}` }));
       if (APP.ai && APP.ai.anonymizeDollars) {
         ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill tr-ai-ctx-priv", text: nwTr("Privacy: % of NW only") }));
@@ -650,14 +769,20 @@
     // Card 1: Performance & Expectancy
     const pnlCls = (pf.totalRealizedPnl || 0) >= 0 ? "pos" : "neg";
     const nwTag = isZh() ? "净资产" : "NW";
+    const rawUnagg = Number(pf.rawUnaggregatedFills || agg.rawOrderCount || pf.rawOrderFills || 0);
+    const card1PillTxt = isAggMode
+      ? (isZh()
+        ? `${pf.closedTrades || 0} 笔平仓 • ${pf.rawOrderFills || 0} 笔聚合 (原 ${rawUnagg})`
+        : `${pf.closedTrades || 0} closed • ${pf.rawOrderFills || 0} agg (from ${rawUnagg})`)
+      : (isZh()
+        ? `${pf.closedTrades || 0} 笔平仓 • ${pf.rawOrderFills || 0} 次成交`
+        : `${pf.closedTrades || 0} trades • ${pf.rawOrderFills || 0} fills`);
     const card1 = el("div", { class: "tr-ai-card" }, [
       el("div", { class: "tr-ai-card-head" }, [
         el("span", { class: "tr-ai-card-title", text: "Performance & Expectancy" }),
         el("span", {
           class: `tr-ai-pill ${pnlCls}`,
-          text: isZh()
-            ? `${pf.closedTrades || 0} 笔平仓 • ${pf.rawOrderFills || 0} 次成交`
-            : `${pf.closedTrades || 0} trades • ${pf.rawOrderFills || 0} fills`,
+          text: card1PillTxt,
         }),
       ]),
       el("div", { class: "tr-ai-mlist" }, [
@@ -916,6 +1041,110 @@
       translateDomTree(grid);
       if (strip && !strip.hidden) translateDomTree(strip);
     }
+    renderAggregatedOrdersCard();
+  }
+
+  function localizeActivityLabel(atype) {
+    const up = String(atype || "").toUpperCase();
+    if (!isZh()) return up === "EXCHANGE_REALIZED" ? "EXCHANGE" : up;
+    const map = {
+      BUY: "买入",
+      SELL: "卖出",
+      SHORT: "做空",
+      COVER: "平空",
+      REINVESTMENT: "红利再投",
+      EXCHANGE_REALIZED: "基金转换",
+    };
+    return map[up] || up;
+  }
+
+  function renderAggregatedOrdersCard() {
+    const card = document.getElementById("tr-ai-agg-card");
+    const tbody = document.getElementById("tr-ai-agg-tbody");
+    const cntPill = document.getElementById("tr-ai-agg-count-pill");
+    const csvBtn = document.getElementById("btn-tr-ai-agg-csv");
+    const minBtn = document.getElementById("btn-tr-ai-agg-min");
+    if (!card || !tbody) return;
+
+    const m = APP.trAiMetrics;
+    const agg = (m && m.aggregation) || null;
+    const showCard = Boolean(APP.trAiAggregate && agg);
+    card.hidden = !showCard;
+    if (!showCard) return;
+
+    card.classList.toggle("win-minimized", Boolean(APP.trAiAggMinimized));
+    if (minBtn) {
+      const minOn = Boolean(APP.trAiAggMinimized);
+      minBtn.classList.toggle("active", minOn);
+      minBtn.setAttribute("aria-pressed", String(minOn));
+      minBtn.textContent = minOn ? "＋" : "─";
+      minBtn.title = nwTr(minOn ? "Restore window" : "Minimize to title bar");
+    }
+
+    const allRows = Array.isArray(agg.aggregatedOrders) ? agg.aggregatedOrders : [];
+    const q = String(APP.trAiAggSearch || "").trim().toLowerCase();
+    const actF = String(APP.trAiAggActFilter || "").trim().toUpperCase();
+    const filtered = allRows
+      .filter((r) => {
+        if (actF && String(r.activityType || "").toUpperCase() !== actF) return false;
+        if (q && !`${r.symbol || ""} ${r.description || ""} ${r.date || ""} ${r.activityType || ""}`.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .slice()
+      .reverse(); // Newest trading date first for scanning
+
+    if (cntPill) {
+      cntPill.textContent = filtered.length === allRows.length
+        ? String(allRows.length)
+        : `${filtered.length}/${allRows.length}`;
+    }
+    if (csvBtn) csvBtn.disabled = filtered.length === 0;
+
+    clearEl(tbody);
+    if (!filtered.length) {
+      tbody.appendChild(el("tr", {}, [
+        el("td", {
+          colspan: "9",
+          class: "muted",
+          style: { textAlign: "center", padding: "16px" },
+          text: isZh() ? "当前周期内暂无可聚合的交易订单。" : "No aggregated trading orders in this period.",
+        }),
+      ]));
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const r of filtered.slice(0, 300)) {
+      const atype = String(r.activityType || "BUY").toUpperCase();
+      const badgeCls = (atype === "BUY" || atype === "COVER" || atype === "REINVESTMENT") ? "buy" : "sell";
+      const mergedCnt = Number(r.rawOrderCount || 1);
+      frag.appendChild(el("tr", {}, [
+        el("td", { class: "mono", text: r.date || "--" }),
+        el("td", {}, [
+          el("div", { class: "sym-cell" }, [
+            el("span", { class: "sym-ticker", text: r.symbol || "--" }),
+            r.description && r.description !== r.symbol ? el("span", { class: "sym-desc", text: r.description }) : null,
+          ]),
+        ]),
+        el("td", {}, [
+          el("span", { class: `cat-badge ${badgeCls}`, text: localizeActivityLabel(atype) }),
+        ]),
+        el("td", { class: "num" }, [
+          el("span", {
+            class: `tr-ai-merged-pill${mergedCnt > 1 ? " multi" : ""}`,
+            text: isZh() ? `${mergedCnt} 笔` : `${mergedCnt}x`,
+            title: isZh() ? `由 ${mergedCnt} 笔原始订单合并` : `Merged from ${mergedCnt} raw order(s)`,
+          }),
+        ]),
+        el("td", { class: "num mono", text: Number(r.quantity || 0).toLocaleString("en-US", { maximumFractionDigits: 4 }) }),
+        el("td", { class: "num mono", text: fmtMoney(r.avgPrice || 0) }),
+        el("td", { class: "num mono", text: fmtMoney(r.notional || 0) }),
+        el("td", { class: "num mono", text: `${Number(r.pctOfNetWorth || 0).toFixed(2)}%` }),
+        el("td", { class: "num mono", text: fmtMoney(r.fees || 0) }),
+      ]));
+    }
+    tbody.appendChild(frag);
+    if (isZh()) translateDomTree(card);
   }
 
   // --- AI Status, Saved Reports & Report Body Renderer ---
@@ -1006,7 +1235,8 @@
           const dtLbl = r.createdAt ? fmtLocalDateTime(r.createdAt, { style: "iso" }) : "";
           const rInfo = getReportDisplayInfo(r);
           const langTag = (rInfo.hasZh && rInfo.hasEn) ? " [中/EN]" : (rInfo.hasZh ? " [中文]" : " [EN]");
-          const opt = el("option", { value: r.id, text: `${perLbl} • ${provLbl}${langTag} (${dtLbl})` });
+          const aggTag = r.aggregatedTrades ? (isZh() ? " [聚合]" : " [Agg]") : "";
+          const opt = el("option", { value: r.id, text: `${perLbl} • ${provLbl}${aggTag}${langTag} (${dtLbl})` });
           if (active && r.id === active.id) opt.selected = true;
           histSel.appendChild(opt);
         }
@@ -1044,6 +1274,12 @@
         if (active.elapsedSec !== null && active.elapsedSec !== undefined) {
           const durStr = fmtDurationSec(active.elapsedSec);
           metaEl.appendChild(el("span", { class: "tr-ai-meta-pill muted", text: isZh() ? `耗时 ${durStr}` : `Took ${durStr}` }));
+        }
+        if (active.aggregatedTrades) {
+          metaEl.appendChild(el("span", {
+            class: "tr-ai-meta-pill tr-ai-ctx-agg",
+            text: isZh() ? "按日聚合 • 不区分账户类型" : "Aggregated • All Account Types",
+          }));
         }
         if (active.anonymized) {
           metaEl.appendChild(el("span", { class: "tr-ai-meta-pill tr-ai-ctx-priv", text: nwTr("Dollars Anonymized") }));
@@ -1130,6 +1366,7 @@
         endDate: APP.trAiPreset === "CUSTOM" ? APP.trAiEnd : undefined,
         scope: APP.scope,
         language: APP.lang || "en",
+        aggregateTrades: Boolean(APP.trAiAggregate),
       });
       if (reqId !== trAiReqSeq) return;
       APP.trAiMetrics = res.metrics;
@@ -1147,9 +1384,12 @@
   }
 
   function renderTradingAiView({ forceMetrics = false } = {}) {
-    // Sync preset buttons & custom date inputs
+    // Sync preset buttons, trade aggregation mode buttons & custom date inputs
     document.querySelectorAll("#tr-ai-period-seg .seg-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.preset === APP.trAiPreset);
+    });
+    document.querySelectorAll("#tr-ai-agg-seg .seg-btn").forEach((b) => {
+      b.classList.toggle("active", (b.dataset.agg === "1") === Boolean(APP.trAiAggregate));
     });
     const customWrap = document.getElementById("tr-ai-custom-dates");
     if (customWrap) customWrap.hidden = APP.trAiPreset !== "CUSTOM";
@@ -1275,6 +1515,72 @@
       });
     }
 
+    // Trade aggregation mode buttons (Per-Account Raw vs Aggregated Same-Day Cross-Account)
+    document.querySelectorAll("#tr-ai-agg-seg .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextAgg = btn.dataset.agg === "1";
+        if (Boolean(APP.trAiAggregate) === nextAgg) return;
+        APP.trAiAggregate = nextAgg;
+        renderTradingAiView({ forceMetrics: true });
+      });
+    });
+
+    // Aggregated Orders card filters, CSV export & minimize toggle
+    const aggSearchIn = document.getElementById("tr-ai-agg-search");
+    if (aggSearchIn) {
+      aggSearchIn.addEventListener("input", () => {
+        APP.trAiAggSearch = aggSearchIn.value || "";
+        renderAggregatedOrdersCard();
+      });
+    }
+    const aggActSel = document.getElementById("tr-ai-agg-act-sel");
+    if (aggActSel) {
+      aggActSel.addEventListener("change", () => {
+        APP.trAiAggActFilter = aggActSel.value || "";
+        renderAggregatedOrdersCard();
+      });
+    }
+    const aggMinBtn = document.getElementById("btn-tr-ai-agg-min");
+    if (aggMinBtn) {
+      aggMinBtn.addEventListener("click", () => {
+        APP.trAiAggMinimized = !APP.trAiAggMinimized;
+        renderAggregatedOrdersCard();
+      });
+    }
+    const aggCsvBtn = document.getElementById("btn-tr-ai-agg-csv");
+    if (aggCsvBtn) {
+      aggCsvBtn.addEventListener("click", () => {
+        const agg = (APP.trAiMetrics && APP.trAiMetrics.aggregation) || null;
+        const per = (APP.trAiMetrics && APP.trAiMetrics.period) || {};
+        const rows = (agg && Array.isArray(agg.aggregatedOrders)) ? agg.aggregatedOrders : [];
+        if (!rows.length) return;
+        const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const header = ["Date", "Symbol", "Description", "ActivityType", "MergedOrders", "TotalQuantity", "VWAPPrice", "TotalNotional", "PctOfNetWorth", "Fees"];
+        const lines = [header.join(",")];
+        for (const r of rows) {
+          lines.push([
+            r.date, r.symbol, r.description, r.activityType, r.rawOrderCount,
+            r.quantity, r.avgPrice, r.notional, r.pctOfNetWorth, r.fees,
+          ].map(esc).join(","));
+        }
+        const csvStr = lines.join("\n");
+        const fname = `aggregated_trading_orders_${per.startDate || todayIso()}_to_${per.endDate || todayIso()}.csv`;
+        if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.saveFile === "function") {
+          window.MyNetWorthAndroid.saveFile(fname, "text/csv", csvStr, false);
+          showToast(isZh() ? `已导出 ${fname}` : `Exported ${fname}`, "ok", 3200);
+          return;
+        }
+        const blob = new Blob([csvStr], { type: "text/csv;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = el("a", { href: url, download: fname });
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(isZh() ? `已导出 ${fname}` : `Exported ${fname}`, "ok", 3200);
+      });
+    }
+
     // Open AI Settings modal
     const settingsBtn = document.getElementById("btn-tr-ai-settings");
     if (settingsBtn) {
@@ -1317,6 +1623,7 @@
             endDate: APP.trAiPreset === "CUSTOM" ? APP.trAiEnd : undefined,
             scope: APP.scope,
             language: APP.lang || "en",
+            aggregateTrades: Boolean(APP.trAiAggregate),
           });
           if (res && res.analyzing) {
             showToast("AI trading analysis started in background — UI stays responsive.", "info", 3200);

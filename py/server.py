@@ -1463,12 +1463,14 @@ class NetWorthHandler(BaseHTTPRequestHandler):
             else bool(ai_stat.get("anonymizeDollars", False))
         )
         extra = str(payload.get("customInstructions") or ai_stat.get("customInstructions") or "")
+        agg_trades = bool(payload.get("aggregateTrades", False))
         metrics = compute_trading_analysis_metrics(
             vault_snap,
             preset=preset,
             start_date=str(start_date) if start_date else None,
             end_date=str(end_date) if end_date else None,
             scope=scope,
+            aggregate_trades=agg_trades,
         )
         sys_p, usr_p = build_ai_trading_prompt(
             metrics,
@@ -1500,6 +1502,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         scope = payload.get("scope") if isinstance(payload.get("scope"), dict) else None
         lang = str(payload.get("language") or "en")
         extra = str(payload.get("customInstructions") or "")
+        agg_trades = bool(payload.get("aggregateTrades", False))
         anon = (
             bool(payload["anonymizeDollars"])
             if "anonymizeDollars" in payload and payload["anonymizeDollars"] is not None
@@ -1517,6 +1520,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
               language=lang,
               custom_instructions=extra,
               anonymize_dollars=anon,
+              aggregate_trades=agg_trades,
           )
           cur_rev, vault_bytes = self.server.vault_store.snapshot_json_bytes()
           self._send_json_with_vault_bytes(
@@ -1540,6 +1544,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
               language=lang,
               custom_instructions=extra,
               anonymize_dollars=anon,
+              aggregate_trades=agg_trades,
           )
           self._send_json(HTTPStatus.ACCEPTED, {
               "ok": True,

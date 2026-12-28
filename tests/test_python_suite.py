@@ -4213,6 +4213,174 @@ class WatcherBuilderServerTests(unittest.TestCase):
     self.assertEqual(m_ytd["performance"]["closedTrades"], 4)
     self.assertAlmostEqual(m_ytd["performance"]["totalRealizedPnl"], 15398.45, places=2)
 
+  def test_aggregated_same_day_cross_account_trading_orders_and_account_type_agnostic_ai_analysis(self) -> None:
+    """Verify same-day + same-symbol + same-activity aggregation across different account types
+    (IRA, Roth IRA, Taxable), VWAP pricing, deduplicated cross-account splits, exact P&L invariance,
+    omission of tax-bucket splits, privacy redaction, and HTTP API support."""
+    import datetime as dt
+    import threading
+    import urllib.request
+    from py.server import create_server
+    from py.state_schema import empty_vault
+    from py.trading_analysis import (
+        aggregate_trading_orders,
+        build_ai_trading_prompt,
+        compute_trading_analysis_metrics,
+    )
+
+    ref_today = dt.date(2026, 12, 27)
+    v = empty_vault()
+    v["accounts"] = {
+        "FID_IRA": {
+            "id": "FID_IRA", "name": "JING IRA", "institution": "Fidelity",
+            "type": "IRA", "taxBucket": "tax_deferred", "currentValue": 800000.0,
+            "cashValue": 100000.0, "investedValue": 700000.0, "asOf": "2026-12-27",
+        },
+        "FID_ROTH": {
+            "id": "FID_ROTH", "name": "JING ROTH", "institution": "Fidelity",
+            "type": "Roth IRA", "taxBucket": "tax_free", "currentValue": 500000.0,
+            "cashValue": 50000.0, "investedValue": 450000.0, "asOf": "2026-12-27",
+        },
+        "FID_TAX": {
+            "id": "FID_TAX", "name": "Individual Brokerage", "institution": "Fidelity",
+            "type": "Brokerage", "taxBucket": "taxable", "currentValue": 700000.0,
+            "cashValue": 50000.0, "investedValue": 650000.0, "asOf": "2026-12-27",
+        },
+    }
+    v["transactions"] = [
+        # 3 same-day BUY orders for ETHD across 3 DIFFERENT account types (IRA, Roth, Taxable) -> 4,000 sh @ VWAP $40.50 ($162k, $4 fees)
+        {"id": "a1", "date": "2026-12-10", "accountId": "FID_IRA", "symbol": "ETHD", "description": "2x Short Ether", "category": "trade_buy", "quantity": 1000.0, "price": 40.0, "amount": -40000.0, "fees": 1.0, "commission": 0.0},
+        {"id": "a2", "date": "2026-12-10", "accountId": "FID_ROTH", "symbol": "ETHD", "description": "2x Short Ether", "category": "trade_buy", "quantity": 1000.0, "price": 41.0, "amount": -41000.0, "fees": 1.0, "commission": 0.0},
+        {"id": "a3", "date": "2026-12-10", "accountId": "FID_TAX", "symbol": "ETHD", "description": "2x Short Ether", "category": "trade_buy", "quantity": 2000.0, "price": 40.5, "amount": -81000.0, "fees": 2.0, "commission": 0.0},
+        # 3 same-day SELL orders for ETHD across 3 account types -> 4,000 sh @ $50.00 ($200k, $4 fees) -> exact P&L = +$37,992.00
+        {"id": "a4", "date": "2026-12-14", "accountId": "FID_IRA", "symbol": "ETHD", "description": "2x Short Ether", "category": "trade_sell", "quantity": -1000.0, "price": 50.0, "amount": 50000.0, "fees": 1.0, "commission": 0.0},
+        {"id": "a5", "date": "2026-12-14", "accountId": "FID_ROTH", "symbol": "ETHD", "description": "2x Short Ether", "category": "trade_sell", "quantity": -1000.0, "price": 50.0, "amount": 50000.0, "fees": 1.0, "commission": 0.0},
+        {"id": "a6", "date": "2026-12-14", "accountId": "FID_TAX", "symbol": "ETHD", "description": "2x Short Ether", "category": "trade_sell", "quantity": -2000.0, "price": 50.0, "amount": 100000.0, "fees": 2.0, "commission": 0.0},
+        # Same-day BUY + SELL on NVDA in same day must remain 2 distinct activities (BUY != SELL)
+        {"id": "a7", "date": "2026-12-14", "accountId": "FID_IRA", "symbol": "NVDA", "description": "NVIDIA", "category": "trade_buy", "quantity": 100.0, "price": 140.0, "amount": -14000.0, "fees": 0.0, "commission": 0.0},
+        {"id": "a8", "date": "2026-12-14", "accountId": "FID_ROTH", "symbol": "NVDA", "description": "NVIDIA", "category": "trade_buy", "quantity": 100.0, "price": 142.0, "amount": -14200.0, "fees": 0.0, "commission": 0.0},
+        {"id": "a9", "date": "2026-12-14", "accountId": "FID_IRA", "symbol": "NVDA", "description": "NVIDIA", "category": "trade_sell", "quantity": -100.0, "price": 145.0, "amount": 14500.0, "fees": 0.0, "commission": 0.0},
+        {"id": "a10", "date": "2026-12-14", "accountId": "FID_ROTH", "symbol": "NVDA", "description": "NVIDIA", "category": "trade_sell", "quantity": -100.0, "price": 145.0, "amount": 14500.0, "fees": 0.0, "commission": 0.0},
+        # Cross-account 1-for-10 reverse split on XYZ must be applied ONCE (never double-split across 2 accounts!)
+        {"id": "s1", "date": "2026-11-01", "accountId": "FID_IRA", "symbol": "XYZ", "description": "XYZ", "category": "trade_buy", "quantity": 1000.0, "price": 5.0, "amount": -5000.0, "fees": 0.0, "commission": 0.0},
+        {"id": "s2", "date": "2026-11-01", "accountId": "FID_ROTH", "symbol": "XYZ", "description": "XYZ", "category": "trade_buy", "quantity": 1000.0, "price": 5.0, "amount": -5000.0, "fees": 0.0, "commission": 0.0},
+        {"id": "s3", "date": "2026-11-15", "accountId": "FID_IRA", "symbol": "XYZ", "description": "XYZ SPLIT", "category": "corporate_action", "quantity": 100.0, "price": 0.0, "amount": 0.0},
+        {"id": "s4", "date": "2026-11-15", "accountId": "FID_IRA", "symbol": "OLDXYZ1", "description": "XYZ SPLIT", "category": "corporate_action", "quantity": -1000.0, "price": 0.0, "amount": 0.0},
+        {"id": "s5", "date": "2026-11-15", "accountId": "FID_ROTH", "symbol": "XYZ", "description": "XYZ SPLIT", "category": "corporate_action", "quantity": 100.0, "price": 0.0, "amount": 0.0},
+        {"id": "s6", "date": "2026-11-15", "accountId": "FID_ROTH", "symbol": "OLDXYZ2", "description": "XYZ SPLIT", "category": "corporate_action", "quantity": -1000.0, "price": 0.0, "amount": 0.0},
+        {"id": "s7", "date": "2026-12-20", "accountId": "FID_IRA", "symbol": "XYZ", "description": "XYZ", "category": "trade_sell", "quantity": -100.0, "price": 60.0, "amount": 6000.0, "fees": 0.0, "commission": 0.0},
+        {"id": "s8", "date": "2026-12-20", "accountId": "FID_ROTH", "symbol": "XYZ", "description": "XYZ", "category": "trade_sell", "quantity": -100.0, "price": 60.0, "amount": 6000.0, "fees": 0.0, "commission": 0.0},
+    ]
+
+    # 1. Per-account raw vs Aggregated mode comparison
+    m_raw = compute_trading_analysis_metrics(v, preset="1M", today=ref_today, aggregate_trades=False)
+    m_agg = compute_trading_analysis_metrics(v, preset="1M", today=ref_today, aggregate_trades=True)
+
+    # Exact total realized P&L invariance: ETHD (+37,992) + NVDA (+800) + XYZ (+2,000) = +40,792.00
+    self.assertAlmostEqual(m_raw["performance"]["totalRealizedPnl"], 40792.0, places=2)
+    self.assertAlmostEqual(m_agg["performance"]["totalRealizedPnl"], 40792.0, places=2)
+
+    # Trade count consolidation: Raw=7 closed round-trips (12 fills), Aggregated=3 closed trades (5 aggregated orders)
+    self.assertEqual(m_raw["performance"]["closedTrades"], 7)
+    self.assertEqual(m_agg["performance"]["closedTrades"], 3)
+    self.assertEqual(m_agg["aggregation"]["rawOrderCount"], 12)
+    self.assertEqual(m_agg["aggregation"]["aggregatedTradeCount"], 5)
+    self.assertTrue(m_agg["aggregation"]["enabled"] and m_agg["aggregation"]["ignoreAccountTypes"])
+
+    # Verify aggregated order details (VWAP, merged count, notional, % NW)
+    by_key = {(o["date"], o["symbol"], o["activityType"]): o for o in m_agg["aggregation"]["aggregatedOrders"]}
+    ethd_buy = by_key[("2026-12-10", "ETHD", "BUY")]
+    self.assertEqual(ethd_buy["rawOrderCount"], 3)
+    self.assertAlmostEqual(ethd_buy["quantity"], 4000.0, places=4)
+    self.assertAlmostEqual(ethd_buy["avgPrice"], 40.5, places=4)
+    self.assertAlmostEqual(ethd_buy["notional"], 162000.0, places=2)
+    self.assertAlmostEqual(ethd_buy["pctOfNetWorth"], 8.1, places=2)
+    self.assertAlmostEqual(ethd_buy["fees"], 4.0, places=2)
+
+    ethd_sell = by_key[("2026-12-14", "ETHD", "SELL")]
+    self.assertEqual(ethd_sell["rawOrderCount"], 3)
+    self.assertAlmostEqual(ethd_sell["notional"], 200000.0, places=2)
+    self.assertAlmostEqual(m_agg["riskMetrics"]["maxSingleTradeDollar"], 200000.0, places=2)
+    self.assertAlmostEqual(m_agg["riskMetrics"]["maxSingleTradePctOfNetWorth"], 10.0, places=2)
+    # Raw mode only saw max $100k (5.0% NW) because trades were split across IRA/Roth/Taxable!
+    self.assertAlmostEqual(m_raw["riskMetrics"]["maxSingleTradeDollar"], 100000.0, places=2)
+
+    # NVDA same-day BUY & SELL stayed distinct (2 aggregated orders, each merged from 2 accounts)
+    self.assertEqual(by_key[("2026-12-14", "NVDA", "BUY")]["rawOrderCount"], 2)
+    self.assertEqual(by_key[("2026-12-14", "NVDA", "SELL")]["rawOrderCount"], 2)
+
+    # Account types completely ignored: byTaxBucket empty AND bucket scope ignored in aggregated mode!
+    self.assertEqual(len(m_raw["breakdowns"]["byTaxBucket"]), 3)
+    self.assertEqual(m_agg["breakdowns"]["byTaxBucket"], [])
+    m_agg_bkt = compute_trading_analysis_metrics(
+        v, preset="1M", today=ref_today, scope={"kind": "bucket", "value": "taxable"}, aggregate_trades=True
+    )
+    self.assertEqual(m_agg_bkt["performance"]["closedTrades"], 3)
+    self.assertAlmostEqual(m_agg_bkt["performance"]["totalRealizedPnl"], 40792.0, places=2)
+
+    # 2. Prompts (EN & ZH) instruct account-type-agnostic analysis, include aggregatedOrders, & redact dollars in privacy mode
+    sys_en, usr_en = build_ai_trading_prompt(m_agg, language="en", anonymize_dollars=True)
+    self.assertIn("AGGREGATED ACCOUNT-TYPE-AGNOSTIC MODE", sys_en)
+    self.assertIn("aggregatedOrders", usr_en)
+    self.assertNotIn("byTaxBucket", usr_en)
+    self.assertIn("[REDACTED]", usr_en)
+    self.assertNotIn("162000.0", usr_en)
+    self.assertIn("8.1", usr_en)  # % of NW preserved!
+
+    sys_zh, usr_zh = build_ai_trading_prompt(m_agg, language="zh", anonymize_dollars=False)
+    self.assertIn("不区分账户类型", sys_zh)
+    self.assertIn("aggregatedOrders", usr_zh)
+    self.assertNotIn("byTaxBucket", usr_zh)
+
+    # 3. Direct helper test & HTTP server endpoint support
+    direct = aggregate_trading_orders([
+        {"date": "2026-12-10", "symbol": "AAPL", "activityType": "BUY", "quantity": 10, "notional": 2000, "fees": 0, "accountId": "A"},
+        {"date": "2026-12-10", "symbol": "AAPL", "activityType": "BUY", "quantity": 30, "notional": 6600, "fees": 2, "accountId": "B"},
+    ], risk_nw_base=100000.0)
+    self.assertEqual(len(direct), 1)
+    self.assertAlmostEqual(direct[0]["avgPrice"], 215.0, places=4)
+    self.assertAlmostEqual(direct[0]["pctOfNetWorth"], 8.6, places=2)
+
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      vpath = tmp / "vault.json"
+      vpath.write_text(json.dumps(v), encoding="utf-8")
+      seen_prompts: list[str] = []
+
+      def _inv(cfg, sp, up):
+        seen_prompts.append(sp)
+        return {"text": "## 1. Consolidated Review\nAggregated OK.", "provider": cfg["provider"], "model": "mock"}
+
+      srv = create_server(
+          host="127.0.0.1", port=0, html_path=ROOT / "networth_dashboard.html",
+          vault_path=vpath, imports_dir=tmp / "imp", archive_dir=tmp / "arch",
+          snaptrade_config_path=tmp / "st.json", plaid_config_path=tmp / "pl.json",
+          ai_config_path=tmp / "ai.json", ai_invoker=_inv,
+      )
+      threading.Thread(target=srv.serve_forever, daemon=True).start()
+      base = f"http://127.0.0.1:{srv.server_address[1]}"
+      try:
+        def post_j(ep: str, body: dict) -> dict:
+          req = urllib.request.Request(
+              f"{base}{ep}",
+              data=json.dumps(body).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=5) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+        post_j("/api/ai/config", {"provider": "gemini", "apiKey": "k-agg"})
+        rm = post_j("/api/trading/metrics", {"preset": "ALL", "aggregateTrades": True})
+        self.assertTrue(rm["ok"] and rm["metrics"]["aggregation"]["enabled"])
+        self.assertEqual(rm["metrics"]["performance"]["closedTrades"], 3)
+        ra = post_j("/api/trading/ai-analyze?wait=1", {"preset": "ALL", "aggregateTrades": True, "language": "en"})
+        self.assertTrue(ra["ok"] and ra["report"]["aggregatedTrades"] and ra["report"]["ignoreAccountTypes"])
+        self.assertTrue(any("AGGREGATED ACCOUNT-TYPE-AGNOSTIC MODE" in p for p in seen_prompts))
+      finally:
+        srv.shutdown()
+        srv.server_close()
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

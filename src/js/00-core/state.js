@@ -82,6 +82,10 @@
     trAiPreset: "1M",      // 7D | 1M | PREV_M | 3M | PREV_Q | YTD | 1Y | PREV_Y | ALL | CUSTOM
     trAiStart: "",
     trAiEnd: "",
+    trAiAggregate: false,  // false = per-account raw | true = same-day same-symbol same-activity across all accounts (ignores account types)
+    trAiAggMinimized: false,
+    trAiAggSearch: "",
+    trAiAggActFilter: "",
     trAiMetrics: null,
     trAiMetricsKey: "",
     trAiFullPrompt: "",

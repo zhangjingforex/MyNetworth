@@ -488,6 +488,14 @@
                     <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-apply-custom">Apply</button>
                   </div>
                 </div>
+                <div class="tr-ai-mode-row">
+                  <span class="tr-ai-lbl">Trades</span>
+                  <div class="seg-group tr-ai-agg-seg" id="tr-ai-agg-seg" role="group" aria-label="AI trading order aggregation mode">
+                    <button type="button" class="seg-btn active" data-agg="0" title="Analyze raw per-account orders/activities including account tax types">Per-Account Raw</button>
+                    <button type="button" class="seg-btn" data-agg="1" title="Treat all orders with the same symbol and activity type on the same day across all accounts as 1 trade (ignores account types)">Aggregated (Same-Day, All Accounts)</button>
+                  </div>
+                  <span class="tr-ai-agg-summary-badge" id="tr-ai-agg-summary-badge" hidden></span>
+                </div>
                 <div class="tr-ai-actions-row">
                   <div class="tr-ai-context-meta" id="tr-ai-context-meta"></div>
                   <div class="tr-ai-btn-group">
@@ -503,6 +511,48 @@
 
               <div class="tr-ai-metrics-grid" id="tr-ai-metrics-grid"></div>
               <div class="tr-ai-breakdowns-strip" id="tr-ai-breakdowns-strip" hidden></div>
+
+              <div class="tr-ai-agg-card" id="tr-ai-agg-card" hidden>
+                <div class="tr-ai-agg-head">
+                  <div class="tr-ai-agg-head-left">
+                    <h3 class="tr-ai-report-title">Aggregated Trading Orders &amp; Activities</h3>
+                    <span class="count-pill" id="tr-ai-agg-count-pill">0</span>
+                    <span class="muted-meta" id="tr-ai-agg-rule-note">Same symbol + activity type on the same day = 1 trade (ignores account types)</span>
+                  </div>
+                  <div class="tr-ai-agg-head-right">
+                    <input type="search" id="tr-ai-agg-search" class="ctrl-input tr-ai-agg-search" placeholder="Filter symbol...">
+                    <select id="tr-ai-agg-act-sel" class="ctrl-select" aria-label="Filter activity type">
+                      <option value="">All Activities</option>
+                      <option value="BUY">BUY</option>
+                      <option value="SELL">SELL</option>
+                      <option value="SHORT">SHORT</option>
+                      <option value="COVER">COVER</option>
+                      <option value="REINVESTMENT">REINVESTMENT</option>
+                      <option value="EXCHANGE_REALIZED">EXCHANGE</option>
+                    </select>
+                    <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-agg-csv" disabled>Export CSV</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-tr-ai-agg-min" title="Minimize to title bar" aria-label="Minimize aggregated orders" aria-pressed="false">─</button>
+                  </div>
+                </div>
+                <div class="table-wrap tr-ai-agg-table-wrap" id="tr-ai-agg-table-wrap">
+                  <table class="data-table" id="tr-ai-agg-table">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Symbol</th>
+                        <th>Activity</th>
+                        <th class="num">Merged</th>
+                        <th class="num">Total Qty</th>
+                        <th class="num">VWAP Price</th>
+                        <th class="num">Total Notional</th>
+                        <th class="num">% of NW</th>
+                        <th class="num">Fees</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tr-ai-agg-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
 
               <div class="tr-ai-report-card" id="tr-ai-report-card">
                 <div class="tr-ai-report-head">

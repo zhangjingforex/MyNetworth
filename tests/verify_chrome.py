@@ -1807,8 +1807,13 @@ def main() -> int:
           "accounts": {
               "FID_IRA": {
                   "id": "FID_IRA", "name": "JING IRA", "institution": "Fidelity",
-                  "type": "IRA", "taxBucket": "tax_deferred", "currentValue": 1000000.0,
-                  "cashValue": 100000.0, "investedValue": 900000.0, "asOf": _ai_today.isoformat(),
+                  "type": "IRA", "taxBucket": "tax_deferred", "currentValue": 800000.0,
+                  "cashValue": 100000.0, "investedValue": 700000.0, "asOf": _ai_today.isoformat(),
+              },
+              "FID_ROTH": {
+                  "id": "FID_ROTH", "name": "JING ROTH", "institution": "Fidelity",
+                  "type": "Roth IRA", "taxBucket": "tax_free", "currentValue": 200000.0,
+                  "cashValue": 0.0, "investedValue": 200000.0, "asOf": _ai_today.isoformat(),
               },
               "BOA_CHK": {
                   "id": "BOA_CHK", "name": "BoA Checking", "institution": "Bank of America",
@@ -1818,22 +1823,27 @@ def main() -> int:
           },
           "positions": [
               {"accountId": "FID_IRA", "symbol": "VOO", "description": "Vanguard S&P 500", "quantity": 1200, "lastPrice": 500.0, "currentValue": 600000.0, "costBasis": 540000.0, "isCoreCash": False},
-              {"accountId": "FID_IRA", "symbol": "ETHD", "description": "ProShares UltraShort Ether -2x", "quantity": 6000, "lastPrice": 50.0, "currentValue": 300000.0, "costBasis": 280000.0, "isCoreCash": False},
+              {"accountId": "FID_IRA", "symbol": "ETHD", "description": "ProShares UltraShort Ether -2x", "quantity": 2000, "lastPrice": 50.0, "currentValue": 100000.0, "costBasis": 90000.0, "isCoreCash": False},
+              {"accountId": "FID_ROTH", "symbol": "ETHD", "description": "ProShares UltraShort Ether -2x", "quantity": 4000, "lastPrice": 50.0, "currentValue": 200000.0, "costBasis": 190000.0, "isCoreCash": False},
           ],
           "transactions": [
               {"id": "at0", "date": f"{_ai_today.year - 1}-12-30", "accountId": "FID_IRA", "symbol": "ETHT", "description": "2x Ether ETF", "category": "trade_buy", "quantity": 10000, "price": 10.0, "amount": -100000.0, "fees": 0, "commission": 0},
               {"id": "at1", "date": _d2, "accountId": "FID_IRA", "symbol": "ETHT", "description": "2x Ether ETF", "category": "trade_sell", "quantity": -10000, "price": 9.0, "amount": 90000.0, "fees": 1, "commission": 0},
-              # Same-day SELL sorted before BUY by id ('at2_sell' < 'at3_buy') -> must still match cleanly!
+              # Same-day SELL sorted before BUY by id ('at2_sell' < 'at3_buy') + second Roth account on same day!
               {"id": "at2_sell", "date": _d4, "accountId": "FID_IRA", "symbol": "ETHD", "description": "ProShares UltraShort Ether", "category": "trade_sell", "quantity": -4000, "price": 52.0, "amount": 208000.0, "fees": 2, "commission": 0},
               {"id": "at3_buy", "date": _d4, "accountId": "FID_IRA", "symbol": "ETHD", "description": "ProShares UltraShort Ether", "category": "trade_buy", "quantity": 4000, "price": 45.0, "amount": -180000.0, "fees": 0, "commission": 0},
+              {"id": "at3b_buy", "date": _d4, "accountId": "FID_ROTH", "symbol": "ETHD", "description": "ProShares UltraShort Ether", "category": "trade_buy", "quantity": 1000, "price": 45.0, "amount": -45000.0, "fees": 0, "commission": 0},
+              {"id": "at3b_sell", "date": _d4, "accountId": "FID_ROTH", "symbol": "ETHD", "description": "ProShares UltraShort Ether", "category": "trade_sell", "quantity": -1000, "price": 52.0, "amount": 52000.0, "fees": 0, "commission": 0},
               {"id": "at4_exch", "date": _d4, "accountId": "FID_IRA", "symbol": "PKD5", "action": "EXCHANGEOUT: exchangeOut - SS RSL", "description": "SS RSL", "category": "other", "quantity": -1000, "price": 0.0, "amount": -50000.0},
               {"id": "at5_rgl", "date": _d4, "accountId": "FID_IRA", "symbol": "PKD5", "action": "REALIZEDGAINLOSS: realizedGainLoss - SS RSL", "description": "SS RSL", "category": "other", "quantity": 0.0, "price": 0.0, "amount": 5000.0},
           ],
           "orders": [],
           "balanceHistory": [
-              {"date": _d1, "accountId": "FID_IRA", "balance": 980000.0},
+              {"date": _d1, "accountId": "FID_IRA", "balance": 780000.0},
+              {"date": _d1, "accountId": "FID_ROTH", "balance": 200000.0},
               {"date": _d1, "accountId": "BOA_CHK", "balance": 250000.0},
-              {"date": _ai_today.isoformat(), "accountId": "FID_IRA", "balance": 1000000.0},
+              {"date": _ai_today.isoformat(), "accountId": "FID_IRA", "balance": 800000.0},
+              {"date": _ai_today.isoformat(), "accountId": "FID_ROTH", "balance": 200000.0},
               {"date": _ai_today.isoformat(), "accountId": "BOA_CHK", "balance": 250000.0},
           ],
           "statements": [],
@@ -1869,6 +1879,11 @@ def main() -> int:
               "- 本周期直接生成简体中文 AI 交易分析报告，杠杆敞口占总净资产 **24.0%**。\n\n"
               "## 2. 基于总净资产的风险审计\n"
               "- 单笔杠杆仓位建议控制在总净资产的 `5%` 以内。\n"
+          )
+        elif "AGGREGATED ACCOUNT-TYPE-AGNOSTIC MODE" in sys_p:
+          md = (
+              "## 1. Consolidated Cross-Account Verdict\n"
+              "- Aggregated same-day trades across all account types cleanly.\n"
           )
         else:
           md = (
@@ -1927,13 +1942,13 @@ def main() -> int:
           document.getElementById('btn-tr-ai-apply-custom').click();
         }})()""")
         wait_ms(250)
-        assert cdp.eval("window.__MYNETWORTH__.getState().trAiMetrics.performance.closedTrades") == 3
-        # Verify JS Trading YTD Realized P&L matches Python AI YTD Realized P&L to the penny (+$22,997.00)!
+        assert cdp.eval("window.__MYNETWORTH__.getState().trAiMetrics.performance.closedTrades") == 4
+        # Verify JS Trading YTD Realized P&L matches Python AI YTD Realized P&L to the penny (+$29,997.00)!
         cdp.eval("document.querySelector('#tf-group [data-tf=\"YTD\"]').click()")
         wait_ms(250)
         js_ytd_pnl = cdp.eval("window.__MYNETWORTH__.getState().realizedPnl")
         py_ytd_pnl = cdp.eval("window.__MYNETWORTH__.getState().trAiMetrics.performance.totalRealizedPnl")
-        assert abs(js_ytd_pnl - 22997.0) < 0.05 and abs(py_ytd_pnl - 22997.0) < 0.05, (js_ytd_pnl, py_ytd_pnl)
+        assert abs(js_ytd_pnl - 29997.0) < 0.05 and abs(py_ytd_pnl - 29997.0) < 0.05, (js_ytd_pnl, py_ytd_pnl)
 
         # Open AI Settings modal, configure Gemini + privacy mode, save
         cdp.eval("document.getElementById('btn-tr-ai-settings').click()")
@@ -2109,6 +2124,51 @@ def main() -> int:
         wait_ms(200)
         en_sym = cdp.eval("({ bannerHidden: document.getElementById('tr-ai-lang-banner').hidden, btn: document.getElementById('btn-tr-ai-translate')?.textContent || '' })")
         assert not en_sym["bannerHidden"] and en_sym["btn"] == "✦ Translate to English", en_sym
+
+        # Switch to Aggregated Same-Day Cross-Account mode (ignores account types!)
+        cdp.eval("document.querySelector('#tr-ai-agg-seg [data-agg=\"1\"]').click()")
+        wait_ms(300)
+        agg_ui = cdp.eval("""(() => ({
+          aggOn: window.__MYNETWORTH__.getState().trAiAggregate,
+          closed: window.__MYNETWORTH__.getState().trAiMetrics?.performance?.closedTrades,
+          pnl: window.__MYNETWORTH__.getState().trAiMetrics?.performance?.totalRealizedPnl,
+          taxLen: (window.__MYNETWORTH__.getState().trAiMetrics?.breakdowns?.byTaxBucket || []).length,
+          cardHidden: document.getElementById('tr-ai-agg-card').hidden,
+          rows: document.querySelectorAll('#tr-ai-agg-tbody tr').length,
+          mergedMulti: document.querySelectorAll('#tr-ai-agg-tbody .tr-ai-merged-pill.multi').length,
+          ctxTxt: document.getElementById('tr-ai-context-meta')?.textContent || '',
+          stripTxt: document.getElementById('tr-ai-breakdowns-strip')?.textContent || '',
+        }))()""")
+        assert agg_ui["aggOn"] is True and agg_ui["closed"] == 3 and abs(agg_ui["pnl"] - 29997.0) < 0.05, agg_ui
+        assert agg_ui["taxLen"] == 0 and not agg_ui["cardHidden"] and agg_ui["rows"] == 4 and agg_ui["mergedMulti"] == 2, agg_ui
+        assert "Aggregated • All Account Types" in agg_ui["ctxTxt"] and "Tax Buckets:" not in agg_ui["stripTxt"], agg_ui
+
+        # Minimize & restore Aggregated Orders table card + filter by symbol
+        cdp.eval("document.getElementById('btn-tr-ai-agg-min').click()")
+        wait_ms(120)
+        assert cdp.eval("Math.round(document.getElementById('tr-ai-agg-table-wrap').getBoundingClientRect().height)") == 0
+        cdp.eval("document.getElementById('btn-tr-ai-agg-min').click()")
+        wait_ms(120)
+        cdp.eval("(() => { const i = document.getElementById('tr-ai-agg-search'); i.value = 'ETHD'; i.dispatchEvent(new Event('input')); })()")
+        wait_ms(100)
+        assert cdp.eval("document.querySelectorAll('#tr-ai-agg-tbody tr').length") == 2
+        cdp.eval("(() => { const i = document.getElementById('tr-ai-agg-search'); i.value = ''; i.dispatchEvent(new Event('input')); })()")
+
+        # Run AI analysis in Aggregated mode -> verifies prompt & saved report badge!
+        cdp.eval("document.getElementById('btn-tr-ai-run').click()")
+        deadline_agg = time.time() + 6.0
+        agg_rep = {}
+        while time.time() < deadline_agg:
+          agg_rep = cdp.eval("""(() => ({
+            cnt: window.__MYNETWORTH__.getState().aiReportCount,
+            analyzing: Boolean(window.__MYNETWORTH__.getState().ai && window.__MYNETWORTH__.getState().ai.analyzing),
+            bodyTxt: document.getElementById('tr-ai-report-body')?.textContent || '',
+            metaTxt: document.getElementById('tr-ai-report-meta')?.textContent || '',
+          }))()""")
+          if agg_rep["cnt"] >= 3 and not agg_rep["analyzing"] and "Consolidated Cross-Account Verdict" in agg_rep["bodyTxt"]:
+            break
+          wait_ms(200)
+        assert agg_rep["cnt"] == 3 and "Consolidated Cross-Account Verdict" in agg_rep["bodyTxt"] and "Aggregated • All Account Types" in agg_rep["metaTxt"], agg_rep
 
         # Mobile 412x915 zero horizontal overflow check on AI Analysis pane
         cdp.call("Emulation.setDeviceMetricsOverride", {"width": 412, "height": 915, "deviceScaleFactor": 2, "mobile": True})

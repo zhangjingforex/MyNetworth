@@ -303,6 +303,7 @@
         panelWinState: Object.assign({}, APP.panelWinState),
         trWinState: { chart: APP.trChartWin, bottom: APP.trBottomWin, aiReport: APP.trAiReportWin },
         trAiPreset: APP.trAiPreset,
+        trAiAggregate: APP.trAiAggregate,
         trAiMetrics: APP.trAiMetrics,
         importStatus: APP.importStatus,
         analyticsStats: AnalyticsEngine.getStats(),
