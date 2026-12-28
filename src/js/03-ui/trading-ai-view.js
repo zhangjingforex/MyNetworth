@@ -27,6 +27,67 @@
   let trAiReqSeq = 0;
   let trAiLoading = false;
   let trAiLoadError = "";
+  let trAiElapsedTimer = null;
+  let trAiElapsedAnchorMs = 0;
+  let trAiElapsedAnchorKey = "";
+
+  function fmtDurationSec(totalSec) {
+    const s = Math.max(0, Math.floor(Number(totalSec) || 0));
+    const hrs = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const secs = s % 60;
+    if (hrs > 0) return `${hrs}:${pad2(mins)}:${pad2(secs)}`;
+    return `${mins}:${pad2(secs)}`;
+  }
+
+  function currentAiElapsedSec() {
+    const ai = APP.ai || {};
+    if (!ai.analyzing) return Number(ai.elapsedSec || 0);
+    const key = String(ai.startedAt || "active");
+    if (trAiElapsedAnchorKey !== key || !trAiElapsedAnchorMs) {
+      trAiElapsedAnchorKey = key;
+      const srvSec = Number(ai.elapsedSec);
+      if (Number.isFinite(srvSec) && srvSec >= 0) {
+        trAiElapsedAnchorMs = Date.now() - Math.round(srvSec * 1000);
+      } else if (ai.startedAt) {
+        const parsed = Date.parse(ai.startedAt);
+        trAiElapsedAnchorMs = Number.isFinite(parsed) ? parsed : Date.now();
+      } else {
+        trAiElapsedAnchorMs = Date.now();
+      }
+    }
+    return Math.max(0, (Date.now() - trAiElapsedAnchorMs) / 1000);
+  }
+
+  function updateTrAiElapsedDom() {
+    const ai = APP.ai || {};
+    if (!ai.analyzing) {
+      stopTrAiElapsedTicker();
+      return;
+    }
+    const dur = fmtDurationSec(currentAiElapsedSec());
+    const elEl = document.getElementById("tr-ai-elapsed");
+    if (elEl) elEl.textContent = isZh() ? `已用时 ${dur}` : `Time spent: ${dur}`;
+    const runBtn = document.getElementById("btn-tr-ai-run");
+    if (runBtn && runBtn.disabled) {
+      runBtn.textContent = isZh() ? `AI 分析中 (${dur})…` : `Analyzing (${dur})…`;
+    }
+  }
+
+  function startTrAiElapsedTicker() {
+    updateTrAiElapsedDom();
+    if (trAiElapsedTimer) return;
+    trAiElapsedTimer = setInterval(updateTrAiElapsedDom, 500);
+  }
+
+  function stopTrAiElapsedTicker() {
+    if (trAiElapsedTimer) {
+      clearInterval(trAiElapsedTimer);
+      trAiElapsedTimer = null;
+    }
+    trAiElapsedAnchorMs = 0;
+    trAiElapsedAnchorKey = "";
+  }
 
   function copyTextUniversal(text) {
     const str = String(text || "");
@@ -796,6 +857,7 @@
     const dot = document.getElementById("tr-ai-status-dot");
     const setLbl = document.getElementById("tr-ai-settings-lbl");
     const runBtn = document.getElementById("btn-tr-ai-run");
+    const stopBtn = document.getElementById("btn-tr-ai-stop");
     const progWrap = document.getElementById("tr-ai-progress");
     const progMsg = document.getElementById("tr-ai-progress-msg");
     const errEl = document.getElementById("tr-ai-error");
@@ -818,13 +880,22 @@
     }
     if (runBtn) {
       runBtn.disabled = analyzing;
-      runBtn.textContent = analyzing ? nwTr("Analyzing…") : nwTr("✦ Generate AI Analysis");
+      if (!analyzing) runBtn.textContent = nwTr("✦ Generate AI Analysis");
+    }
+    if (stopBtn) {
+      stopBtn.disabled = !analyzing;
+      stopBtn.textContent = nwTr("Stop");
     }
     if (progWrap) {
       progWrap.hidden = !analyzing;
       if (progMsg && analyzing) {
         progMsg.textContent = ai.progressMessage || nwTr("Generating AI trading analysis…");
       }
+    }
+    if (analyzing) {
+      startTrAiElapsedTicker();
+    } else {
+      stopTrAiElapsedTicker();
     }
     if (errEl) {
       if (ai.lastError && !analyzing) {
@@ -878,6 +949,10 @@
         }
         if (active.createdAt) {
           metaEl.appendChild(el("span", { class: "tr-ai-meta-pill muted", text: fmtLocalDateTime(active.createdAt) }));
+        }
+        if (active.elapsedSec !== null && active.elapsedSec !== undefined) {
+          const durStr = fmtDurationSec(active.elapsedSec);
+          metaEl.appendChild(el("span", { class: "tr-ai-meta-pill muted", text: isZh() ? `耗时 ${durStr}` : `Took ${durStr}` }));
         }
         if (active.anonymized) {
           metaEl.appendChild(el("span", { class: "tr-ai-meta-pill tr-ai-ctx-priv", text: "Dollars Anonymized" }));
@@ -1130,6 +1205,26 @@
           renderTradingAiReportAndStatus();
         } catch (err) {
           showToast(err.message || "AI trading analysis failed", "err", 5500);
+          renderTradingAiReportAndStatus();
+        }
+      });
+    }
+
+    // Stop active AI Analysis button
+    const stopBtn = document.getElementById("btn-tr-ai-stop");
+    if (stopBtn) {
+      stopBtn.addEventListener("click", async () => {
+        if (!APP.serverMode) return;
+        const spentStr = fmtDurationSec(currentAiElapsedSec());
+        stopBtn.disabled = true;
+        stopBtn.textContent = nwTr("Stopping…");
+        try {
+          await stopTradingAiAnalysisApi();
+          stopTrAiElapsedTicker();
+          showToast(isZh() ? `已停止 AI 交易分析（已用时 ${spentStr}）` : `AI trading analysis stopped (${spentStr})`, "info", 3500);
+        } catch (err) {
+          showToast(err.message || "Failed to stop AI analysis", "err", 4200);
+        } finally {
           renderTradingAiReportAndStatus();
         }
       });

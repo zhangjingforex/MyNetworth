@@ -4077,6 +4077,28 @@ class WatcherBuilderServerTests(unittest.TestCase):
         d_res = post_j("/api/trading/ai-report/delete", {"id": rid})
         self.assertTrue(d_res["ok"] and d_res["removed"])
         self.assertEqual(len(d_res["vault"]["aiTradingReports"]), 0)
+
+        # Verify NO default timeout & live elapsedSec + user Stop (aborts real CLI subprocess immediately!)
+        from py.ai_client import AIConfigManager, DEFAULT_AI_TIMEOUT_SEC
+        self.assertIsNone(DEFAULT_AI_TIMEOUT_SEC)
+
+        cli_mgr = AIConfigManager(config_path=tmp / "ai_cli_stop.json", on_report_saved=srv.vault_store.save_ai_trading_report)
+        cli_mgr.configure(provider="cli", cli_command=f"{sys.executable} -c 'import time; time.sleep(30)'")
+        t_start = time.monotonic()
+        started, st0 = cli_mgr.start_analyze_async(v, preset="1M")
+        self.assertTrue(started and st0["analyzing"])
+        time.sleep(0.25)
+        st_mid = cli_mgr.public_status()
+        self.assertTrue(st_mid["analyzing"])
+        self.assertGreaterEqual(float(st_mid["elapsedSec"] or 0.0), 0.1)
+        stopped, st_stop = cli_mgr.stop_analysis()
+        self.assertTrue(stopped and not st_stop["analyzing"] and st_stop["stoppedByUser"])
+        if cli_mgr._worker is not None:
+          cli_mgr._worker.join(timeout=3.0)
+          self.assertFalse(cli_mgr._worker.is_alive())
+        self.assertLess(time.monotonic() - t_start, 5.0)
+        _, snap_after_stop = srv.vault_store.snapshot()
+        self.assertEqual(len(snap_after_stop.get("aiTradingReports") or []), 0)
       finally:
         srv.shutdown()
         srv.server_close()

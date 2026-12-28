@@ -1736,7 +1736,14 @@ def main() -> int:
       }
       (tmp_ai / "vault.json").write_text(json.dumps(_ai_vault), encoding="utf-8")
 
-      def _mock_e2e_ai(cfg, sys_p, usr_p):
+      ai_calls = {"n": 0}
+
+      def _mock_e2e_ai(cfg, sys_p, usr_p, cancel_event=None):
+        ai_calls["n"] += 1
+        if ai_calls["n"] == 1 and cancel_event is not None:
+          # First run stays active until user clicks Stop in UI (no timeout!)
+          cancel_event.wait(timeout=15.0)
+          return {"text": "SHOULD NOT BE SAVED", "provider": cfg["provider"], "model": "cancelled"}
         time.sleep(0.15)
         md = (
             "## 1. Executive Verdict\n"
@@ -1817,7 +1824,26 @@ def main() -> int:
         assert cdp.eval("document.getElementById('ai-config-modal').hidden")
         assert cdp.eval("document.getElementById('tr-ai-settings-lbl').textContent") == "AI: Gemini"
 
-        # Trigger async AI Trading Analysis generation & wait for report rendering
+        # First run: verify live elapsed timer ("Time spent: 0:0...") + Stop button cancels cleanly!
+        cdp.eval("document.getElementById('btn-tr-ai-run').click()")
+        wait_ms(300)
+        prog_info = cdp.eval("""(() => ({
+          progHidden: document.getElementById('tr-ai-progress').hidden,
+          elapsedTxt: document.getElementById('tr-ai-elapsed')?.textContent || '',
+          stopDisabled: document.getElementById('btn-tr-ai-stop').disabled,
+        }))()""")
+        assert not prog_info["progHidden"] and "Time spent:" in prog_info["elapsedTxt"] and not prog_info["stopDisabled"], prog_info
+        cdp.eval("document.getElementById('btn-tr-ai-stop').click()")
+        wait_ms(250)
+        after_stop = cdp.eval("""(() => ({
+          progHidden: document.getElementById('tr-ai-progress').hidden,
+          analyzing: Boolean(window.__MYNETWORTH__.getState().ai && window.__MYNETWORTH__.getState().ai.analyzing),
+          stopped: Boolean(window.__MYNETWORTH__.getState().ai && window.__MYNETWORTH__.getState().ai.stoppedByUser),
+          repCnt: window.__MYNETWORTH__.getState().aiReportCount,
+        }))()""")
+        assert after_stop["progHidden"] and not after_stop["analyzing"] and after_stop["stopped"] and after_stop["repCnt"] == 0, after_stop
+
+        # Second run: trigger async AI Trading Analysis generation & wait for report rendering
         cdp.eval("document.getElementById('btn-tr-ai-run').click()")
         deadline_ai = time.time() + 6.0
         rep_cnt = 0

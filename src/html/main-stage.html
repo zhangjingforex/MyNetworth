@@ -477,8 +477,14 @@
                   </div>
                 </div>
                 <div class="tr-ai-progress" id="tr-ai-progress" hidden>
-                  <span class="tr-ai-spinner" aria-hidden="true"></span>
-                  <span id="tr-ai-progress-msg">Generating AI trading analysis…</span>
+                  <div class="tr-ai-progress-left">
+                    <span class="tr-ai-spinner" aria-hidden="true"></span>
+                    <span id="tr-ai-progress-msg">Generating AI trading analysis…</span>
+                  </div>
+                  <div class="tr-ai-progress-right">
+                    <span class="tr-ai-elapsed" id="tr-ai-elapsed" title="Elapsed time (no automatic timeout)">Time spent: 0:00</span>
+                    <button type="button" class="btn-danger btn-sm" id="btn-tr-ai-stop">Stop</button>
+                  </div>
                 </div>
                 <div class="tr-ai-error" id="tr-ai-error" hidden></div>
                 <div class="tr-ai-report-meta" id="tr-ai-report-meta" hidden></div>

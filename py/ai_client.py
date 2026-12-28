@@ -16,12 +16,15 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import http.client
+import inspect
 import json
 import os
 from pathlib import Path
 import shlex
 import shutil
 import socket
+import ssl
 import subprocess
 import threading
 import time
@@ -69,7 +72,7 @@ KNOWN_CLI_PRESETS: tuple[tuple[str, str, str], ...] = (
     ("ollama", "Ollama CLI", "ollama run qwen2.5:14b"),
 )
 
-DEFAULT_AI_TIMEOUT_SEC = 120.0
+DEFAULT_AI_TIMEOUT_SEC: float | None = None
 
 
 def _now_iso() -> str:
@@ -80,6 +83,11 @@ class AIApiError(RuntimeError):
   def __init__(self, message: str, status: int = 500) -> None:
     super().__init__(message)
     self.status = status
+
+
+class AICancelledError(AIApiError):
+  def __init__(self, message: str = "AI trading analysis stopped by user.") -> None:
+    super().__init__(message, status=499)
 
 
 def detect_installed_ai_clis() -> list[dict[str, str]]:
@@ -102,8 +110,13 @@ def _http_post_json(
     payload: dict[str, Any],
     *,
     headers: dict[str, str] | None = None,
-    timeout: float = DEFAULT_AI_TIMEOUT_SEC,
+    timeout: float | None = DEFAULT_AI_TIMEOUT_SEC,
+    cancel_event: threading.Event | None = None,
+    register_abort: Callable[[Callable[[], None]], None] | None = None,
 ) -> dict[str, Any]:
+  if cancel_event is not None and cancel_event.is_set():
+    raise AICancelledError()
+
   body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
   req_headers = {
       "Content-Type": "application/json",
@@ -112,31 +125,85 @@ def _http_post_json(
   }
   if headers:
     req_headers.update(headers)
-  req = urllib.request.Request(url, data=body, headers=req_headers, method="POST")
-  try:
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-      raw = resp.read().decode("utf-8", errors="replace")
-      return json.loads(raw) if raw.strip() else {}
-  except urllib.error.HTTPError as exc:
-    raw_err = exc.read().decode("utf-8", errors="replace")
-    msg = f"AI HTTP {exc.code}"
+
+  parsed_url = urllib.parse.urlsplit(url)
+  scheme = (parsed_url.scheme or "https").lower()
+  host = parsed_url.hostname or ""
+  if not host:
+    raise AIApiError(f"Invalid AI URL: {url!r}", status=400)
+  port = parsed_url.port or (443 if scheme == "https" else 80)
+  path_q = parsed_url.path or "/"
+  if parsed_url.query:
+    path_q = f"{path_q}?{parsed_url.query}"
+
+  if scheme == "https":
+    conn: http.client.HTTPConnection = http.client.HTTPSConnection(
+        host,
+        port,
+        timeout=timeout,
+        context=ssl.create_default_context(),
+    )
+  else:
+    conn = http.client.HTTPConnection(host, port, timeout=timeout)
+
+  def _abort_conn() -> None:
+    sock = getattr(conn, "sock", None)
+    if sock is not None:
+      try:
+        sock.shutdown(socket.SHUT_RDWR)
+      except OSError:
+        pass
     try:
-      parsed = json.loads(raw_err)
-      if isinstance(parsed, dict):
-        err_obj = parsed.get("error")
-        if isinstance(err_obj, dict) and err_obj.get("message"):
-          msg = f"{msg}: {err_obj['message']}"
-        elif parsed.get("message") or parsed.get("detail"):
-          msg = f"{msg}: {parsed.get('message') or parsed.get('detail')}"
+      conn.close()
     except Exception:
-      if raw_err.strip():
-        msg = f"{msg}: {raw_err.strip()[:220]}"
-    raise AIApiError(msg, status=exc.code) from exc
+      pass
+
+  if register_abort is not None:
+    register_abort(_abort_conn)
+  if cancel_event is not None and cancel_event.is_set():
+    _abort_conn()
+    raise AICancelledError()
+
+  try:
+    conn.request("POST", path_q, body=body, headers=req_headers)
+    resp = conn.getresponse()
+    raw_bytes = resp.read()
+    status = int(resp.status)
+    raw = raw_bytes.decode("utf-8", errors="replace")
+    if status >= 400:
+      msg = f"AI HTTP {status}"
+      try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+          err_obj = parsed.get("error")
+          if isinstance(err_obj, dict) and err_obj.get("message"):
+            msg = f"{msg}: {err_obj['message']}"
+          elif parsed.get("message") or parsed.get("detail"):
+            msg = f"{msg}: {parsed.get('message') or parsed.get('detail')}"
+      except Exception:
+        if raw.strip():
+          msg = f"{msg}: {raw.strip()[:220]}"
+      raise AIApiError(msg, status=status)
+    return json.loads(raw) if raw.strip() else {}
+  except AICancelledError:
+    raise
+  except AIApiError:
+    raise
   except (TimeoutError, socket.timeout) as exc:
-    raise AIApiError(f"AI request timed out after {int(timeout)}s: {exc}", status=504) from exc
-  except (urllib.error.URLError, OSError) as exc:
+    if cancel_event is not None and cancel_event.is_set():
+      raise AICancelledError() from exc
+    t_str = f" after {int(timeout)}s" if timeout is not None else ""
+    raise AIApiError(f"AI request timed out{t_str}: {exc}", status=504) from exc
+  except (http.client.HTTPException, urllib.error.URLError, OSError) as exc:
+    if cancel_event is not None and cancel_event.is_set():
+      raise AICancelledError() from exc
     reason = getattr(exc, "reason", None) or str(exc)
     raise AIApiError(f"AI connection error: {reason}", status=503) from exc
+  finally:
+    try:
+      conn.close()
+    except Exception:
+      pass
 
 
 def invoke_ai_provider(
@@ -144,11 +211,16 @@ def invoke_ai_provider(
     system_prompt: str,
     user_prompt: str,
     *,
-    timeout: float = DEFAULT_AI_TIMEOUT_SEC,
+    timeout: float | None = DEFAULT_AI_TIMEOUT_SEC,
     http_post: Callable[..., dict[str, Any]] = _http_post_json,
     cli_runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+    cancel_event: threading.Event | None = None,
+    register_abort: Callable[[Callable[[], None]], None] | None = None,
 ) -> dict[str, str]:
   """Invoke the configured AI provider and return `{text, provider, model}`."""
+  if cancel_event is not None and cancel_event.is_set():
+    raise AICancelledError()
+
   provider = str(cfg.get("provider") or "gemini").strip().lower()
   if provider not in SUPPORTED_AI_PROVIDERS:
     raise AIApiError(f"Unsupported AI provider: {provider!r}", status=400)
@@ -156,6 +228,15 @@ def invoke_ai_provider(
   model = str(cfg.get("model") or DEFAULT_MODELS.get(provider) or "").strip()
   api_key = str(cfg.get("apiKey") or "").strip()
   base_url = str(cfg.get("baseUrl") or DEFAULT_BASE_URLS.get(provider) or "").strip().rstrip("/")
+
+  def _call_http(u: str, p: dict[str, Any], *, hdrs: dict[str, str] | None = None) -> dict[str, Any]:
+    kw: dict[str, Any] = {"timeout": timeout}
+    if hdrs is not None:
+      kw["headers"] = hdrs
+    if http_post is _http_post_json:
+      kw["cancel_event"] = cancel_event
+      kw["register_abort"] = register_abort
+    return http_post(u, p, **kw)
 
   if provider == "gemini":
     if not api_key:
@@ -169,7 +250,7 @@ def invoke_ai_provider(
         "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
         "generationConfig": {"temperature": 0.25},
     }
-    res = http_post(url, payload, timeout=timeout)
+    res = _call_http(url, payload)
     cands = res.get("candidates") or []
     parts = ((cands[0].get("content") or {}).get("parts") or []) if (cands and isinstance(cands[0], dict)) else []
     text = "\n".join(str(p.get("text") or "") for p in parts if isinstance(p, dict) and p.get("text")).strip()
@@ -194,7 +275,7 @@ def invoke_ai_provider(
             {"role": "user", "content": user_prompt},
         ],
     }
-    res = http_post(url, payload, headers=headers, timeout=timeout)
+    res = _call_http(url, payload, hdrs=headers)
     choices = res.get("choices") or []
     msg = (choices[0].get("message") or {}) if (choices and isinstance(choices[0], dict)) else {}
     content = msg.get("content")
@@ -223,7 +304,7 @@ def invoke_ai_provider(
         "system": system_prompt,
         "messages": [{"role": "user", "content": user_prompt}],
     }
-    res = http_post(url, payload, headers=headers, timeout=timeout)
+    res = _call_http(url, payload, hdrs=headers)
     blocks = res.get("content") or []
     text = "\n".join(
         str(b.get("text") or "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"
@@ -245,7 +326,7 @@ def invoke_ai_provider(
             {"role": "user", "content": user_prompt},
         ],
     }
-    res = http_post(url, payload, timeout=timeout)
+    res = _call_http(url, payload)
     msg = res.get("message") if isinstance(res.get("message"), dict) else {}
     text = str(msg.get("content") or res.get("response") or "").strip()
     if not text:
@@ -262,23 +343,73 @@ def invoke_ai_provider(
   if cli_runner is None and not shutil.which(argv[0]) and not os.path.isfile(argv[0]):
     raise AIApiError(f"AI CLI executable not found in PATH: {argv[0]!r}", status=400)
   combined_prompt = f"{system_prompt}\n\n{user_prompt}\n"
-  runner = cli_runner or subprocess.run
-  try:
-    proc = runner(
-        argv,
-        input=combined_prompt,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
-  except subprocess.TimeoutExpired as exc:
-    raise AIApiError(f"AI CLI timed out after {int(timeout)}s.", status=504) from exc
-  except OSError as exc:
-    raise AIApiError(f"Failed to execute AI CLI {argv[0]!r}: {exc}", status=500) from exc
-  if proc.returncode != 0:
-    err_snip = (proc.stderr or proc.stdout or "").strip()[:300]
-    raise AIApiError(f"AI CLI exited with code {proc.returncode}: {err_snip}", status=502)
-  text = (proc.stdout or "").strip()
+
+  if cli_runner is not None:
+    try:
+      proc_res = cli_runner(
+          argv,
+          input=combined_prompt,
+          capture_output=True,
+          text=True,
+          timeout=timeout,
+      )
+    except subprocess.TimeoutExpired as exc:
+      raise AIApiError(f"AI CLI timed out after {int(timeout or 0)}s.", status=504) from exc
+    except OSError as exc:
+      raise AIApiError(f"Failed to execute AI CLI {argv[0]!r}: {exc}", status=500) from exc
+    if cancel_event is not None and cancel_event.is_set():
+      raise AICancelledError()
+    rc = proc_res.returncode
+    stdout_s = proc_res.stdout or ""
+    stderr_s = proc_res.stderr or ""
+  else:
+    try:
+      popen = subprocess.Popen(
+          argv,
+          stdin=subprocess.PIPE,
+          stdout=subprocess.PIPE,
+          stderr=subprocess.PIPE,
+          text=True,
+      )
+    except OSError as exc:
+      raise AIApiError(f"Failed to execute AI CLI {argv[0]!r}: {exc}", status=500) from exc
+
+    def _abort_proc() -> None:
+      if popen.poll() is None:
+        try:
+          popen.terminate()
+        except OSError:
+          pass
+        try:
+          popen.wait(timeout=1.5)
+        except Exception:
+          try:
+            popen.kill()
+          except OSError:
+            pass
+
+    if register_abort is not None:
+      register_abort(_abort_proc)
+    if cancel_event is not None and cancel_event.is_set():
+      _abort_proc()
+      raise AICancelledError()
+    try:
+      stdout_s, stderr_s = popen.communicate(input=combined_prompt, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+      _abort_proc()
+      raise AIApiError(f"AI CLI timed out after {int(timeout or 0)}s.", status=504) from exc
+    except OSError as exc:
+      if cancel_event is not None and cancel_event.is_set():
+        raise AICancelledError() from exc
+      raise AIApiError(f"AI CLI I/O error: {exc}", status=500) from exc
+    if cancel_event is not None and cancel_event.is_set():
+      raise AICancelledError()
+    rc = int(popen.returncode or 0)
+
+  if rc != 0:
+    err_snip = (stderr_s or stdout_s or "").strip()[:300]
+    raise AIApiError(f"AI CLI exited with code {rc}: {err_snip}", status=502)
+  text = stdout_s.strip()
   if not text:
     raise AIApiError("AI CLI produced empty output.", status=502)
   return {"text": text, "provider": "cli", "model": raw_cmd}
@@ -304,6 +435,12 @@ class AIConfigManager:
     self._analyzing = False
     self._progress_msg = ""
     self._started_at: str | None = None
+    self._started_mono: float | None = None
+    self._last_elapsed_sec: float | None = None
+    self._stopped_by_user: bool = False
+    self._job_id: int = 0
+    self._cancel_event: threading.Event | None = None
+    self._abort_fns: list[Callable[[], None]] = []
     self._last_error: str | None = None
     self._last_report: dict[str, Any] | None = None
     self._worker: threading.Thread | None = None
@@ -354,6 +491,11 @@ class AIConfigManager:
     clis = [] if self._android_mode else detect_installed_ai_clis()
     with self._lock:
       p = str(self._cfg.get("provider") or "gemini")
+      elapsed_sec = (
+          round(max(0.0, time.monotonic() - self._started_mono), 1)
+          if (self._analyzing and self._started_mono is not None)
+          else self._last_elapsed_sec
+      )
       return {
           "provider": p,
           "model": str(self._cfg.get("model") or DEFAULT_MODELS.get(p) or ""),
@@ -366,6 +508,8 @@ class AIConfigManager:
           "analyzing": bool(self._analyzing),
           "progressMessage": self._progress_msg,
           "startedAt": self._started_at,
+          "elapsedSec": elapsed_sec,
+          "stoppedByUser": bool(self._stopped_by_user),
           "lastError": self._last_error,
           "lastReportId": (self._last_report or {}).get("id"),
           "installedClis": clis,
@@ -446,10 +590,84 @@ class AIConfigManager:
       self._save_locked()
     return self.public_status()
 
+  def stop_analysis(self) -> tuple[bool, dict[str, Any]]:
+    """Immediately stop any in-flight AI trading analysis job (aborts HTTP socket or CLI process)."""
+    with self._lock:
+      if not self._analyzing:
+        return (False, self.public_status())
+      cancel_ev = self._cancel_event
+      if cancel_ev is not None:
+        cancel_ev.set()
+      abort_fns = list(self._abort_fns)
+      self._abort_fns = []
+      if self._started_mono is not None:
+        self._last_elapsed_sec = round(max(0.0, time.monotonic() - self._started_mono), 1)
+      self._job_id += 1
+      self._analyzing = False
+      self._started_mono = None
+      self._progress_msg = ""
+      self._last_error = None
+      self._stopped_by_user = True
+      st = self.public_status()
+
+    for fn in abort_fns:
+      try:
+        fn()
+      except Exception:
+        pass
+    return (True, st)
+
+  def _invoke_with_cancel(
+      self,
+      cfg_copy: dict[str, Any],
+      sys_prompt: str,
+      usr_prompt: str,
+      *,
+      job_id: int,
+      cancel_event: threading.Event,
+  ) -> dict[str, str]:
+    def _register_abort(fn: Callable[[], None]) -> None:
+      call_now = False
+      with self._lock:
+        if job_id != self._job_id or cancel_event.is_set():
+          call_now = True
+        else:
+          self._abort_fns.append(fn)
+      if call_now:
+        try:
+          fn()
+        except Exception:
+          pass
+
+    inv = self._ai_invoker
+    if inv is invoke_ai_provider:
+      return inv(
+          cfg_copy,
+          sys_prompt,
+          usr_prompt,
+          timeout=None,
+          cancel_event=cancel_event,
+          register_abort=_register_abort,
+      )
+    # Support custom test/injected invokers that optionally accept cancel_event / register_abort
+    try:
+      sig = inspect.signature(inv)
+      extra_kw: dict[str, Any] = {}
+      if "cancel_event" in sig.parameters:
+        extra_kw["cancel_event"] = cancel_event
+      if "register_abort" in sig.parameters:
+        extra_kw["register_abort"] = _register_abort
+      return inv(cfg_copy, sys_prompt, usr_prompt, **extra_kw)
+    except (TypeError, ValueError):
+      return inv(cfg_copy, sys_prompt, usr_prompt)
+
   def _execute_analysis(
       self,
       vault_snap: dict[str, Any],
       *,
+      job_id: int,
+      cancel_event: threading.Event,
+      started_mono: float,
       preset: str,
       start_date: str | None,
       end_date: str | None,
@@ -459,6 +677,8 @@ class AIConfigManager:
       anonymize_dollars: bool | None,
   ) -> tuple[dict[str, Any], int | None]:
     with self._lock:
+      if job_id != self._job_id or cancel_event.is_set():
+        raise AICancelledError()
       cfg_copy = dict(self._cfg)
       self._progress_msg = "Computing quantitative trading & net-worth risk metrics..."
 
@@ -471,6 +691,8 @@ class AIConfigManager:
         end_date=end_date,
         scope=scope,
     )
+    if cancel_event.is_set():
+      raise AICancelledError()
     sys_prompt, usr_prompt = build_ai_trading_prompt(
         metrics,
         language=language,
@@ -481,14 +703,28 @@ class AIConfigManager:
     prov_lbl = str(cfg_copy.get("provider") or "AI")
     model_lbl = str(cfg_copy.get("model") or cfg_copy.get("cliCommand") or "")
     with self._lock:
+      if job_id != self._job_id or cancel_event.is_set():
+        raise AICancelledError()
       self._progress_msg = f"Generating AI trading analysis via {prov_lbl}{f' ({model_lbl})' if model_lbl else ''}..."
 
-    ai_res = self._ai_invoker(cfg_copy, sys_prompt, usr_prompt)
+    ai_res = self._invoke_with_cancel(
+        cfg_copy,
+        sys_prompt,
+        usr_prompt,
+        job_id=job_id,
+        cancel_event=cancel_event,
+    )
+    with self._lock:
+      if job_id != self._job_id or cancel_event.is_set():
+        raise AICancelledError()
+
+    elapsed_sec = round(max(0.0, time.monotonic() - started_mono), 1)
     created_at = _now_iso()
     rid_seed = f"{created_at}|{metrics['period']['startDate']}|{metrics['period']['endDate']}|{ai_res['provider']}"
     report = {
         "id": "air_" + hashlib.sha1(rid_seed.encode("utf-8")).hexdigest()[:12],
         "createdAt": created_at,
+        "elapsedSec": elapsed_sec,
         "provider": ai_res["provider"],
         "model": ai_res["model"],
         "language": "zh" if str(language).lower().startswith("zh") else "en",
@@ -509,8 +745,11 @@ class AIConfigManager:
     if self._on_report_saved:
       rev = self._on_report_saved(report)
     with self._lock:
-      self._last_report = report
-      self._last_error = None
+      if job_id == self._job_id:
+        self._last_report = report
+        self._last_error = None
+        self._last_elapsed_sec = elapsed_sec
+        self._stopped_by_user = False
     return (report, rev)
 
   def analyze_sync(
@@ -528,13 +767,25 @@ class AIConfigManager:
     with self._lock:
       if not self._is_ready_locked():
         raise ValueError("AI provider is not configured yet. Click 'AI Settings' to select Gemini, OpenAI, Claude, Ollama, or a local CLI.")
+      self._job_id += 1
+      job_id = self._job_id
+      cancel_ev = threading.Event()
+      started_mono = time.monotonic()
+      self._cancel_event = cancel_ev
+      self._abort_fns = []
       self._analyzing = True
       self._started_at = _now_iso()
+      self._started_mono = started_mono
+      self._last_elapsed_sec = 0.0
+      self._stopped_by_user = False
       self._last_error = None
       self._progress_msg = "Starting trading analysis..."
     try:
       return self._execute_analysis(
           vault_snap,
+          job_id=job_id,
+          cancel_event=cancel_ev,
+          started_mono=started_mono,
           preset=preset,
           start_date=start_date,
           end_date=end_date,
@@ -543,14 +794,20 @@ class AIConfigManager:
           custom_instructions=custom_instructions,
           anonymize_dollars=anonymize_dollars,
       )
+    except AICancelledError:
+      raise
     except Exception as exc:
       with self._lock:
-        self._last_error = str(exc)
+        if job_id == self._job_id:
+          self._last_error = str(exc)
       raise
     finally:
       with self._lock:
-        self._analyzing = False
-        self._progress_msg = ""
+        if job_id == self._job_id:
+          self._analyzing = False
+          self._started_mono = None
+          self._progress_msg = ""
+          self._abort_fns = []
 
   def start_analyze_async(
       self,
@@ -569,8 +826,17 @@ class AIConfigManager:
         raise ValueError("AI provider is not configured yet. Click 'AI Settings' to select Gemini, OpenAI, Claude, Ollama, or a local CLI.")
       if self._analyzing:
         return (False, self.public_status())
+      self._job_id += 1
+      job_id = self._job_id
+      cancel_ev = threading.Event()
+      started_mono = time.monotonic()
+      self._cancel_event = cancel_ev
+      self._abort_fns = []
       self._analyzing = True
       self._started_at = _now_iso()
+      self._started_mono = started_mono
+      self._last_elapsed_sec = 0.0
+      self._stopped_by_user = False
       self._last_error = None
       self._progress_msg = "Starting background AI trading analysis..."
       st = self.public_status()
@@ -579,6 +845,9 @@ class AIConfigManager:
       try:
         self._execute_analysis(
             vault_snap,
+            job_id=job_id,
+            cancel_event=cancel_ev,
+            started_mono=started_mono,
             preset=preset,
             start_date=start_date,
             end_date=end_date,
@@ -587,13 +856,19 @@ class AIConfigManager:
             custom_instructions=custom_instructions,
             anonymize_dollars=anonymize_dollars,
         )
+      except AICancelledError:
+        pass
       except Exception as exc:
         with self._lock:
-          self._last_error = str(exc)
+          if job_id == self._job_id and not cancel_ev.is_set():
+            self._last_error = str(exc)
       finally:
         with self._lock:
-          self._analyzing = False
-          self._progress_msg = ""
+          if job_id == self._job_id:
+            self._analyzing = False
+            self._started_mono = None
+            self._progress_msg = ""
+            self._abort_fns = []
 
     t = threading.Thread(target=_worker, name="mynetworth-ai-analysis", daemon=True)
     with self._lock:

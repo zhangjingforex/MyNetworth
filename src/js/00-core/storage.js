@@ -584,6 +584,20 @@
     return res;
   }
 
+  async function stopTradingAiAnalysisApi() {
+    const resp = await fetch("/api/trading/ai-stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const res = await resp.json();
+    if (res && res.ai) APP.ai = res.ai;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to stop AI analysis");
+    wasAiAnalyzing = false;
+    notify("ai-config");
+    return res;
+  }
+
   async function deleteAiReportApi(reportId) {
     if (!APP.serverMode) {
       APP.vault.aiTradingReports = (APP.vault.aiTradingReports || []).filter((r) => r && r.id !== reportId);
@@ -895,6 +909,8 @@
       } else if (prevAiAnalyzing && !nowAiAnalyzing) {
         if (APP.ai && APP.ai.lastError) {
           showToast(`AI trading analysis failed: ${APP.ai.lastError}`, "err", 6500);
+        } else if (APP.ai && APP.ai.stoppedByUser) {
+          showToast("AI trading analysis stopped", "info", 3200);
         }
         if (typeof renderTradingAiReportAndStatus === "function") renderTradingAiReportAndStatus();
       } else if (prevImporting && !nowImporting) {

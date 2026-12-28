@@ -1528,6 +1528,11 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         })
       return
 
+    if path == "/api/trading/ai-stop":
+      stopped, st = self.server.ai_mgr.stop_analysis()
+      self._send_json(HTTPStatus.OK, {"ok": True, "stopped": stopped, "ai": st})
+      return
+
     if path == "/api/trading/ai-report/delete":
       try:
         payload = json.loads(body.decode("utf-8")) if body else {}
