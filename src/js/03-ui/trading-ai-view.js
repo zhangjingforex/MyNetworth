@@ -1369,6 +1369,16 @@
         aggregateTrades: Boolean(APP.trAiAggregate),
       });
       if (reqId !== trAiReqSeq) return;
+      // Defensive guard: if user selected Aggregated mode against a stale long-running server that predates aggregation support, warn clearly!
+      if (APP.trAiAggregate && (!res.metrics || !res.metrics.aggregation || !res.metrics.aggregation.enabled)) {
+        showToast(
+          isZh()
+            ? "后台服务版本较旧，尚未启用按日聚合接口 — 请关闭并重新打开 MyNetWorth 桌面应用以启用最新聚合分析。"
+            : "Running backend predates trade aggregation — please close and reopen MyNetWorth to activate Aggregated AI analysis.",
+          "err",
+          7000
+        );
+      }
       APP.trAiMetrics = res.metrics;
       APP.trAiFullPrompt = res.fullPrompt || "";
       APP.trAiMetricsKey = key;
@@ -1487,6 +1497,11 @@
   }
 
   function initTradingAiView() {
+    // Restore saved trade aggregation preference (defaults to false on clean profile)
+    try {
+      const savedAgg = localStorage.getItem("mynetworth_ai_agg_v1");
+      if (savedAgg === "1") APP.trAiAggregate = true;
+    } catch (_) {}
     // Initialize default custom dates (past 30 days)
     const startIn = document.getElementById("tr-ai-start");
     const endIn = document.getElementById("tr-ai-end");
@@ -1521,6 +1536,7 @@
         const nextAgg = btn.dataset.agg === "1";
         if (Boolean(APP.trAiAggregate) === nextAgg) return;
         APP.trAiAggregate = nextAgg;
+        try { localStorage.setItem("mynetworth_ai_agg_v1", nextAgg ? "1" : "0"); } catch (_) {}
         renderTradingAiView({ forceMetrics: true });
       });
     });

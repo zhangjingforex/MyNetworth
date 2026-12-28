@@ -146,6 +146,10 @@
     const aiJumpBtn = document.getElementById("btn-tr-ai-jump");
     if (aiJumpBtn) {
       aiJumpBtn.addEventListener("click", () => {
+        if (APP.trTab === "aggregated") {
+          APP.trAiAggregate = true;
+          try { localStorage.setItem("mynetworth_ai_agg_v1", "1"); } catch (_) {}
+        }
         APP.trTab = "ai_analysis";
         document.querySelectorAll("#tr-ledger-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === "ai_analysis"));
         if (APP.trChartWin === "maximized") APP.trChartWin = "normal";
@@ -158,6 +162,56 @@
       });
     }
 
+    const aggAiBtn = document.getElementById("btn-tr-agg-ai");
+    if (aggAiBtn) {
+      aggAiBtn.addEventListener("click", () => {
+        APP.trAiAggregate = true;
+        try { localStorage.setItem("mynetworth_ai_agg_v1", "1"); } catch (_) {}
+        APP.trTab = "ai_analysis";
+        document.querySelectorAll("#tr-ledger-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === "ai_analysis"));
+        if (APP.trChartWin === "maximized") APP.trChartWin = "normal";
+        if (APP.trBottomWin === "minimized") APP.trBottomWin = "normal";
+        renderTradingView();
+      });
+    }
+
+    const aggActSel = document.getElementById("trading-agg-act-sel");
+    if (aggActSel) {
+      aggActSel.addEventListener("change", () => {
+        APP.trAggAct = aggActSel.value || "";
+        APP.trAggLimit = 150;
+        renderTradingView();
+      });
+    }
+
+    const aggCsvBtn = document.getElementById("btn-tr-agg-csv");
+    if (aggCsvBtn) {
+      aggCsvBtn.addEventListener("click", () => {
+        const list = (APP.derived && APP.derived.trading && APP.derived.trading.aggregatedTrades) || [];
+        if (!list.length) return;
+        const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const lines = [["Date", "Symbol", "Description", "ActivityType", "MergedOrders", "TotalQuantity", "VWAPPrice", "TotalNotional", "PctOfNetWorth", "Fees"].map(esc).join(",")];
+        for (const r of list) {
+          lines.push([r.date, r.symbol, r.description, r.activityType, r.mergedCount, r.quantity, r.avgPrice, r.notional, r.pctOfNetWorth, r.fees].map(esc).join(","));
+        }
+        const csvStr = lines.join("\n");
+        const fname = `aggregated_trades_${APP.timeframe || "ALL"}_${todayIso()}.csv`;
+        if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.saveFile === "function") {
+          window.MyNetWorthAndroid.saveFile(fname, "text/csv", csvStr, false);
+          showToast(isZh() ? `已导出 ${fname}` : `Exported ${fname}`, "ok", 3200);
+          return;
+        }
+        const blob = new Blob([csvStr], { type: "text/csv;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = el("a", { href: url, download: fname });
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(isZh() ? `已导出 ${fname}` : `Exported ${fname}`, "ok", 3200);
+      });
+    }
+
     const trSearch = document.getElementById("trading-search");
     if (trSearch) {
       trSearch.addEventListener("input", () => {
@@ -166,6 +220,7 @@
           trSearchTimer = null;
           APP.trSearch = trSearch.value.trim().toLowerCase();
           APP.trRtLimit = 150;
+          APP.trAggLimit = 150;
           APP.trOrdLimit = 150;
           APP.trLimit = 150;
           renderTradingView();
@@ -202,6 +257,9 @@
         if (!nearBot) return;
         if (APP.trTab === "roundtrips" && (APP.trRtLimit || 150) < trCurrentTotal) {
           APP.trRtLimit = (APP.trRtLimit || 150) + 200;
+          renderTradingView();
+        } else if (APP.trTab === "aggregated" && (APP.trAggLimit || 150) < trCurrentTotal) {
+          APP.trAggLimit = (APP.trAggLimit || 150) + 200;
           renderTradingView();
         } else if (APP.trTab === "broker_orders" && (APP.trOrdLimit || 150) < trCurrentTotal) {
           APP.trOrdLimit = (APP.trOrdLimit || 150) + 200;
@@ -249,16 +307,26 @@
     const tbody = document.getElementById("trading-tbody");
     const pill = document.getElementById("trading-count-pill");
     const catSel = document.getElementById("trading-cat-sel");
+    const aggActSel = document.getElementById("trading-agg-act-sel");
+    const aggCsvBtn = document.getElementById("btn-tr-agg-csv");
+    const aggAiBtn = document.getElementById("btn-tr-agg-ai");
+    const sweepsWrap = document.getElementById("trading-sweeps-wrap");
     const tableWrap = document.getElementById("trading-table-wrap");
     const filtersEl = document.getElementById("trading-table-filters");
     const aiPane = document.getElementById("trading-ai-pane");
     const aiJumpBtn = document.getElementById("btn-tr-ai-jump");
     const isAiTab = APP.trTab === "ai_analysis";
+    const isAggTab = APP.trTab === "aggregated";
+    const isOrdersTab = APP.trTab === "orders";
 
     if (tableWrap) tableWrap.hidden = isAiTab;
     if (filtersEl) filtersEl.hidden = isAiTab;
     if (aiPane) aiPane.hidden = !isAiTab;
     if (aiJumpBtn) aiJumpBtn.classList.toggle("active", isAiTab);
+    if (aggActSel) aggActSel.hidden = !isAggTab;
+    if (aggCsvBtn) aggCsvBtn.hidden = !isAggTab;
+    if (aggAiBtn) aggAiBtn.hidden = !isAggTab;
+    if (sweepsWrap) sweepsWrap.hidden = !isOrdersTab;
     applyTradingWindowLayout();
 
     if (isAiTab) {
@@ -364,6 +432,100 @@
         ]));
       }
       tbody.appendChild(frag);
+    } else if (APP.trTab === "aggregated") {
+      if (catSel) catSel.hidden = true;
+      thead.appendChild(el("tr", {}, [
+        el("th", { text: "Date" }),
+        el("th", { text: "Symbol" }),
+        el("th", { text: "Activity" }),
+        el("th", { class: "num", text: "Merged" }),
+        el("th", { class: "num", text: "Total Qty" }),
+        el("th", { class: "num", text: "VWAP Price" }),
+        el("th", { class: "num", text: "Total Notional" }),
+        el("th", { class: "num", text: "% of NW" }),
+        el("th", { class: "num", text: "Fees" }),
+      ]));
+
+      const allAgg = tr.aggregatedTrades || [];
+      const actFilter = String(APP.trAggAct || "").toUpperCase();
+      const rows = allAgg.filter((r) => {
+        if (actFilter && String(r.activityType || "").toUpperCase() !== actFilter) return false;
+        if (APP.trSearch && !`${r.symbol} ${r.description} ${r.activityType} ${r.date}`.toLowerCase().includes(APP.trSearch)) return false;
+        return true;
+      });
+      trCurrentTotal = rows.length;
+      if (pill) {
+        const rawN = Number(tr.rawTradeFillCount || 0);
+        pill.textContent = (!APP.trSearch && !actFilter && rawN > rows.length)
+          ? (isZh() ? `${rows.length} (原 ${rawN})` : `${rows.length} (from ${rawN})`)
+          : rows.length.toLocaleString("en-US");
+      }
+      if (aggCsvBtn) aggCsvBtn.disabled = rows.length === 0;
+
+      if (!rows.length) {
+        tbody.appendChild(el("tr", {}, [
+          el("td", { colspan: 9, class: "table-empty-cell", text: isZh() ? "当前周期内暂无聚合交易记录。" : "No aggregated trades match this timeframe/filter." }),
+        ]));
+        return;
+      }
+
+      const actLbl = (at) => {
+        const up = String(at || "").toUpperCase();
+        if (!isZh()) return up === "EXCHANGE_REALIZED" ? "EXCHANGE" : up;
+        const m = { BUY: "买入", SELL: "卖出", SHORT: "做空", COVER: "平空", REINVESTMENT: "红利再投", EXCHANGE_REALIZED: "基金转换" };
+        return m[up] || up;
+      };
+
+      const limit = APP.trAggLimit || 150;
+      const frag = document.createDocumentFragment();
+      const end = Math.min(rows.length, limit);
+      for (let i = 0; i < end; i++) {
+        const r = rows[i];
+        const atype = String(r.activityType || "BUY").toUpperCase();
+        const badgeCls = (atype === "BUY" || atype === "COVER" || atype === "REINVESTMENT") ? "buy" : "sell";
+        const mc = Number(r.mergedCount || 1);
+        frag.appendChild(el("tr", {}, [
+          el("td", { class: "mono", text: r.date }),
+          el("td", {}, [
+            el("div", { class: "sym-cell" }, [
+              el("span", { class: "sym-ticker", text: r.symbol }),
+              r.description && r.description !== r.symbol ? el("span", { class: "sym-desc", text: r.description }) : null,
+            ]),
+          ]),
+          el("td", {}, [el("span", { class: `cat-badge ${badgeCls}`, text: actLbl(atype) })]),
+          el("td", { class: "num" }, [
+            el("span", {
+              class: `tr-ai-merged-pill${mc > 1 ? " multi" : ""}`,
+              text: isZh() ? `${mc} 笔` : `${mc}x`,
+              title: isZh() ? `由 ${mc} 笔跨账户原始订单合并` : `Merged from ${mc} raw order(s) across accounts`,
+            }),
+          ]),
+          el("td", { class: "num", text: fmtQty(r.quantity) }),
+          el("td", { class: "num", text: fmtPrice(r.avgPrice) }),
+          el("td", { class: "num", style: { fontWeight: "700" }, text: fmtMoney(r.notional) }),
+          el("td", { class: "num muted", text: `${Number(r.pctOfNetWorth || 0).toFixed(2)}%` }),
+          el("td", { class: "num muted", text: r.fees ? fmtMoney(r.fees) : "--" }),
+        ]));
+      }
+      if (rows.length > limit) {
+        const rem = rows.length - limit;
+        frag.appendChild(el("tr", {}, [
+          el("td", { colspan: 9, style: { textAlign: "center", padding: "10px" } }, [
+            el("span", { class: "muted", style: { marginRight: "10px" }, text: `Showing ${limit.toLocaleString("en-US")} of ${rows.length.toLocaleString("en-US")} aggregated trades (scroll down to load more)` }),
+            el("button", {
+              type: "button",
+              class: "btn-secondary btn-sm",
+              text: `Load ${Math.min(250, rem).toLocaleString("en-US")} More`,
+              onClick: () => {
+                APP.trAggLimit = limit + 250;
+                renderTradingView();
+              },
+            }),
+          ]),
+        ]));
+      }
+      tbody.appendChild(frag);
+      if (isZh()) translateDomTree(tableWrap);
     } else if (APP.trTab === "broker_orders") {
       if (catSel) catSel.hidden = true;
       thead.appendChild(el("tr", {}, [

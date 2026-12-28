@@ -4321,10 +4321,12 @@ class WatcherBuilderServerTests(unittest.TestCase):
     # 2. Prompts (EN & ZH) instruct account-type-agnostic analysis, include aggregatedOrders, & redact dollars in privacy mode
     sys_en, usr_en = build_ai_trading_prompt(m_agg, language="en", anonymize_dollars=True)
     self.assertIn("AGGREGATED ACCOUNT-TYPE-AGNOSTIC MODE", sys_en)
+    self.assertIn("aggregatedOrdersColumns", usr_en)
     self.assertIn("aggregatedOrders", usr_en)
     self.assertNotIn("byTaxBucket", usr_en)
     self.assertIn("[REDACTED]", usr_en)
     self.assertNotIn("162000.0", usr_en)
+    self.assertNotIn("vwapPrice", usr_en)  # omitted in privacy mode!
     self.assertIn("8.1", usr_en)  # % of NW preserved!
 
     sys_zh, usr_zh = build_ai_trading_prompt(m_agg, language="zh", anonymize_dollars=False)

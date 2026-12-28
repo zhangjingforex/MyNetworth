@@ -795,7 +795,7 @@
       return /^[A-Z0-9]{9}$/.test(symUp) && /\d/.test(symUp) && /[A-Z]/.test(symUp) && px >= 0.5 && px <= 1.5;
     }
 
-    function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff) {
+    function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff, orders = null, totalNetWorth = 0, aggScopeIds = null) {
       const queues = new Map();
       const roundTrips = [];
       let totalFees = 0;
@@ -806,13 +806,76 @@
       //    (Prevents same-day hash-ID ordering from dropping sells before buys & leaving corrupt zombie lots!)
       const scopedList = [];
       const exchOutByKey = new Map(); // "aid|date|SYM" -> { qty, amount }
+      const aggIds = aggScopeIds || scopedIds;
+      const aggExchOutByKey = new Map();
+      const aggMap = new Map(); // "date|SYM|activityType" -> aggregated daily trade (ignores account types!)
+      const maxTxDateByAS = new Map();
+      let rawTradeFillCount = 0;
+      const nwDenom = Math.max(Math.abs(Number(totalNetWorth || 0)), 1);
+
+      const canonActType = (cat, actUp, isOrder = false) => {
+        if (actUp.includes("REALIZEDGAINLOSS")) return "EXCHANGE_REALIZED";
+        if (isOrder) {
+          if (actUp.includes("COVER")) return "COVER";
+          if (actUp.includes("SHORT")) return "SHORT";
+          if (actUp.includes("BUY")) return "BUY";
+          return "SELL";
+        }
+        if (cat === "trade_buy") return "BUY";
+        if (cat === "trade_sell") return "SELL";
+        if (cat === "trade_short") return "SHORT";
+        if (cat === "trade_cover") return "COVER";
+        if (cat === "reinvestment") return "REINVESTMENT";
+        return actUp.includes("BUY") ? "BUY" : "SELL";
+      };
+
+      const addAggFill = (td, symUp, desc, atype, qty, notional, fees, mult) => {
+        rawTradeFillCount++;
+        const ak = `${td}|${symUp}|${atype}`;
+        let rec = aggMap.get(ak);
+        if (!rec) {
+          rec = {
+            date: td,
+            symbol: symUp,
+            description: desc || symUp,
+            activityType: atype,
+            side: (atype === "BUY" || atype === "COVER" || atype === "REINVESTMENT") ? "BUY" : "SELL",
+            quantity: 0,
+            notional: 0,
+            fees: 0,
+            mult: mult > 0 ? mult : 1,
+            mergedCount: 0,
+          };
+          aggMap.set(ak, rec);
+        }
+        rec.quantity += qty;
+        rec.notional += notional;
+        rec.fees += fees;
+        rec.mergedCount += 1;
+        if ((!rec.description || rec.description === symUp) && desc) rec.description = desc;
+      };
+
       for (let p = 0; p < tradeIndices.length; p++) {
         const ti = tradeIndices[p];
         const tx = txs[ti];
-        if (!tx || !scopedIds.has(tx.accountId)) continue;
+        if (!tx) continue;
         const actUp = String(tx.action || "").toUpperCase();
+        const symUp = String(tx.symbol || "").trim().toUpperCase();
+        if (aggIds.has(tx.accountId)) {
+          if (actUp.includes("EXCHANGEOUT")) {
+            const k = `${tx.accountId}|${tx.date}|${symUp}`;
+            const prev = aggExchOutByKey.get(k) || { qty: 0, amount: 0 };
+            prev.qty += Math.abs(Number(tx.quantity || 0));
+            prev.amount += Math.abs(Number(tx.amount || 0));
+            aggExchOutByKey.set(k, prev);
+          } else {
+            const asKey = `${tx.accountId}|${symUp}`;
+            const td = String(tx.date || "").slice(0, 10);
+            if (td > (maxTxDateByAS.get(asKey) || "")) maxTxDateByAS.set(asKey, td);
+          }
+        }
+        if (!scopedIds.has(tx.accountId)) continue;
         if (actUp.includes("EXCHANGEOUT")) {
-          const symUp = String(tx.symbol || "").trim().toUpperCase();
           const k = `${tx.accountId}|${tx.date}|${symUp}`;
           const prev = exchOutByKey.get(k) || { qty: 0, amount: 0 };
           prev.qty += Math.abs(Number(tx.quantity || 0));
@@ -822,6 +885,89 @@
         }
         scopedList.push(ti);
       }
+
+      // Build same-day cross-account aggregated trades list across aggIds (ignoring account types!)
+      for (let p = 0; p < tradeIndices.length; p++) {
+        const tx = txs[tradeIndices[p]];
+        if (!tx || !aggIds.has(tx.accountId)) continue;
+        const td = String(tx.date || "").slice(0, 10);
+        if (cutoff && td < cutoff) continue;
+        const actUp = String(tx.action || "").toUpperCase();
+        if (actUp.includes("EXCHANGEOUT") || tx.category === "corporate_action") continue;
+        const symUp = String(tx.symbol || "").trim().toUpperCase();
+        if (actUp.includes("REALIZEDGAINLOSS")) {
+          const pnl = Number(tx.amount || 0);
+          if (Math.abs(pnl) > 0.005) {
+            const exch = aggExchOutByKey.get(`${tx.accountId}|${td}|${symUp}`);
+            const eqty = exch && exch.qty > 1e-6 ? exch.qty : 1;
+            const proceeds = exch && exch.amount > 1e-6 ? exch.amount : 0;
+            const notional = proceeds > 0 ? proceeds : Math.abs(pnl);
+            addAggFill(td, symUp || "401K", tx.description || tx.action || "Fund Exchange", "EXCHANGE_REALIZED", eqty, notional, 0, 1);
+          }
+          continue;
+        }
+        if (!symUp || MONEY_MARKET_SET.has(symUp)) continue;
+        const qty = Math.abs(Number(tx.quantity || 0));
+        if (qty <= 1e-8) continue;
+        const amtAbs = Math.abs(Number(tx.amount || 0));
+        const mult = tx.isOption ? 100 : 1;
+        let fees = Math.abs(Number(tx.commission || 0)) + Math.abs(Number(tx.fees || 0));
+        let px = Number(tx.price || 0) > 0 ? Number(tx.price) : (amtAbs / (qty * mult));
+        if (px > 0 && amtAbs > 1e-6) {
+          const ratio = (qty * px * mult) / amtAbs;
+          if (ratio >= 50 && ratio <= 150) {
+            px = amtAbs / (qty * mult);
+          } else if (isFixedIncomeCdTx(tx, symUp, px) && Math.abs(amtAbs - qty * px * mult) > Math.max(1.0, fees + 0.5)) {
+            px = amtAbs / (qty * mult);
+            fees = 0;
+          }
+        }
+        if (!(px > 0)) continue;
+        const atype = canonActType(tx.category, actUp, false);
+        addAggFill(td, symUp, tx.description || symUp, atype, qty, qty * px * mult, fees, mult);
+      }
+
+      // Include unsettled executed broker orders newer than settled txs (exact parity with Python AI backend!)
+      if (Array.isArray(orders) && orders.length) {
+        for (let i = 0; i < orders.length; i++) {
+          const o = orders[i];
+          if (!o || !aggIds.has(o.accountId)) continue;
+          const st = String(o.status || "").toUpperCase();
+          if (st !== "EXECUTED" && st !== "FILLED" && st !== "PARTIALLY_FILLED") continue;
+          const symUp = String(o.symbol || "").trim().toUpperCase();
+          if (!symUp || MONEY_MARKET_SET.has(symUp) || symUp === "CASH" || symUp === "USD") continue;
+          const od = String(o.timeUpdated || o.timePlaced || "").slice(0, 10);
+          if (!od || (cutoff && od < cutoff)) continue;
+          if (od <= (maxTxDateByAS.get(`${o.accountId}|${symUp}`) || "")) continue;
+          const oq = Math.abs(Number(o.filledQuantity || o.totalQuantity || 0));
+          const opx = Number(o.executionPrice || 0);
+          if (oq <= 1e-8 || opx <= 0) continue;
+          const actUp = String(o.action || "").toUpperCase();
+          const atype = canonActType("order", actUp, true);
+          addAggFill(od, symUp, o.description || symUp, atype, oq, oq * opx, 0, 1);
+        }
+      }
+
+      const aggregatedTrades = Array.from(aggMap.values())
+        .map((r) => {
+          const qty = +r.quantity.toFixed(6);
+          const notional = +r.notional.toFixed(2);
+          const avgPrice = qty * r.mult > 1e-9 ? +(notional / (qty * r.mult)).toFixed(4) : 0;
+          return {
+            date: r.date,
+            symbol: r.symbol,
+            description: r.description,
+            activityType: r.activityType,
+            side: r.side,
+            mergedCount: r.mergedCount,
+            quantity: qty,
+            avgPrice,
+            notional,
+            pctOfNetWorth: +((notional / nwDenom) * 100).toFixed(2),
+            fees: +r.fees.toFixed(2),
+          };
+        })
+        .sort((a, b) => (a.date !== b.date ? (a.date > b.date ? -1 : 1) : (a.symbol !== b.symbol ? a.symbol.localeCompare(b.symbol) : a.activityType.localeCompare(b.activityType))));
       const catRank = (tx) => {
         const actUp = String(tx.action || "").toUpperCase();
         if (actUp.includes("REALIZEDGAINLOSS")) return 3;
@@ -1065,6 +1211,8 @@
 
       return {
         roundTrips: roundTrips.slice().reverse(),
+        aggregatedTrades,
+        rawTradeFillCount,
         equityCurve,
         monthlyPnl,
         bySymbol,
@@ -2025,7 +2173,10 @@
         .map(([name, count]) => ({ name, count }));
 
       const tfMonthlyCf = cutoff ? monthlyCashFlowAll.filter((m) => `${m.month}-31` >= cutoff) : monthlyCashFlowAll;
-      const trading = computeFifoTradingFromIndices(txs, idx.tradeIndices, scopedIds, cutoff);
+      const aggScopeIds = sc.kind === "bucket" ? new Set(allAccounts.map((a) => a.id)) : scopedIds;
+      const trading = computeFifoTradingFromIndices(
+        txs, idx.tradeIndices, scopedIds, cutoff, (vault && vault.orders) || [], totalNetWorth, aggScopeIds
+      );
       const spendingIncome = computeSpendingIncome(txs, txIndices, accountById, scopedAccounts);
 
       // 3b. Timeframe-independent Trailing 12-Month (Past Year) summary for Retirement Plan estimation

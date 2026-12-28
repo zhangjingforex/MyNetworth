@@ -75,7 +75,9 @@
     holdingsSort: { key: "currentValue", dir: "desc" },
     holdingsLimit: 150,
     trChartMode: "equity", // equity | monthly | by_symbol
-    trTab: "roundtrips",   // roundtrips | broker_orders | orders | ai_analysis
+    trTab: "roundtrips",   // roundtrips | aggregated | broker_orders | orders | ai_analysis
+    trAggAct: "",
+    trAggLimit: 150,
     trChartWin: "normal",  // normal | minimized | maximized
     trBottomWin: "normal", // normal | minimized | maximized
     trAiReportWin: "normal", // normal | minimized | maximized

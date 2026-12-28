@@ -1835,16 +1835,33 @@ def build_ai_trading_prompt(
   agg_info = payload.get("aggregation") if isinstance(payload.get("aggregation"), dict) else {}
   agg_enabled = bool(agg_info.get("enabled"))
   # Keep prompt payload focused & bounded:
-  # - In Aggregated Mode: include up to 80 most recent consolidated daily trades; strip byTaxBucket completely
+  # - In Aggregated Mode: include up to 250 most recent consolidated daily trades in compact columnar form; strip byTaxBucket
   # - In Raw Mode: drop aggregatedOrders list from prompt JSON (keep summary counts) so prompt stays concise
   if isinstance(payload.get("aggregation"), dict):
-    all_agg = payload["aggregation"].get("aggregatedOrders") or []
+    all_agg = payload["aggregation"].pop("aggregatedOrders", None) or []
     if agg_enabled:
-      if len(all_agg) > 80:
-        payload["aggregation"]["aggregatedOrders"] = all_agg[-80:]
-        payload["aggregation"]["aggregatedOrdersTruncatedNote"] = f"Showing most recent 80 of {len(all_agg)} aggregated daily trades"
-    else:
-      payload["aggregation"].pop("aggregatedOrders", None)
+      slice_agg = all_agg[-250:]
+      if anonymize_dollars:
+        payload["aggregation"]["aggregatedOrdersColumns"] = [
+            "date", "symbol", "activityType", "mergedOrders", "pctOfNetWorth"
+        ]
+        payload["aggregation"]["aggregatedOrders"] = [
+            [r.get("date"), r.get("symbol"), r.get("activityType"), r.get("rawOrderCount"), r.get("pctOfNetWorth")]
+            for r in slice_agg
+        ]
+      else:
+        payload["aggregation"]["aggregatedOrdersColumns"] = [
+            "date", "symbol", "activityType", "mergedOrders", "quantity", "vwapPrice", "notional", "pctOfNetWorth", "fees"
+        ]
+        payload["aggregation"]["aggregatedOrders"] = [
+            [
+                r.get("date"), r.get("symbol"), r.get("activityType"), r.get("rawOrderCount"),
+                r.get("quantity"), r.get("avgPrice"), r.get("notional"), r.get("pctOfNetWorth"), r.get("fees"),
+            ]
+            for r in slice_agg
+        ]
+      if len(all_agg) > 250:
+        payload["aggregation"]["aggregatedOrdersTruncatedNote"] = f"Showing most recent 250 of {len(all_agg)} aggregated daily trades"
   if agg_enabled and isinstance(payload.get("breakdowns"), dict):
     payload["breakdowns"].pop("byTaxBucket", None)
 

@@ -431,6 +431,7 @@
               <div class="panel-bar-left">
                 <div class="seg-group" id="tr-ledger-tabs">
                   <button type="button" class="seg-btn active" data-tab="roundtrips">FIFO Round-Trips</button>
+                  <button type="button" class="seg-btn" data-tab="aggregated" title="Same symbol + same activity type on the same day across all accounts treated as 1 trade (ignores account types)">Aggregated Trades</button>
                   <button type="button" class="seg-btn" data-tab="orders">All Orders &amp; Activity</button>
                   <button type="button" class="seg-btn" data-tab="broker_orders">Broker Orders</button>
                   <button type="button" class="seg-btn" data-tab="ai_analysis">✦ AI Analysis</button>
@@ -448,7 +449,18 @@
                     <option value="transfers">Transfers</option>
                     <option value="fees_tax">Fees &amp; Taxes</option>
                   </select>
-                  <label class="inline-chk" title="Include money-market auto-sweeps like SPAXX">
+                  <select id="trading-agg-act-sel" class="ctrl-select" hidden aria-label="Filter aggregated trade activity">
+                    <option value="">All Activities</option>
+                    <option value="BUY">BUY</option>
+                    <option value="SELL">SELL</option>
+                    <option value="SHORT">SHORT</option>
+                    <option value="COVER">COVER</option>
+                    <option value="REINVESTMENT">REINVESTMENT</option>
+                    <option value="EXCHANGE_REALIZED">EXCHANGE</option>
+                  </select>
+                  <button type="button" class="btn-secondary btn-sm" id="btn-tr-agg-csv" hidden title="Export aggregated trades CSV">Export CSV</button>
+                  <button type="button" class="btn-primary btn-sm" id="btn-tr-agg-ai" hidden title="Run AI Trading Analysis using this aggregated cross-account trades list (ignores account types)">✦ Analyze Aggregated</button>
+                  <label class="inline-chk" id="trading-sweeps-wrap" title="Include money-market auto-sweeps like SPAXX">
                     <input type="checkbox" id="chk-show-sweeps">
                     <span>Show Cash Sweeps</span>
                   </label>

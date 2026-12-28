@@ -7079,6 +7079,7 @@
               <div class="panel-bar-left">
                 <div class="seg-group" id="tr-ledger-tabs">
                   <button type="button" class="seg-btn active" data-tab="roundtrips">FIFO Round-Trips</button>
+                  <button type="button" class="seg-btn" data-tab="aggregated" title="Same symbol + same activity type on the same day across all accounts treated as 1 trade (ignores account types)">Aggregated Trades</button>
                   <button type="button" class="seg-btn" data-tab="orders">All Orders &amp; Activity</button>
                   <button type="button" class="seg-btn" data-tab="broker_orders">Broker Orders</button>
                   <button type="button" class="seg-btn" data-tab="ai_analysis">✦ AI Analysis</button>
@@ -7096,7 +7097,18 @@
                     <option value="transfers">Transfers</option>
                     <option value="fees_tax">Fees &amp; Taxes</option>
                   </select>
-                  <label class="inline-chk" title="Include money-market auto-sweeps like SPAXX">
+                  <select id="trading-agg-act-sel" class="ctrl-select" hidden aria-label="Filter aggregated trade activity">
+                    <option value="">All Activities</option>
+                    <option value="BUY">BUY</option>
+                    <option value="SELL">SELL</option>
+                    <option value="SHORT">SHORT</option>
+                    <option value="COVER">COVER</option>
+                    <option value="REINVESTMENT">REINVESTMENT</option>
+                    <option value="EXCHANGE_REALIZED">EXCHANGE</option>
+                  </select>
+                  <button type="button" class="btn-secondary btn-sm" id="btn-tr-agg-csv" hidden title="Export aggregated trades CSV">Export CSV</button>
+                  <button type="button" class="btn-primary btn-sm" id="btn-tr-agg-ai" hidden title="Run AI Trading Analysis using this aggregated cross-account trades list (ignores account types)">✦ Analyze Aggregated</button>
+                  <label class="inline-chk" id="trading-sweeps-wrap" title="Include money-market auto-sweeps like SPAXX">
                     <input type="checkbox" id="chk-show-sweeps">
                     <span>Show Cash Sweeps</span>
                   </label>
@@ -9830,6 +9842,11 @@
     "Open AI Trading Style & Net-Worth Risk Analysis": "打开 AI 交易风格与净资产风控分析",
     "Period": "分析周期",
     "Trades": "交易模式",
+    "Aggregated Trades": "按日聚合交易",
+    "✦ Analyze Aggregated": "✦ 用聚合交易做 AI 分析",
+    "Export aggregated trades CSV": "导出聚合交易 CSV",
+    "Run AI Trading Analysis using this aggregated cross-account trades list (ignores account types)": "使用此跨账户按日聚合交易列表运行 AI 分析（不区分账户类型）",
+    "Same symbol + same activity type on the same day across all accounts treated as 1 trade (ignores account types)": "同日同标的同类型的跨账户订单合并为 1 笔交易（不区分账户类型）",
     "Per-Account Raw": "按账户原始流水",
     "Aggregated (Same-Day, All Accounts)": "按日聚合（不区分账户类型）",
     "Aggregated Trading Orders & Activities": "按日聚合交易订单与活动",
@@ -10655,7 +10672,9 @@
     holdingsSort: { key: "currentValue", dir: "desc" },
     holdingsLimit: 150,
     trChartMode: "equity", // equity | monthly | by_symbol
-    trTab: "roundtrips",   // roundtrips | broker_orders | orders | ai_analysis
+    trTab: "roundtrips",   // roundtrips | aggregated | broker_orders | orders | ai_analysis
+    trAggAct: "",
+    trAggLimit: 150,
     trChartWin: "normal",  // normal | minimized | maximized
     trBottomWin: "normal", // normal | minimized | maximized
     trAiReportWin: "normal", // normal | minimized | maximized
@@ -14467,7 +14486,7 @@
       return /^[A-Z0-9]{9}$/.test(symUp) && /\d/.test(symUp) && /[A-Z]/.test(symUp) && px >= 0.5 && px <= 1.5;
     }
 
-    function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff) {
+    function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff, orders = null, totalNetWorth = 0, aggScopeIds = null) {
       const queues = new Map();
       const roundTrips = [];
       let totalFees = 0;
@@ -14478,13 +14497,76 @@
       //    (Prevents same-day hash-ID ordering from dropping sells before buys & leaving corrupt zombie lots!)
       const scopedList = [];
       const exchOutByKey = new Map(); // "aid|date|SYM" -> { qty, amount }
+      const aggIds = aggScopeIds || scopedIds;
+      const aggExchOutByKey = new Map();
+      const aggMap = new Map(); // "date|SYM|activityType" -> aggregated daily trade (ignores account types!)
+      const maxTxDateByAS = new Map();
+      let rawTradeFillCount = 0;
+      const nwDenom = Math.max(Math.abs(Number(totalNetWorth || 0)), 1);
+
+      const canonActType = (cat, actUp, isOrder = false) => {
+        if (actUp.includes("REALIZEDGAINLOSS")) return "EXCHANGE_REALIZED";
+        if (isOrder) {
+          if (actUp.includes("COVER")) return "COVER";
+          if (actUp.includes("SHORT")) return "SHORT";
+          if (actUp.includes("BUY")) return "BUY";
+          return "SELL";
+        }
+        if (cat === "trade_buy") return "BUY";
+        if (cat === "trade_sell") return "SELL";
+        if (cat === "trade_short") return "SHORT";
+        if (cat === "trade_cover") return "COVER";
+        if (cat === "reinvestment") return "REINVESTMENT";
+        return actUp.includes("BUY") ? "BUY" : "SELL";
+      };
+
+      const addAggFill = (td, symUp, desc, atype, qty, notional, fees, mult) => {
+        rawTradeFillCount++;
+        const ak = `${td}|${symUp}|${atype}`;
+        let rec = aggMap.get(ak);
+        if (!rec) {
+          rec = {
+            date: td,
+            symbol: symUp,
+            description: desc || symUp,
+            activityType: atype,
+            side: (atype === "BUY" || atype === "COVER" || atype === "REINVESTMENT") ? "BUY" : "SELL",
+            quantity: 0,
+            notional: 0,
+            fees: 0,
+            mult: mult > 0 ? mult : 1,
+            mergedCount: 0,
+          };
+          aggMap.set(ak, rec);
+        }
+        rec.quantity += qty;
+        rec.notional += notional;
+        rec.fees += fees;
+        rec.mergedCount += 1;
+        if ((!rec.description || rec.description === symUp) && desc) rec.description = desc;
+      };
+
       for (let p = 0; p < tradeIndices.length; p++) {
         const ti = tradeIndices[p];
         const tx = txs[ti];
-        if (!tx || !scopedIds.has(tx.accountId)) continue;
+        if (!tx) continue;
         const actUp = String(tx.action || "").toUpperCase();
+        const symUp = String(tx.symbol || "").trim().toUpperCase();
+        if (aggIds.has(tx.accountId)) {
+          if (actUp.includes("EXCHANGEOUT")) {
+            const k = `${tx.accountId}|${tx.date}|${symUp}`;
+            const prev = aggExchOutByKey.get(k) || { qty: 0, amount: 0 };
+            prev.qty += Math.abs(Number(tx.quantity || 0));
+            prev.amount += Math.abs(Number(tx.amount || 0));
+            aggExchOutByKey.set(k, prev);
+          } else {
+            const asKey = `${tx.accountId}|${symUp}`;
+            const td = String(tx.date || "").slice(0, 10);
+            if (td > (maxTxDateByAS.get(asKey) || "")) maxTxDateByAS.set(asKey, td);
+          }
+        }
+        if (!scopedIds.has(tx.accountId)) continue;
         if (actUp.includes("EXCHANGEOUT")) {
-          const symUp = String(tx.symbol || "").trim().toUpperCase();
           const k = `${tx.accountId}|${tx.date}|${symUp}`;
           const prev = exchOutByKey.get(k) || { qty: 0, amount: 0 };
           prev.qty += Math.abs(Number(tx.quantity || 0));
@@ -14494,6 +14576,89 @@
         }
         scopedList.push(ti);
       }
+
+      // Build same-day cross-account aggregated trades list across aggIds (ignoring account types!)
+      for (let p = 0; p < tradeIndices.length; p++) {
+        const tx = txs[tradeIndices[p]];
+        if (!tx || !aggIds.has(tx.accountId)) continue;
+        const td = String(tx.date || "").slice(0, 10);
+        if (cutoff && td < cutoff) continue;
+        const actUp = String(tx.action || "").toUpperCase();
+        if (actUp.includes("EXCHANGEOUT") || tx.category === "corporate_action") continue;
+        const symUp = String(tx.symbol || "").trim().toUpperCase();
+        if (actUp.includes("REALIZEDGAINLOSS")) {
+          const pnl = Number(tx.amount || 0);
+          if (Math.abs(pnl) > 0.005) {
+            const exch = aggExchOutByKey.get(`${tx.accountId}|${td}|${symUp}`);
+            const eqty = exch && exch.qty > 1e-6 ? exch.qty : 1;
+            const proceeds = exch && exch.amount > 1e-6 ? exch.amount : 0;
+            const notional = proceeds > 0 ? proceeds : Math.abs(pnl);
+            addAggFill(td, symUp || "401K", tx.description || tx.action || "Fund Exchange", "EXCHANGE_REALIZED", eqty, notional, 0, 1);
+          }
+          continue;
+        }
+        if (!symUp || MONEY_MARKET_SET.has(symUp)) continue;
+        const qty = Math.abs(Number(tx.quantity || 0));
+        if (qty <= 1e-8) continue;
+        const amtAbs = Math.abs(Number(tx.amount || 0));
+        const mult = tx.isOption ? 100 : 1;
+        let fees = Math.abs(Number(tx.commission || 0)) + Math.abs(Number(tx.fees || 0));
+        let px = Number(tx.price || 0) > 0 ? Number(tx.price) : (amtAbs / (qty * mult));
+        if (px > 0 && amtAbs > 1e-6) {
+          const ratio = (qty * px * mult) / amtAbs;
+          if (ratio >= 50 && ratio <= 150) {
+            px = amtAbs / (qty * mult);
+          } else if (isFixedIncomeCdTx(tx, symUp, px) && Math.abs(amtAbs - qty * px * mult) > Math.max(1.0, fees + 0.5)) {
+            px = amtAbs / (qty * mult);
+            fees = 0;
+          }
+        }
+        if (!(px > 0)) continue;
+        const atype = canonActType(tx.category, actUp, false);
+        addAggFill(td, symUp, tx.description || symUp, atype, qty, qty * px * mult, fees, mult);
+      }
+
+      // Include unsettled executed broker orders newer than settled txs (exact parity with Python AI backend!)
+      if (Array.isArray(orders) && orders.length) {
+        for (let i = 0; i < orders.length; i++) {
+          const o = orders[i];
+          if (!o || !aggIds.has(o.accountId)) continue;
+          const st = String(o.status || "").toUpperCase();
+          if (st !== "EXECUTED" && st !== "FILLED" && st !== "PARTIALLY_FILLED") continue;
+          const symUp = String(o.symbol || "").trim().toUpperCase();
+          if (!symUp || MONEY_MARKET_SET.has(symUp) || symUp === "CASH" || symUp === "USD") continue;
+          const od = String(o.timeUpdated || o.timePlaced || "").slice(0, 10);
+          if (!od || (cutoff && od < cutoff)) continue;
+          if (od <= (maxTxDateByAS.get(`${o.accountId}|${symUp}`) || "")) continue;
+          const oq = Math.abs(Number(o.filledQuantity || o.totalQuantity || 0));
+          const opx = Number(o.executionPrice || 0);
+          if (oq <= 1e-8 || opx <= 0) continue;
+          const actUp = String(o.action || "").toUpperCase();
+          const atype = canonActType("order", actUp, true);
+          addAggFill(od, symUp, o.description || symUp, atype, oq, oq * opx, 0, 1);
+        }
+      }
+
+      const aggregatedTrades = Array.from(aggMap.values())
+        .map((r) => {
+          const qty = +r.quantity.toFixed(6);
+          const notional = +r.notional.toFixed(2);
+          const avgPrice = qty * r.mult > 1e-9 ? +(notional / (qty * r.mult)).toFixed(4) : 0;
+          return {
+            date: r.date,
+            symbol: r.symbol,
+            description: r.description,
+            activityType: r.activityType,
+            side: r.side,
+            mergedCount: r.mergedCount,
+            quantity: qty,
+            avgPrice,
+            notional,
+            pctOfNetWorth: +((notional / nwDenom) * 100).toFixed(2),
+            fees: +r.fees.toFixed(2),
+          };
+        })
+        .sort((a, b) => (a.date !== b.date ? (a.date > b.date ? -1 : 1) : (a.symbol !== b.symbol ? a.symbol.localeCompare(b.symbol) : a.activityType.localeCompare(b.activityType))));
       const catRank = (tx) => {
         const actUp = String(tx.action || "").toUpperCase();
         if (actUp.includes("REALIZEDGAINLOSS")) return 3;
@@ -14737,6 +14902,8 @@
 
       return {
         roundTrips: roundTrips.slice().reverse(),
+        aggregatedTrades,
+        rawTradeFillCount,
         equityCurve,
         monthlyPnl,
         bySymbol,
@@ -15697,7 +15864,10 @@
         .map(([name, count]) => ({ name, count }));
 
       const tfMonthlyCf = cutoff ? monthlyCashFlowAll.filter((m) => `${m.month}-31` >= cutoff) : monthlyCashFlowAll;
-      const trading = computeFifoTradingFromIndices(txs, idx.tradeIndices, scopedIds, cutoff);
+      const aggScopeIds = sc.kind === "bucket" ? new Set(allAccounts.map((a) => a.id)) : scopedIds;
+      const trading = computeFifoTradingFromIndices(
+        txs, idx.tradeIndices, scopedIds, cutoff, (vault && vault.orders) || [], totalNetWorth, aggScopeIds
+      );
       const spendingIncome = computeSpendingIncome(txs, txIndices, accountById, scopedAccounts);
 
       // 3b. Timeframe-independent Trailing 12-Month (Past Year) summary for Retirement Plan estimation
@@ -23774,6 +23944,10 @@
     const aiJumpBtn = document.getElementById("btn-tr-ai-jump");
     if (aiJumpBtn) {
       aiJumpBtn.addEventListener("click", () => {
+        if (APP.trTab === "aggregated") {
+          APP.trAiAggregate = true;
+          try { localStorage.setItem("mynetworth_ai_agg_v1", "1"); } catch (_) {}
+        }
         APP.trTab = "ai_analysis";
         document.querySelectorAll("#tr-ledger-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === "ai_analysis"));
         if (APP.trChartWin === "maximized") APP.trChartWin = "normal";
@@ -23786,6 +23960,56 @@
       });
     }
 
+    const aggAiBtn = document.getElementById("btn-tr-agg-ai");
+    if (aggAiBtn) {
+      aggAiBtn.addEventListener("click", () => {
+        APP.trAiAggregate = true;
+        try { localStorage.setItem("mynetworth_ai_agg_v1", "1"); } catch (_) {}
+        APP.trTab = "ai_analysis";
+        document.querySelectorAll("#tr-ledger-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === "ai_analysis"));
+        if (APP.trChartWin === "maximized") APP.trChartWin = "normal";
+        if (APP.trBottomWin === "minimized") APP.trBottomWin = "normal";
+        renderTradingView();
+      });
+    }
+
+    const aggActSel = document.getElementById("trading-agg-act-sel");
+    if (aggActSel) {
+      aggActSel.addEventListener("change", () => {
+        APP.trAggAct = aggActSel.value || "";
+        APP.trAggLimit = 150;
+        renderTradingView();
+      });
+    }
+
+    const aggCsvBtn = document.getElementById("btn-tr-agg-csv");
+    if (aggCsvBtn) {
+      aggCsvBtn.addEventListener("click", () => {
+        const list = (APP.derived && APP.derived.trading && APP.derived.trading.aggregatedTrades) || [];
+        if (!list.length) return;
+        const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const lines = [["Date", "Symbol", "Description", "ActivityType", "MergedOrders", "TotalQuantity", "VWAPPrice", "TotalNotional", "PctOfNetWorth", "Fees"].map(esc).join(",")];
+        for (const r of list) {
+          lines.push([r.date, r.symbol, r.description, r.activityType, r.mergedCount, r.quantity, r.avgPrice, r.notional, r.pctOfNetWorth, r.fees].map(esc).join(","));
+        }
+        const csvStr = lines.join("\n");
+        const fname = `aggregated_trades_${APP.timeframe || "ALL"}_${todayIso()}.csv`;
+        if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.saveFile === "function") {
+          window.MyNetWorthAndroid.saveFile(fname, "text/csv", csvStr, false);
+          showToast(isZh() ? `已导出 ${fname}` : `Exported ${fname}`, "ok", 3200);
+          return;
+        }
+        const blob = new Blob([csvStr], { type: "text/csv;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = el("a", { href: url, download: fname });
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(isZh() ? `已导出 ${fname}` : `Exported ${fname}`, "ok", 3200);
+      });
+    }
+
     const trSearch = document.getElementById("trading-search");
     if (trSearch) {
       trSearch.addEventListener("input", () => {
@@ -23794,6 +24018,7 @@
           trSearchTimer = null;
           APP.trSearch = trSearch.value.trim().toLowerCase();
           APP.trRtLimit = 150;
+          APP.trAggLimit = 150;
           APP.trOrdLimit = 150;
           APP.trLimit = 150;
           renderTradingView();
@@ -23830,6 +24055,9 @@
         if (!nearBot) return;
         if (APP.trTab === "roundtrips" && (APP.trRtLimit || 150) < trCurrentTotal) {
           APP.trRtLimit = (APP.trRtLimit || 150) + 200;
+          renderTradingView();
+        } else if (APP.trTab === "aggregated" && (APP.trAggLimit || 150) < trCurrentTotal) {
+          APP.trAggLimit = (APP.trAggLimit || 150) + 200;
           renderTradingView();
         } else if (APP.trTab === "broker_orders" && (APP.trOrdLimit || 150) < trCurrentTotal) {
           APP.trOrdLimit = (APP.trOrdLimit || 150) + 200;
@@ -23877,16 +24105,26 @@
     const tbody = document.getElementById("trading-tbody");
     const pill = document.getElementById("trading-count-pill");
     const catSel = document.getElementById("trading-cat-sel");
+    const aggActSel = document.getElementById("trading-agg-act-sel");
+    const aggCsvBtn = document.getElementById("btn-tr-agg-csv");
+    const aggAiBtn = document.getElementById("btn-tr-agg-ai");
+    const sweepsWrap = document.getElementById("trading-sweeps-wrap");
     const tableWrap = document.getElementById("trading-table-wrap");
     const filtersEl = document.getElementById("trading-table-filters");
     const aiPane = document.getElementById("trading-ai-pane");
     const aiJumpBtn = document.getElementById("btn-tr-ai-jump");
     const isAiTab = APP.trTab === "ai_analysis";
+    const isAggTab = APP.trTab === "aggregated";
+    const isOrdersTab = APP.trTab === "orders";
 
     if (tableWrap) tableWrap.hidden = isAiTab;
     if (filtersEl) filtersEl.hidden = isAiTab;
     if (aiPane) aiPane.hidden = !isAiTab;
     if (aiJumpBtn) aiJumpBtn.classList.toggle("active", isAiTab);
+    if (aggActSel) aggActSel.hidden = !isAggTab;
+    if (aggCsvBtn) aggCsvBtn.hidden = !isAggTab;
+    if (aggAiBtn) aggAiBtn.hidden = !isAggTab;
+    if (sweepsWrap) sweepsWrap.hidden = !isOrdersTab;
     applyTradingWindowLayout();
 
     if (isAiTab) {
@@ -23992,6 +24230,100 @@
         ]));
       }
       tbody.appendChild(frag);
+    } else if (APP.trTab === "aggregated") {
+      if (catSel) catSel.hidden = true;
+      thead.appendChild(el("tr", {}, [
+        el("th", { text: "Date" }),
+        el("th", { text: "Symbol" }),
+        el("th", { text: "Activity" }),
+        el("th", { class: "num", text: "Merged" }),
+        el("th", { class: "num", text: "Total Qty" }),
+        el("th", { class: "num", text: "VWAP Price" }),
+        el("th", { class: "num", text: "Total Notional" }),
+        el("th", { class: "num", text: "% of NW" }),
+        el("th", { class: "num", text: "Fees" }),
+      ]));
+
+      const allAgg = tr.aggregatedTrades || [];
+      const actFilter = String(APP.trAggAct || "").toUpperCase();
+      const rows = allAgg.filter((r) => {
+        if (actFilter && String(r.activityType || "").toUpperCase() !== actFilter) return false;
+        if (APP.trSearch && !`${r.symbol} ${r.description} ${r.activityType} ${r.date}`.toLowerCase().includes(APP.trSearch)) return false;
+        return true;
+      });
+      trCurrentTotal = rows.length;
+      if (pill) {
+        const rawN = Number(tr.rawTradeFillCount || 0);
+        pill.textContent = (!APP.trSearch && !actFilter && rawN > rows.length)
+          ? (isZh() ? `${rows.length} (原 ${rawN})` : `${rows.length} (from ${rawN})`)
+          : rows.length.toLocaleString("en-US");
+      }
+      if (aggCsvBtn) aggCsvBtn.disabled = rows.length === 0;
+
+      if (!rows.length) {
+        tbody.appendChild(el("tr", {}, [
+          el("td", { colspan: 9, class: "table-empty-cell", text: isZh() ? "当前周期内暂无聚合交易记录。" : "No aggregated trades match this timeframe/filter." }),
+        ]));
+        return;
+      }
+
+      const actLbl = (at) => {
+        const up = String(at || "").toUpperCase();
+        if (!isZh()) return up === "EXCHANGE_REALIZED" ? "EXCHANGE" : up;
+        const m = { BUY: "买入", SELL: "卖出", SHORT: "做空", COVER: "平空", REINVESTMENT: "红利再投", EXCHANGE_REALIZED: "基金转换" };
+        return m[up] || up;
+      };
+
+      const limit = APP.trAggLimit || 150;
+      const frag = document.createDocumentFragment();
+      const end = Math.min(rows.length, limit);
+      for (let i = 0; i < end; i++) {
+        const r = rows[i];
+        const atype = String(r.activityType || "BUY").toUpperCase();
+        const badgeCls = (atype === "BUY" || atype === "COVER" || atype === "REINVESTMENT") ? "buy" : "sell";
+        const mc = Number(r.mergedCount || 1);
+        frag.appendChild(el("tr", {}, [
+          el("td", { class: "mono", text: r.date }),
+          el("td", {}, [
+            el("div", { class: "sym-cell" }, [
+              el("span", { class: "sym-ticker", text: r.symbol }),
+              r.description && r.description !== r.symbol ? el("span", { class: "sym-desc", text: r.description }) : null,
+            ]),
+          ]),
+          el("td", {}, [el("span", { class: `cat-badge ${badgeCls}`, text: actLbl(atype) })]),
+          el("td", { class: "num" }, [
+            el("span", {
+              class: `tr-ai-merged-pill${mc > 1 ? " multi" : ""}`,
+              text: isZh() ? `${mc} 笔` : `${mc}x`,
+              title: isZh() ? `由 ${mc} 笔跨账户原始订单合并` : `Merged from ${mc} raw order(s) across accounts`,
+            }),
+          ]),
+          el("td", { class: "num", text: fmtQty(r.quantity) }),
+          el("td", { class: "num", text: fmtPrice(r.avgPrice) }),
+          el("td", { class: "num", style: { fontWeight: "700" }, text: fmtMoney(r.notional) }),
+          el("td", { class: "num muted", text: `${Number(r.pctOfNetWorth || 0).toFixed(2)}%` }),
+          el("td", { class: "num muted", text: r.fees ? fmtMoney(r.fees) : "--" }),
+        ]));
+      }
+      if (rows.length > limit) {
+        const rem = rows.length - limit;
+        frag.appendChild(el("tr", {}, [
+          el("td", { colspan: 9, style: { textAlign: "center", padding: "10px" } }, [
+            el("span", { class: "muted", style: { marginRight: "10px" }, text: `Showing ${limit.toLocaleString("en-US")} of ${rows.length.toLocaleString("en-US")} aggregated trades (scroll down to load more)` }),
+            el("button", {
+              type: "button",
+              class: "btn-secondary btn-sm",
+              text: `Load ${Math.min(250, rem).toLocaleString("en-US")} More`,
+              onClick: () => {
+                APP.trAggLimit = limit + 250;
+                renderTradingView();
+              },
+            }),
+          ]),
+        ]));
+      }
+      tbody.appendChild(frag);
+      if (isZh()) translateDomTree(tableWrap);
     } else if (APP.trTab === "broker_orders") {
       if (catSel) catSel.hidden = true;
       thead.appendChild(el("tr", {}, [
@@ -25614,6 +25946,16 @@
         aggregateTrades: Boolean(APP.trAiAggregate),
       });
       if (reqId !== trAiReqSeq) return;
+      // Defensive guard: if user selected Aggregated mode against a stale long-running server that predates aggregation support, warn clearly!
+      if (APP.trAiAggregate && (!res.metrics || !res.metrics.aggregation || !res.metrics.aggregation.enabled)) {
+        showToast(
+          isZh()
+            ? "后台服务版本较旧，尚未启用按日聚合接口 — 请关闭并重新打开 MyNetWorth 桌面应用以启用最新聚合分析。"
+            : "Running backend predates trade aggregation — please close and reopen MyNetWorth to activate Aggregated AI analysis.",
+          "err",
+          7000
+        );
+      }
       APP.trAiMetrics = res.metrics;
       APP.trAiFullPrompt = res.fullPrompt || "";
       APP.trAiMetricsKey = key;
@@ -25732,6 +26074,11 @@
   }
 
   function initTradingAiView() {
+    // Restore saved trade aggregation preference (defaults to false on clean profile)
+    try {
+      const savedAgg = localStorage.getItem("mynetworth_ai_agg_v1");
+      if (savedAgg === "1") APP.trAiAggregate = true;
+    } catch (_) {}
     // Initialize default custom dates (past 30 days)
     const startIn = document.getElementById("tr-ai-start");
     const endIn = document.getElementById("tr-ai-end");
@@ -25766,6 +26113,7 @@
         const nextAgg = btn.dataset.agg === "1";
         if (Boolean(APP.trAiAggregate) === nextAgg) return;
         APP.trAiAggregate = nextAgg;
+        try { localStorage.setItem("mynetworth_ai_agg_v1", nextAgg ? "1" : "0"); } catch (_) {}
         renderTradingAiView({ forceMetrics: true });
       });
     });
