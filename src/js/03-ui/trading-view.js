@@ -2,13 +2,134 @@
   let trSearchTimer = null;
   let trScrollBound = false;
   let trCurrentTotal = 0;
+  let trBottomPrevBeforeRepMax = "normal";
+
+  function applyTradingWindowLayout() {
+    const chartPanel = document.getElementById("tr-chart-panel");
+    const bottomPanel = document.getElementById("tr-bottom-panel");
+    const aiPane = document.getElementById("trading-ai-pane");
+    const repCard = document.getElementById("tr-ai-report-card");
+    const cWin = APP.trChartWin || "normal";
+    const bWin = APP.trBottomWin || "normal";
+    const rWin = APP.trAiReportWin || "normal";
+
+    if (chartPanel) {
+      chartPanel.classList.toggle("win-minimized", cWin === "minimized");
+      chartPanel.classList.toggle("win-maximized", cWin === "maximized");
+      chartPanel.classList.toggle("win-hidden-by-max", bWin === "maximized");
+    }
+    if (bottomPanel) {
+      bottomPanel.classList.toggle("win-minimized", bWin === "minimized");
+      bottomPanel.classList.toggle("win-maximized", bWin === "maximized");
+      bottomPanel.classList.toggle("win-hidden-by-max", cWin === "maximized");
+    }
+    if (aiPane) {
+      aiPane.classList.toggle("report-maximized", rWin === "maximized");
+    }
+    if (repCard) {
+      repCard.classList.toggle("win-minimized", rWin === "minimized");
+      repCard.classList.toggle("win-maximized", rWin === "maximized");
+    }
+
+    const syncBtn = (id, active, symActive, symIdle, tipActive, tipIdle) => {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      btn.classList.toggle("active", Boolean(active));
+      btn.setAttribute("aria-pressed", String(Boolean(active)));
+      btn.textContent = active ? symActive : symIdle;
+      btn.title = nwTr(active ? tipActive : tipIdle);
+    };
+    syncBtn("btn-tr-chart-min", cWin === "minimized", "＋", "─", "Restore Realized P&L window", "Minimize to title bar");
+    syncBtn("btn-tr-chart-max", cWin === "maximized", "⤡", "⤢", "Restore split view", "Maximize to full space");
+    syncBtn("btn-tr-bottom-min", bWin === "minimized", "＋", "─", "Restore window", "Minimize to title bar");
+    syncBtn("btn-tr-bottom-max", bWin === "maximized", "⤡", "⤢", "Restore split view", "Maximize to full space");
+    syncBtn("btn-tr-ai-rep-min", rWin === "minimized", "＋", "─", "Restore AI report", "Minimize AI report to title bar");
+    syncBtn("btn-tr-ai-rep-max", rWin === "maximized", "⤡", "⤢", "Restore AI analysis layout", "Maximize AI report to full space");
+
+    // Redraw chart canvas smoothly at its new dimensions whenever visible
+    if (APP.activeView === "trading" && cWin !== "minimized" && bWin !== "maximized") {
+      requestAnimationFrame(() => {
+        if (typeof tradingChart !== "undefined" && tradingChart) {
+          tradingChart.lastDrawKey = "";
+          tradingChart.draw();
+        }
+      });
+    }
+  }
 
   function initTradingAndCashflowViews() {
+    // Window resize controls (Minimize / Maximize / Restore) for Realized P&L, Ledger/AI Analysis & AI Report
+    const bindClick = (id, fn) => {
+      const btn = document.getElementById(id);
+      if (btn) btn.addEventListener("click", fn);
+    };
+    bindClick("btn-tr-chart-min", () => {
+      APP.trChartWin = APP.trChartWin === "minimized" ? "normal" : "minimized";
+      applyTradingWindowLayout();
+    });
+    bindClick("btn-tr-chart-max", () => {
+      if (APP.trChartWin === "maximized") {
+        APP.trChartWin = "normal";
+      } else {
+        APP.trChartWin = "maximized";
+        APP.trBottomWin = "normal";
+        APP.trAiReportWin = "normal";
+      }
+      applyTradingWindowLayout();
+    });
+    bindClick("btn-tr-bottom-min", () => {
+      if (APP.trBottomWin === "minimized") {
+        APP.trBottomWin = "normal";
+      } else {
+        APP.trBottomWin = "minimized";
+        APP.trAiReportWin = "normal";
+      }
+      applyTradingWindowLayout();
+    });
+    bindClick("btn-tr-bottom-max", () => {
+      if (APP.trBottomWin === "maximized") {
+        APP.trBottomWin = "normal";
+        APP.trAiReportWin = "normal";
+      } else {
+        APP.trBottomWin = "maximized";
+        APP.trChartWin = "normal";
+      }
+      applyTradingWindowLayout();
+    });
+    bindClick("btn-tr-ai-rep-min", () => {
+      if (APP.trAiReportWin === "minimized") {
+        APP.trAiReportWin = "normal";
+      } else {
+        if (APP.trAiReportWin === "maximized") {
+          APP.trBottomWin = trBottomPrevBeforeRepMax || "normal";
+        }
+        APP.trAiReportWin = "minimized";
+      }
+      applyTradingWindowLayout();
+    });
+    bindClick("btn-tr-ai-rep-max", () => {
+      if (APP.trAiReportWin === "maximized") {
+        APP.trAiReportWin = "normal";
+        APP.trBottomWin = trBottomPrevBeforeRepMax || "normal";
+      } else {
+        trBottomPrevBeforeRepMax = APP.trBottomWin === "maximized" ? "maximized" : "normal";
+        APP.trAiReportWin = "maximized";
+        APP.trBottomWin = "maximized";
+        APP.trChartWin = "normal";
+      }
+      applyTradingWindowLayout();
+    });
+
     document.querySelectorAll("#tr-chart-mode .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         APP.trChartMode = btn.dataset.mode;
         document.querySelectorAll("#tr-chart-mode .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
-        tradingChart.draw();
+        if (APP.trChartWin === "minimized") {
+          APP.trChartWin = "normal";
+          applyTradingWindowLayout();
+        } else {
+          tradingChart.draw();
+        }
       });
     });
 
@@ -16,6 +137,8 @@
       btn.addEventListener("click", () => {
         APP.trTab = btn.dataset.tab;
         document.querySelectorAll("#tr-ledger-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        if (APP.trBottomWin === "minimized") APP.trBottomWin = "normal";
+        if (APP.trTab !== "ai_analysis" && APP.trAiReportWin === "maximized") APP.trAiReportWin = "normal";
         renderTradingView();
       });
     });
@@ -25,6 +148,8 @@
       aiJumpBtn.addEventListener("click", () => {
         APP.trTab = "ai_analysis";
         document.querySelectorAll("#tr-ledger-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === "ai_analysis"));
+        if (APP.trChartWin === "maximized") APP.trChartWin = "normal";
+        if (APP.trBottomWin === "minimized") APP.trBottomWin = "normal";
         renderTradingView();
         const aiPane = document.getElementById("trading-ai-pane");
         if (aiPane && typeof aiPane.scrollIntoView === "function") {
@@ -134,6 +259,7 @@
     if (filtersEl) filtersEl.hidden = isAiTab;
     if (aiPane) aiPane.hidden = !isAiTab;
     if (aiJumpBtn) aiJumpBtn.classList.toggle("active", isAiTab);
+    applyTradingWindowLayout();
 
     if (isAiTab) {
       const repCount = (APP.vault && Array.isArray(APP.vault.aiTradingReports)) ? APP.vault.aiTradingReports.length : 0;

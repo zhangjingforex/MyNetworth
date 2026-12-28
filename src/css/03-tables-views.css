@@ -81,6 +81,106 @@
     min-height: 220px;
   }
 
+  /* Window Resize Controls (Minimize / Maximize / Restore) for Trading Panels */
+  .tr-bar-right-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .win-ctrl-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+
+  .win-ctrl-btn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  }
+  .win-ctrl-btn:hover {
+    background: var(--surface-2);
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  .win-ctrl-btn.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent-hover);
+  }
+
+  .trading-chart-panel.win-hidden-by-max,
+  .trading-table-panel.win-hidden-by-max {
+    display: none !important;
+  }
+
+  .trading-chart-panel.win-minimized,
+  .trading-table-panel.win-minimized {
+    flex: 0 0 auto !important;
+    min-height: 0 !important;
+  }
+  .trading-chart-panel.win-minimized .panel-bar,
+  .trading-table-panel.win-minimized .panel-bar {
+    border-bottom: 0;
+  }
+  .trading-chart-panel.win-minimized .trading-stage,
+  .trading-chart-panel.win-minimized #tr-chart-mode,
+  .trading-chart-panel.win-minimized #trading-stats-strip,
+  .trading-table-panel.win-minimized #trading-table-wrap,
+  .trading-table-panel.win-minimized #trading-ai-pane,
+  .trading-table-panel.win-minimized #trading-table-filters {
+    display: none !important;
+  }
+
+  .trading-chart-panel.win-maximized,
+  .trading-table-panel.win-maximized {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: 100%;
+  }
+
+  .tr-ai-report-card.win-minimized > :not(.tr-ai-report-head) {
+    display: none !important;
+  }
+  .tr-ai-report-card.win-minimized .tr-ai-report-head {
+    border-bottom: 0;
+    border-radius: var(--radius-md);
+  }
+
+  .trading-ai-pane.report-maximized {
+    overflow: hidden;
+  }
+  .trading-ai-pane.report-maximized .tr-ai-toolbar,
+  .trading-ai-pane.report-maximized .tr-ai-metrics-grid,
+  .trading-ai-pane.report-maximized .tr-ai-breakdowns-strip {
+    display: none !important;
+  }
+  .trading-ai-pane.report-maximized .tr-ai-report-card {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .trading-ai-pane.report-maximized .tr-ai-report-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
   .statements-layout {
     display: flex;
     flex-direction: column;

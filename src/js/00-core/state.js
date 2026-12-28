@@ -73,6 +73,9 @@
     holdingsLimit: 150,
     trChartMode: "equity", // equity | monthly | by_symbol
     trTab: "roundtrips",   // roundtrips | broker_orders | orders | ai_analysis
+    trChartWin: "normal",  // normal | minimized | maximized
+    trBottomWin: "normal", // normal | minimized | maximized
+    trAiReportWin: "normal", // normal | minimized | maximized
     trAiPreset: "1M",      // 7D | 1M | PREV_M | 3M | PREV_Q | YTD | 1Y | PREV_Y | ALL | CUSTOM
     trAiStart: "",
     trAiEnd: "",

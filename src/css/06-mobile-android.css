@@ -604,6 +604,17 @@
       overflow-y: visible;
     }
 
+    .trading-chart-panel.win-maximized .trading-stage {
+      height: calc(100vh - 220px);
+      min-height: 360px;
+    }
+
+    .win-ctrl-btn {
+      width: 30px;
+      height: 30px;
+      font-size: 13px;
+    }
+
     .tr-ai-period-row {
       flex-direction: column;
       align-items: stretch;

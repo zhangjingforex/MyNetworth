@@ -372,8 +372,8 @@
 
       <!-- VIEW 4: TRADING & ORDERS -->
       <section class="view-pane" id="view-trading" data-view="trading">
-        <div class="trading-layout">
-          <div class="canvas-panel trading-chart-panel">
+        <div class="trading-layout" id="trading-layout">
+          <div class="canvas-panel trading-chart-panel" id="tr-chart-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
                 <h2 class="panel-title">Realized P&amp;L &amp; Trading Performance</h2>
@@ -384,7 +384,13 @@
                 </div>
                 <button type="button" class="btn-secondary btn-sm tr-ai-jump-btn" id="btn-tr-ai-jump" title="Open AI Trading Style &amp; Net-Worth Risk Analysis">✦ AI Analysis</button>
               </div>
-              <div class="panel-bar-right trading-stats-strip" id="trading-stats-strip"></div>
+              <div class="panel-bar-right tr-bar-right-wrap">
+                <div class="trading-stats-strip" id="trading-stats-strip"></div>
+                <div class="win-ctrl-group" id="tr-chart-win-ctrls" role="group" aria-label="Realized P&amp;L window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-tr-chart-min" title="Minimize to title bar" aria-label="Minimize Realized P&amp;L window" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-tr-chart-max" title="Maximize to full space" aria-label="Maximize Realized P&amp;L window" aria-pressed="false">⤢</button>
+                </div>
+              </div>
             </div>
             <div class="stage trading-stage" id="trading-stage">
               <canvas id="tr-canvas-base" class="cv-base" aria-label="Trading Realized P&amp;L Chart"></canvas>
@@ -392,7 +398,7 @@
             </div>
           </div>
 
-          <div class="table-panel trading-table-panel">
+          <div class="table-panel trading-table-panel" id="tr-bottom-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
                 <div class="seg-group" id="tr-ledger-tabs">
@@ -403,20 +409,26 @@
                 </div>
                 <span class="count-pill" id="trading-count-pill">0</span>
               </div>
-              <div class="panel-bar-right table-filters" id="trading-table-filters">
-                <input type="search" id="trading-search" class="ctrl-input" placeholder="Search ticker or action...">
-                <select id="trading-cat-sel" class="ctrl-select" aria-label="Filter category">
-                  <option value="">All Categories</option>
-                  <option value="trades">Trades (Buy/Sell)</option>
-                  <option value="income">Dividends &amp; Interest</option>
-                  <option value="cashflow">Deposits &amp; Withdrawals</option>
-                  <option value="transfers">Transfers</option>
-                  <option value="fees_tax">Fees &amp; Taxes</option>
-                </select>
-                <label class="inline-chk" title="Include money-market auto-sweeps like SPAXX">
-                  <input type="checkbox" id="chk-show-sweeps">
-                  <span>Show Cash Sweeps</span>
-                </label>
+              <div class="panel-bar-right tr-bar-right-wrap">
+                <div class="table-filters" id="trading-table-filters">
+                  <input type="search" id="trading-search" class="ctrl-input" placeholder="Search ticker or action...">
+                  <select id="trading-cat-sel" class="ctrl-select" aria-label="Filter category">
+                    <option value="">All Categories</option>
+                    <option value="trades">Trades (Buy/Sell)</option>
+                    <option value="income">Dividends &amp; Interest</option>
+                    <option value="cashflow">Deposits &amp; Withdrawals</option>
+                    <option value="transfers">Transfers</option>
+                    <option value="fees_tax">Fees &amp; Taxes</option>
+                  </select>
+                  <label class="inline-chk" title="Include money-market auto-sweeps like SPAXX">
+                    <input type="checkbox" id="chk-show-sweeps">
+                    <span>Show Cash Sweeps</span>
+                  </label>
+                </div>
+                <div class="win-ctrl-group" id="tr-bottom-win-ctrls" role="group" aria-label="Trading details and AI Analysis window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-tr-bottom-min" title="Minimize to title bar" aria-label="Minimize AI Analysis &amp; Ledger window" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-tr-bottom-max" title="Maximize to full space" aria-label="Maximize AI Analysis &amp; Ledger window" aria-pressed="false">⤢</button>
+                </div>
               </div>
             </div>
             <div class="table-wrap" id="trading-table-wrap">
@@ -474,6 +486,10 @@
                     <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-copy-report" disabled>Copy Report</button>
                     <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-export-md" disabled>Export .md</button>
                     <button type="button" class="btn-secondary btn-sm" id="btn-tr-ai-delete-report" disabled>Delete</button>
+                    <div class="win-ctrl-group" id="tr-ai-report-win-ctrls" role="group" aria-label="AI Report window controls">
+                      <button type="button" class="win-ctrl-btn" id="btn-tr-ai-rep-min" title="Minimize AI report to title bar" aria-label="Minimize AI report" aria-pressed="false">─</button>
+                      <button type="button" class="win-ctrl-btn" id="btn-tr-ai-rep-max" title="Maximize AI report to full space" aria-label="Maximize AI report" aria-pressed="false">⤢</button>
+                    </div>
                   </div>
                 </div>
                 <div class="tr-ai-progress" id="tr-ai-progress" hidden>

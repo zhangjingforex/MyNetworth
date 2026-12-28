@@ -296,6 +296,7 @@
         ai: APP.ai,
         aiReportCount: (APP.vault.aiTradingReports || []).length,
         trTab: APP.trTab,
+        trWinState: { chart: APP.trChartWin, bottom: APP.trBottomWin, aiReport: APP.trAiReportWin },
         trAiPreset: APP.trAiPreset,
         trAiMetrics: APP.trAiMetrics,
         importStatus: APP.importStatus,

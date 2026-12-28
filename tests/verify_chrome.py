@@ -1869,6 +1869,60 @@ def main() -> int:
         assert rep_dom["xssFlag"] is None and rep_dom["badTags"] == 0, f"XSS immunity failed: {rep_dom}"
         assert "Dollars Anonymized" in rep_dom["metaTxt"] and not rep_dom["copyDisabled"] and not rep_dom["expDisabled"], rep_dom
 
+        # Window resizing checks: Minimize & Maximize for Realized P&L, AI Analysis window, and AI Report card
+        cdp.eval("document.getElementById('btn-tr-chart-min').click()")
+        wait_ms(140)
+        w_cmin = cdp.eval("""(() => ({
+          st: window.__MYNETWORTH__.getState().trWinState,
+          chartH: Math.round(document.getElementById('tr-chart-panel').getBoundingClientRect().height),
+          stageH: Math.round(document.getElementById('trading-stage').getBoundingClientRect().height),
+          bottomH: Math.round(document.getElementById('tr-bottom-panel').getBoundingClientRect().height),
+        }))()""")
+        assert w_cmin["st"]["chart"] == "minimized" and w_cmin["stageH"] == 0 and w_cmin["chartH"] <= 60 and w_cmin["bottomH"] > 450, w_cmin
+
+        # Maximize Realized P&L -> fills full trading-layout & redraws chart canvas cleanly
+        cdp.eval("document.getElementById('btn-tr-chart-max').click()")
+        wait_ms(180)
+        w_cmax = cdp.eval("""(() => ({
+          st: window.__MYNETWORTH__.getState().trWinState,
+          layoutH: Math.round(document.getElementById('trading-layout').getBoundingClientRect().height),
+          chartH: Math.round(document.getElementById('tr-chart-panel').getBoundingClientRect().height),
+          bottomH: Math.round(document.getElementById('tr-bottom-panel').getBoundingClientRect().height),
+        }))()""")
+        tr_max_px = count_non_white_pixels(cdp, "tr-canvas-base")
+        assert w_cmax["st"]["chart"] == "maximized" and w_cmax["bottomH"] == 0 and abs(w_cmax["chartH"] - w_cmax["layoutH"]) <= 4 and tr_max_px > 500, (w_cmax, tr_max_px)
+
+        # Restore chart, then Maximize AI Analysis bottom window -> fills full trading-layout
+        cdp.eval("document.getElementById('btn-tr-chart-max').click()")
+        wait_ms(120)
+        cdp.eval("document.getElementById('btn-tr-bottom-max').click()")
+        wait_ms(140)
+        w_bmax = cdp.eval("""(() => ({
+          st: window.__MYNETWORTH__.getState().trWinState,
+          layoutH: Math.round(document.getElementById('trading-layout').getBoundingClientRect().height),
+          chartH: Math.round(document.getElementById('tr-chart-panel').getBoundingClientRect().height),
+          bottomH: Math.round(document.getElementById('tr-bottom-panel').getBoundingClientRect().height),
+        }))()""")
+        assert w_bmax["st"]["bottom"] == "maximized" and w_bmax["chartH"] == 0 and abs(w_bmax["bottomH"] - w_bmax["layoutH"]) <= 4, w_bmax
+
+        # Maximize AI Report card -> hides toolbar & quant cards; Minimize AI Report -> title bar only; then Restore all
+        cdp.eval("document.getElementById('btn-tr-ai-rep-max').click()")
+        wait_ms(120)
+        w_rmax = cdp.eval("""(() => ({
+          st: window.__MYNETWORTH__.getState().trWinState,
+          gridH: Math.round(document.getElementById('tr-ai-metrics-grid').getBoundingClientRect().height),
+          repH: Math.round(document.getElementById('tr-ai-report-card').getBoundingClientRect().height),
+        }))()""")
+        assert w_rmax["st"]["aiReport"] == "maximized" and w_rmax["gridH"] == 0 and w_rmax["repH"] > 450, w_rmax
+        cdp.eval("document.getElementById('btn-tr-ai-rep-min').click()")
+        wait_ms(120)
+        w_rmin = cdp.eval("({ st: window.__MYNETWORTH__.getState().trWinState, bodyH: Math.round(document.getElementById('tr-ai-report-body').getBoundingClientRect().height) })")
+        assert w_rmin["st"]["aiReport"] == "minimized" and w_rmin["bodyH"] == 0, w_rmin
+        # Restore back to normal split view before bilingual & mobile checks
+        cdp.eval("document.getElementById('btn-tr-ai-rep-min').click(); document.getElementById('btn-tr-bottom-max').click();")
+        wait_ms(140)
+        assert cdp.eval("window.__MYNETWORTH__.getState().trWinState") == {"chart": "normal", "bottom": "normal", "aiReport": "normal"}
+
         # Bilingual 简体中文 check
         cdp.eval("window.__MYNETWORTH__.setLang('zh')")
         wait_ms(250)
