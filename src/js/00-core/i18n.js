@@ -1081,6 +1081,8 @@
     [/^Trd (.+) • Inc (.+)$/, "交易 $1 • 收益 $2"],
     [/^Trades (.+) • Income (.+)$/, "交易盈亏 $1 • 股息利息 $2"],
     [/^(.+) • Hld (.+)$/, "$1 • 持仓 $2"],
+    [/^Holdings Today's Profit: (.+) • Realized \/ Cash \/ Bank: (.+) • Total: (.+) \(vs (.+)\)$/, "持仓今日盈亏：$1 • 已实现/现金/银行：$2 • 合计：$3（较 $4）"],
+    [/^Holdings Today's Profit: (.+) • Realized \/ Cash \/ Bank: (.+) • Total: (.+)$/, "持仓今日盈亏：$1 • 已实现/现金/银行：$2 • 合计：$3"],
     [/^Holdings Today's Profit: (.+) • Cash \/ Bank \/ Card: (.+) • Total: (.+) \(vs (.+)\)$/, "持仓今日盈亏：$1 • 现金/银行/信用卡：$2 • 合计：$3（较 $4）"],
     [/^Holdings Today's Profit: (.+) • Cash \/ Bank \/ Card: (.+) • Total: (.+)$/, "持仓今日盈亏：$1 • 现金/银行/信用卡：$2 • 合计：$3"],
     [/^Total (.+) • click to isolate$/, "总计 $1 • 点击账户筛选"],

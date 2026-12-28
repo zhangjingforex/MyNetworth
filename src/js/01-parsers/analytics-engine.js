@@ -777,8 +777,9 @@
       const sortedDates = Array.from(dateMap.keys()).sort();
       for (let i = 0; i < allAccounts.length; i++) {
         const a = allAccounts[i];
-        if (a.activityOnly || a.dayGainSource === "broker") continue;
-        if (Math.abs(a.dayGain || 0) > 1e-6 && a.dayGainSource !== "balance_history") continue;
+        const isPosCsv = a.positionsSource === "positions_csv";
+        if (a.activityOnly || (a.dayGainSource === "broker" && !isPosCsv)) continue;
+        if (!isPosCsv && Math.abs(a.dayGain || 0) > 1e-6 && a.dayGainSource !== "balance_history") continue;
         const curDate = a.asOf;
         if (!curDate || !sortedDates.length) continue;
         const curMs = Date.parse(`${curDate}T00:00:00Z`);

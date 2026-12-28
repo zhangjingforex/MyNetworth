@@ -43,7 +43,7 @@
     const dayCls = k.dayGain > 0 ? "pos" : (k.dayGain < 0 ? "neg" : "");
     const hasHoldingsDay = d.positions.length > 0 && (Math.abs(k.holdingsDayGain || 0) >= 0.01 || Math.abs(k.nonHoldingsDayGain || 0) >= 1.0);
     const dayBreakdownTip = hasHoldingsDay
-      ? `Holdings Today's Profit: ${fmtMoney(k.holdingsDayGain || 0, { signed: true })} • Cash / Bank / Card: ${fmtMoney(k.nonHoldingsDayGain || 0, { signed: true })} • Total: ${fmtMoney(k.dayGain, { signed: true })}${k.dayPrevDate ? ` (vs ${fmtShortDate(k.dayPrevDate)})` : ""}`
+      ? `Holdings Today's Profit: ${fmtMoney(k.holdingsDayGain || 0, { signed: true })} • Realized / Cash / Bank: ${fmtMoney(k.nonHoldingsDayGain || 0, { signed: true })} • Total: ${fmtMoney(k.dayGain, { signed: true })}${k.dayPrevDate ? ` (vs ${fmtShortDate(k.dayPrevDate)})` : ""}`
       : (k.dayPrevDate ? `Change vs ${fmtShortDate(k.dayPrevDate)}` : "");
     const showHldSub = d.positions.length > 0 && Math.abs(k.nonHoldingsDayGain || 0) >= 1.0 && Math.abs(k.holdingsDayGain || 0) >= 0.01;
     const daySubTxt = showHldSub

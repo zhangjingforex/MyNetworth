@@ -1341,6 +1341,36 @@
         }
       }
       vault.balanceHistory = Array.from(byKey.values()).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.accountId.localeCompare(b.accountId)));
+
+      // Recompute account-level dayGain against prior-day balanceHistory for positions_csv
+      // so realized intraday P&L from closed/rotated trades is captured in Today's Change.
+      if (parsed.kind === "positions_csv") {
+        const bhByAid = new Map();
+        for (const pt of vault.balanceHistory) {
+          if (!bhByAid.has(pt.accountId)) bhByAid.set(pt.accountId, []);
+          bhByAid.get(pt.accountId).push(pt);
+        }
+        for (const origAid of Object.keys(parsed.accounts || {})) {
+          const aid = empAcctMap[origAid] || origAid;
+          const acctObj = vault.accounts[aid];
+          const curDate = acctObj && acctObj.asOf;
+          const pts = bhByAid.get(aid) || [];
+          if (!acctObj || !curDate || !pts.length) continue;
+          const curMs = Date.parse(`${curDate}T00:00:00Z`);
+          if (!Number.isFinite(curMs)) continue;
+          for (let j = pts.length - 1; j >= 0; j--) {
+            const prevPt = pts[j];
+            if (prevPt.date >= curDate || prevPt.balance == null) continue;
+            const gap = Math.round((curMs - Date.parse(`${prevPt.date}T00:00:00Z`)) / 86400000);
+            if (gap >= 1 && gap <= 7) {
+              acctObj.dayGain = +((Number(acctObj.currentValue || 0)) - Number(prevPt.balance)).toFixed(2);
+              acctObj.dayPrevDate = prevPt.date;
+              acctObj.dayGainSource = "balance_history";
+            }
+            break;
+          }
+        }
+      }
     }
 
     const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");

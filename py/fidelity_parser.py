@@ -2599,7 +2599,10 @@ def deduplicate_cross_provider_accounts(vault: dict[str, Any]) -> int:
     bh_by_aid[pt["accountId"]].append(pt)
   for keep_aid in merged_targets:
     acct_obj = accts.get(keep_aid)
-    if not isinstance(acct_obj, dict) or acct_obj.get("dayGainSource") == "broker":
+    if not isinstance(acct_obj, dict):
+      continue
+    is_pos_csv = acct_obj.get("positionsSource") == "positions_csv"
+    if acct_obj.get("dayGainSource") == "broker" and not is_pos_csv:
       continue
     as_of = str(acct_obj.get("asOf") or "")
     pts = bh_by_aid.get(keep_aid, [])
@@ -3221,9 +3224,16 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
     for orig_aid in (parsed.get("accounts") or {}).keys():
       mapped_aid = acct_map.get(orig_aid, orig_aid)
       acct_obj = existing_accts.get(mapped_aid)
-      if not acct_obj or acct_obj.get("dayGainSource") == "broker":
+      if not acct_obj:
         continue
-      if kind != "snaptrade_api" and acct_obj.get("dayGainSource") != "balance_history" and abs(float(acct_obj.get("dayGain") or 0.0)) > 1e-6:
+      # Fidelity Positions CSV `Today's Gain/Loss Dollar` sums only currently open lots and
+      # misses realized intraday P&L from closed/rotated trades. Prefer balance_history diff
+      # whenever a recent prior-day balance point exists (falling back to broker CSV sum on
+      # brand-new vaults/accounts with no prior history).
+      is_pos_csv = kind == "positions_csv" or acct_obj.get("positionsSource") == "positions_csv"
+      if acct_obj.get("dayGainSource") == "broker" and not is_pos_csv:
+        continue
+      if not is_pos_csv and kind != "snaptrade_api" and acct_obj.get("dayGainSource") != "balance_history" and abs(float(acct_obj.get("dayGain") or 0.0)) > 1e-6:
         continue
       as_of = str(acct_obj.get("asOf") or "")
       pts = merged_bh_by_aid.get(mapped_aid, [])

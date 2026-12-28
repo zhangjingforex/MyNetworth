@@ -2605,6 +2605,80 @@ def main() -> int:
         srv_hc.shutdown()
         srv_hc.server_close()
 
+    # === 24. Fidelity Positions CSV Intraday Trade Today's Change == Net Worth Delta Consistency ===
+    with tempfile.TemporaryDirectory(prefix="nw_csv_day_e2e_") as td_cd:
+      tdp_cd = Path(td_cd)
+      # Simulate already-saved vault where Fidelity Positions CSV had stale broker open-lot dayGain ($37,100)
+      # while actual balanceHistory increased by +$66,500 (+$29,400 realized intraday profit from closed trades!)
+      v_cd = {
+          "version": 1,
+          "isDemo": False,
+          "accounts": {
+              "FID_IRA": {
+                  "id": "FID_IRA", "name": "JING IRA", "institution": "Fidelity",
+                  "type": "Traditional IRA", "taxBucket": "tax_deferred",
+                  "positionsSource": "positions_csv", "dayGainSource": "broker",
+                  "currentValue": 1221500.0, "cashValue": 0.0, "investedValue": 1221500.0,
+                  "costBasis": 1170500.0, "dayGain": 30900.0, "totalGain": 51000.0, "asOf": "2026-12-28",
+              },
+              "FID_HSA": {
+                  "id": "FID_HSA", "name": "JING HSA", "institution": "Fidelity",
+                  "type": "HSA", "taxBucket": "tax_free",
+                  "positionsSource": "positions_csv", "dayGainSource": "broker",
+                  "currentValue": 420000.0, "cashValue": 0.0, "investedValue": 420000.0,
+                  "costBasis": 413800.0, "dayGain": 6200.0, "totalGain": 6200.0, "asOf": "2026-12-28",
+              },
+          },
+          "positions": [
+              {"accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "SOXX", "description": "iShares Semiconductor", "quantity": 7900, "lastPrice": 141.5, "currentValue": 1117850.0, "costBasis": 1067850.0, "avgCost": 135.17, "dayGain": 29900.0, "dayGainPct": 2.8, "dayGainSource": "broker", "totalGain": 50000.0, "totalGainPct": 4.68, "assetClass": "US Index & ETFs", "isCoreCash": False, "asOf": "2026-12-28"},
+              {"accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "ETHT", "description": "2x Ether ETF", "quantity": 18250, "lastPrice": 5.68, "currentValue": 103650.0, "costBasis": 102650.0, "avgCost": 5.62, "dayGain": 1000.0, "dayGainPct": 0.97, "dayGainSource": "broker", "totalGain": 1000.0, "totalGainPct": 0.97, "assetClass": "Crypto & Digital", "isCoreCash": False, "asOf": "2026-12-28"},
+              {"accountId": "FID_HSA", "accountName": "JING HSA", "symbol": "YINN", "description": "3x China Bull", "quantity": 21385, "lastPrice": 19.64, "currentValue": 420000.0, "costBasis": 413800.0, "avgCost": 19.35, "dayGain": 6200.0, "dayGainPct": 1.5, "dayGainSource": "broker", "totalGain": 6200.0, "totalGainPct": 1.5, "assetClass": "International Equity", "isCoreCash": False, "asOf": "2026-12-28"},
+          ],
+          "balanceHistory": [
+              {"date": "2026-12-27", "accountId": "FID_IRA", "balance": 1180000.0, "source": "snaptrade_api"},
+              {"date": "2026-12-27", "accountId": "FID_HSA", "balance": 395000.0, "source": "snaptrade_api"},
+              {"date": "2026-12-28", "accountId": "FID_IRA", "balance": 1221500.0, "source": "positions_csv"},
+              {"date": "2026-12-28", "accountId": "FID_HSA", "balance": 420000.0, "source": "positions_csv"},
+          ],
+          "transactions": [],
+          "orders": [],
+          "statements": [],
+          "fixedAssets": [],
+          "settings": {},
+      }
+      (tdp_cd / "vault.json").write_text(json.dumps(v_cd), encoding="utf-8")
+      srv_cd = create_server(
+          host="127.0.0.1", port=0, html_path=html_path,
+          vault_path=tdp_cd / "vault.json", imports_dir=tdp_cd / "imp", archive_dir=tdp_cd / "arch",
+          snaptrade_config_path=tdp_cd / "st.json", plaid_config_path=tdp_cd / "pl.json",
+          ai_config_path=tdp_cd / "ai.json", quote_fetcher=None,
+      )
+      threading.Thread(target=srv_cd.serve_forever, daemon=True).start()
+      cd_url = f"http://127.0.0.1:{srv_cd.server_address[1]}/"
+      try:
+        cdp.call("Page.navigate", {"url": cd_url})
+        wait_ms(800)
+        cd_res = cdp.eval("""(() => {
+          const st = window.__MYNETWORTH__.getState();
+          return {
+            nw: st.totalNetWorth,
+            dayGain: st.dayGain,
+            holdingsDayGain: st.holdingsDayGain,
+            nonHoldingsDayGain: st.nonHoldingsDayGain,
+            kpiDayTxt: document.getElementById('kpi-day')?.textContent || '',
+            kpiDayTip: document.getElementById('kpi-day')?.title || '',
+          };
+        })()""")
+        assert abs(cd_res["nw"] - 1641500.0) < 0.05, cd_res
+        assert abs(cd_res["dayGain"] - 66500.0) < 0.05, cd_res
+        assert abs(cd_res["holdingsDayGain"] - 37100.0) < 0.05, cd_res
+        assert abs(cd_res["nonHoldingsDayGain"] - 29400.0) < 0.05, cd_res
+        assert "$66,500.00" in cd_res["kpiDayTxt"] and "Realized / Cash / Bank:" in cd_res["kpiDayTip"], cd_res
+        print(f"[PASS] 24. Fidelity Positions CSV Today's Change == Net Worth Delta Consistency E2E OK (NW=$1,641,500, Day=+$66,500, OpenHld=+$37,100, Realized=+$29,400)")
+      finally:
+        srv_cd.shutdown()
+        srv_cd.server_close()
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

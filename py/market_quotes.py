@@ -1229,7 +1229,7 @@ def reconcile_stale_position_prices(
       continue
     aid = str(p.get("accountId") or "")
     acct = accounts.get(aid)
-    if not isinstance(acct, dict) or not acct.get("snapTradeId") or acct.get("dayGainSource") == "broker":
+    if not isinstance(acct, dict) or not acct.get("snapTradeId") or acct.get("dayGainSource") == "broker" or acct.get("positionsSource") == "positions_csv":
       continue
     quoted_aids.add(aid)
     qty = float(p.get("quantity") or 0.0)
@@ -1295,7 +1295,7 @@ def reconcile_stale_position_prices(
   accts_adjusted = 0
   for aid in candidate_aids:
     acct = accounts.get(aid)
-    if not isinstance(acct, dict) or not acct.get("snapTradeId") or acct.get("dayGainSource") == "broker":
+    if not isinstance(acct, dict) or not acct.get("snapTradeId") or acct.get("dayGainSource") == "broker" or acct.get("positionsSource") == "positions_csv":
       continue
     acct_touched = False
     delta = float(acct_deltas.get(aid, 0.0))

@@ -4581,6 +4581,87 @@ class WatcherBuilderServerTests(unittest.TestCase):
       self.assertEqual(reloaded["settings"]["holdingClassOverrides"]["FID_IRA|SGOV"], "Fixed Income")
       self.assertEqual(reloaded["settings"]["holdingClassOverrides"]["MYETF"], "Leveraged ETFs")
 
+  def test_positions_csv_day_gain_matches_net_worth_change_after_intraday_trades(self) -> None:
+    """Fidelity Positions CSV Today's Gain/Loss column only sums currently open lots and omits
+    realized intraday P&L from closed/rotated positions. Account dayGain must use prior-day
+    balanceHistory whenever available so Today's Change matches Total Net Worth change exactly,
+    while keeping broker CSV dayGain on brand-new accounts/vaults with no prior history."""
+    import datetime as dt
+    from py.fidelity_parser import merge_parsed_into_vault, parse_positions_csv
+    from py.snaptrade_client import repair_snaptrade_vault_anomalies
+    from py.state_schema import empty_vault
+
+    today_d = dt.date(2026, 12, 28)
+    yest_d = dt.date(2026, 12, 27)
+    today_s = today_d.isoformat()
+    yest_s = yest_d.isoformat()
+
+    # 1. Existing vault with yesterday's close balances (JING IRA=$1,180,000, JING HSA=$395,000)
+    vault = empty_vault()
+    vault["accounts"] = {
+        "1140838769": {
+            "id": "1140838769", "number": "234561659", "name": "JING IRA", "institution": "Fidelity",
+            "type": "Traditional IRA", "taxBucket": "tax_deferred", "snapTradeId": "st-ira",
+            "currentValue": 1180000.0, "cashValue": 0.0, "investedValue": 1180000.0,
+            "dayGain": 0.0, "dayGainSource": "balance_history", "asOf": yest_s,
+        },
+        "680852027": {
+            "id": "680852027", "number": "234562458", "name": "JING HSA", "institution": "Fidelity",
+            "type": "HSA", "taxBucket": "tax_free", "snapTradeId": "st-hsa",
+            "currentValue": 395000.0, "cashValue": 0.0, "investedValue": 395000.0,
+            "dayGain": 0.0, "dayGainSource": "balance_history", "asOf": yest_s,
+        },
+    }
+    vault["balanceHistory"] = [
+        {"date": yest_s, "accountId": "1140838769", "balance": 1180000.0, "source": "snaptrade_api"},
+        {"date": yest_s, "accountId": "680852027", "balance": 395000.0, "source": "snaptrade_api"},
+    ]
+
+    # User traded intraday: JING IRA grew +$41,500 ($1,221,500) though open-lot CSV gain is only +$30,900;
+    # JING HSA grew +$25,000 ($420,000) though open-lot CSV gain is only +$6,200;
+    # Brand-new Youth account (no prior history) appears with $100 and +$2 broker gain.
+    csv_txt = f"""Account Number,Account Name,Symbol,Description,Quantity,Last Price,Last Price Change,Current Value,Today's Gain/Loss Dollar,Today's Gain/Loss Percent,Total Gain/Loss Dollar,Total Gain/Loss Percent,Percent Of Account,Cost Basis Total,Average Cost Basis,Type
+234561659,JING IRA,SOXX,ISHARES SEMICONDUCTOR,7900,$141.50,+$3.50,"$1,117,850.00",+$29900.00,+2.75%,"$50,000.00",+4.68%,91.51%,"$1,067,850.00",$135.17,Cash
+234561659,JING IRA,ETHT,PROSHARES ULTRA ETHER,18250,$5.68,+$0.05,"$103,650.00",+$1000.00,+0.97%,"$1,000.00",+0.97%,8.49%,"$102,650.00",$5.62,Cash
+234562458,JING HSA,YINN,DIREXION CHINA 3X,21385,$19.64,+$0.29,"$420,000.00",+$6200.00,+1.50%,"$6,200.00",+1.50%,100.00%,"$413,800.00",$19.35,Cash
+Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.00,+2.04%,"$2.00",+2.04%,100.00%,"$98.00",$490.00,Cash
+
+"Date downloaded {today_s}"
+"""
+    parsed = parse_positions_csv(csv_txt, f"Portfolio_Positions_Dec-28-2026.csv")
+    merge_parsed_into_vault(vault, parsed)
+
+    # Accounts with prior-day balanceHistory MUST match exact Net Worth delta (including realized intraday profit!)
+    ira = vault["accounts"]["1140838769"]
+    hsa = vault["accounts"]["680852027"]
+    youth = vault["accounts"]["Z99999999"]
+    self.assertAlmostEqual(ira["dayGain"], 41500.0, places=2)
+    self.assertEqual(ira["dayGainSource"], "balance_history")
+    self.assertEqual(ira["dayPrevDate"], yest_s)
+    self.assertAlmostEqual(hsa["dayGain"], 25000.0, places=2)
+    self.assertEqual(hsa["dayGainSource"], "balance_history")
+    # Brand-new account with zero prior history keeps CSV broker dayGain cleanly
+    self.assertAlmostEqual(youth["dayGain"], 2.0, places=2)
+    self.assertEqual(youth["dayGainSource"], "broker")
+
+    # Individual open positions keep their exact Fidelity CSV broker dayGain
+    ira_pos_sum = sum(p["dayGain"] for p in vault["positions"] if p["accountId"] == "1140838769")
+    self.assertAlmostEqual(ira_pos_sum, 30900.0, places=2)
+
+    # 2. repair_snaptrade_vault_anomalies self-heals legacy already-imported positions_csv vaults idempotently
+    ira["dayGain"] = 30900.0
+    ira["dayGainSource"] = "broker"
+    hsa["dayGain"] = 6200.0
+    hsa["dayGainSource"] = "broker"
+    rep1 = repair_snaptrade_vault_anomalies(vault)
+    self.assertEqual(rep1["dayGainsFixed"], 2)
+    self.assertAlmostEqual(ira["dayGain"], 41500.0, places=2)
+    self.assertAlmostEqual(hsa["dayGain"], 25000.0, places=2)
+    self.assertEqual(ira["dayGainSource"], "balance_history")
+    # Second pass is strictly idempotent
+    rep2 = repair_snaptrade_vault_anomalies(vault)
+    self.assertEqual(rep2["dayGainsFixed"], 0)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

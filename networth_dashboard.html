@@ -10555,6 +10555,8 @@
     [/^Trd (.+) • Inc (.+)$/, "交易 $1 • 收益 $2"],
     [/^Trades (.+) • Income (.+)$/, "交易盈亏 $1 • 股息利息 $2"],
     [/^(.+) • Hld (.+)$/, "$1 • 持仓 $2"],
+    [/^Holdings Today's Profit: (.+) • Realized \/ Cash \/ Bank: (.+) • Total: (.+) \(vs (.+)\)$/, "持仓今日盈亏：$1 • 已实现/现金/银行：$2 • 合计：$3（较 $4）"],
+    [/^Holdings Today's Profit: (.+) • Realized \/ Cash \/ Bank: (.+) • Total: (.+)$/, "持仓今日盈亏：$1 • 已实现/现金/银行：$2 • 合计：$3"],
     [/^Holdings Today's Profit: (.+) • Cash \/ Bank \/ Card: (.+) • Total: (.+) \(vs (.+)\)$/, "持仓今日盈亏：$1 • 现金/银行/信用卡：$2 • 合计：$3（较 $4）"],
     [/^Holdings Today's Profit: (.+) • Cash \/ Bank \/ Card: (.+) • Total: (.+)$/, "持仓今日盈亏：$1 • 现金/银行/信用卡：$2 • 合计：$3"],
     [/^Total (.+) • click to isolate$/, "总计 $1 • 点击账户筛选"],
@@ -13816,6 +13818,36 @@
         }
       }
       vault.balanceHistory = Array.from(byKey.values()).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.accountId.localeCompare(b.accountId)));
+
+      // Recompute account-level dayGain against prior-day balanceHistory for positions_csv
+      // so realized intraday P&L from closed/rotated trades is captured in Today's Change.
+      if (parsed.kind === "positions_csv") {
+        const bhByAid = new Map();
+        for (const pt of vault.balanceHistory) {
+          if (!bhByAid.has(pt.accountId)) bhByAid.set(pt.accountId, []);
+          bhByAid.get(pt.accountId).push(pt);
+        }
+        for (const origAid of Object.keys(parsed.accounts || {})) {
+          const aid = empAcctMap[origAid] || origAid;
+          const acctObj = vault.accounts[aid];
+          const curDate = acctObj && acctObj.asOf;
+          const pts = bhByAid.get(aid) || [];
+          if (!acctObj || !curDate || !pts.length) continue;
+          const curMs = Date.parse(`${curDate}T00:00:00Z`);
+          if (!Number.isFinite(curMs)) continue;
+          for (let j = pts.length - 1; j >= 0; j--) {
+            const prevPt = pts[j];
+            if (prevPt.date >= curDate || prevPt.balance == null) continue;
+            const gap = Math.round((curMs - Date.parse(`${prevPt.date}T00:00:00Z`)) / 86400000);
+            if (gap >= 1 && gap <= 7) {
+              acctObj.dayGain = +((Number(acctObj.currentValue || 0)) - Number(prevPt.balance)).toFixed(2);
+              acctObj.dayPrevDate = prevPt.date;
+              acctObj.dayGainSource = "balance_history";
+            }
+            break;
+          }
+        }
+      }
     }
 
     const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");
@@ -15006,8 +15038,9 @@
       const sortedDates = Array.from(dateMap.keys()).sort();
       for (let i = 0; i < allAccounts.length; i++) {
         const a = allAccounts[i];
-        if (a.activityOnly || a.dayGainSource === "broker") continue;
-        if (Math.abs(a.dayGain || 0) > 1e-6 && a.dayGainSource !== "balance_history") continue;
+        const isPosCsv = a.positionsSource === "positions_csv";
+        if (a.activityOnly || (a.dayGainSource === "broker" && !isPosCsv)) continue;
+        if (!isPosCsv && Math.abs(a.dayGain || 0) > 1e-6 && a.dayGainSource !== "balance_history") continue;
         const curDate = a.asOf;
         if (!curDate || !sortedDates.length) continue;
         const curMs = Date.parse(`${curDate}T00:00:00Z`);
@@ -23932,7 +23965,7 @@
     const dayCls = k.dayGain > 0 ? "pos" : (k.dayGain < 0 ? "neg" : "");
     const hasHoldingsDay = d.positions.length > 0 && (Math.abs(k.holdingsDayGain || 0) >= 0.01 || Math.abs(k.nonHoldingsDayGain || 0) >= 1.0);
     const dayBreakdownTip = hasHoldingsDay
-      ? `Holdings Today's Profit: ${fmtMoney(k.holdingsDayGain || 0, { signed: true })} • Cash / Bank / Card: ${fmtMoney(k.nonHoldingsDayGain || 0, { signed: true })} • Total: ${fmtMoney(k.dayGain, { signed: true })}${k.dayPrevDate ? ` (vs ${fmtShortDate(k.dayPrevDate)})` : ""}`
+      ? `Holdings Today's Profit: ${fmtMoney(k.holdingsDayGain || 0, { signed: true })} • Realized / Cash / Bank: ${fmtMoney(k.nonHoldingsDayGain || 0, { signed: true })} • Total: ${fmtMoney(k.dayGain, { signed: true })}${k.dayPrevDate ? ` (vs ${fmtShortDate(k.dayPrevDate)})` : ""}`
       : (k.dayPrevDate ? `Change vs ${fmtShortDate(k.dayPrevDate)}` : "");
     const showHldSub = d.positions.length > 0 && Math.abs(k.nonHoldingsDayGain || 0) >= 1.0 && Math.abs(k.holdingsDayGain || 0) >= 0.01;
     const daySubTxt = showHldSub

@@ -1537,13 +1537,18 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
   )
   bh_fixed += stale_rep["accountsAdjusted"]
 
-  # 5. Backfill daily change (dayGain) from sanitized balanceHistory for accounts without broker dayGain
+  # 5. Backfill daily change (dayGain) from sanitized balanceHistory for accounts without broker dayGain,
+  #    plus positions_csv accounts that have a recent prior-day balanceHistory snapshot (since Fidelity's
+  #    CSV Today's Gain/Loss column omits realized intraday P&L from closed/rotated trades).
   day_gains_fixed = prev_fixed + stale_rep["positionsAdjusted"]
   for aid, a in accts.items():
-    if not isinstance(a, dict) or a.get("dayGainSource") == "broker":
+    if not isinstance(a, dict):
+      continue
+    is_pos_csv = a.get("positionsSource") == "positions_csv"
+    if a.get("dayGainSource") == "broker" and not is_pos_csv:
       continue
     old_dg = float(a.get("dayGain") or 0.0)
-    if abs(old_dg) > 1e-6 and a.get("dayGainSource") != "balance_history":
+    if not is_pos_csv and abs(old_dg) > 1e-6 and a.get("dayGainSource") != "balance_history":
       continue
     as_of = str(a.get("asOf") or "")
     cur_val = float(a.get("currentValue") or 0.0)
