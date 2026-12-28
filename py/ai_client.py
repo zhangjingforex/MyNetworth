@@ -34,7 +34,11 @@ import urllib.parse
 import urllib.request
 
 from py.io_utils import write_json_atomic
-from py.trading_analysis import build_ai_trading_prompt, compute_trading_analysis_metrics
+from py.trading_analysis import (
+    build_ai_report_translation_prompt,
+    build_ai_trading_prompt,
+    compute_trading_analysis_metrics,
+)
 
 SUPPORTED_AI_PROVIDERS = (
     "gemini",
@@ -423,11 +427,13 @@ class AIConfigManager:
       config_path: Path,
       *,
       on_report_saved: Callable[[dict[str, Any]], int] | None = None,
+      on_translation_saved: Callable[[str, str, str], tuple[dict[str, Any] | None, int]] | None = None,
       ai_invoker: Callable[..., dict[str, str]] | None = None,
       android_mode: bool = False,
   ) -> None:
     self.config_path = config_path.resolve()
     self._on_report_saved = on_report_saved
+    self._on_translation_saved = on_translation_saved
     self._ai_invoker = ai_invoker or invoke_ai_provider
     self._android_mode = bool(android_mode)
     self._lock = threading.RLock()
@@ -720,14 +726,18 @@ class AIConfigManager:
 
     elapsed_sec = round(max(0.0, time.monotonic() - started_mono), 1)
     created_at = _now_iso()
-    rid_seed = f"{created_at}|{metrics['period']['startDate']}|{metrics['period']['endDate']}|{ai_res['provider']}"
+    rep_lang = "zh" if str(language).lower().startswith("zh") else "en"
+    rid_seed = (
+        f"{created_at}|{time.time_ns()}|{rep_lang}|{metrics['period']['startDate']}|"
+        f"{metrics['period']['endDate']}|{ai_res['provider']}"
+    )
     report = {
         "id": "air_" + hashlib.sha1(rid_seed.encode("utf-8")).hexdigest()[:12],
         "createdAt": created_at,
         "elapsedSec": elapsed_sec,
         "provider": ai_res["provider"],
         "model": ai_res["model"],
-        "language": "zh" if str(language).lower().startswith("zh") else "en",
+        "language": rep_lang,
         "anonymized": eff_anon,
         "period": metrics["period"],
         "summary": {
@@ -740,6 +750,7 @@ class AIConfigManager:
             "totalNetWorth": metrics["netWorthContext"]["totalNetWorth"],
         },
         "markdown": ai_res["text"],
+        "translations": {rep_lang: ai_res["text"]},
     }
     rev: int | None = None
     if self._on_report_saved:
@@ -871,6 +882,165 @@ class AIConfigManager:
             self._abort_fns = []
 
     t = threading.Thread(target=_worker, name="mynetworth-ai-analysis", daemon=True)
+    with self._lock:
+      self._worker = t
+    t.start()
+    return (True, st)
+
+  def _execute_translation(
+      self,
+      report: dict[str, Any],
+      *,
+      target_language: str,
+      job_id: int,
+      cancel_event: threading.Event,
+      started_mono: float,
+  ) -> tuple[dict[str, Any], int | None]:
+    tgt = "zh" if str(target_language or "zh").strip().lower().startswith("zh") else "en"
+    src_md = str(report.get("markdown") or "").strip()
+    if not src_md:
+      raise ValueError("Selected report has no text to translate.")
+    rid = str(report.get("id") or "")
+    with self._lock:
+      if job_id != self._job_id or cancel_event.is_set():
+        raise AICancelledError()
+      cfg_copy = dict(self._cfg)
+      prov_lbl = str(cfg_copy.get("provider") or "AI")
+      model_lbl = str(cfg_copy.get("model") or cfg_copy.get("cliCommand") or "")
+      self._progress_msg = (
+          f"Translating report into {'Simplified Chinese' if tgt == 'zh' else 'English'} via {prov_lbl}"
+          f"{f' ({model_lbl})' if model_lbl else ''}..."
+      )
+
+    sys_p, usr_p = build_ai_report_translation_prompt(src_md, target_language=tgt)
+    ai_res = self._invoke_with_cancel(
+        cfg_copy,
+        sys_p,
+        usr_p,
+        job_id=job_id,
+        cancel_event=cancel_event,
+    )
+    with self._lock:
+      if job_id != self._job_id or cancel_event.is_set():
+        raise AICancelledError()
+
+    translated_md = ai_res["text"]
+    elapsed_sec = round(max(0.0, time.monotonic() - started_mono), 1)
+    updated_report = dict(report)
+    tr_map = dict(updated_report.get("translations") or {}) if isinstance(updated_report.get("translations"), dict) else {}
+    orig_lang = "zh" if str(updated_report.get("language") or "en").lower().startswith("zh") else "en"
+    tr_map.setdefault(orig_lang, src_md)
+    tr_map[tgt] = translated_md
+    updated_report["translations"] = tr_map
+
+    rev: int | None = None
+    if self._on_translation_saved and rid:
+      saved_rep, rev = self._on_translation_saved(rid, tgt, translated_md)
+      if isinstance(saved_rep, dict):
+        updated_report = saved_rep
+    with self._lock:
+      if job_id == self._job_id:
+        self._last_report = updated_report
+        self._last_error = None
+        self._last_elapsed_sec = elapsed_sec
+        self._stopped_by_user = False
+    return (updated_report, rev)
+
+  def translate_sync(
+      self,
+      report: dict[str, Any],
+      *,
+      target_language: str = "zh",
+  ) -> tuple[dict[str, Any], int | None]:
+    with self._lock:
+      if not self._is_ready_locked():
+        raise ValueError("AI provider is not configured yet. Click 'AI Settings' to select an AI provider.")
+      self._job_id += 1
+      job_id = self._job_id
+      cancel_ev = threading.Event()
+      started_mono = time.monotonic()
+      self._cancel_event = cancel_ev
+      self._abort_fns = []
+      self._analyzing = True
+      self._started_at = _now_iso()
+      self._started_mono = started_mono
+      self._last_elapsed_sec = 0.0
+      self._stopped_by_user = False
+      self._last_error = None
+      self._progress_msg = "Starting report translation..."
+    try:
+      return self._execute_translation(
+          report,
+          target_language=target_language,
+          job_id=job_id,
+          cancel_event=cancel_ev,
+          started_mono=started_mono,
+      )
+    except AICancelledError:
+      raise
+    except Exception as exc:
+      with self._lock:
+        if job_id == self._job_id:
+          self._last_error = str(exc)
+      raise
+    finally:
+      with self._lock:
+        if job_id == self._job_id:
+          self._analyzing = False
+          self._started_mono = None
+          self._progress_msg = ""
+          self._abort_fns = []
+
+  def start_translate_async(
+      self,
+      report: dict[str, Any],
+      *,
+      target_language: str = "zh",
+  ) -> tuple[bool, dict[str, Any]]:
+    with self._lock:
+      if not self._is_ready_locked():
+        raise ValueError("AI provider is not configured yet. Click 'AI Settings' to select an AI provider.")
+      if self._analyzing:
+        return (False, self.public_status())
+      self._job_id += 1
+      job_id = self._job_id
+      cancel_ev = threading.Event()
+      started_mono = time.monotonic()
+      self._cancel_event = cancel_ev
+      self._abort_fns = []
+      self._analyzing = True
+      self._started_at = _now_iso()
+      self._started_mono = started_mono
+      self._last_elapsed_sec = 0.0
+      self._stopped_by_user = False
+      self._last_error = None
+      self._progress_msg = "Starting background report translation..."
+      st = self.public_status()
+
+    def _worker() -> None:
+      try:
+        self._execute_translation(
+            report,
+            target_language=target_language,
+            job_id=job_id,
+            cancel_event=cancel_ev,
+            started_mono=started_mono,
+        )
+      except AICancelledError:
+        pass
+      except Exception as exc:
+        with self._lock:
+          if job_id == self._job_id and not cancel_ev.is_set():
+            self._last_error = str(exc)
+      finally:
+        with self._lock:
+          if job_id == self._job_id:
+            self._analyzing = False
+            self._started_mono = None
+            self._progress_msg = ""
+            self._abort_fns = []
+
+    t = threading.Thread(target=_worker, name="mynetworth-ai-translate", daemon=True)
     with self._lock:
       self._worker = t
     t.start()

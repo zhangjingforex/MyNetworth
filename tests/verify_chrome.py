@@ -1745,18 +1745,36 @@ def main() -> int:
           cancel_event.wait(timeout=15.0)
           return {"text": "SHOULD NOT BE SAVED", "provider": cfg["provider"], "model": "cancelled"}
         time.sleep(0.15)
-        md = (
-            "## 1. Executive Verdict\n"
-            "- Strong realized recovery (+$18k) across **2 closed trades**, with elevated leveraged ETF concentration.\n\n"
-            "## 2. Quantitative Summary\n"
-            "| Metric | Value | Assessment |\n"
-            "| --- | --- | --- |\n"
-            "| Leveraged ETF % of NW | 24.0% | High |\n"
-            "| Win Rate | 50.0% | Positive payoff |\n\n"
-            "## 3. Security Sanitization Probe\n"
-            "<img src=x onerror=\"window.__XSS_PWNED__=1\"><script>window.__XSS_PWNED__=2</script>\n"
-            "1. Cap single leveraged trade at `5%` of Total Net Worth.\n"
-        )
+        if "翻译" in sys_p:
+          md = (
+              "## 1. 核心结论\n"
+              "- 在 **2 笔已平仓交易**中实现强势收益恢复（+$18k），但杠杆 ETF 集中度偏高。\n\n"
+              "## 2. 量化指标汇总\n"
+              "| 指标 | 数值 | 评估 |\n"
+              "| --- | --- | --- |\n"
+              "| 杠杆 ETF 占总净资产 | 24.0% | 偏高 |\n"
+              "| 胜率 | 50.0% | 盈亏比正向 |\n"
+          )
+        elif "简体中文" in sys_p:
+          md = (
+              "## 1. 核心结论与综合评分\n"
+              "- 本周期直接生成简体中文 AI 交易分析报告，杠杆敞口占总净资产 **24.0%**。\n\n"
+              "## 2. 基于总净资产的风险审计\n"
+              "- 单笔杠杆仓位建议控制在总净资产的 `5%` 以内。\n"
+          )
+        else:
+          md = (
+              "## 1. Executive Verdict\n"
+              "- Strong realized recovery (+$18k) across **2 closed trades**, with elevated leveraged ETF concentration.\n\n"
+              "## 2. Quantitative Summary\n"
+              "| Metric | Value | Assessment |\n"
+              "| --- | --- | --- |\n"
+              "| Leveraged ETF % of NW | 24.0% | High |\n"
+              "| Win Rate | 50.0% | Positive payoff |\n\n"
+              "## 3. Security Sanitization Probe\n"
+              "<img src=x onerror=\"window.__XSS_PWNED__=1\"><script>window.__XSS_PWNED__=2</script>\n"
+              "1. Cap single leveraged trade at `5%` of Total Net Worth.\n"
+          )
         return {"text": md, "provider": cfg["provider"], "model": cfg.get("model") or "mock-ai"}
 
       srv_ai = create_server(
@@ -1923,13 +1941,66 @@ def main() -> int:
         wait_ms(140)
         assert cdp.eval("window.__MYNETWORTH__.getState().trWinState") == {"chart": "normal", "bottom": "normal", "aiReport": "normal"}
 
-        # Bilingual 简体中文 check
+        # Bilingual 简体中文 check: cards + translation banner + 1-click translate/cache + native Chinese generation!
         cdp.eval("window.__MYNETWORTH__.setLang('zh')")
-        wait_ms(250)
-        zh_ai = cdp.eval("Array.from(document.querySelectorAll('#tr-ai-metrics-grid .tr-ai-card-title')).map(e => e.textContent)")
-        assert "交易绩效与期望值" in zh_ai and "基于总净资产的风险与回撤" in zh_ai, zh_ai
+        wait_ms(300)
+        zh_ai = cdp.eval("""(() => ({
+          titles: Array.from(document.querySelectorAll('#tr-ai-metrics-grid .tr-ai-card-title')).map(e => e.textContent),
+          ctxTxt: document.getElementById('tr-ai-context-meta')?.textContent || '',
+          bannerHidden: document.getElementById('tr-ai-lang-banner').hidden,
+          transBtnTxt: document.getElementById('btn-tr-ai-translate')?.textContent || '',
+        }))()""")
+        assert "交易绩效与期望值" in zh_ai["titles"] and "基于总净资产的风险与回撤" in zh_ai["titles"], zh_ai
+        assert "总净资产：" in zh_ai["ctxTxt"] and not zh_ai["bannerHidden"] and zh_ai["transBtnTxt"] == "✦ 翻译为中文", zh_ai
+
+        # Click '✦ 翻译为中文' -> translates saved EN report, caches translations.zh, hides banner
+        cdp.eval("document.getElementById('btn-tr-ai-translate').click()")
+        deadline_tr = time.time() + 6.0
+        zh_translated = {}
+        while time.time() < deadline_tr:
+          zh_translated = cdp.eval("""(() => ({
+            analyzing: Boolean(window.__MYNETWORTH__.getState().ai && window.__MYNETWORTH__.getState().ai.analyzing),
+            bannerHidden: document.getElementById('tr-ai-lang-banner').hidden,
+            bodyTxt: document.getElementById('tr-ai-report-body')?.textContent || '',
+            metaTxt: document.getElementById('tr-ai-report-meta')?.textContent || '',
+          }))()""")
+          if not zh_translated["analyzing"] and "核心结论" in zh_translated["bodyTxt"]:
+            break
+          wait_ms(200)
+        assert zh_translated["bannerHidden"] and "核心结论" in zh_translated["bodyTxt"] and "中 / EN" in zh_translated["metaTxt"], zh_translated
+
+        # Instant cached flip EN <-> 中文 with zero re-translation!
         cdp.eval("window.__MYNETWORTH__.setLang('en')")
-        wait_ms(150)
+        wait_ms(200)
+        en_cached = cdp.eval("({ bannerHidden: document.getElementById('tr-ai-lang-banner').hidden, bodyTxt: document.getElementById('tr-ai-report-body')?.textContent || '' })")
+        assert en_cached["bannerHidden"] and "Executive Verdict" in en_cached["bodyTxt"], en_cached
+        cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+        wait_ms(200)
+        zh_cached = cdp.eval("({ bannerHidden: document.getElementById('tr-ai-lang-banner').hidden, bodyTxt: document.getElementById('tr-ai-report-body')?.textContent || '' })")
+        assert zh_cached["bannerHidden"] and "核心结论" in zh_cached["bodyTxt"], zh_cached
+
+        # Generate a brand-new report directly while in Chinese mode -> native Simplified Chinese!
+        cdp.eval("document.getElementById('btn-tr-ai-run').click()")
+        deadline_zh = time.time() + 6.0
+        zh_new = {}
+        while time.time() < deadline_zh:
+          zh_new = cdp.eval("""(() => ({
+            cnt: window.__MYNETWORTH__.getState().aiReportCount,
+            analyzing: Boolean(window.__MYNETWORTH__.getState().ai && window.__MYNETWORTH__.getState().ai.analyzing),
+            bannerHidden: document.getElementById('tr-ai-lang-banner').hidden,
+            bodyTxt: document.getElementById('tr-ai-report-body')?.textContent || '',
+            metaTxt: document.getElementById('tr-ai-report-meta')?.textContent || '',
+          }))()""")
+          if zh_new["cnt"] >= 2 and not zh_new["analyzing"] and "直接生成简体中文" in zh_new["bodyTxt"]:
+            break
+          wait_ms(200)
+        assert zh_new["cnt"] == 2 and zh_new["bannerHidden"] and "直接生成简体中文" in zh_new["bodyTxt"] and "语言：中文" in zh_new["metaTxt"], zh_new
+
+        # Switching to EN on a Chinese-only report symmetrically offers '✦ Translate to English'
+        cdp.eval("window.__MYNETWORTH__.setLang('en')")
+        wait_ms(200)
+        en_sym = cdp.eval("({ bannerHidden: document.getElementById('tr-ai-lang-banner').hidden, btn: document.getElementById('btn-tr-ai-translate')?.textContent || '' })")
+        assert not en_sym["bannerHidden"] and en_sym["btn"] == "✦ Translate to English", en_sym
 
         # Mobile 412x915 zero horizontal overflow check on AI Analysis pane
         cdp.call("Emulation.setDeviceMetricsOverride", {"width": 412, "height": 915, "deviceScaleFactor": 2, "mobile": True})

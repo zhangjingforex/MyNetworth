@@ -577,6 +577,33 @@
       return res;
     }
     wasAiAnalyzing = true;
+    lastAiJobKind = "analyze";
+    notify("ai-analyze-start");
+    if (APP.ai && APP.ai.analyzing) {
+      scheduleFastPoll(900);
+    }
+    return res;
+  }
+
+  async function translateAiReportApi(reportId, targetLanguage, { wait = false } = {}) {
+    const url = wait ? "/api/trading/ai-report/translate?wait=1" : "/api/trading/ai-report/translate";
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: reportId, targetLanguage: targetLanguage || (APP.lang === "zh" ? "zh" : "en") }),
+    });
+    const res = await resp.json();
+    if (res && res.ai) APP.ai = res.ai;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "AI report translation failed");
+    if (res.vault) {
+      APP.vault = res.vault;
+      APP.serverRev = res.rev || APP.serverRev;
+      if (res.report && res.report.id) APP.trAiActiveReportId = res.report.id;
+      notify("server-sync");
+      return res;
+    }
+    wasAiAnalyzing = true;
+    lastAiJobKind = "translate";
     notify("ai-analyze-start");
     if (APP.ai && APP.ai.analyzing) {
       scheduleFastPoll(900);
@@ -594,6 +621,7 @@
     if (res && res.ai) APP.ai = res.ai;
     if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to stop AI analysis");
     wasAiAnalyzing = false;
+    lastAiJobKind = "analyze";
     notify("ai-config");
     return res;
   }
@@ -817,6 +845,7 @@
   let wasPlaidLinking = false;
   let wasImporting = false;
   let wasAiAnalyzing = false;
+  let lastAiJobKind = "analyze";
   let pollInFlight = false;
 
   async function pollServerOnce() {
@@ -871,10 +900,20 @@
         notify("server-sync");
         if (typeof renderSyncModalState === "function") renderSyncModalState();
         if (prevAiAnalyzing && !nowAiAnalyzing) {
+          const isTrJob = lastAiJobKind === "translate";
+          lastAiJobKind = "analyze";
           if (APP.ai && APP.ai.lastError) {
-            showToast(`AI trading analysis failed: ${APP.ai.lastError}`, "err", 6500);
+            showToast(
+              isTrJob ? `AI report translation failed: ${APP.ai.lastError}` : `AI trading analysis failed: ${APP.ai.lastError}`,
+              "err",
+              6500
+            );
           } else {
-            showToast("AI trading analysis report is ready!", "ok", 5200);
+            showToast(
+              isTrJob ? "AI trading report translation is ready!" : "AI trading analysis report is ready!",
+              "ok",
+              5200
+            );
           }
           if (typeof renderTradingAiReportAndStatus === "function") renderTradingAiReportAndStatus();
         } else if (prevImporting && !nowImporting) {

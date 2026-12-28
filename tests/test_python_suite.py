@@ -3857,6 +3857,7 @@ class WatcherBuilderServerTests(unittest.TestCase):
     from py.server import create_server
     from py.state_schema import empty_vault
     from py.trading_analysis import (
+        build_ai_report_translation_prompt,
         build_ai_trading_prompt,
         compute_trading_analysis_metrics,
         resolve_analysis_period,
@@ -3946,9 +3947,18 @@ class WatcherBuilderServerTests(unittest.TestCase):
     self.assertIn("[REDACTED]", usr_en)
     self.assertNotIn("2000000.0", usr_en)
     self.assertIn("45.0", usr_en)  # % of Net Worth preserved!
-    sys_zh, usr_zh = build_ai_trading_prompt(m, language="zh", anonymize_dollars=False)
+    sys_zh, usr_zh = build_ai_trading_prompt(m, language="zh", anonymize_dollars=True)
     self.assertIn("简体中文", sys_zh)
+    self.assertIn("强制语言要求", sys_zh)
     self.assertIn("基于总净资产的风险审计", usr_zh)
+    self.assertIn("[REDACTED]", usr_zh)
+    self.assertNotIn("Verified Trading & Total Net Worth Metrics JSON", usr_zh)
+    tr_sys_zh, tr_usr_zh = build_ai_report_translation_prompt("## 1. Executive Verdict\nStrong edge.", target_language="zh")
+    self.assertIn("简体中文", tr_sys_zh)
+    self.assertIn("Executive Verdict", tr_usr_zh)
+    tr_sys_en, tr_usr_en = build_ai_report_translation_prompt("## 1. 核心结论\n稳健。", target_language="en")
+    self.assertIn("English", tr_sys_en)
+    self.assertIn("核心结论", tr_usr_en)
 
     # 4. All 6 pluggable AI providers via mocked HTTP / CLI runners
     def _mock_http(url, payload, *, headers=None, timeout=90.0):
@@ -3991,8 +4001,14 @@ class WatcherBuilderServerTests(unittest.TestCase):
       ai_cfg_path = tmp / "ai_config.json"
 
       def _fake_invoker(cfg, sys_p, usr_p):
+        if "翻译" in sys_p:
+          txt = f"## 1. 核心结论（翻译）\n引擎={cfg['provider']} 模型={cfg['model']}"
+        elif "简体中文" in sys_p:
+          txt = f"## 1. 核心结论与综合评分\n原生中文报告 引擎={cfg['provider']} 模型={cfg['model']}"
+        else:
+          txt = f"## Executive Verdict\nProvider={cfg['provider']} Model={cfg['model']}"
         return {
-            "text": f"## Executive Verdict\nProvider={cfg['provider']} Model={cfg['model']}",
+            "text": txt,
             "provider": cfg["provider"],
             "model": cfg.get("model") or cfg.get("cliCommand") or "mock",
         }
@@ -4034,11 +4050,29 @@ class WatcherBuilderServerTests(unittest.TestCase):
         self.assertEqual(m_res["metrics"]["performance"]["closedTrades"], 5)
         self.assertIn("[REDACTED]", m_res["fullPrompt"])
 
-        # Run sync analysis -> persisted in vault.json["aiTradingReports"]
+        # Run sync analysis -> persisted in vault.json["aiTradingReports"] with translations map
         a_res = post_j("/api/trading/ai-analyze?wait=1", {"preset": "ALL", "language": "en"})
         self.assertTrue(a_res["ok"] and a_res["report"]["provider"] == "gemini")
+        self.assertEqual(a_res["report"]["language"], "en")
+        self.assertIn("Executive Verdict", a_res["report"]["translations"]["en"])
         self.assertEqual(len(a_res["vault"]["aiTradingReports"]), 1)
         rid = a_res["report"]["id"]
+
+        # Translate saved English report into Simplified Chinese -> cached alongside English!
+        t_res = post_j("/api/trading/ai-report/translate?wait=1", {"id": rid, "targetLanguage": "zh"})
+        self.assertTrue(t_res["ok"])
+        self.assertIn("核心结论（翻译）", t_res["report"]["translations"]["zh"])
+        self.assertIn("Executive Verdict", t_res["report"]["translations"]["en"])
+        saved_rep = next(r for r in t_res["vault"]["aiTradingReports"] if r["id"] == rid)
+        self.assertIn("核心结论（翻译）", saved_rep["translations"]["zh"])
+
+        # Native Chinese generation directly saves language="zh" & translations["zh"]
+        zh_res = post_j("/api/trading/ai-analyze?wait=1", {"preset": "ALL", "language": "zh"})
+        self.assertTrue(zh_res["ok"] and zh_res["report"]["language"] == "zh")
+        self.assertIn("原生中文报告", zh_res["report"]["markdown"])
+        self.assertIn("原生中文报告", zh_res["report"]["translations"]["zh"])
+        zh_rid = zh_res["report"]["id"]
+        self.assertEqual(len(zh_res["vault"]["aiTradingReports"]), 2)
 
         # Export full backup -> restore into fresh server preserves aiConfig & reports!
         b_res = post_j("/api/backup/export", {})
@@ -4066,17 +4100,19 @@ class WatcherBuilderServerTests(unittest.TestCase):
           with urllib.request.urlopen(req2, timeout=5) as r2:
             rst = json.loads(r2.read().decode("utf-8"))
           self.assertTrue(rst["ok"] and rst["restoredAI"] and rst["ai"]["configured"])
-          self.assertEqual(len(rst["vault"]["aiTradingReports"]), 1)
+          self.assertEqual(len(rst["vault"]["aiTradingReports"]), 2)
           self.assertNotIn("SUPER-SECRET-AI-KEY-999", json.dumps(rst["ai"]))
           self.assertEqual(stat.S_IMODE(os.stat(dst_ai).st_mode), 0o600)
         finally:
           srv2.shutdown()
           srv2.server_close()
 
-        # Delete report cleanly
+        # Delete reports cleanly
         d_res = post_j("/api/trading/ai-report/delete", {"id": rid})
         self.assertTrue(d_res["ok"] and d_res["removed"])
-        self.assertEqual(len(d_res["vault"]["aiTradingReports"]), 0)
+        d_res2 = post_j("/api/trading/ai-report/delete", {"id": zh_rid})
+        self.assertTrue(d_res2["ok"] and d_res2["removed"])
+        self.assertEqual(len(d_res2["vault"]["aiTradingReports"]), 0)
 
         # Verify NO default timeout & live elapsedSec + user Stop (aborts real CLI subprocess immediately!)
         from py.ai_client import AIConfigManager, DEFAULT_AI_TIMEOUT_SEC

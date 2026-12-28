@@ -1324,32 +1324,48 @@ def build_ai_trading_prompt(
   is_zh = str(language or "en").strip().lower().startswith("zh")
   payload = _strip_dollars_for_privacy(metrics) if anonymize_dollars else metrics
 
+  if is_zh:
+    system_prompt = (
+        "你是一位顶级机构级量化交易风控总监、资产配置策略师与交易行为教练。"
+        "请以客观、犀利、专业且可落地的标准，结合用户的总净资产（Total Net Worth）全面分析其已验证的交易指标。"
+        "严禁编造或猜测任何数字——所有数据必须严格引用下方提供的 JSON 指标档案。"
+        "所有仓位大小、回撤、杠杆、集中度与尾部风险，必须始终以“占总净资产百分比（% of Total Net Worth）”的视角进行评估。\n"
+        "【强制语言要求】请务必全程使用流畅、专业的简体中文撰写整份报告（包括所有章节标题、Markdown 表格表头、风险评级、交易风格诊断和改进规则；股票/ETF 代码如 TQQQ、ETHD、VOO 可保留原样）。绝对不要输出英文段落。"
+    )
+    sections = (
+        "请严格使用简体中文并按以下 Markdown 结构输出专业交易复盘与风控报告（所有数字必须引用下方 JSON，不得编造）：\n"
+        "## 1. 核心结论与综合评分\n"
+        "- 一句话总结该周期的交易表现、相对总净资产的收益/风险贡献，以及最核心的优势与隐患。\n"
+        "## 2. 交易风格画像\n"
+        "- 结合持仓周期分布、换手率、标的偏好（杠杆/反向 ETF、加密相关性、多空切换）和税优账户（IRA/401k/Roth/HSA）vs 应税账户占比，精准定性交易风格。\n"
+        "## 3. 基于总净资产的风险审计\n"
+        "- 重点评估：平均与最大单笔仓位占总净资产比例、杠杆/反向 ETF 敞口及隐含总杠杆、前 1/3/5 大持仓集中度与 HHI、总净资产回撤 vs 已实现回撤占比、95% VaR/CVaR 尾部风险，以及实际仓位对比凯利公式（Kelly / Half-Kelly）是否过度下注。\n"
+        "- 明确给出风险等级评判，并量化压力测试情景（例如标的回撤 -20% / 2x 杠杆回撤 -40%）对总净资产的冲击估算。\n"
+        "## 4. 全维度量化指标诊断\n"
+        "- 用简体中文 Markdown 表格汇总关键指标（胜率、盈亏比、盈利因子 Profit Factor、单笔期望值、夏普比率 Sharpe、索提诺比率 Sortino、SQN、卡玛比率 Calmar、恢复因子、溃疡指数 Ulcer Index、手续费损耗等），并逐项解读优劣。\n"
+        "## 5. 行为偏差与执行诊断\n"
+        "- 深入分析处置效应（亏损持仓天数 vs 盈利持仓天数）、连亏后加仓/报复性交易信号、多空频繁反转（如正反向 ETF 切换）、星期/月份表现规律以及主要盈利/亏损标的分布。\n"
+        "## 6. 具体可执行的风控与改进规则\n"
+        "- 给出 4–6 条带明确数字上限的硬性执行规则（例如单笔占总净资产上限、杠杆 ETF 占总净资产上限、单日最大亏损熔断线、连续亏损冷却期规则、税优账户配置优化建议）。"
+    )
+    extra = f"\n\n用户额外重点关注要求：\n{custom_instructions.strip()}" if custom_instructions.strip() else ""
+    privacy_note = "\n（隐私模式提示：具体美元金额已脱敏为 [REDACTED]，请完全基于“占总净资产百分比”及各项量化比率进行分析。）" if anonymize_dollars else ""
+    user_prompt = (
+        f"{sections}{extra}{privacy_note}\n\n"
+        f"以下为已验证的交易与总净资产量化指标 JSON（请用简体中文完成全部分析）：\n```json\n"
+        f"{json.dumps(payload, indent=2, ensure_ascii=False)}\n```"
+    )
+    return (system_prompt, user_prompt)
+
   system_prompt = (
       "You are an institutional quantitative trading risk manager, portfolio strategist, and behavioral trading coach. "
       "Analyze the user's verified trading metrics and Total Net Worth context with brutal honesty, precision, and actionable rigor. "
       "Never fabricate numbers — cite ONLY metrics present in the provided JSON dossier. "
       "Always evaluate trade sizing, drawdown, leverage, concentration, and tail risk as a percentage of Total Net Worth. "
-      + ("Write the entire report in clear, natural Simplified Chinese (简体中文) using clean Markdown."
-         if is_zh else
-         "Write the entire report in crisp, structured English using clean Markdown.")
+      "Write the entire report in crisp, structured English using clean Markdown."
   )
 
   sections = (
-      "请严格按以下 Markdown 结构输出专业交易复盘报告（所有数字必须引用下方 JSON，不得编造）：\n"
-      "## 1. 核心结论与综合评分 (Executive Verdict)\n"
-      "- 一句话总结该周期的交易表现、相对总净资产的收益/风险贡献，以及最核心的优势与隐患。\n"
-      "## 2. 交易风格画像 (Trading Style Profile)\n"
-      "- 结合持仓周期分布、换手率、标的偏好（杠杆/反向 ETF、加密相关性、多空切换）和税优账户 vs 应税账户占比，精准定性交易风格。\n"
-      "## 3. 基于总净资产的风险审计 (Net-Worth-Aware Risk Analysis)\n"
-      "- 重点评估：单笔仓位与最大仓位占总净资产比例、杠杆/反向 ETF 敞口及隐含总杠杆、前三大持仓集中度 (HHI)、总净资产回撤与已实现回撤占比、95% VaR/CVaR、凯利公式 (Kelly / Half-Kelly) 对比实际仓位是否过度下注。\n"
-      "- 明确给出风险等级评判及极端行情（例如标的回撤 -20% / 2x 杠杆回撤 -40%）对总净资产的冲击估算。\n"
-      "## 4. 全维度量化指标诊断 (Quantitative Metrics Deep-Dive)\n"
-      "- 用 Markdown 表格总结关键指标（胜率、盈亏比、Profit Factor、期望值、Sharpe、Sortino、SQN、Recovery Factor、Ulcer Index、手续费占比等）并逐项解读优劣。\n"
-      "## 5. 行为偏差与情绪信号 (Behavioral & Execution Diagnostics)\n"
-      "- 分析处置效应（亏损持仓天数 vs 盈利持仓天数）、连亏后加仓/报复性交易信号、多空频繁反转（如正反向 ETF 切换）、星期/月份表现规律及赢家/输家标的分布。\n"
-      "## 6. 具体可执行的风控与改进规则 (Actionable Rules for Next Period)\n"
-      "- 给出 4–6 条带具体数字上限的硬性交易规则（例如单笔占总净资产上限、杠杆 ETF 占总净资产上限、单日最大亏损熔断线、止损/冷却期规则、税优账户优化建议）。"
-      if is_zh else
       "Produce a structured Markdown report using these exact sections (cite ONLY verified numbers from the JSON below — never invent data):\n"
       "## 1. Executive Verdict\n"
       "- Concise assessment of trading performance, net-worth impact, and the #1 edge vs #1 risk.\n"
@@ -1374,3 +1390,29 @@ def build_ai_trading_prompt(
       f"{json.dumps(payload, indent=2, ensure_ascii=False)}\n```"
   )
   return (system_prompt, user_prompt)
+
+
+def build_ai_report_translation_prompt(
+    markdown_text: str,
+    *,
+    target_language: str = "zh",
+) -> tuple[str, str]:
+  """Return `(system_prompt, user_prompt)` to translate a saved AI trading report losslessly."""
+  is_zh = str(target_language or "zh").strip().lower().startswith("zh")
+  if is_zh:
+    sys_p = (
+        "你是一位精通金融与量化交易术语的专业翻译专家。"
+        "请将用户提供的交易分析 Markdown 报告完整、自然地翻译为专业简体中文。"
+        "必须严格保留所有数字、百分比、日期、股票/ETF 代码（如 VOO、ETHD、TQQQ）以及原有的 Markdown 标题、表格、加粗和列表结构。"
+        "只输出翻译后的 Markdown 正文，不要添加额外开场白或解释。"
+    )
+    usr_p = f"请将以下交易分析报告翻译为简体中文（严格保留所有数据与 Markdown 格式）：\n\n{markdown_text}"
+  else:
+    sys_p = (
+        "You are a professional quantitative finance translator. "
+        "Translate the provided trading analysis Markdown report into crisp, natural institutional English. "
+        "Strictly preserve every number, percentage, date, ticker symbol, and all Markdown headings, tables, bold text, and list formatting. "
+        "Output ONLY the translated Markdown report with no preamble."
+    )
+    usr_p = f"Translate the following trading analysis report into English (strictly preserving all numbers and Markdown formatting):\n\n{markdown_text}"
+  return (sys_p, usr_p)

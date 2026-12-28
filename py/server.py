@@ -269,6 +269,34 @@ class VaultStore:
         self._save_locked()
       return (removed, self._rev)
 
+  def save_ai_trading_report_translation(
+      self,
+      report_id: str,
+      target_lang: str,
+      translated_md: str,
+  ) -> tuple[dict[str, object] | None, int]:
+    rid = str(report_id or "").strip()
+    tgt = "zh" if str(target_lang or "zh").strip().lower().startswith("zh") else "en"
+    if not rid or not translated_md:
+      return (None, self.rev())
+    with self._lock:
+      reports = self._vault.get("aiTradingReports")
+      if not isinstance(reports, list):
+        return (None, self._rev)
+      for r in reports:
+        if isinstance(r, dict) and str(r.get("id") or "") == rid:
+          tr_map = r.get("translations")
+          if not isinstance(tr_map, dict):
+            tr_map = {}
+          orig_lang = "zh" if str(r.get("language") or "en").lower().startswith("zh") else "en"
+          if orig_lang not in tr_map and r.get("markdown"):
+            tr_map[orig_lang] = str(r["markdown"])
+          tr_map[tgt] = translated_md
+          r["translations"] = tr_map
+          self._save_locked()
+          return (dict(r), self._rev)
+      return (None, self._rev)
+
   def refresh_fixed_assets(
       self,
       *,
@@ -1533,6 +1561,51 @@ class NetWorthHandler(BaseHTTPRequestHandler):
       self._send_json(HTTPStatus.OK, {"ok": True, "stopped": stopped, "ai": st})
       return
 
+    if path == "/api/trading/ai-report/translate":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict) or not payload.get("id"):
+          raise ValueError("Missing report id")
+        rid = str(payload["id"]).strip()
+        target_lang = str(payload.get("targetLanguage") or "zh").strip()
+        _, vault_snap = self.server.vault_store.snapshot()
+        reports = vault_snap.get("aiTradingReports") or []
+        target_rep = next((r for r in reports if isinstance(r, dict) and str(r.get("id") or "") == rid), None)
+        if not target_rep:
+          raise ValueError(f"AI report not found: {rid}")
+        qs = parse_qs(urlparse(self.path).query)
+        wait_sync = (qs.get("wait") or ["0"])[0] in ("1", "true", "yes")
+        if wait_sync:
+          rep_out, rev = self.server.ai_mgr.translate_sync(target_rep, target_language=target_lang)
+          cur_rev, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+          self._send_json_with_vault_bytes(
+              HTTPStatus.OK,
+              {
+                  "ok": True,
+                  "analyzing": False,
+                  "report": rep_out,
+                  "rev": rev or cur_rev,
+                  "ai": self.server.ai_mgr.public_status(),
+              },
+              vault_bytes,
+          )
+        else:
+          started, st = self.server.ai_mgr.start_translate_async(target_rep, target_language=target_lang)
+          self._send_json(HTTPStatus.ACCEPTED, {
+              "ok": True,
+              "started": started,
+              "analyzing": True,
+              "rev": self.server.vault_store.rev(),
+              "ai": st,
+          })
+      except (ValueError, AIApiError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {
+            "ok": False,
+            "error": str(exc),
+            "ai": self.server.ai_mgr.public_status(),
+        })
+      return
+
     if path == "/api/trading/ai-report/delete":
       try:
         payload = json.loads(body.decode("utf-8")) if body else {}
@@ -1715,6 +1788,7 @@ def create_server(
   ai_mgr = AIConfigManager(
       config_path=eff_ai_cfg,
       on_report_saved=store.save_ai_trading_report,
+      on_translation_saved=store.save_ai_trading_report_translation,
       ai_invoker=ai_invoker,  # type: ignore[arg-type]
       android_mode=android_mode,
   )

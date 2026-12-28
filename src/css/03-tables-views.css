@@ -1957,6 +1957,40 @@
     display: none !important;
   }
 
+  .tr-ai-lang-pill {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent-hover);
+    font-weight: 700;
+  }
+
+  .tr-ai-lang-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    border-bottom: 1px solid rgba(2, 132, 199, 0.28);
+    background: var(--accent-soft);
+    color: var(--text);
+    font-size: 12px;
+  }
+  .tr-ai-lang-banner[hidden] {
+    display: none !important;
+  }
+  .tr-ai-lang-banner-txt {
+    font-weight: 600;
+    color: var(--text);
+    flex: 1 1 260px;
+  }
+  .tr-ai-lang-banner-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
   .tr-ai-report-body {
     padding: 12px 15px 16px;
     font-size: 13px;

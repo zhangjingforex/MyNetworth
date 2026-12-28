@@ -68,9 +68,12 @@
     const dur = fmtDurationSec(currentAiElapsedSec());
     const elEl = document.getElementById("tr-ai-elapsed");
     if (elEl) elEl.textContent = isZh() ? `已用时 ${dur}` : `Time spent: ${dur}`;
+    const isTranslating = /^Translating|^Starting background report translation|^Starting report translation/i.test(String(ai.progressMessage || ""));
     const runBtn = document.getElementById("btn-tr-ai-run");
     if (runBtn && runBtn.disabled) {
-      runBtn.textContent = isZh() ? `AI 分析中 (${dur})…` : `Analyzing (${dur})…`;
+      runBtn.textContent = isTranslating
+        ? (isZh() ? `AI 翻译中 (${dur})…` : `Translating (${dur})…`)
+        : (isZh() ? `AI 分析中 (${dur})…` : `Analyzing (${dur})…`);
     }
   }
 
@@ -323,8 +326,68 @@
       },
       breakdowns: { topWinners: [], topLosers: [], mostActiveTickers: [], byWeekday: [], byMonth: [], byTaxBucket: [] },
     };
-    const prompt = `Analyze my trading performance, trading style, and net-worth-aware risk profile for ${win.label} (${win.startDate} to ${win.endDate}).\n\nVerified Metrics JSON:\n\`\`\`json\n${JSON.stringify(metrics, null, 2)}\n\`\`\``;
+    const prompt = isZh()
+      ? `请全程使用简体中文，结合我的总净资产全面分析我在 ${win.label}（${win.startDate} 至 ${win.endDate}）的交易绩效、交易风格、量化指标与基于总净资产的风险审计，并给出可执行的风控规则。\n\n已验证指标 JSON：\n\`\`\`json\n${JSON.stringify(metrics, null, 2)}\n\`\`\``
+      : `Analyze my trading performance, trading style, and net-worth-aware risk profile for ${win.label} (${win.startDate} to ${win.endDate}).\n\nVerified Metrics JSON:\n\`\`\`json\n${JSON.stringify(metrics, null, 2)}\n\`\`\``;
     return { metrics, fullPrompt: prompt };
+  }
+
+  function localizeRiskLevel(lvl) {
+    const up = String(lvl || "CONSERVATIVE").toUpperCase();
+    if (!isZh()) return up;
+    const map = { CONSERVATIVE: "保守型", MODERATE: "稳健型", HIGH: "高风险", EXTREME: "极高风险" };
+    return map[up] || up;
+  }
+
+  function localizeTaxBucket(bk) {
+    const key = String(bk || "other").toLowerCase();
+    if (!isZh()) {
+      const enMap = {
+        tax_deferred: "Tax-Deferred",
+        tax_free: "Tax-Free",
+        taxable: "Taxable",
+        hsa: "HSA",
+        cash: "Cash / Bank",
+        fixed_asset: "Fixed Asset",
+        other: "Other",
+      };
+      return enMap[key] || bk;
+    }
+    const zhMap = {
+      tax_deferred: "延税账户",
+      tax_free: "免税账户",
+      taxable: "应税账户",
+      hsa: "HSA 账户",
+      cash: "现金 / 银行",
+      fixed_asset: "固定资产",
+      other: "其他",
+    };
+    return zhMap[key] || bk;
+  }
+
+  function getReportDisplayInfo(report) {
+    const uiLang = isZh() ? "zh" : "en";
+    if (!report || typeof report !== "object") {
+      return { markdown: "", displayLang: uiLang, origLang: "en", hasZh: false, hasEn: false, needsTranslation: false };
+    }
+    const origLang = String(report.language || "en").toLowerCase().startsWith("zh") ? "zh" : "en";
+    const trMap = (report.translations && typeof report.translations === "object") ? report.translations : {};
+    const zhText = String(trMap.zh || (origLang === "zh" ? report.markdown : "") || "").trim();
+    const enText = String(trMap.en || (origLang === "en" ? report.markdown : "") || "").trim();
+    const hasZh = Boolean(zhText);
+    const hasEn = Boolean(enText);
+    if (uiLang === "zh") {
+      if (hasZh) {
+        return { markdown: zhText, displayLang: "zh", origLang, hasZh, hasEn, needsTranslation: false };
+      }
+      const fb = enText || String(report.markdown || "");
+      return { markdown: fb, displayLang: "en", origLang, hasZh, hasEn, needsTranslation: Boolean(fb) };
+    }
+    if (hasEn) {
+      return { markdown: enText, displayLang: "en", origLang, hasZh, hasEn, needsTranslation: false };
+    }
+    const fb = zhText || String(report.markdown || "");
+    return { markdown: fb, displayLang: "zh", origLang, hasZh, hasEn, needsTranslation: Boolean(fb) };
   }
 
   // --- XSS-Safe Zero-Dependency Markdown Renderer (NEVER uses innerHTML) ---
@@ -572,12 +635,13 @@
 
     if (ctxEl) {
       clearEl(ctxEl);
-      const scopeLabel = (per.scope && per.scope.label) || (APP.scope && APP.scope.label) || "All Accounts";
-      ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill", text: `${per.startDate || "--"} → ${per.endDate || "--"} (${per.calendarDays || 0}d)` }));
-      ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill", text: `Scope: ${scopeLabel}` }));
-      ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill tr-ai-ctx-nw", text: `Total Net Worth: ${fmtMoney(nw.totalNetWorth || 0, { compact: true })}` }));
+      const scopeLabel = per.scopeLabel || (per.scope && per.scope.label) || (APP.scope && APP.scope.label) || "All Accounts";
+      const daysTxt = isZh() ? `${per.calendarDays || 0}天` : `${per.calendarDays || 0}d`;
+      ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill", text: `${per.startDate || "--"} → ${per.endDate || "--"} (${daysTxt})` }));
+      ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill", text: isZh() ? `范围：${nwTr(scopeLabel)}` : `Scope: ${scopeLabel}` }));
+      ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill tr-ai-ctx-nw", text: isZh() ? `总净资产：${fmtMoney(nw.totalNetWorth || 0, { compact: true })}` : `Total Net Worth: ${fmtMoney(nw.totalNetWorth || 0, { compact: true })}` }));
       if (APP.ai && APP.ai.anonymizeDollars) {
-        ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill tr-ai-ctx-priv", text: "Privacy: % of NW only" }));
+        ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill tr-ai-ctx-priv", text: nwTr("Privacy: % of NW only") }));
       }
     }
 
@@ -585,21 +649,27 @@
 
     // Card 1: Performance & Expectancy
     const pnlCls = (pf.totalRealizedPnl || 0) >= 0 ? "pos" : "neg";
+    const nwTag = isZh() ? "净资产" : "NW";
     const card1 = el("div", { class: "tr-ai-card" }, [
       el("div", { class: "tr-ai-card-head" }, [
         el("span", { class: "tr-ai-card-title", text: "Performance & Expectancy" }),
-        el("span", { class: `tr-ai-pill ${pnlCls}`, text: `${pf.closedTrades || 0} trades • ${pf.rawOrderFills || 0} fills` }),
+        el("span", {
+          class: `tr-ai-pill ${pnlCls}`,
+          text: isZh()
+            ? `${pf.closedTrades || 0} 笔平仓 • ${pf.rawOrderFills || 0} 次成交`
+            : `${pf.closedTrades || 0} trades • ${pf.rawOrderFills || 0} fills`,
+        }),
       ]),
       el("div", { class: "tr-ai-mlist" }, [
         makeMetricRow(
           "Realized P&L",
           fmtMoney(pf.totalRealizedPnl || 0, { signed: true }),
-          { cls: pnlCls, sub: `${fmtPct(pf.realizedPnlPctOfNetWorth || 0)} NW` }
+          { cls: pnlCls, sub: `${fmtPct(pf.realizedPnlPctOfNetWorth || 0)} ${nwTag}` }
         ),
         makeMetricRow(
           "Win Rate",
           `${Number(pf.winRatePct || 0).toFixed(1)}%`,
-          { sub: `${pf.wins || 0}W / ${pf.losses || 0}L${pf.unsettledOrdersIncluded ? ` (+${pf.unsettledOrdersIncluded} today)` : ""}` }
+          { sub: `${pf.wins || 0}W / ${pf.losses || 0}L${pf.unsettledOrdersIncluded ? (isZh() ? ` (+${pf.unsettledOrdersIncluded} 今日)` : ` (+${pf.unsettledOrdersIncluded} today)`) : ""}` }
         ),
         makeMetricRow(
           "Profit Factor / Payoff",
@@ -622,7 +692,7 @@
         makeMetricRow(
           "Fees & Drag",
           fmtMoney(pf.totalFees || 0),
-          { sub: pf.feesPctOfGrossProfit ? `${Number(pf.feesPctOfGrossProfit).toFixed(1)}% of gross` : "" }
+          { sub: pf.feesPctOfGrossProfit ? (isZh() ? `占毛利 ${Number(pf.feesPctOfGrossProfit).toFixed(1)}%` : `${Number(pf.feesPctOfGrossProfit).toFixed(1)}% of gross`) : "" }
         ),
       ]),
     ]);
@@ -630,25 +700,26 @@
     // Card 2: Risk & Drawdown vs Total Net Worth
     const riskLvl = String(rk.riskLevel || "CONSERVATIVE").toUpperCase();
     const riskCls = riskLvl === "EXTREME" ? "extreme" : (riskLvl === "HIGH" ? "high" : (riskLvl === "MODERATE" ? "moderate" : "conservative"));
+    const periodNwRetPct = nw.periodNetWorthReturnPct !== undefined ? nw.periodNetWorthReturnPct : (nw.periodNetWorthChangePct || 0);
     const card2 = el("div", { class: "tr-ai-card" }, [
       el("div", { class: "tr-ai-card-head" }, [
         el("span", { class: "tr-ai-card-title", text: "Risk & Drawdown vs Net Worth" }),
-        el("span", { class: `tr-ai-risk-badge ${riskCls}`, text: `${riskLvl} (${rk.riskScore || 0}/100)` }),
+        el("span", { class: `tr-ai-risk-badge ${riskCls}`, text: `${localizeRiskLevel(riskLvl)} (${rk.riskScore || 0}/100)` }),
       ]),
       el("div", { class: "tr-ai-mlist" }, [
         makeMetricRow(
           "Portfolio NW Max DD",
           fmtMoney(-(nw.periodNetWorthMaxDrawdown || 0), { compact: true, signed: true }),
-          { cls: (nw.periodNetWorthMaxDrawdownPct || 0) >= 10 ? "neg" : "", sub: `-${Number(nw.periodNetWorthMaxDrawdownPct || 0).toFixed(2)}% NW` }
+          { cls: (nw.periodNetWorthMaxDrawdownPct || 0) >= 10 ? "neg" : "", sub: `-${Number(nw.periodNetWorthMaxDrawdownPct || 0).toFixed(2)}% ${nwTag}` }
         ),
         makeMetricRow(
           "Realized Trade Max DD",
           fmtMoney(-(rk.realizedMaxDrawdown || 0), { compact: true, signed: true }),
-          { cls: (rk.realizedMaxDrawdownPctOfNetWorth || 0) >= 5 ? "neg" : "", sub: `-${Number(rk.realizedMaxDrawdownPctOfNetWorth || 0).toFixed(2)}% NW` }
+          { cls: (rk.realizedMaxDrawdownPctOfNetWorth || 0) >= 5 ? "neg" : "", sub: `-${Number(rk.realizedMaxDrawdownPctOfNetWorth || 0).toFixed(2)}% ${nwTag}` }
         ),
         makeMetricRow(
           "95% VaR / CVaR (Tail)",
-          `${Number(rk.var95PctOfNetWorth || 0).toFixed(2)}% / ${Number(rk.cvar95PctOfNetWorth || 0).toFixed(2)}% NW`,
+          `${Number(rk.var95PctOfNetWorth || 0).toFixed(2)}% / ${Number(rk.cvar95PctOfNetWorth || 0).toFixed(2)}% ${nwTag}`,
           { sub: `${fmtMoney(-(rk.var95Dollar || 0), { compact: true })} / ${fmtMoney(-(rk.cvar95Dollar || 0), { compact: true })}` }
         ),
         makeMetricRow(
@@ -663,37 +734,41 @@
         makeMetricRow(
           "Max Win / Loss Streak",
           `${rk.maxWinStreak || 0}W / ${rk.maxLossStreak || 0}L`,
-          { sub: `Tail ${fmtRatioVal(rk.tailRatio)} • Skew ${fmtRatioVal(rk.returnSkewness)}` }
+          { sub: isZh() ? `尾部比 ${fmtRatioVal(rk.tailRatio)} • 偏度 ${fmtRatioVal(rk.returnSkewness)}` : `Tail ${fmtRatioVal(rk.tailRatio)} • Skew ${fmtRatioVal(rk.returnSkewness)}` }
         ),
         makeMetricRow(
           "Period NW Change",
           fmtMoney(nw.periodNetWorthChange || 0, { compact: true, signed: true }),
-          { cls: (nw.periodNetWorthChange || 0) >= 0 ? "pos" : "neg", sub: fmtPct(nw.periodNetWorthChangePct || 0) }
+          { cls: (nw.periodNetWorthChange || 0) >= 0 ? "pos" : "neg", sub: fmtPct(periodNwRetPct) }
         ),
       ]),
     ]);
 
     // Card 3: Position Sizing, Leverage & Concentration vs Net Worth
     const levWarn = (rk.currentLeveragedPctOfNetWorth || 0) >= 15 || (rk.leveragedEtfPctOfVolume || 0) >= 40;
+    const cashPctNw = nw.cashPctOfNetWorth !== undefined ? nw.cashPctOfNetWorth : (nw.cashReservePctOfNetWorth || 0);
     const card3 = el("div", { class: "tr-ai-card" }, [
       el("div", { class: "tr-ai-card-head" }, [
         el("span", { class: "tr-ai-card-title", text: "Sizing, Leverage & Concentration" }),
-        el("span", { class: `tr-ai-pill ${levWarn ? "neg" : ""}`, text: `Implied Lev ${Number(rk.impliedGrossLeverage || 1).toFixed(2)}x` }),
+        el("span", {
+          class: `tr-ai-pill ${levWarn ? "neg" : ""}`,
+          text: isZh() ? `隐含杠杆 ${Number(rk.impliedGrossLeverage || 1).toFixed(2)}x` : `Implied Lev ${Number(rk.impliedGrossLeverage || 1).toFixed(2)}x`,
+        }),
       ]),
       el("div", { class: "tr-ai-mlist" }, [
         makeMetricRow(
           "Total / Liquid Net Worth",
           `${fmtMoney(nw.totalNetWorth || 0, { compact: true })} / ${fmtMoney(nw.liquidNetWorth || 0, { compact: true })}`,
-          { sub: `Cash ${Number(nw.cashReservePctOfNetWorth || 0).toFixed(1)}%` }
+          { sub: isZh() ? `现金 ${Number(cashPctNw).toFixed(1)}%` : `Cash ${Number(cashPctNw).toFixed(1)}%` }
         ),
         makeMetricRow(
           "Avg / Median Trade Size",
-          `${Number(rk.avgPositionSizePctOfNetWorth || 0).toFixed(2)}% / ${Number(rk.medianPositionSizePctOfNetWorth || 0).toFixed(2)}% NW`,
+          `${Number(rk.avgPositionSizePctOfNetWorth || 0).toFixed(2)}% / ${Number(rk.medianPositionSizePctOfNetWorth || 0).toFixed(2)}% ${nwTag}`,
           { sub: fmtMoney(rk.avgPositionSizeDollar || 0, { compact: true }) }
         ),
         makeMetricRow(
           "Max Single Trade",
-          `${Number(rk.maxSingleTradePctOfNetWorth || 0).toFixed(2)}% NW`,
+          `${Number(rk.maxSingleTradePctOfNetWorth || 0).toFixed(2)}% ${nwTag}`,
           {
             cls: (rk.maxSingleTradePctOfNetWorth || 0) >= 10 ? "neg" : "",
             sub: rk.maxSingleTradeSymbol ? `${rk.maxSingleTradeSymbol} (${fmtMoney(rk.maxSingleTradeDollar || 0, { compact: true })})` : "",
@@ -701,22 +776,22 @@
         ),
         makeMetricRow(
           "Leveraged ETF Exposure",
-          `${Number(rk.currentLeveragedPctOfNetWorth || 0).toFixed(2)}% NW`,
-          { cls: levWarn ? "neg" : "", sub: `${Number(rk.leveragedEtfPctOfVolume || 0).toFixed(1)}% of vol` }
+          `${Number(rk.currentLeveragedPctOfNetWorth || 0).toFixed(2)}% ${nwTag}`,
+          { cls: levWarn ? "neg" : "", sub: isZh() ? `占成交额 ${Number(rk.leveragedEtfPctOfVolume || 0).toFixed(1)}%` : `${Number(rk.leveragedEtfPctOfVolume || 0).toFixed(1)}% of vol` }
         ),
         makeMetricRow(
           "Inverse / Crypto / Options",
-          `${Number(rk.currentInversePctOfNetWorth || 0).toFixed(1)}% / ${Number(rk.currentCryptoPctOfNetWorth || 0).toFixed(1)}% / ${Number(rk.currentOptionsPctOfNetWorth || 0).toFixed(1)}% NW`
+          `${Number(rk.currentInversePctOfNetWorth || 0).toFixed(1)}% / ${Number(rk.currentCryptoPctOfNetWorth || 0).toFixed(1)}% / ${Number(rk.currentOptionsPctOfNetWorth || 0).toFixed(1)}% ${nwTag}`
         ),
         makeMetricRow(
           "Top 1 / Top 3 / Top 5 NW",
           `${Number(rk.top1HoldingPctOfNetWorth || 0).toFixed(1)}% / ${Number(rk.top3HoldingsPctOfNetWorth || 0).toFixed(1)}% / ${Number(rk.top5HoldingsPctOfNetWorth || 0).toFixed(1)}%`,
-          { sub: `HHI ${Math.round(rk.herfindahlIndex || 0)} (${Number(rk.effectivePositionCount || 0).toFixed(1)} eff)` }
+          { sub: isZh() ? `HHI ${Math.round(rk.herfindahlIndex || 0)} (等效 ${Number(rk.effectivePositionCount || 0).toFixed(1)} 只)` : `HHI ${Math.round(rk.herfindahlIndex || 0)} (${Number(rk.effectivePositionCount || 0).toFixed(1)} eff)` }
         ),
         makeMetricRow(
           "Traded Volume / Turnover",
           fmtMoney(rk.totalTradedVolume || 0, { compact: true }),
-          { sub: `${Number(rk.turnoverRatio || 0).toFixed(2)}x (${Number(rk.annualizedTurnoverRatio || 0).toFixed(1)}x/yr)` }
+          { sub: isZh() ? `${Number(rk.turnoverRatio || 0).toFixed(2)}x (年化 ${Number(rk.annualizedTurnoverRatio || 0).toFixed(1)}x)` : `${Number(rk.turnoverRatio || 0).toFixed(2)}x (${Number(rk.annualizedTurnoverRatio || 0).toFixed(1)}x/yr)` }
         ),
       ]),
     ]);
@@ -738,18 +813,18 @@
     const card4 = el("div", { class: "tr-ai-card" }, [
       el("div", { class: "tr-ai-card-head" }, [
         el("span", { class: "tr-ai-card-title", text: "Trading Style & Behavior" }),
-        el("span", { class: "tr-ai-pill tr-ai-style-pill", text: sb.primaryStyle || "Passive" }),
+        el("span", { class: "tr-ai-pill tr-ai-style-pill", text: nwTr(sb.primaryStyle || "Passive") }),
       ]),
       el("div", { class: "tr-ai-mlist" }, [
         makeMetricRow(
           "Pace / Heavy Days",
-          `${Number(sb.tradesPerWeek || 0).toFixed(1)} / wk`,
-          { sub: `${sb.overtradingDayCount || 0} high-activity day(s)` }
+          isZh() ? `${Number(sb.tradesPerWeek || 0).toFixed(1)} 次/周` : `${Number(sb.tradesPerWeek || 0).toFixed(1)} / wk`,
+          { sub: isZh() ? `${sb.overtradingDayCount || 0} 个高频日` : `${sb.overtradingDayCount || 0} high-activity day(s)` }
         ),
         makeMetricRow(
           "Avg Hold (Win vs Loss)",
-          `${Number(sb.avgHoldDays || 0).toFixed(1)}d`,
-          { sub: `W: ${Number(sb.avgHoldDaysWins || 0).toFixed(1)}d • L: ${Number(sb.avgHoldDaysLosses || 0).toFixed(1)}d` }
+          isZh() ? `${Number(sb.avgHoldDays || 0).toFixed(1)}天` : `${Number(sb.avgHoldDays || 0).toFixed(1)}d`,
+          { sub: isZh() ? `盈 ${Number(sb.avgHoldDaysWins || 0).toFixed(1)}天 • 亏 ${Number(sb.avgHoldDaysLosses || 0).toFixed(1)}天` : `W: ${Number(sb.avgHoldDaysWins || 0).toFixed(1)}d • L: ${Number(sb.avgHoldDaysLosses || 0).toFixed(1)}d` }
         ),
         makeMetricRow(
           "Disposition Ratio",
@@ -779,10 +854,10 @@
         ),
         el("div", { class: "tr-ai-horizon-wrap" }, [
           el("div", { class: "tr-ai-horizon-leg" }, [
-            el("span", { text: `0d ${Math.round(hb.dayTrades0d || 0)}%` }),
-            el("span", { text: `1–7d ${Math.round(hb.shortSwing1to7d || 0)}%` }),
-            el("span", { text: `8–30d ${Math.round(hb.swing8to30d || 0)}%` }),
-            el("span", { text: `31d+ ${Math.round((hb.position31to180d || 0) + (hb.longTerm180dPlus || 0))}%` }),
+            el("span", { text: isZh() ? `当日 ${Math.round(hb.dayTrades0d || 0)}%` : `0d ${Math.round(hb.dayTrades0d || 0)}%` }),
+            el("span", { text: isZh() ? `1–7天 ${Math.round(hb.shortSwing1to7d || 0)}%` : `1–7d ${Math.round(hb.shortSwing1to7d || 0)}%` }),
+            el("span", { text: isZh() ? `8–30天 ${Math.round(hb.swing8to30d || 0)}%` : `8–30d ${Math.round(hb.swing8to30d || 0)}%` }),
+            el("span", { text: isZh() ? `31天+ ${Math.round((hb.position31to180d || 0) + (hb.longTerm180dPlus || 0))}%` : `31d+ ${Math.round((hb.position31to180d || 0) + (hb.longTerm180dPlus || 0))}%` }),
           ]),
           horizonBar,
         ]),
@@ -806,7 +881,7 @@
         if (tags.length) {
           strip.appendChild(el("div", { class: "tr-ai-bd-group" }, [
             el("span", { class: "tr-ai-bd-lbl", text: "Style Tags:" }),
-            ...tags.slice(0, 5).map((tg) => el("span", { class: "tr-ai-tag", text: tg })),
+            ...tags.slice(0, 5).map((tg) => el("span", { class: "tr-ai-tag", text: nwTr(tg) })),
           ]));
         }
         if (topW.length) {
@@ -826,7 +901,9 @@
             el("span", { class: "tr-ai-bd-lbl", text: "Tax Buckets:" }),
             ...taxB.slice(0, 4).map((tb) => el("span", {
               class: "tr-ai-tag",
-              text: `${tb.taxBucket}: ${Number(tb.volumePct || 0).toFixed(0)}% vol (${fmtMoney(tb.realizedPnl || 0, { compact: true, signed: true })})`,
+              text: isZh()
+                ? `${localizeTaxBucket(tb.taxBucket)}：占成交 ${Number(tb.volumePct || 0).toFixed(0)}% (${fmtMoney(tb.realizedPnl || 0, { compact: true, signed: true })})`
+                : `${localizeTaxBucket(tb.taxBucket)}: ${Number(tb.volumePct || 0).toFixed(0)}% vol (${fmtMoney(tb.realizedPnl || 0, { compact: true, signed: true })})`,
             })),
           ]));
         }
@@ -863,6 +940,10 @@
     const errEl = document.getElementById("tr-ai-error");
     const histSel = document.getElementById("tr-ai-history-sel");
     const metaEl = document.getElementById("tr-ai-report-meta");
+    const langBanner = document.getElementById("tr-ai-lang-banner");
+    const langBannerTxt = document.getElementById("tr-ai-lang-banner-txt");
+    const transBtn = document.getElementById("btn-tr-ai-translate");
+    const regenLangBtn = document.getElementById("btn-tr-ai-regen-lang");
     const bodyEl = document.getElementById("tr-ai-report-body");
     const copyBtn = document.getElementById("btn-tr-ai-copy-report");
     const expBtn = document.getElementById("btn-tr-ai-export-md");
@@ -889,7 +970,7 @@
     if (progWrap) {
       progWrap.hidden = !analyzing;
       if (progMsg && analyzing) {
-        progMsg.textContent = ai.progressMessage || nwTr("Generating AI trading analysis…");
+        progMsg.textContent = nwTr(ai.progressMessage || "Generating AI trading analysis…");
       }
     }
     if (analyzing) {
@@ -915,7 +996,7 @@
     if (histSel) {
       clearEl(histSel);
       if (!reports.length) {
-        histSel.appendChild(el("option", { value: "", text: "No saved reports yet" }));
+        histSel.appendChild(el("option", { value: "", text: nwTr("No saved reports yet") }));
         histSel.disabled = true;
       } else {
         histSel.disabled = false;
@@ -923,14 +1004,17 @@
           const perLbl = (r.period && (r.period.label || `${r.period.startDate}–${r.period.endDate}`)) || "Report";
           const provLbl = AI_PROVIDER_LABELS[r.provider] || r.provider || "AI";
           const dtLbl = r.createdAt ? fmtLocalDateTime(r.createdAt, { style: "iso" }) : "";
-          const opt = el("option", { value: r.id, text: `${perLbl} • ${provLbl} (${dtLbl})` });
+          const rInfo = getReportDisplayInfo(r);
+          const langTag = (rInfo.hasZh && rInfo.hasEn) ? " [中/EN]" : (rInfo.hasZh ? " [中文]" : " [EN]");
+          const opt = el("option", { value: r.id, text: `${perLbl} • ${provLbl}${langTag} (${dtLbl})` });
           if (active && r.id === active.id) opt.selected = true;
           histSel.appendChild(opt);
         }
       }
     }
 
-    const hasReport = Boolean(active && active.markdown);
+    const repInfo = getReportDisplayInfo(active);
+    const hasReport = Boolean(active && repInfo.markdown);
     if (copyBtn) copyBtn.disabled = !hasReport;
     if (expBtn) expBtn.disabled = !hasReport;
     if (delBtn) delBtn.disabled = !hasReport;
@@ -944,8 +1028,15 @@
         const provLbl = AI_PROVIDER_LABELS[active.provider] || active.provider || "AI";
         metaEl.appendChild(el("span", { class: "tr-ai-meta-pill", text: `${provLbl}: ${active.model || "--"}` }));
         metaEl.appendChild(el("span", { class: "tr-ai-meta-pill", text: `${per.startDate || "--"} → ${per.endDate || "--"}` }));
+        const langPillTxt = (repInfo.hasZh && repInfo.hasEn)
+          ? (isZh() ? "语言：中 / EN" : "Lang: EN / 中文")
+          : (repInfo.displayLang === "zh" ? (isZh() ? "语言：中文" : "Lang: 中文") : (isZh() ? "语言：EN" : "Lang: EN"));
+        metaEl.appendChild(el("span", { class: "tr-ai-meta-pill tr-ai-lang-pill", text: langPillTxt }));
         if (sum.riskLevel) {
-          metaEl.appendChild(el("span", { class: `tr-ai-meta-pill`, text: `Risk: ${sum.riskLevel} (${sum.riskScore || 0}/100)` }));
+          metaEl.appendChild(el("span", {
+            class: "tr-ai-meta-pill",
+            text: isZh() ? `风险：${localizeRiskLevel(sum.riskLevel)} (${sum.riskScore || 0}/100)` : `Risk: ${sum.riskLevel} (${sum.riskScore || 0}/100)`,
+          }));
         }
         if (active.createdAt) {
           metaEl.appendChild(el("span", { class: "tr-ai-meta-pill muted", text: fmtLocalDateTime(active.createdAt) }));
@@ -955,16 +1046,44 @@
           metaEl.appendChild(el("span", { class: "tr-ai-meta-pill muted", text: isZh() ? `耗时 ${durStr}` : `Took ${durStr}` }));
         }
         if (active.anonymized) {
-          metaEl.appendChild(el("span", { class: "tr-ai-meta-pill tr-ai-ctx-priv", text: "Dollars Anonymized" }));
+          metaEl.appendChild(el("span", { class: "tr-ai-meta-pill tr-ai-ctx-priv", text: nwTr("Dollars Anonymized") }));
         }
       } else {
         metaEl.hidden = true;
       }
     }
 
+    if (langBanner) {
+      const showBanner = Boolean(hasReport && !analyzing && repInfo.needsTranslation);
+      langBanner.hidden = !showBanner;
+      if (showBanner) {
+        if (isZh()) {
+          if (langBannerTxt) langBannerTxt.textContent = "当前报告为英文版本。可一键翻译为简体中文（自动缓存，切换语言秒切）或用中文重新生成：";
+          if (transBtn) {
+            transBtn.textContent = "✦ 翻译为中文";
+            transBtn.disabled = !APP.serverMode || analyzing;
+          }
+          if (regenLangBtn) {
+            regenLangBtn.textContent = "用中文重新生成";
+            regenLangBtn.disabled = !APP.serverMode || analyzing;
+          }
+        } else {
+          if (langBannerTxt) langBannerTxt.textContent = "This saved report is in Chinese. Translate it to English (cached locally) or regenerate in English:";
+          if (transBtn) {
+            transBtn.textContent = "✦ Translate to English";
+            transBtn.disabled = !APP.serverMode || analyzing;
+          }
+          if (regenLangBtn) {
+            regenLangBtn.textContent = "Regenerate in English";
+            regenLangBtn.disabled = !APP.serverMode || analyzing;
+          }
+        }
+      }
+    }
+
     if (bodyEl) {
       if (hasReport) {
-        renderSafeMarkdown(bodyEl, active.markdown);
+        renderSafeMarkdown(bodyEl, repInfo.markdown);
       } else {
         clearEl(bodyEl);
         bodyEl.appendChild(el("div", { class: "tr-ai-empty" }, [
@@ -1166,7 +1285,7 @@
     const copyPromptBtn = document.getElementById("btn-tr-ai-copy-prompt");
     if (copyPromptBtn) {
       copyPromptBtn.addEventListener("click", async () => {
-        if (!APP.trAiFullPrompt) {
+        if (!APP.trAiFullPrompt || APP.trAiMetricsKey !== getTrAiMetricsKey()) {
           await refreshTradingAiMetrics({ force: true });
         }
         const ok = await copyTextUniversal(APP.trAiFullPrompt || "");
@@ -1239,31 +1358,75 @@
       });
     }
 
-    // Copy report Markdown
+    // Translate existing report into current UI language (cached locally in vault)
+    const transBtn = document.getElementById("btn-tr-ai-translate");
+    if (transBtn) {
+      transBtn.addEventListener("click", async () => {
+        const rep = getActiveAiReport();
+        if (!rep || !rep.id) return;
+        if (!APP.serverMode) {
+          showToast(isZh() ? "翻译报告需要运行本地服务或桌面应用。" : "Translating reports requires the local app/server.", "info", 4200);
+          return;
+        }
+        if (!APP.ai || !APP.ai.configured) {
+          showToast(isZh() ? "请先配置 AI 引擎后再翻译报告。" : "Configure your AI provider first to translate saved reports.", "info", 4200);
+          openAiConfigModal();
+          return;
+        }
+        const tgt = isZh() ? "zh" : "en";
+        try {
+          const res = await translateAiReportApi(rep.id, tgt);
+          if (res && res.analyzing) {
+            showToast(
+              isZh() ? "已在后台开始将报告翻译为简体中文 — 界面可继续操作。" : "Translating report into English in background — UI stays responsive.",
+              "info",
+              3500
+            );
+          }
+          renderTradingAiReportAndStatus();
+        } catch (err) {
+          showToast(err.message || (isZh() ? "翻译报告失败" : "Failed to translate report"), "err", 5200);
+          renderTradingAiReportAndStatus();
+        }
+      });
+    }
+
+    // Regenerate report natively in the current UI language
+    const regenLangBtn = document.getElementById("btn-tr-ai-regen-lang");
+    if (regenLangBtn) {
+      regenLangBtn.addEventListener("click", () => {
+        if (runBtn && !runBtn.disabled) runBtn.click();
+      });
+    }
+
+    // Copy report Markdown (uses currently displayed language version)
     const copyRepBtn = document.getElementById("btn-tr-ai-copy-report");
     if (copyRepBtn) {
       copyRepBtn.addEventListener("click", async () => {
         const rep = getActiveAiReport();
-        if (!rep || !rep.markdown) return;
-        const ok = await copyTextUniversal(rep.markdown);
+        const info = getReportDisplayInfo(rep);
+        if (!rep || !info.markdown) return;
+        const ok = await copyTextUniversal(info.markdown);
         showToast(ok ? "Copied AI trading report Markdown" : "Clipboard copy failed", ok ? "ok" : "err", 3000);
       });
     }
 
-    // Export report .md
+    // Export report .md (uses currently displayed language version)
     const expMdBtn = document.getElementById("btn-tr-ai-export-md");
     if (expMdBtn) {
       expMdBtn.addEventListener("click", () => {
         const rep = getActiveAiReport();
-        if (!rep || !rep.markdown) return;
+        const info = getReportDisplayInfo(rep);
+        if (!rep || !info.markdown) return;
         const per = rep.period || {};
-        const fname = `trading_analysis_${per.startDate || todayIso()}_to_${per.endDate || todayIso()}.md`;
+        const langSuffix = info.displayLang === "zh" ? "_zh" : "";
+        const fname = `trading_analysis_${per.startDate || todayIso()}_to_${per.endDate || todayIso()}${langSuffix}.md`;
         if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.saveFile === "function") {
-          window.MyNetWorthAndroid.saveFile(fname, "text/markdown", rep.markdown, false);
+          window.MyNetWorthAndroid.saveFile(fname, "text/markdown", info.markdown, false);
           showToast(`Exported ${fname}`, "ok", 3200);
           return;
         }
-        const blob = new Blob([rep.markdown], { type: "text/markdown;charset=utf-8" });
+        const blob = new Blob([info.markdown], { type: "text/markdown;charset=utf-8" });
         const url = URL.createObjectURL(blob);
         const a = el("a", { href: url, download: fname });
         document.body.appendChild(a);
