@@ -4662,6 +4662,124 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
     rep2 = repair_snaptrade_vault_anomalies(vault)
     self.assertEqual(rep2["dayGainsFixed"], 0)
 
+    # 3. All-cash Fidelity account (e.g. JING SAVINGS receiving +$37,700 pending transfer) MUST
+    #    remain protected against stale delayed SnapTrade sync even when brokerSyncedAt is newer,
+    #    and live market quotes MUST mark preserved CSV holdings in 1:1 lockstep with Net Worth & Today's Change!
+    from py.server import VaultStore
+    import tempfile
+    with tempfile.TemporaryDirectory() as td_sync:
+      vpath = Path(td_sync) / "vault.json"
+      v0 = empty_vault()
+      v0["accounts"] = {
+          "1140838769": {
+              "id": "1140838769", "number": "234561659", "name": "JING IRA", "institution": "Fidelity",
+              "institutionFreshness": "delayed", "positionsSource": "snaptrade_api",
+              "type": "Traditional IRA", "taxBucket": "tax_deferred", "snapTradeId": "st-ira",
+              "currentValue": 1180000.0, "cashValue": 0.0, "investedValue": 1180000.0,
+              "dayGain": 0.0, "dayGainSource": "balance_history", "asOf": yest_s, "positionsSig": "old_sig_1",
+          },
+          "1014436776": {
+              "id": "1014436776", "number": "234569999", "name": "JING SAVINGS", "institution": "Fidelity",
+              "institutionFreshness": "delayed", "positionsSource": "snaptrade_api",
+              "type": "Cash Management", "taxBucket": "cash", "snapTradeId": "st-sav",
+              "currentValue": 140000.0, "cashValue": 140000.0, "investedValue": 0.0,
+              "dayGain": 0.0, "dayGainSource": "balance_history", "asOf": yest_s, "positionsSig": "ALL_CASH",
+          },
+      }
+      v0["balanceHistory"] = [
+          {"date": yest_s, "accountId": "1140838769", "balance": 1180000.0, "source": "snaptrade_api"},
+          {"date": yest_s, "accountId": "1014436776", "balance": 140000.0, "source": "snaptrade_api"},
+      ]
+      vpath.write_text(json.dumps(v0), encoding="utf-8")
+      store = VaultStore(vpath)
+
+      csv_with_xfer = f"""Account Number,Account Name,Symbol,Description,Quantity,Last Price,Last Price Change,Current Value,Today's Gain/Loss Dollar,Today's Gain/Loss Percent,Total Gain/Loss Dollar,Total Gain/Loss Percent,Percent Of Account,Cost Basis Total,Average Cost Basis,Type
+234561659,JING IRA,SOXX,ISHARES SEMICONDUCTOR,8000,$141.50,+$3.50,"$1,132,000.00",+$29000.00,+2.63%,"$50,000.00",+4.62%,92.67%,"$1,082,000.00",$135.25,Cash
+234561659,JING IRA,SPAXX**,FIDELITY GOVT MONEY MARKET,,,--,"$89,500.00",--,--,--,--,7.33%,--,--,Cash
+234569999,JING SAVINGS,SPAXX**,FIDELITY GOVT MONEY MARKET,,,--,"$140,000.00",--,--,--,--,78.78%,--,--,Cash
+234569999,JING SAVINGS,Pending Activity,Pending Activity,,,--,"$37,700.00",--,--,--,--,21.22%,--,--,Cash
+
+"Date downloaded {today_s}"
+"""
+      store.ingest_parsed(parse_positions_csv(csv_with_xfer, "Portfolio_Positions_Dec-28-2026.csv"))
+      _, snap1 = store.snapshot()
+      self.assertAlmostEqual(snap1["accounts"]["1014436776"]["currentValue"], 177700.0, places=2)
+      self.assertTrue(snap1["accounts"]["1014436776"]["csvOverrideChangedHoldings"])
+      self.assertAlmostEqual(snap1["accounts"]["1140838769"]["dayGain"], 41500.0, places=2)
+
+      # Subsequent delayed SnapTrade sync returns stale Fidelity ($140,000 JING SAVINGS, old_sig_1 IRA)
+      # with a NEWER brokerSyncedAt, PLUS live Schwab quote for SOXX = $143.50 (+$2.00/sh -> +$16,000!)
+      stale_snap_parsed = {
+          "kind": "snaptrade_api",
+          "asOf": today_s,
+          "accounts": {
+              "1140838769": {
+                  "id": "1140838769", "name": "JING IRA", "institution": "Fidelity",
+                  "institutionFreshness": "delayed", "brokerSyncedAt": "2099-12-28T21:00:00Z",
+                  "positionsSource": "snaptrade_api", "positionsSig": "old_sig_1",
+                  "type": "Traditional IRA", "taxBucket": "tax_deferred", "snapTradeId": "st-ira",
+                  "currentValue": 1180000.0, "cashValue": 0.0, "investedValue": 1180000.0, "asOf": today_s,
+              },
+              "1014436776": {
+                  "id": "1014436776", "name": "JING SAVINGS", "institution": "Fidelity",
+                  "institutionFreshness": "delayed", "brokerSyncedAt": "2099-12-28T21:00:00Z",
+                  "positionsSource": "snaptrade_api", "positionsSig": "ALL_CASH",
+                  "type": "Cash Management", "taxBucket": "cash", "snapTradeId": "st-sav",
+                  "currentValue": 140000.0, "cashValue": 140000.0, "investedValue": 0.0, "asOf": today_s,
+              },
+          },
+          "positions": [
+              {"accountId": "SCHWAB1", "symbol": "SOXX", "quantity": 100.0, "lastPrice": 143.50, "marketQuotePrice": 143.50, "prevClose": 141.76, "quoteTradeDate": today_s, "currentValue": 14350.0, "dayGainSource": "market_quote", "isCoreCash": False, "asOf": today_s},
+          ],
+          "balanceHistory": [
+              {"date": today_s, "accountId": "1140838769", "balance": 1180000.0, "source": "snaptrade_api"},
+              {"date": today_s, "accountId": "1014436776", "balance": 140000.0, "source": "snaptrade_api"},
+          ],
+          "transactions": [],
+          "orders": [],
+      }
+      sum_sync, _ = store.ingest_parsed(stale_snap_parsed)
+      self.assertIn("1014436776", sum_sync["preservedCsvAccounts"])
+      self.assertIn("1140838769", sum_sync["preservedCsvAccounts"])
+      _, snap2 = store.snapshot()
+      # 1. JING SAVINGS kept its $37,700 pending transfer intact!
+      self.assertAlmostEqual(snap2["accounts"]["1014436776"]["currentValue"], 177700.0, places=2)
+      # 2. JING IRA SOXX marked live from $141.50 -> $143.50 (+$16,000) across position, account, balanceHistory & dayGain!
+      soxx_p = next(p for p in snap2["positions"] if p["accountId"] == "1140838769" and p["symbol"] == "SOXX")
+      self.assertAlmostEqual(soxx_p["lastPrice"], 143.50, places=2)
+      self.assertAlmostEqual(soxx_p["currentValue"], 1148000.0, places=2)
+      self.assertAlmostEqual(soxx_p["dayGain"], 45000.0, places=2)  # $29,000 CSV + 8000*($143.50-$141.50)
+      self.assertAlmostEqual(snap2["accounts"]["1140838769"]["currentValue"], 1237500.0, places=2)
+      self.assertAlmostEqual(snap2["accounts"]["1140838769"]["dayGain"], 57500.0, places=2)  # $1,237,500 - $1,180,000!
+      ira_bh_today = [pt for pt in snap2["balanceHistory"] if pt["accountId"] == "1140838769" and pt["date"] == today_s]
+      self.assertAlmostEqual(ira_bh_today[0]["balance"], 1237500.0, places=2)
+
+      # 3. Repeated live quote refresh at pullback price $143.00 computes exact CSV-anchored delta with zero drift!
+      store.enrich_market_quotes(
+          lambda _s: {"SOXX": {"symbol": "SOXX", "price": 143.00, "prevClose": 141.76, "tradeDate": today_s}},
+          force=True,
+      )
+      _, snap3 = store.snapshot()
+      soxx_p3 = next(p for p in snap3["positions"] if p["accountId"] == "1140838769" and p["symbol"] == "SOXX")
+      self.assertAlmostEqual(soxx_p3["dayGain"], 41000.0, places=2)  # $29,000 + 8000*($143.00-$141.50)
+      self.assertAlmostEqual(snap3["accounts"]["1140838769"]["currentValue"], 1233500.0, places=2)
+      self.assertAlmostEqual(snap3["accounts"]["1140838769"]["dayGain"], 53500.0, places=2)
+
+      # 4. Once Fidelity Akoya actually settles $177,700 overnight, SnapTrade cleanly resumes JING SAVINGS!
+      settled_snap = dict(stale_snap_parsed)
+      settled_snap["accounts"] = {
+          "1014436776": dict(stale_snap_parsed["accounts"]["1014436776"], currentValue=177700.0, cashValue=177700.0),
+      }
+      settled_snap["positions"] = []
+      settled_snap["balanceHistory"] = [
+          {"date": today_s, "accountId": "1014436776", "balance": 177700.0, "source": "snaptrade_api"},
+      ]
+      sum_settled, _ = store.ingest_parsed(settled_snap)
+      self.assertNotIn("1014436776", sum_settled["preservedCsvAccounts"])
+      _, snap4 = store.snapshot()
+      self.assertEqual(snap4["accounts"]["1014436776"]["positionsSource"], "snaptrade_api")
+      self.assertAlmostEqual(snap4["accounts"]["1014436776"]["currentValue"], 177700.0, places=2)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

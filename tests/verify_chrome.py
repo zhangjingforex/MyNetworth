@@ -2618,27 +2618,27 @@ def main() -> int:
                   "id": "FID_IRA", "name": "JING IRA", "institution": "Fidelity",
                   "type": "Traditional IRA", "taxBucket": "tax_deferred",
                   "positionsSource": "positions_csv", "dayGainSource": "broker",
-                  "currentValue": 1221500.0, "cashValue": 0.0, "investedValue": 1221500.0,
-                  "costBasis": 1170500.0, "dayGain": 30900.0, "totalGain": 51000.0, "asOf": "2026-12-28",
+                  "currentValue": 1221510.0, "cashValue": 0.0, "investedValue": 1221510.0,
+                  "costBasis": 1170500.0, "dayGain": 30900.0, "totalGain": 51010.0, "asOf": "2026-12-28",
               },
               "FID_HSA": {
                   "id": "FID_HSA", "name": "JING HSA", "institution": "Fidelity",
                   "type": "HSA", "taxBucket": "tax_free",
                   "positionsSource": "positions_csv", "dayGainSource": "broker",
-                  "currentValue": 420000.0, "cashValue": 0.0, "investedValue": 420000.0,
-                  "costBasis": 413800.0, "dayGain": 6200.0, "totalGain": 6200.0, "asOf": "2026-12-28",
+                  "currentValue": 420001.4, "cashValue": 0.0, "investedValue": 420001.4,
+                  "costBasis": 413800.0, "dayGain": 6200.0, "totalGain": 6201.4, "asOf": "2026-12-28",
               },
           },
           "positions": [
               {"accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "SOXX", "description": "iShares Semiconductor", "quantity": 7900, "lastPrice": 141.5, "currentValue": 1117850.0, "costBasis": 1067850.0, "avgCost": 135.17, "dayGain": 29900.0, "dayGainPct": 2.8, "dayGainSource": "broker", "totalGain": 50000.0, "totalGainPct": 4.68, "assetClass": "US Index & ETFs", "isCoreCash": False, "asOf": "2026-12-28"},
-              {"accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "ETHT", "description": "2x Ether ETF", "quantity": 18250, "lastPrice": 5.68, "currentValue": 103650.0, "costBasis": 102650.0, "avgCost": 5.62, "dayGain": 1000.0, "dayGainPct": 0.97, "dayGainSource": "broker", "totalGain": 1000.0, "totalGainPct": 0.97, "assetClass": "Crypto & Digital", "isCoreCash": False, "asOf": "2026-12-28"},
-              {"accountId": "FID_HSA", "accountName": "JING HSA", "symbol": "YINN", "description": "3x China Bull", "quantity": 21385, "lastPrice": 19.64, "currentValue": 420000.0, "costBasis": 413800.0, "avgCost": 19.35, "dayGain": 6200.0, "dayGainPct": 1.5, "dayGainSource": "broker", "totalGain": 6200.0, "totalGainPct": 1.5, "assetClass": "International Equity", "isCoreCash": False, "asOf": "2026-12-28"},
+              {"accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "ETHT", "description": "2x Ether ETF", "quantity": 18250, "lastPrice": 5.68, "currentValue": 103660.0, "costBasis": 102650.0, "avgCost": 5.62, "dayGain": 1000.0, "dayGainPct": 0.97, "dayGainSource": "broker", "totalGain": 1010.0, "totalGainPct": 0.98, "assetClass": "Crypto & Digital", "isCoreCash": False, "asOf": "2026-12-28"},
+              {"accountId": "FID_HSA", "accountName": "JING HSA", "symbol": "YINN", "description": "3x China Bull", "quantity": 21385, "lastPrice": 19.64, "currentValue": 420001.4, "costBasis": 413800.0, "avgCost": 19.35, "dayGain": 6200.0, "dayGainPct": 1.5, "dayGainSource": "broker", "totalGain": 6201.4, "totalGainPct": 1.5, "assetClass": "International Equity", "isCoreCash": False, "asOf": "2026-12-28"},
           ],
           "balanceHistory": [
-              {"date": "2026-12-27", "accountId": "FID_IRA", "balance": 1180000.0, "source": "snaptrade_api"},
-              {"date": "2026-12-27", "accountId": "FID_HSA", "balance": 395000.0, "source": "snaptrade_api"},
-              {"date": "2026-12-28", "accountId": "FID_IRA", "balance": 1221500.0, "source": "positions_csv"},
-              {"date": "2026-12-28", "accountId": "FID_HSA", "balance": 420000.0, "source": "positions_csv"},
+              {"date": "2026-12-27", "accountId": "FID_IRA", "balance": 1180010.0, "source": "snaptrade_api"},
+              {"date": "2026-12-27", "accountId": "FID_HSA", "balance": 395001.4, "source": "snaptrade_api"},
+              {"date": "2026-12-28", "accountId": "FID_IRA", "balance": 1221510.0, "source": "positions_csv"},
+              {"date": "2026-12-28", "accountId": "FID_HSA", "balance": 420001.4, "source": "positions_csv"},
           ],
           "transactions": [],
           "orders": [],
@@ -2647,11 +2647,16 @@ def main() -> int:
           "settings": {},
       }
       (tdp_cd / "vault.json").write_text(json.dumps(v_cd), encoding="utf-8")
+      cd_live_q = {
+          "SOXX": {"symbol": "SOXX", "price": 143.50, "prevClose": 141.76, "tradeDate": "2026-12-28"},
+          "ETHT": {"symbol": "ETHT", "price": 5.72, "prevClose": 5.89, "tradeDate": "2026-12-28"},
+          "YINN": {"symbol": "YINN", "price": 19.68, "prevClose": 20.44, "tradeDate": "2026-12-28"},
+      }
       srv_cd = create_server(
           host="127.0.0.1", port=0, html_path=html_path,
           vault_path=tdp_cd / "vault.json", imports_dir=tdp_cd / "imp", archive_dir=tdp_cd / "arch",
           snaptrade_config_path=tdp_cd / "st.json", plaid_config_path=tdp_cd / "pl.json",
-          ai_config_path=tdp_cd / "ai.json", quote_fetcher=None,
+          ai_config_path=tdp_cd / "ai.json", quote_fetcher=lambda _s: cd_live_q,
       )
       threading.Thread(target=srv_cd.serve_forever, daemon=True).start()
       cd_url = f"http://127.0.0.1:{srv_cd.server_address[1]}/"
@@ -2669,12 +2674,33 @@ def main() -> int:
             kpiDayTip: document.getElementById('kpi-day')?.title || '',
           };
         })()""")
-        assert abs(cd_res["nw"] - 1641500.0) < 0.05, cd_res
+        assert abs(cd_res["nw"] - 1641511.4) < 0.05, cd_res
         assert abs(cd_res["dayGain"] - 66500.0) < 0.05, cd_res
         assert abs(cd_res["holdingsDayGain"] - 37100.0) < 0.05, cd_res
         assert abs(cd_res["nonHoldingsDayGain"] - 29400.0) < 0.05, cd_res
         assert "$66,500.00" in cd_res["kpiDayTxt"] and "Realized / Cash / Bank:" in cd_res["kpiDayTip"], cd_res
-        print(f"[PASS] 24. Fidelity Positions CSV Today's Change == Net Worth Delta Consistency E2E OK (NW=$1,641,500, Day=+$66,500, OpenHld=+$37,100, Realized=+$29,400)")
+
+        # Now refresh live market quotes -> Fidelity CSV holdings mark to live prices (+$15,800 SOXX + $730 ETHT + $855.40 YINN = +$17,385.40)
+        # and Total Net Worth, Today's Change, and Holdings Today's Profit all move in exact 1:1 lockstep!
+        cdp.eval("window.__MYNETWORTH__.setView('holdings')")
+        wait_ms(200)
+        cdp.eval("document.getElementById('btn-refresh-quotes').click()")
+        wait_ms(450)
+        cd_live = cdp.eval("""(() => {
+          const st = window.__MYNETWORTH__.getState();
+          return {
+            nw: st.totalNetWorth,
+            dayGain: st.dayGain,
+            holdingsDayGain: st.holdingsDayGain,
+            nonHoldingsDayGain: st.nonHoldingsDayGain,
+          };
+        })()""")
+        exp_delta = round(7900 * (143.50 - 141.50) + 18250 * (5.72 - 5.68) + 21385 * (19.68 - 19.64), 2)
+        assert abs(cd_live["nw"] - (1641511.4 + exp_delta)) < 0.1, (cd_live, exp_delta)
+        assert abs(cd_live["dayGain"] - (66500.0 + exp_delta)) < 0.1, (cd_live, exp_delta)
+        assert abs(cd_live["holdingsDayGain"] - (37100.0 + exp_delta)) < 0.1, (cd_live, exp_delta)
+        assert abs(cd_live["nonHoldingsDayGain"] - 29400.0) < 0.1, cd_live
+        print(f"[PASS] 24. Fidelity Positions CSV Live Quote Marking & Today's Change == Net Worth Consistency E2E OK (NW+$17,385.40, Day=+$83,885.40, OpenHld=+$54,485.40, Realized=+$29,400)")
       finally:
         srv_cd.shutdown()
         srv_cd.server_close()

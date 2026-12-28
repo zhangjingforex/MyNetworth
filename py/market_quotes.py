@@ -952,8 +952,19 @@ def enrich_positions_with_quotes(
         p.pop(k, None)
       pos_touched = True
 
-    # 2. Preserve broker-reported CSV/demo regular dayGain untouched
+    # 2. Preserve broker-reported CSV/demo regular dayGain untouched inside enrich_positions_with_quotes,
+    #    while attaching same-day live marketQuotePrice so reconcile_stale_position_prices can mark
+    #    intraday Fidelity Positions CSV holdings to live market prices using their CSV anchor.
     if p.get("dayGainSource") == "broker":
+      trade_date_b = str(q.get("tradeDate") or "").strip()[:10]
+      pos_asof_b = str(p.get("asOf") or "").strip()[:10]
+      if pos_asof_b and trade_date_b and trade_date_b == pos_asof_b:
+        if abs(mkt_px - float(p.get("marketQuotePrice") or 0.0)) > 0.0001 or p.get("quoteTradeDate") != trade_date_b:
+          p["marketQuotePrice"] = round(mkt_px, 4)
+          p["quoteTradeDate"] = trade_date_b
+          if prev_close > 0.0 and not p.get("prevClose"):
+            p["prevClose"] = round(prev_close, 4)
+          pos_touched = True
       if pos_touched:
         updated += 1
       continue
@@ -1225,22 +1236,38 @@ def reconcile_stale_position_prices(
       pos_by_aid.setdefault(aid, []).append(p)
 
   for p in positions:
-    if not is_quotable_position(p) or p.get("dayGainSource") != "market_quote":
+    if not is_quotable_position(p):
+      continue
+    is_csv_pos = p.get("dayGainSource") == "broker"
+    if not is_csv_pos and p.get("dayGainSource") != "market_quote":
       continue
     aid = str(p.get("accountId") or "")
     acct = accounts.get(aid)
-    if not isinstance(acct, dict) or not acct.get("snapTradeId") or acct.get("dayGainSource") == "broker" or acct.get("positionsSource") == "positions_csv":
+    if not isinstance(acct, dict):
       continue
-    quoted_aids.add(aid)
+    is_pos_csv = acct.get("positionsSource") == "positions_csv"
+    if is_csv_pos:
+      if not is_pos_csv:
+        continue
+    else:
+      if not acct.get("snapTradeId") or acct.get("dayGainSource") == "broker" or is_pos_csv:
+        continue
     qty = float(p.get("quantity") or 0.0)
     mkt_px = float(p.get("marketQuotePrice") or 0.0)
     prev_cl = float(p.get("prevClose") or 0.0)
-    if qty <= 1e-8 or mkt_px <= 0.0 or prev_cl <= 0.0:
+    if qty <= 1e-8 or mkt_px <= 0.0 or (not is_csv_pos and prev_cl <= 0.0):
       continue
-    if not _quote_date_fresh(str(p.get("asOf") or acct.get("asOf") or ""), str(p.get("quoteTradeDate") or "")):
+    pos_asof = str(p.get("asOf") or acct.get("asOf") or "")[:10]
+    q_date = str(p.get("quoteTradeDate") or "")[:10]
+    if is_csv_pos:
+      # Only mark intraday Positions CSV holdings using quotes from the EXACT same trading day
+      if not pos_asof or not q_date or q_date != pos_asof:
+        continue
+    elif not _quote_date_fresh(pos_asof, q_date):
       continue
+    quoted_aids.add(aid)
 
-    broker_px = float(p.get("brokerPrice") or p.get("lastPrice") or 0.0)
+    broker_px = float(p.get("csvBrokerPrice") or p.get("brokerPrice") or p.get("lastPrice") or 0.0)
     if broker_px <= 0.0:
       continue
     ratio = mkt_px / broker_px
@@ -1251,6 +1278,47 @@ def reconcile_stale_position_prices(
     old_val = float(p.get("currentValue") or 0.0)
     new_val = round(qty * mkt_px, 2)
     delta_val = round(new_val - old_val, 2)
+
+    if is_csv_pos:
+      # Preserve immutable CSV anchor so repeated live quote refreshes compute exact
+      # live open-lot P&L (csvDayGain + qty * (livePx - csvPrice)) for overnight,
+      # intraday-bought, and blended Fidelity CSV lots with zero cumulative drift!
+      if "csvBrokerPrice" not in p or float(p.get("csvBrokerPrice") or 0.0) <= 0.0:
+        p["csvBrokerPrice"] = round(broker_px, 4)
+      if "csvBrokerDayGain" not in p:
+        p["csvBrokerDayGain"] = round(float(p.get("dayGain") or 0.0), 2)
+      csv_px = float(p["csvBrokerPrice"])
+      csv_dg = float(p["csvBrokerDayGain"])
+      new_dg = round(csv_dg + qty * (mkt_px - csv_px), 2)
+      old_dg = float(p.get("dayGain") or 0.0)
+      if abs(cur_last - mkt_px) <= 0.0001 and abs(delta_val) <= 0.005 and abs(new_dg - old_dg) <= 0.005:
+        continue
+      if "brokerPrice" not in p:
+        p["brokerPrice"] = round(csv_px, 4)
+      p["priceSource"] = "market_quote"
+      p["lastPrice"] = round(mkt_px, 4)
+      p["currentValue"] = new_val
+      p["dayGain"] = new_dg
+      cb = float(p.get("costBasis") or 0.0)
+      if cb > 0.0:
+        p["dayGainPct"] = round((new_dg / abs(cb)) * 100.0, 2)
+        tot_gl = round(new_val - cb, 2)
+        p["totalGain"] = tot_gl
+        p["totalGainPct"] = round((tot_gl / abs(cb)) * 100.0, 2)
+      else:
+        day_base = new_val - new_dg
+        p["dayGainPct"] = round((new_dg / day_base) * 100.0, 2) if day_base > 0.01 else 0.0
+      if isinstance(price_snapshots, dict):
+        sym_up = str(p.get("symbol") or "").strip().upper()
+        if pos_asof and q_date == pos_asof and sym_up:
+          day_snaps = price_snapshots.get(pos_asof)
+          if not isinstance(day_snaps, dict):
+            day_snaps = {}
+            price_snapshots[pos_asof] = day_snaps
+          day_snaps[sym_up] = round(mkt_px, 4)
+      acct_deltas[aid] = round(acct_deltas.get(aid, 0.0) + delta_val, 2)
+      pos_adjusted += 1
+      continue
 
     if abs(cur_last - mkt_px) <= 0.0001 and abs(delta_val) <= 0.005:
       continue
@@ -1295,7 +1363,10 @@ def reconcile_stale_position_prices(
   accts_adjusted = 0
   for aid in candidate_aids:
     acct = accounts.get(aid)
-    if not isinstance(acct, dict) or not acct.get("snapTradeId") or acct.get("dayGainSource") == "broker" or acct.get("positionsSource") == "positions_csv":
+    if not isinstance(acct, dict):
+      continue
+    is_pos_csv = acct.get("positionsSource") == "positions_csv"
+    if not is_pos_csv and (not acct.get("snapTradeId") or acct.get("dayGainSource") == "broker"):
       continue
     acct_touched = False
     delta = float(acct_deltas.get(aid, 0.0))
@@ -1318,7 +1389,7 @@ def reconcile_stale_position_prices(
 
       if as_of and acct_pts:
         for pt in acct_pts:
-          if pt.get("date") == as_of and pt.get("source") == "snaptrade_api":
+          if pt.get("date") == as_of and pt.get("source") in ("snaptrade_api", "positions_csv"):
             pt["balance"] = new_total
             if pt.get("invested") is not None:
               pt["invested"] = new_inv
@@ -1348,10 +1419,8 @@ def reconcile_stale_position_prices(
             best_prev = None
             best_d = ""
 
-    # Pass 2a: Pre-market / weekend alignment — when synced on a new day before regular
-    # market open and yesterday's balanceHistory already reflects `quoteTradeDate`, roll
-    # Holdings prevClose to `mkt_px` ($0.00 dayGain) so Holdings matches Account Today's Change.
-    if best_prev is not None and best_d and as_of:
+    # Pass 2a: Pre-market / weekend alignment — skip positions_csv accounts (anchored to CSV date)
+    if not is_pos_csv and best_prev is not None and best_d and as_of:
       for p in acct_pos:
         if not is_quotable_position(p) or p.get("dayGainSource") != "market_quote":
           continue
@@ -1373,7 +1442,8 @@ def reconcile_stale_position_prices(
     # Pass 2b: Calibrate stale intraday yesterday balanceHistory point to exact official
     # prior-day close (`sum(qty * prevClose)`) when zero trades occurred today.
     if (
-        best_prev is not None
+        not is_pos_csv
+        and best_prev is not None
         and best_d
         and 1 <= gap_days <= 4
         and best_prev.get("source") == "snaptrade_api"
@@ -1430,6 +1500,9 @@ def reconcile_stale_position_prices(
         acct["dayPrevDate"] = best_d
         acct["dayGainSource"] = "balance_history"
         acct_touched = True
+    elif is_pos_csv and abs(delta) > 0.005:
+      acct["dayGain"] = round(sum(float(p.get("dayGain") or 0.0) for p in acct_pos), 2)
+      acct_touched = True
 
     if acct_touched:
       accts_adjusted += 1

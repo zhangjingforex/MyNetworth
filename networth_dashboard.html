@@ -16422,7 +16422,7 @@
           const hasTodayOpen = todayOpenQty > 1e-8 && todayOpenAvgPx > 0;
           const hasOvernightPrev = overnightQty > 1e-6 && effPrevClose > 0;
 
-          if (!p.isCoreCash && p.quantity > 1e-8 && curPxClose > 0 && (hasTodayOpen || hasOvernightPrev)) {
+          if (!p.isCoreCash && p.dayGainSource !== "broker" && p.quantity > 1e-8 && curPxClose > 0 && (hasTodayOpen || hasOvernightPrev)) {
             const ovBase = overnightQty > 1e-6 ? (overnightQty * (effPrevClose > 0 ? effPrevClose : curPxClose)) : 0;
             const ovPnl = hasOvernightPrev ? (overnightQty * (curPxClose - effPrevClose)) : 0;
             const tdBase = hasTodayOpen ? (todayOpenQty * todayOpenAvgPx) : 0;
@@ -16436,24 +16436,25 @@
             p.dayBasisMode = hasTodayOpen ? (overnightQty > 1e-6 ? "blended" : "open") : "prev_close";
             p.dayGainClose = dayGainExact;
             p.dayGainClosePct = dayBasisVal > 0 ? +((dayGainExact / dayBasisVal) * 100).toFixed(2) : 0;
-
-            if (p.dayGainSource !== "broker") {
-              p.dayGain = dayGainExact;
-              if (hasTodayOpen) {
-                p.todayBuyQty = +todayOpenQty.toFixed(6);
-                p.todayBuyAvgPrice = +todayOpenAvgPx.toFixed(4);
-              } else if (isPreOpenNewDay) {
-                delete p.todayBuyQty;
-                delete p.todayBuyAvgPrice;
-              }
+            p.dayGain = dayGainExact;
+            if (hasTodayOpen) {
+              p.todayBuyQty = +todayOpenQty.toFixed(6);
+              p.todayBuyAvgPrice = +todayOpenAvgPx.toFixed(4);
+            } else if (isPreOpenNewDay) {
+              delete p.todayBuyQty;
+              delete p.todayBuyAvgPrice;
             }
           } else {
-            const fallbackBaseVal = (effPrevClose > 0 && p.quantity > 0)
-              ? (p.quantity * effPrevClose)
-              : Math.max(0, (p.currentValue || 0) - (p.dayGain || 0));
+            const fallbackBaseVal = (p.dayGainSource === "broker")
+              ? Math.max(0, (p.currentValue || 0) - (p.dayGain || 0))
+              : ((effPrevClose > 0 && p.quantity > 0)
+                  ? (p.quantity * effPrevClose)
+                  : Math.max(0, (p.currentValue || 0) - (p.dayGain || 0)));
             p.prevCloseValue = +fallbackBaseVal.toFixed(2);
             p.dayBasisValue = p.prevCloseValue;
-            p.dayBasisPrice = effPrevClose > 0 ? +effPrevClose.toFixed(4) : (p.quantity > 1e-8 ? +(p.prevCloseValue / p.quantity).toFixed(4) : 0);
+            p.dayBasisPrice = (p.dayGainSource === "broker")
+              ? (p.quantity > 1e-8 ? +(p.prevCloseValue / p.quantity).toFixed(4) : 0)
+              : (effPrevClose > 0 ? +effPrevClose.toFixed(4) : (p.quantity > 1e-8 ? +(p.prevCloseValue / p.quantity).toFixed(4) : 0));
             p.dayBasisMode = "prev_close";
             p.dayGainClose = +(p.dayGain || 0).toFixed(2);
             p.dayGainClosePct = fallbackBaseVal > 0 ? +((p.dayGainClose / fallbackBaseVal) * 100).toFixed(2) : 0;

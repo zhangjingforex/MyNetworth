@@ -482,6 +482,8 @@ def parse_positions_csv(text: str, filename: str = "") -> dict[str, Any]:
         "lastPrice": round(last_px, 4) if last_px is not None else 0.0,
         "lastPriceChange": round(last_chg, 4) if last_chg is not None else 0.0,
         "currentValue": round(cur_val, 2),
+        "csvBrokerPrice": round(last_px, 4) if last_px is not None else 0.0,
+        "csvBrokerDayGain": round(day_gl, 2),
         "dayGain": round(day_gl, 2),
         "dayGainPct": round(day_pct, 2) if day_pct is not None else 0.0,
         "dayGainSource": "broker",
@@ -2679,10 +2681,21 @@ def _should_preserve_csv_override(
   new_snap_sig = str(incoming_acct.get("positionsSig") or "")
   changed_holdings = bool(cur.get("csvOverrideChangedHoldings"))
 
-  # Rule A: Same calendar day — keep fresher CSV unless brokerage finished a newer sync
-  # that actually updated the holdings (or for unchanged shares, completed after CSV import).
+  # Also check whether delayed SnapTrade still returns the exact stale pre-CSV cash/value
+  # (protects all-cash accounts receiving intraday transfers where positionsSig == "ALL_CASH").
+  old_snap_val = cur.get("csvOverrideSnapValue")
+  old_snap_cash = cur.get("csvOverrideSnapCash")
+  inc_val = float(incoming_acct.get("currentValue") or 0.0)
+  inc_cash = float(incoming_acct.get("cashValue") or 0.0)
+  still_stale_sig = bool(old_snap_sig) and new_snap_sig == old_snap_sig
+  still_stale_cash = (old_snap_cash is None) or (abs(inc_cash - float(old_snap_cash)) <= 1.0)
+  still_stale_val = (old_snap_val is None) or (abs(inc_val - float(old_snap_val)) <= 1.0)
+  snap_unchanged = still_stale_sig and still_stale_cash and still_stale_val
+
+  # Rule A: Same calendar day — keep fresher CSV whenever delayed brokerage is still returning
+  # the exact pre-CSV stale snapshot (holdings OR cash/pending transfer), or hasn't synced newer.
   if gap_days == 0:
-    if changed_holdings and old_snap_sig and new_snap_sig == old_snap_sig:
+    if changed_holdings and snap_unchanged:
       return True
     csv_dt = _parse_iso_utc(cur.get("csvOverrideAt") or cur.get("positionsUpdatedAt"))
     broker_dt = _parse_iso_utc(incoming_acct.get("brokerSyncedAt"))
@@ -2691,9 +2704,9 @@ def _should_preserve_csv_override(
     return False
 
   # Rule B: Subsequent day(s) within 4-day settlement/holiday window — preserve ONLY when
-  # the CSV had genuinely different holdings and SnapTrade is STILL returning the exact
-  # same pre-trade holdings snapshot!
-  return changed_holdings and bool(old_snap_sig) and new_snap_sig == old_snap_sig
+  # the CSV had genuinely different holdings or cash/transfer balance and SnapTrade is STILL
+  # returning the exact same pre-trade/pre-transfer snapshot!
+  return changed_holdings and snap_unchanged
 
 
 def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> dict[str, Any]:
@@ -2877,12 +2890,18 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
             if cur.get("positionsSource") != "positions_csv":
               prev_sig = str(cur.get("positionsSig") or compute_holdings_signature(existing_pos_by_aid.get(aid, [])))
               cur["csvOverrideSnapSig"] = prev_sig
+              cur["csvOverrideSnapCash"] = round(float(cur.get("cashValue") or 0.0), 2)
+              cur["csvOverrideSnapValue"] = round(float(cur.get("currentValue") or 0.0), 2)
             else:
               prev_sig = str(cur.get("csvOverrideSnapSig") or "")
+            prev_snap_cash = float(cur.get("csvOverrideSnapCash") if cur.get("csvOverrideSnapCash") is not None else (cur.get("cashValue") or 0.0))
+            prev_snap_val = float(cur.get("csvOverrideSnapValue") if cur.get("csvOverrideSnapValue") is not None else (cur.get("currentValue") or 0.0))
+            cash_changed = abs(float(acct.get("cashValue") or 0.0) - prev_snap_cash) > 1.0
+            val_changed = new_csv_sig == "ALL_CASH" and abs(float(acct.get("currentValue") or 0.0) - prev_snap_val) > 1.0
             csv_at = str(acct.get("positionsUpdatedAt") or _now_iso())
             cur["csvOverrideAt"] = csv_at
             cur["csvOverrideDate"] = str(new_asof or snap_date_top)[:10]
-            cur["csvOverrideChangedHoldings"] = bool(new_csv_sig != prev_sig)
+            cur["csvOverrideChangedHoldings"] = bool(new_csv_sig != prev_sig or cash_changed or val_changed)
             cur["positionsSource"] = "positions_csv"
             cur["positionsUpdatedAt"] = csv_at
             if new_csv_sig:
@@ -2891,7 +2910,7 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
             cur["positionsSource"] = "snaptrade_api"
             if "positionsSig" in acct:
               cur["positionsSig"] = acct["positionsSig"]
-            for ck in ("csvOverrideSnapSig", "csvOverrideAt", "csvOverrideDate", "csvOverrideChangedHoldings"):
+            for ck in ("csvOverrideSnapSig", "csvOverrideSnapCash", "csvOverrideSnapValue", "csvOverrideAt", "csvOverrideDate", "csvOverrideChangedHoldings"):
               cur.pop(ck, None)
           for k in ("currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "dayGainSource", "dayPrevDate", "totalGain", "asOf", "snapTradeId", "valuationSource"):
             if k in acct:

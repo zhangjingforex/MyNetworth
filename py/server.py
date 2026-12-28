@@ -156,6 +156,48 @@ class VaultStore:
     with self._lock:
       summary = merge_parsed_into_vault(self._vault, parsed)
       if parsed.get("kind") == "snaptrade_api":
+        # Propagate fresh live quotes already fetched during this SnapTrade sync onto
+        # preserved intraday Fidelity Positions CSV holdings of the same ticker so all
+        # brokerages stay marked to the exact same live price timestamp!
+        if summary.get("preservedCsvAccounts"):
+          _sync_ext_keys = (
+              "extPrice", "extBasePrice", "extChange", "extChangePct",
+              "extGain", "extSession", "extTime", "extDate", "extNextTradeDate", "extSource",
+          )
+          live_by_sym: dict[str, dict[str, object]] = {}
+          for p_in in parsed.get("positions") or []:
+            if not isinstance(p_in, dict) or p_in.get("isCoreCash"):
+              continue
+            s_in = str(p_in.get("symbol") or "").strip().upper()
+            if s_in and float(p_in.get("marketQuotePrice") or 0.0) > 0.0 and p_in.get("quoteTradeDate"):
+              live_by_sym[s_in] = p_in
+          if live_by_sym:
+            preserved_set = set(summary["preservedCsvAccounts"])
+            for p_cur in self._vault.get("positions") or []:
+              if not isinstance(p_cur, dict) or p_cur.get("isCoreCash"):
+                continue
+              if p_cur.get("accountId") not in preserved_set or p_cur.get("dayGainSource") != "broker":
+                continue
+              s_cur = str(p_cur.get("symbol") or "").strip().upper()
+              q_ref = live_by_sym.get(s_cur)
+              if not q_ref:
+                continue
+              q_dt = str(q_ref.get("quoteTradeDate") or "")[:10]
+              p_dt = str(p_cur.get("asOf") or "")[:10]
+              if q_dt and p_dt and q_dt == p_dt:
+                p_cur["marketQuotePrice"] = q_ref["marketQuotePrice"]
+                p_cur["quoteTradeDate"] = q_dt
+                if q_ref.get("prevClose") and not p_cur.get("prevClose"):
+                  p_cur["prevClose"] = q_ref["prevClose"]
+              if q_ref.get("extSession") and q_ref.get("extPrice"):
+                qty_c = float(p_cur.get("quantity") or 0.0)
+                epx = float(q_ref.get("extPrice") or 0.0)
+                ebase = float(q_ref.get("extBasePrice") or q_ref.get("marketQuotePrice") or p_cur.get("lastPrice") or 0.0)
+                for ek in _sync_ext_keys:
+                  if ek in q_ref:
+                    p_cur[ek] = q_ref[ek]
+                if ebase > 0.0 and qty_c > 1e-8:
+                  p_cur["extGain"] = round(qty_c * (epx - ebase), 2)
         repair_snaptrade_vault_anomalies(self._vault)
       elif parsed.get("kind") == "plaid_api":
         merged_dups = deduplicate_cross_provider_accounts(self._vault)
@@ -565,7 +607,9 @@ class VaultStore:
               p.pop(ek, None)
             row_changed = True
 
-          # Sync regular market-quote fields only on non-broker positions
+          # Sync regular market-quote fields on non-broker positions, and attach same-day
+          # live marketQuotePrice on broker CSV positions so reconcile_stale_position_prices
+          # marks intraday Fidelity CSV holdings to live market prices cleanly.
           if p.get("dayGainSource") != "broker" and ep.get("dayGainSource") == "market_quote":
             p["prevClose"] = ep.get("prevClose")
             if ep.get("prevCloseSource"):
@@ -586,6 +630,15 @@ class VaultStore:
               p.pop("todayBuyQty", None)
               p.pop("todayBuyAvgPrice", None)
             row_changed = True
+          elif p.get("dayGainSource") == "broker" and float(ep.get("marketQuotePrice") or 0.0) > 0.0:
+            q_dt_b = str(ep.get("quoteTradeDate") or "")[:10]
+            p_dt_b = str(p.get("asOf") or "")[:10]
+            if q_dt_b and p_dt_b and q_dt_b == p_dt_b:
+              p["marketQuotePrice"] = ep.get("marketQuotePrice")
+              p["quoteTradeDate"] = q_dt_b
+              if ep.get("prevClose") and not p.get("prevClose"):
+                p["prevClose"] = ep.get("prevClose")
+              row_changed = True
           if row_changed:
             applied += 1
 
@@ -1775,9 +1828,20 @@ def create_server(
       extra_dirs=extra_paths,
       interval_sec=watch_interval,
   )
+  def _on_snaptrade_synced(parsed: dict[str, object]) -> tuple[dict[str, object], int]:
+    summary, rev = store.ingest_parsed(parsed)
+    # If delayed Fidelity CSV accounts were preserved, refresh live quotes for any
+    # Fidelity-only tickers not already present in the SnapTrade response.
+    if summary.get("preservedCsvAccounts") and quote_fetcher is not None:
+      try:
+        _, rev = store.enrich_market_quotes(quote_fetcher, force=False)
+      except Exception:
+        pass
+    return (summary, rev)
+
   snaptrade_mgr = SnapTradeManager(
       config_path=snaptrade_config_path,
-      on_synced=lambda parsed: store.ingest_parsed(parsed),
+      on_synced=_on_snaptrade_synced,
       base_url=snaptrade_base_url,
   )
   eff_plaid_cfg = plaid_config_path or (vault_path.resolve().parent / "plaid_config.json")
