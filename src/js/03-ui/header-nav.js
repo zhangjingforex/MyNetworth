@@ -1,71 +1,190 @@
-  // --- Header Navigation, Account Scope Picker, Chart Controls & Statusbar ---
-  function applyOverviewWindowLayout() {
-    const viewEl = document.getElementById("view-overview");
-    const gridEl = document.getElementById("overview-grid");
-    const nextDayEl = document.getElementById("next-day-card");
-    const nwPanel = document.getElementById("ov-nw-panel");
-    const botRow = document.getElementById("ov-bottom-row");
-    const allocPanel = document.getElementById("ov-alloc-panel");
-    const moversPanel = document.getElementById("ov-movers-panel");
-    const rankPanel = document.getElementById("us-rank-panel");
+  // --- Unified Window Resize Manager (Minimize / Maximize / Restore) Across All Multi-Panel Views ---
+  const VIEW_WIN_GROUPS = {
+    overview: {
+      viewId: "view-overview",
+      layoutId: "overview-grid",
+      panels: ["ov-nw-panel", "ov-alloc-panel", "ov-movers-panel", "us-rank-panel"],
+      pairRows: [{ rowId: "ov-bottom-row", left: "ov-alloc-panel", right: "ov-movers-panel" }],
+      redraw() {
+        if (typeof nwChart !== "undefined" && nwChart) { nwChart.lastDrawKey = ""; nwChart.draw(); }
+        if (typeof donutChart !== "undefined" && donutChart) { donutChart.lastDrawKey = ""; donutChart.draw(); }
+        if (typeof usRankChart !== "undefined" && usRankChart) usRankChart.draw(true);
+      },
+    },
+    holdings: {
+      viewId: "view-holdings",
+      layoutId: "holdings-layout",
+      panels: ["hld-map-panel", "hld-table-panel"],
+      redraw() {
+        if (typeof treemapChart !== "undefined" && treemapChart) { treemapChart.lastDrawKey = ""; treemapChart.draw(); }
+      },
+    },
+    cashflow: {
+      viewId: "view-cashflow",
+      layoutId: "cashflow-layout",
+      panels: ["cf-chart-panel", "cf-table-panel"],
+      redraw() {
+        if (typeof cashflowChart !== "undefined" && cashflowChart) { cashflowChart.lastDrawKey = ""; cashflowChart.draw(); }
+      },
+    },
+    spending: {
+      viewId: "view-spending",
+      layoutId: "spending-layout",
+      panels: ["sp-chart-panel", "sp-donut-card", "sp-merch-card", "sp-table-panel"],
+      pairRows: [{ rowId: "spend-mid-grid", left: "sp-donut-card", right: "sp-merch-card" }],
+      redraw() {
+        if (typeof spendingChart !== "undefined" && spendingChart) { spendingChart.lastDrawKey = ""; spendingChart.draw(); }
+        if (typeof spendDonutChart !== "undefined" && spendDonutChart) { spendDonutChart.lastDrawKey = ""; spendDonutChart.draw(); }
+      },
+    },
+    retirement: {
+      viewId: "view-retirement",
+      layoutId: "retirement-layout",
+      panels: ["ret-controls-panel", "ret-chart-panel", "ret-table-panel"],
+      sidebars: [{ wsId: "ret-workspace", sideId: "ret-controls-panel" }],
+      redraw() {
+        if (typeof retirementChart !== "undefined" && retirementChart) { retirementChart.lastDrawKey = ""; retirementChart.draw(); }
+      },
+    },
+    assets: {
+      viewId: "view-assets",
+      layoutId: "assets-layout",
+      panels: ["fa-form-panel", "fa-chart-panel", "fa-list-panel"],
+      sidebars: [{ wsId: "assets-workspace", sideId: "fa-form-panel" }],
+      redraw() {
+        if (typeof fixedAssetsChart !== "undefined" && fixedAssetsChart) { fixedAssetsChart.lastDrawKey = ""; fixedAssetsChart.draw(); }
+      },
+    },
+  };
 
-    const nwWin = APP.ovNwWin || "normal";
-    const alWin = APP.ovAllocWin || "normal";
-    const anyMax = nwWin === "maximized" || alWin === "maximized";
+  function getPanelWinState(panelId) {
+    return (APP.panelWinState && APP.panelWinState[panelId]) || "normal";
+  }
 
-    if (viewEl) viewEl.classList.toggle("ov-max-mode", anyMax);
-    if (gridEl) gridEl.classList.toggle("ov-has-max", anyMax);
-    if (nextDayEl) nextDayEl.classList.toggle("win-hidden-by-max", anyMax);
-    if (rankPanel) rankPanel.classList.toggle("win-hidden-by-max", anyMax);
-
-    if (nwPanel) {
-      nwPanel.classList.toggle("win-minimized", nwWin === "minimized");
-      nwPanel.classList.toggle("win-maximized", nwWin === "maximized");
-      nwPanel.classList.toggle("win-hidden-by-max", alWin === "maximized");
+  function findViewKeyForPanel(panelId) {
+    for (const [vk, cfg] of Object.entries(VIEW_WIN_GROUPS)) {
+      if (cfg.panels.includes(panelId)) return vk;
     }
-    if (botRow) {
-      botRow.classList.toggle("win-hidden-by-max", nwWin === "maximized");
-      botRow.classList.toggle("ov-row-has-max", alWin === "maximized");
-      botRow.classList.toggle("ov-alloc-min", alWin === "minimized");
-    }
-    if (allocPanel) {
-      allocPanel.classList.toggle("win-minimized", alWin === "minimized");
-      allocPanel.classList.toggle("win-maximized", alWin === "maximized");
-    }
-    if (moversPanel) {
-      moversPanel.classList.toggle("win-hidden-by-max", alWin === "maximized");
+    return null;
+  }
+
+  function applyViewWindowLayout(viewKey) {
+    const cfg = VIEW_WIN_GROUPS[viewKey];
+    if (!cfg) return;
+    const viewEl = document.getElementById(cfg.viewId);
+    const layoutEl = document.getElementById(cfg.layoutId);
+    if (!viewEl || !layoutEl) return;
+
+    // Keep legacy Overview state aliases synchronized
+    if (viewKey === "overview") {
+      APP.ovNwWin = getPanelWinState("ov-nw-panel");
+      APP.ovAllocWin = getPanelWinState("ov-alloc-panel");
     }
 
-    const syncBtn = (id, active, symActive, symIdle, tipActive, tipIdle) => {
-      const btn = document.getElementById(id);
-      if (!btn) return;
-      btn.classList.toggle("active", Boolean(active));
-      btn.setAttribute("aria-pressed", String(Boolean(active)));
-      btn.textContent = active ? symActive : symIdle;
-      btn.title = nwTr(active ? tipActive : tipIdle);
-    };
-    syncBtn("btn-ov-nw-min", nwWin === "minimized", "＋", "─", "Restore Net Worth window", "Minimize to title bar");
-    syncBtn("btn-ov-nw-max", nwWin === "maximized", "⤡", "⤢", "Restore overview layout", "Maximize to full space");
-    syncBtn("btn-ov-alloc-min", alWin === "minimized", "＋", "─", "Restore Asset Allocation window", "Minimize to title bar");
-    syncBtn("btn-ov-alloc-max", alWin === "maximized", "⤡", "⤢", "Restore overview layout", "Maximize to full space");
+    // Clear previous maximize tree classes cleanly before re-evaluating
+    layoutEl.querySelectorAll(".win-hidden-by-max, .win-ancestor-max").forEach((node) => {
+      node.classList.remove("win-hidden-by-max", "win-ancestor-max");
+    });
 
-    if (APP.activeView === "overview") {
-      requestAnimationFrame(() => {
-        if (nwWin !== "minimized" && alWin !== "maximized" && typeof nwChart !== "undefined" && nwChart) {
-          nwChart.lastDrawKey = "";
-          nwChart.draw();
+    const maxId = cfg.panels.find((pid) => getPanelWinState(pid) === "maximized") || null;
+    viewEl.classList.toggle("view-has-max", Boolean(maxId));
+    layoutEl.classList.toggle("layout-has-max", Boolean(maxId));
+
+    for (const pid of cfg.panels) {
+      const pEl = document.getElementById(pid);
+      const st = getPanelWinState(pid);
+      if (pEl) {
+        pEl.classList.toggle("win-minimized", st === "minimized");
+        pEl.classList.toggle("win-maximized", st === "maximized");
+      }
+      const minBtn = document.querySelector(`.win-ctrl-btn[data-win-act="min"][data-win-target="${pid}"]`);
+      const maxBtn = document.querySelector(`.win-ctrl-btn[data-win-act="max"][data-win-target="${pid}"]`);
+      if (minBtn) {
+        const active = st === "minimized";
+        minBtn.classList.toggle("active", active);
+        minBtn.setAttribute("aria-pressed", String(active));
+        minBtn.textContent = active ? "＋" : "─";
+        minBtn.title = nwTr(active ? "Restore window" : "Minimize to title bar");
+      }
+      if (maxBtn) {
+        const active = st === "maximized";
+        maxBtn.classList.toggle("active", active);
+        maxBtn.setAttribute("aria-pressed", String(active));
+        maxBtn.textContent = active ? "⤡" : "⤢";
+        maxBtn.title = nwTr(active ? "Restore layout" : "Maximize to full space");
+      }
+    }
+
+    if (maxId) {
+      // Walk up from maximized panel to layoutEl, hiding all non-ancestor siblings at every level
+      let cur = document.getElementById(maxId);
+      while (cur && cur !== layoutEl && cur.parentElement) {
+        const parent = cur.parentElement;
+        for (const sib of parent.children) {
+          if (sib !== cur) sib.classList.add("win-hidden-by-max");
         }
-        if (alWin !== "minimized" && nwWin !== "maximized" && typeof donutChart !== "undefined" && donutChart) {
-          donutChart.lastDrawKey = "";
-          donutChart.draw();
-        }
-        if (!anyMax && typeof usRankChart !== "undefined" && usRankChart) {
-          usRankChart.draw(true);
-        }
-      });
+        if (parent !== layoutEl) parent.classList.add("win-ancestor-max");
+        cur = parent;
+      }
+    }
+
+    // Update 2-column pair rows & sidebar workspaces when not maximized
+    for (const pr of (cfg.pairRows || [])) {
+      const rowEl = document.getElementById(pr.rowId);
+      if (!rowEl) continue;
+      const lMin = !maxId && getPanelWinState(pr.left) === "minimized";
+      const rMin = !maxId && getPanelWinState(pr.right) === "minimized";
+      rowEl.classList.toggle("pair-min-left", lMin && !rMin);
+      rowEl.classList.toggle("pair-min-right", !lMin && rMin);
+      rowEl.classList.toggle("pair-min-both", lMin && rMin);
+    }
+    for (const sb of (cfg.sidebars || [])) {
+      const wsEl = document.getElementById(sb.wsId);
+      if (!wsEl) continue;
+      wsEl.classList.toggle("ws-side-min", !maxId && getPanelWinState(sb.sideId) === "minimized");
+    }
+
+    if (APP.activeView === viewKey && typeof cfg.redraw === "function") {
+      requestAnimationFrame(() => cfg.redraw());
     }
   }
 
+  function applyOverviewWindowLayout() {
+    applyViewWindowLayout("overview");
+  }
+
+  function initUnifiedWindowControls() {
+    document.querySelectorAll(".win-ctrl-btn[data-win-target][data-win-act]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pid = btn.dataset.winTarget;
+        const act = btn.dataset.winAct;
+        const vk = findViewKeyForPanel(pid);
+        if (!vk) return;
+        const cfg = VIEW_WIN_GROUPS[vk];
+        const cur = getPanelWinState(pid);
+        if (act === "min") {
+          APP.panelWinState[pid] = cur === "minimized" ? "normal" : "minimized";
+        } else if (act === "max") {
+          if (cur === "maximized") {
+            APP.panelWinState[pid] = "normal";
+          } else {
+            for (const other of cfg.panels) {
+              if (other !== pid && getPanelWinState(other) === "maximized") {
+                APP.panelWinState[other] = "normal";
+              }
+            }
+            APP.panelWinState[pid] = "maximized";
+          }
+        }
+        applyViewWindowLayout(vk);
+      });
+    });
+    for (const vk of Object.keys(VIEW_WIN_GROUPS)) {
+      applyViewWindowLayout(vk);
+    }
+  }
+
+  // --- Header Navigation, Account Scope Picker, Chart Controls & Statusbar ---
   function initHeaderNav() {
     const pickerBtn = document.getElementById("acct-picker-btn");
     const pickerPop = document.getElementById("acct-pop");
@@ -201,38 +320,8 @@
       });
     });
 
-    // Overview window resize controls (Minimize / Maximize / Restore) for Net Worth & Asset Allocation
-    const bindOvBtn = (id, fn) => {
-      const btn = document.getElementById(id);
-      if (btn) btn.addEventListener("click", fn);
-    };
-    bindOvBtn("btn-ov-nw-min", () => {
-      APP.ovNwWin = APP.ovNwWin === "minimized" ? "normal" : "minimized";
-      applyOverviewWindowLayout();
-    });
-    bindOvBtn("btn-ov-nw-max", () => {
-      if (APP.ovNwWin === "maximized") {
-        APP.ovNwWin = "normal";
-      } else {
-        APP.ovNwWin = "maximized";
-        if (APP.ovAllocWin === "maximized") APP.ovAllocWin = "normal";
-      }
-      applyOverviewWindowLayout();
-    });
-    bindOvBtn("btn-ov-alloc-min", () => {
-      APP.ovAllocWin = APP.ovAllocWin === "minimized" ? "normal" : "minimized";
-      applyOverviewWindowLayout();
-    });
-    bindOvBtn("btn-ov-alloc-max", () => {
-      if (APP.ovAllocWin === "maximized") {
-        APP.ovAllocWin = "normal";
-      } else {
-        APP.ovAllocWin = "maximized";
-        if (APP.ovNwWin === "maximized") APP.ovNwWin = "normal";
-      }
-      applyOverviewWindowLayout();
-    });
-    applyOverviewWindowLayout();
+    // Unified window resize controls (Minimize / Maximize / Restore) across all multi-panel views
+    initUnifiedWindowControls();
 
     // US Nationwide Net Worth Rank cohort selector, dataset basis toggle & Fed refresh
     const rankAgeSel = document.getElementById("us-rank-age-sel");

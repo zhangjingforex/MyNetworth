@@ -833,7 +833,8 @@
 
   /* Shared Panel Chrome */
   .canvas-panel,
-  .table-panel {
+  .table-panel,
+  .card-panel {
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
@@ -1236,76 +1237,102 @@
     min-height: 206px;
   }
 
-  /* Overview Window Resize States (Minimize / Maximize / Restore) */
-  #view-overview.ov-max-mode {
+  /* Unified Multi-Panel Window Resize States (Minimize / Maximize / Restore) */
+  .view-pane.view-has-max {
     overflow: hidden;
   }
-  .overview-grid.ov-has-max {
-    flex: 1 1 0;
-    height: 100%;
-    min-height: 0;
-    overflow: hidden;
+  .layout-has-max {
+    flex: 1 1 0 !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
   }
-
-  .next-day-card.win-hidden-by-max,
-  .nw-main-panel.win-hidden-by-max,
-  .overview-bottom-row.win-hidden-by-max,
-  .movers-panel.win-hidden-by-max,
-  .us-rank-panel.win-hidden-by-max {
+  .win-hidden-by-max {
     display: none !important;
   }
+  .win-ancestor-max {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 auto !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    max-height: none !important;
+  }
 
-  .nw-main-panel.win-minimized {
+  .canvas-panel.win-minimized,
+  .table-panel.win-minimized,
+  .card-panel.win-minimized {
     flex: 0 0 auto !important;
     min-height: 0 !important;
+    max-height: none !important;
+    align-self: start;
   }
-  .nw-main-panel.win-minimized .panel-bar,
-  .alloc-panel.win-minimized .panel-bar {
+  .canvas-panel.win-minimized > :not(.panel-bar),
+  .table-panel.win-minimized > :not(.panel-bar),
+  .card-panel.win-minimized > :not(.panel-bar) {
+    display: none !important;
+  }
+  .canvas-panel.win-minimized > .panel-bar,
+  .table-panel.win-minimized > .panel-bar,
+  .card-panel.win-minimized > .panel-bar {
     border-bottom: 0;
   }
-  .nw-main-panel.win-minimized #nw-mode-group,
-  .nw-main-panel.win-minimized #nw-scale-group,
-  .nw-main-panel.win-minimized .inline-chk,
-  .nw-main-panel.win-minimized #nw-legend-bar,
-  .nw-main-panel.win-minimized #nw-stage {
+  .canvas-panel.win-minimized > .panel-bar .panel-bar-left > :not(.panel-title):not(.count-pill),
+  .table-panel.win-minimized:not(.trading-table-panel) > .panel-bar .panel-bar-left > :not(.panel-title):not(.count-pill),
+  .card-panel.win-minimized > .panel-bar .panel-bar-left > :not(.panel-title):not(.count-pill),
+  .canvas-panel.win-minimized > .panel-bar .panel-bar-right > :not(.win-ctrl-group),
+  .table-panel.win-minimized > .panel-bar .panel-bar-right > :not(.win-ctrl-group),
+  .card-panel.win-minimized > .panel-bar .panel-bar-right > :not(.win-ctrl-group) {
     display: none !important;
   }
 
-  .nw-main-panel.win-maximized {
+  .canvas-panel.win-maximized,
+  .table-panel.win-maximized,
+  .card-panel.win-maximized {
     flex: 1 1 auto !important;
     min-height: 0 !important;
-    height: 100%;
+    max-height: none !important;
+    height: 100% !important;
+    width: 100% !important;
   }
 
-  .overview-bottom-row.ov-alloc-min {
+  /* 2-column pair rows (Overview bottom row, Spending mid grid) when one/both cards are minimized */
+  .overview-bottom-row.pair-min-left,
+  .spend-mid-grid.pair-min-left {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(180px, 1fr);
+    flex: 0 0 auto;
+    min-height: 230px;
   }
-  .alloc-panel.win-minimized {
-    align-self: start;
+  .overview-bottom-row.pair-min-right,
+  .spend-mid-grid.pair-min-right {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(180px, 1fr) auto;
+    flex: 0 0 auto;
+    min-height: 230px;
+  }
+  .overview-bottom-row.pair-min-both,
+  .spend-mid-grid.pair-min-both {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto;
     flex: 0 0 auto !important;
     min-height: 0 !important;
   }
-  .alloc-panel.win-minimized #alloc-dim-group,
-  .alloc-panel.win-minimized .alloc-body {
-    display: none !important;
+
+  /* Sidebar workspaces (Retirement Plan, Fixed Assets) when left sidebar is minimized */
+  .ret-workspace.ws-side-min,
+  .assets-workspace.ws-side-min {
+    grid-template-columns: 1fr !important;
+    grid-template-rows: auto minmax(0, 1fr) !important;
   }
 
-  .overview-bottom-row.ov-row-has-max {
-    grid-template-columns: 1fr !important;
-    flex: 1 1 auto !important;
-    min-height: 0 !important;
-    height: 100%;
-  }
-  .alloc-panel.win-maximized {
-    flex: 1 1 auto !important;
-    min-height: 0 !important;
-    height: 100%;
-  }
-  .alloc-panel.win-maximized .alloc-body {
+  /* Donut panels (Overview Asset Allocation, Spending by Category) expand donut stage on maximize */
+  .alloc-panel.win-maximized .alloc-body,
+  .spend-donut-card.win-maximized .alloc-body {
     grid-template-columns: minmax(280px, 1.15fr) minmax(260px, 1fr);
   }
-  .alloc-panel.win-maximized .alloc-legend {
+  .alloc-panel.win-maximized .alloc-legend,
+  .spend-donut-card.win-maximized .alloc-legend {
     padding: 14px 18px 14px 8px;
   }
 
@@ -5438,28 +5465,52 @@
       min-height: 304px;
     }
 
-    #view-overview.ov-max-mode {
+    .view-pane.view-has-max {
       overflow-y: auto;
     }
 
-    .overview-grid.ov-has-max {
-      flex: 0 0 auto;
-      height: auto;
-      overflow: visible;
+    .layout-has-max,
+    .win-ancestor-max {
+      flex: 0 0 auto !important;
+      height: auto !important;
+      overflow: visible !important;
     }
 
-    .nw-main-panel.win-maximized .nw-stage {
+    .canvas-panel.win-maximized,
+    .table-panel.win-maximized,
+    .card-panel.win-maximized {
+      height: auto !important;
+    }
+
+    .nw-main-panel.win-maximized .nw-stage,
+    .treemap-panel.win-maximized .treemap-stage,
+    .cf-chart-panel.win-maximized .cf-stage,
+    .spend-chart-panel.win-maximized .spend-stage,
+    .fa-chart-panel.win-maximized .assets-stage,
+    .ret-chart-panel.win-maximized .ret-stage,
+    .us-rank-panel.win-maximized .us-rank-stage {
       height: calc(100vh - 210px);
-      min-height: 380px;
+      min-height: 360px;
     }
 
-    .alloc-panel.win-maximized .alloc-body {
+    .alloc-panel.win-maximized .alloc-body,
+    .spend-donut-card.win-maximized .alloc-body {
       grid-template-columns: 1fr;
     }
 
-    .alloc-panel.win-maximized .donut-stage {
+    .alloc-panel.win-maximized .donut-stage,
+    .spend-donut-card.win-maximized .donut-stage {
       height: 280px;
       min-height: 280px;
+    }
+
+    .table-panel.win-maximized .table-wrap {
+      max-height: calc(100vh - 210px);
+    }
+
+    .overview-bottom-row.pair-min-both,
+    .spend-mid-grid.pair-min-both {
+      grid-template-columns: 1fr;
     }
 
     .overview-bottom-row {
@@ -6605,8 +6656,8 @@
                   <span>Cash Flow</span>
                 </label>
                 <div class="win-ctrl-group" id="ov-nw-win-ctrls" role="group" aria-label="Net Worth window controls">
-                  <button type="button" class="win-ctrl-btn" id="btn-ov-nw-min" title="Minimize to title bar" aria-label="Minimize Net Worth window" aria-pressed="false">─</button>
-                  <button type="button" class="win-ctrl-btn" id="btn-ov-nw-max" title="Maximize to full space" aria-label="Maximize Net Worth window" aria-pressed="false">⤢</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-ov-nw-min" data-win-act="min" data-win-target="ov-nw-panel" title="Minimize to title bar" aria-label="Minimize Net Worth window" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-ov-nw-max" data-win-act="max" data-win-target="ov-nw-panel" title="Maximize to full space" aria-label="Maximize Net Worth window" aria-pressed="false">⤢</button>
                 </div>
               </div>
             </div>
@@ -6641,8 +6692,8 @@
                 </div>
                 <div class="panel-bar-right">
                   <div class="win-ctrl-group" id="ov-alloc-win-ctrls" role="group" aria-label="Asset Allocation window controls">
-                    <button type="button" class="win-ctrl-btn" id="btn-ov-alloc-min" title="Minimize to title bar" aria-label="Minimize Asset Allocation window" aria-pressed="false">─</button>
-                    <button type="button" class="win-ctrl-btn" id="btn-ov-alloc-max" title="Maximize to full space" aria-label="Maximize Asset Allocation window" aria-pressed="false">⤢</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-ov-alloc-min" data-win-act="min" data-win-target="ov-alloc-panel" title="Minimize to title bar" aria-label="Minimize Asset Allocation window" aria-pressed="false">─</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-ov-alloc-max" data-win-act="max" data-win-target="ov-alloc-panel" title="Maximize to full space" aria-label="Maximize Asset Allocation window" aria-pressed="false">⤢</button>
                   </div>
                 </div>
               </div>
@@ -6662,6 +6713,10 @@
                 </div>
                 <div class="panel-bar-right">
                   <span class="muted-meta" id="conc-badge">Top 5: --%</span>
+                  <div class="win-ctrl-group" id="ov-movers-win-ctrls" role="group" aria-label="Top Holdings window controls">
+                    <button type="button" class="win-ctrl-btn" id="btn-ov-movers-min" data-win-act="min" data-win-target="ov-movers-panel" title="Minimize to title bar" aria-label="Minimize Top Holdings window" aria-pressed="false">─</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-ov-movers-max" data-win-act="max" data-win-target="ov-movers-panel" title="Maximize to full space" aria-label="Maximize Top Holdings window" aria-pressed="false">⤢</button>
+                  </div>
                 </div>
               </div>
               <div class="movers-list" id="top-holdings-list"></div>
@@ -6690,6 +6745,10 @@
                   <option value="75p">Age 75+</option>
                 </select>
                 <button type="button" class="btn-secondary btn-sm us-rank-refresh-btn" id="us-rank-refresh-btn" hidden title="Check federalreserve.gov for newer quarterly DFA or triennial SCF releases">Refresh Fed</button>
+                <div class="win-ctrl-group" id="ov-rank-win-ctrls" role="group" aria-label="US Net Worth Rank window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-ov-rank-min" data-win-act="min" data-win-target="us-rank-panel" title="Minimize to title bar" aria-label="Minimize US Rank window" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-ov-rank-max" data-win-act="max" data-win-target="us-rank-panel" title="Maximize to full space" aria-label="Maximize US Rank window" aria-pressed="false">⤢</button>
+                </div>
               </div>
             </div>
             <div class="us-rank-body">
@@ -6766,7 +6825,7 @@
 
       <!-- VIEW 3: HOLDINGS -->
       <section class="view-pane" id="view-holdings" data-view="holdings">
-        <div class="holdings-layout">
+        <div class="holdings-layout" id="holdings-layout">
           <div class="holdings-freshness-banner" id="holdings-freshness-banner" hidden>
             <div class="hfb-main">
               <span class="hfb-dot" id="hfb-dot" aria-hidden="true"></span>
@@ -6778,7 +6837,7 @@
             </div>
           </div>
 
-          <div class="canvas-panel treemap-panel">
+          <div class="canvas-panel treemap-panel" id="hld-map-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
                 <h2 class="panel-title">Holdings Map</h2>
@@ -6795,6 +6854,10 @@
                   <span>Combine same ticker across accounts</span>
                 </label>
                 <button type="button" class="btn-secondary btn-sm" id="btn-refresh-quotes" hidden title="Fetch latest regular, pre-market &amp; after-hours quotes for equity/ETF holdings">Refresh Quotes</button>
+                <div class="win-ctrl-group" role="group" aria-label="Holdings Map window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-hld-map-min" data-win-act="min" data-win-target="hld-map-panel" title="Minimize to title bar" aria-label="Minimize Holdings Map window" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-hld-map-max" data-win-act="max" data-win-target="hld-map-panel" title="Maximize to full space" aria-label="Maximize Holdings Map window" aria-pressed="false">⤢</button>
+                </div>
               </div>
             </div>
             <div class="stage treemap-stage" id="treemap-stage">
@@ -6803,21 +6866,27 @@
             </div>
           </div>
 
-          <div class="table-panel holdings-table-panel">
+          <div class="table-panel holdings-table-panel" id="hld-table-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
                 <h2 class="panel-title">Positions Ledger</h2>
                 <span class="count-pill" id="holdings-count-pill">0</span>
               </div>
-              <div class="panel-bar-right table-filters">
-                <input type="search" id="holdings-search" class="ctrl-input" placeholder="Search symbol, name, account...">
-                <select id="holdings-class-sel" class="ctrl-select" aria-label="Filter asset class">
-                  <option value="">All Asset Classes</option>
-                </select>
-                <label class="inline-chk">
-                  <input type="checkbox" id="chk-holdings-group">
-                  <span>Aggregate Tickers</span>
-                </label>
+              <div class="panel-bar-right tr-bar-right-wrap">
+                <div class="table-filters">
+                  <input type="search" id="holdings-search" class="ctrl-input" placeholder="Search symbol, name, account...">
+                  <select id="holdings-class-sel" class="ctrl-select" aria-label="Filter asset class">
+                    <option value="">All Asset Classes</option>
+                  </select>
+                  <label class="inline-chk">
+                    <input type="checkbox" id="chk-holdings-group">
+                    <span>Aggregate Tickers</span>
+                  </label>
+                </div>
+                <div class="win-ctrl-group" role="group" aria-label="Positions Ledger window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-hld-table-min" data-win-act="min" data-win-target="hld-table-panel" title="Minimize to title bar" aria-label="Minimize Positions Ledger window" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-hld-table-max" data-win-act="max" data-win-target="hld-table-panel" title="Maximize to full space" aria-label="Maximize Positions Ledger window" aria-pressed="false">⤢</button>
+                </div>
               </div>
             </div>
             <div class="table-wrap">
@@ -6995,8 +7064,8 @@
 
       <!-- VIEW 5: CASH FLOW & INCOME -->
       <section class="view-pane" id="view-cashflow" data-view="cashflow">
-        <div class="cashflow-layout">
-          <div class="canvas-panel cf-chart-panel">
+        <div class="cashflow-layout" id="cashflow-layout">
+          <div class="canvas-panel cf-chart-panel" id="cf-chart-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
                 <h2 class="panel-title">Cash Flow &amp; Passive Income</h2>
@@ -7006,7 +7075,13 @@
                   <button type="button" class="seg-btn" data-mode="cumulative">Invested Capital vs Value</button>
                 </div>
               </div>
-              <div class="panel-bar-right cf-summary-strip" id="cf-summary-strip"></div>
+              <div class="panel-bar-right tr-bar-right-wrap">
+                <div class="cf-summary-strip" id="cf-summary-strip"></div>
+                <div class="win-ctrl-group" role="group" aria-label="Cash Flow chart window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-cf-chart-min" data-win-act="min" data-win-target="cf-chart-panel" title="Minimize to title bar" aria-label="Minimize Cash Flow chart" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-cf-chart-max" data-win-act="max" data-win-target="cf-chart-panel" title="Maximize to full space" aria-label="Maximize Cash Flow chart" aria-pressed="false">⤢</button>
+                </div>
+              </div>
             </div>
             <div class="stage cf-stage" id="cf-stage">
               <canvas id="cf-canvas-base" class="cv-base" aria-label="Cash Flow &amp; Income Chart"></canvas>
@@ -7014,13 +7089,17 @@
             </div>
           </div>
 
-          <div class="table-panel cf-table-panel">
+          <div class="table-panel cf-table-panel" id="cf-table-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
                 <h2 class="panel-title">Monthly Cash Flow Breakdown</h2>
               </div>
               <div class="panel-bar-right">
                 <span class="muted-meta" id="cf-months-meta">0 months</span>
+                <div class="win-ctrl-group" role="group" aria-label="Cash Flow table window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-cf-table-min" data-win-act="min" data-win-target="cf-table-panel" title="Minimize to title bar" aria-label="Minimize Cash Flow table" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-cf-table-max" data-win-act="max" data-win-target="cf-table-panel" title="Maximize to full space" aria-label="Maximize Cash Flow table" aria-pressed="false">⤢</button>
+                </div>
               </div>
             </div>
             <div class="table-wrap">
@@ -7046,14 +7125,14 @@
 
       <!-- VIEW 7: SPENDING & INCOME (BofA, Citi, Bank & Card Accounts) -->
       <section class="view-pane" id="view-spending" data-view="spending">
-        <div class="spending-layout">
+        <div class="spending-layout" id="spending-layout">
           <div class="spend-top-controls">
             <div class="spend-inst-bar" id="spend-inst-bar" role="group" aria-label="Filter by Bank or Card Institution"></div>
             <div class="spend-acct-panel" id="spend-acct-panel" hidden aria-label="Select Accounts per Institution"></div>
             <div class="spend-sync-notice" id="spend-sync-notice" hidden></div>
           </div>
 
-          <div class="canvas-panel spend-chart-panel">
+          <div class="canvas-panel spend-chart-panel" id="sp-chart-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
                 <h2 class="panel-title">Spending &amp; Income</h2>
@@ -7063,7 +7142,13 @@
                   <button type="button" class="seg-btn" data-mode="institution">By Institution</button>
                 </div>
               </div>
-              <div class="panel-bar-right cf-summary-strip" id="spend-summary-strip"></div>
+              <div class="panel-bar-right tr-bar-right-wrap">
+                <div class="cf-summary-strip" id="spend-summary-strip"></div>
+                <div class="win-ctrl-group" role="group" aria-label="Spending chart window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-sp-chart-min" data-win-act="min" data-win-target="sp-chart-panel" title="Minimize to title bar" aria-label="Minimize Spending chart" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-sp-chart-max" data-win-act="max" data-win-target="sp-chart-panel" title="Maximize to full space" aria-label="Maximize Spending chart" aria-pressed="false">⤢</button>
+                </div>
+              </div>
             </div>
             <div class="stage spend-stage" id="spend-stage">
               <canvas id="spend-canvas-base" class="cv-base" aria-label="Monthly Spending and Income Chart"></canvas>
@@ -7071,13 +7156,19 @@
             </div>
           </div>
 
-          <div class="spend-mid-grid">
-            <div class="card-panel spend-donut-card">
+          <div class="spend-mid-grid" id="spend-mid-grid">
+            <div class="card-panel spend-donut-card" id="sp-donut-card">
               <div class="panel-bar">
                 <div class="panel-bar-left">
                   <h3 class="panel-title">Spending by Category</h3>
                 </div>
-                <span class="muted-meta">Click category to filter</span>
+                <div class="panel-bar-right">
+                  <span class="muted-meta">Click category to filter</span>
+                  <div class="win-ctrl-group" role="group" aria-label="Spending by Category window controls">
+                    <button type="button" class="win-ctrl-btn" id="btn-sp-donut-min" data-win-act="min" data-win-target="sp-donut-card" title="Minimize to title bar" aria-label="Minimize Spending by Category" aria-pressed="false">─</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-sp-donut-max" data-win-act="max" data-win-target="sp-donut-card" title="Maximize to full space" aria-label="Maximize Spending by Category" aria-pressed="false">⤢</button>
+                  </div>
+                </div>
               </div>
               <div class="alloc-body">
                 <div class="stage donut-stage" id="spend-donut-stage">
@@ -7088,20 +7179,27 @@
               </div>
             </div>
 
-            <div class="card-panel spend-merch-card">
+            <div class="card-panel spend-merch-card" id="sp-merch-card">
               <div class="panel-bar">
                 <div class="panel-bar-left">
                   <h3 class="panel-title">Top Merchants &amp; Payees</h3>
                 </div>
-                <span class="muted-meta" id="spend-merch-meta">0 payees</span>
+                <div class="panel-bar-right">
+                  <span class="muted-meta" id="spend-merch-meta">0 payees</span>
+                  <div class="win-ctrl-group" role="group" aria-label="Top Merchants window controls">
+                    <button type="button" class="win-ctrl-btn" id="btn-sp-merch-min" data-win-act="min" data-win-target="sp-merch-card" title="Minimize to title bar" aria-label="Minimize Top Merchants" aria-pressed="false">─</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-sp-merch-max" data-win-act="max" data-win-target="sp-merch-card" title="Maximize to full space" aria-label="Maximize Top Merchants" aria-pressed="false">⤢</button>
+                  </div>
+                </div>
               </div>
               <div class="movers-list" id="spend-merchants-list"></div>
             </div>
           </div>
 
-          <div class="table-panel spend-table-panel">
+          <div class="table-panel spend-table-panel" id="sp-table-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
+                <h2 class="panel-title">Transactions</h2>
                 <div class="seg-group" id="spend-type-tabs">
                   <button type="button" class="seg-btn active" data-stype="all">All</button>
                   <button type="button" class="seg-btn" data-stype="spending">Spending</button>
@@ -7110,11 +7208,17 @@
                 </div>
                 <span class="count-pill" id="spend-count-pill">0</span>
               </div>
-              <div class="panel-bar-right table-filters">
-                <input type="search" id="spend-search" class="ctrl-input" placeholder="Search merchant, bank, category...">
-                <select id="spend-cat-sel" class="ctrl-select">
-                  <option value="">All Categories</option>
-                </select>
+              <div class="panel-bar-right tr-bar-right-wrap">
+                <div class="table-filters">
+                  <input type="search" id="spend-search" class="ctrl-input" placeholder="Search merchant, bank, category...">
+                  <select id="spend-cat-sel" class="ctrl-select">
+                    <option value="">All Categories</option>
+                  </select>
+                </div>
+                <div class="win-ctrl-group" role="group" aria-label="Spending transactions window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-sp-table-min" data-win-act="min" data-win-target="sp-table-panel" title="Minimize to title bar" aria-label="Minimize Spending transactions" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-sp-table-max" data-win-act="max" data-win-target="sp-table-panel" title="Maximize to full space" aria-label="Maximize Spending transactions" aria-pressed="false">⤢</button>
+                </div>
               </div>
             </div>
             <div class="table-wrap">
@@ -7138,7 +7242,7 @@
 
       <!-- VIEW 9: FIXED ASSETS (HOUSES, CARS & PROPERTY) -->
       <section class="view-pane" id="view-assets" data-view="assets">
-        <div class="assets-layout">
+        <div class="assets-layout" id="assets-layout">
           <div class="fa-master-bar">
             <div class="fa-master-left">
               <label class="nw-switch" for="fa-global-include-chk" title="Include or exclude all fixed assets (houses, vehicles, property) from Total Net Worth, charts, and US Rank">
@@ -7176,14 +7280,18 @@
             </div>
           </div>
 
-          <div class="assets-workspace">
-            <aside class="table-panel fa-form-panel" aria-label="Add or Estimate Fixed Asset">
+          <div class="assets-workspace" id="assets-workspace">
+            <aside class="table-panel fa-form-panel" id="fa-form-panel" aria-label="Add or Estimate Fixed Asset">
               <div class="panel-bar">
                 <div class="panel-bar-left">
                   <h2 class="panel-title">Add &amp; Estimate Fixed Asset</h2>
                 </div>
                 <div class="panel-bar-right">
                   <button type="button" class="link-btn" id="fa-cancel-edit-btn" hidden>Cancel Edit</button>
+                  <div class="win-ctrl-group" role="group" aria-label="Fixed Asset form window controls">
+                    <button type="button" class="win-ctrl-btn" id="btn-fa-form-min" data-win-act="min" data-win-target="fa-form-panel" title="Minimize to title bar" aria-label="Minimize Fixed Asset form" aria-pressed="false">─</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-fa-form-max" data-win-act="max" data-win-target="fa-form-panel" title="Maximize to full space" aria-label="Maximize Fixed Asset form" aria-pressed="false">⤢</button>
+                  </div>
                 </div>
               </div>
               <form class="fa-form-scroll" id="fa-form" autocomplete="off">
@@ -7331,7 +7439,7 @@
             </aside>
 
             <div class="assets-main-col">
-              <div class="canvas-panel fa-chart-panel">
+              <div class="canvas-panel fa-chart-panel" id="fa-chart-panel">
                 <div class="panel-bar">
                   <div class="panel-bar-left">
                     <h2 class="panel-title">Fixed Asset Value History</h2>
@@ -7342,6 +7450,10 @@
                   </div>
                   <div class="panel-bar-right">
                     <button type="button" class="btn-secondary btn-sm" id="fa-refresh-all-btn" hidden>Refresh Online Estimates</button>
+                    <div class="win-ctrl-group" role="group" aria-label="Fixed Asset chart window controls">
+                      <button type="button" class="win-ctrl-btn" id="btn-fa-chart-min" data-win-act="min" data-win-target="fa-chart-panel" title="Minimize to title bar" aria-label="Minimize Fixed Asset chart" aria-pressed="false">─</button>
+                      <button type="button" class="win-ctrl-btn" id="btn-fa-chart-max" data-win-act="max" data-win-target="fa-chart-panel" title="Maximize to full space" aria-label="Maximize Fixed Asset chart" aria-pressed="false">⤢</button>
+                    </div>
                   </div>
                 </div>
                 <div class="stage assets-stage" id="assets-stage">
@@ -7350,7 +7462,7 @@
                 </div>
               </div>
 
-              <div class="table-panel fa-list-panel">
+              <div class="table-panel fa-list-panel" id="fa-list-panel">
                 <div class="panel-bar">
                   <div class="panel-bar-left">
                     <h2 class="panel-title">Tracked Houses, Vehicles &amp; Property</h2>
@@ -7358,6 +7470,10 @@
                   </div>
                   <div class="panel-bar-right">
                     <span class="muted-meta">Powered by US Census Geocoder, Zillow Research ZHVI &amp; US DOT NHTSA vPIC</span>
+                    <div class="win-ctrl-group" role="group" aria-label="Tracked Assets list window controls">
+                      <button type="button" class="win-ctrl-btn" id="btn-fa-list-min" data-win-act="min" data-win-target="fa-list-panel" title="Minimize to title bar" aria-label="Minimize Tracked Assets list" aria-pressed="false">─</button>
+                      <button type="button" class="win-ctrl-btn" id="btn-fa-list-max" data-win-act="max" data-win-target="fa-list-panel" title="Maximize to full space" aria-label="Maximize Tracked Assets list" aria-pressed="false">⤢</button>
+                    </div>
                   </div>
                 </div>
                 <div class="fa-cards-list" id="fa-cards-list"></div>
@@ -7369,7 +7485,7 @@
 
       <!-- VIEW 8: RETIREMENT PLAN & NET WORTH PROJECTION -->
       <section class="view-pane" id="view-retirement" data-view="retirement">
-        <div class="retirement-layout">
+        <div class="retirement-layout" id="retirement-layout">
           <div class="ret-kpi-strip" aria-label="Retirement Plan Summary">
             <div class="ret-kpi-card">
               <div class="ret-kpi-k">Success Probability</div>
@@ -7398,15 +7514,19 @@
             </div>
           </div>
 
-          <div class="ret-workspace">
+          <div class="ret-workspace" id="ret-workspace">
             <!-- Left Interactive Plan Controls -->
-            <aside class="table-panel ret-controls-panel" aria-label="Retirement Plan Assumptions">
+            <aside class="table-panel ret-controls-panel" id="ret-controls-panel" aria-label="Retirement Plan Assumptions">
               <div class="panel-bar">
                 <div class="panel-bar-left">
                   <h2 class="panel-title">Retirement Plan</h2>
                 </div>
                 <div class="panel-bar-right">
                   <button type="button" class="link-btn" id="ret-reset-btn" title="Reset retirement assumptions to defaults">Reset</button>
+                  <div class="win-ctrl-group" role="group" aria-label="Retirement Plan controls window controls">
+                    <button type="button" class="win-ctrl-btn" id="btn-ret-ctrl-min" data-win-act="min" data-win-target="ret-controls-panel" title="Minimize to title bar" aria-label="Minimize Retirement Plan assumptions" aria-pressed="false">─</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-ret-ctrl-max" data-win-act="max" data-win-target="ret-controls-panel" title="Maximize to full space" aria-label="Maximize Retirement Plan assumptions" aria-pressed="false">⤢</button>
+                  </div>
                 </div>
               </div>
 
@@ -7584,7 +7704,7 @@
 
             <!-- Right Interactive Projection Chart + Year-by-Year Schedule -->
             <div class="ret-main-col">
-              <div class="canvas-panel ret-chart-panel">
+              <div class="canvas-panel ret-chart-panel" id="ret-chart-panel">
                 <div class="panel-bar">
                   <div class="panel-bar-left">
                     <h2 class="panel-title">Net Worth Projection</h2>
@@ -7599,6 +7719,10 @@
                       <button type="button" class="seg-btn active" data-dollars="real" title="Inflation-adjusted purchasing power in today's dollars">Today's $</button>
                       <button type="button" class="seg-btn" data-dollars="nominal" title="Unadjusted future nominal dollars">Future $</button>
                     </div>
+                    <div class="win-ctrl-group" role="group" aria-label="Net Worth Projection window controls">
+                      <button type="button" class="win-ctrl-btn" id="btn-ret-chart-min" data-win-act="min" data-win-target="ret-chart-panel" title="Minimize to title bar" aria-label="Minimize Net Worth Projection" aria-pressed="false">─</button>
+                      <button type="button" class="win-ctrl-btn" id="btn-ret-chart-max" data-win-act="max" data-win-target="ret-chart-panel" title="Maximize to full space" aria-label="Maximize Net Worth Projection" aria-pressed="false">⤢</button>
+                    </div>
                   </div>
                 </div>
                 <div class="chart-legend-bar" id="ret-legend-bar"></div>
@@ -7608,7 +7732,7 @@
                 </div>
               </div>
 
-              <div class="table-panel ret-table-panel">
+              <div class="table-panel ret-table-panel" id="ret-table-panel">
                 <div class="panel-bar">
                   <div class="panel-bar-left">
                     <h2 class="panel-title">Year-by-Year Projection Schedule</h2>
@@ -7619,6 +7743,10 @@
                       <button type="button" class="seg-btn active" data-phase="all">All</button>
                       <button type="button" class="seg-btn" data-phase="accumulating">Accumulating</button>
                       <button type="button" class="seg-btn" data-phase="retired">Retired</button>
+                    </div>
+                    <div class="win-ctrl-group" role="group" aria-label="Projection Schedule window controls">
+                      <button type="button" class="win-ctrl-btn" id="btn-ret-table-min" data-win-act="min" data-win-target="ret-table-panel" title="Minimize to title bar" aria-label="Minimize Projection Schedule" aria-pressed="false">─</button>
+                      <button type="button" class="win-ctrl-btn" id="btn-ret-table-max" data-win-act="max" data-win-target="ret-table-panel" title="Maximize to full space" aria-label="Maximize Projection Schedule" aria-pressed="false">⤢</button>
                     </div>
                   </div>
                 </div>
@@ -9537,7 +9665,9 @@
     "Restore Net Worth window": "还原净资产窗口",
     "Restore Asset Allocation window": "还原资产配置窗口",
     "Restore overview layout": "还原总览布局",
+    "Restore layout": "还原布局",
     "Restore window": "还原窗口",
+    "Transactions": "交易明细",
     "Restore split view": "还原分屏视图",
     "Minimize AI report to title bar": "将 AI 报告最小化为标题栏",
     "Maximize AI report to full space": "将 AI 报告最大化占满窗口",
@@ -10313,8 +10443,9 @@
     nwScale: "linear",     // linear | log | pct
     showDrawdown: true,
     showCashflow: true,
-    ovNwWin: "normal",     // normal | minimized | maximized
-    ovAllocWin: "normal",  // normal | minimized | maximized
+    ovNwWin: "normal",     // normal | minimized | maximized (synced with panelWinState)
+    ovAllocWin: "normal",  // normal | minimized | maximized (synced with panelWinState)
+    panelWinState: {},     // { [panelId]: "normal" | "minimized" | "maximized" } across all multi-panel views
     allocDim: "assetClass", // assetClass | institution | taxBucket | account
     flowMode: "sankey",    // sankey | institution_flow | network | capital_flow
     tmMetric: "totalGainPct", // totalGainPct | dayGainPct | assetClass
@@ -21782,74 +21913,193 @@
   };
 
   /* === 03-ui/header-nav.js === */
-  // --- Header Navigation, Account Scope Picker, Chart Controls & Statusbar ---
-  function applyOverviewWindowLayout() {
-    const viewEl = document.getElementById("view-overview");
-    const gridEl = document.getElementById("overview-grid");
-    const nextDayEl = document.getElementById("next-day-card");
-    const nwPanel = document.getElementById("ov-nw-panel");
-    const botRow = document.getElementById("ov-bottom-row");
-    const allocPanel = document.getElementById("ov-alloc-panel");
-    const moversPanel = document.getElementById("ov-movers-panel");
-    const rankPanel = document.getElementById("us-rank-panel");
+  // --- Unified Window Resize Manager (Minimize / Maximize / Restore) Across All Multi-Panel Views ---
+  const VIEW_WIN_GROUPS = {
+    overview: {
+      viewId: "view-overview",
+      layoutId: "overview-grid",
+      panels: ["ov-nw-panel", "ov-alloc-panel", "ov-movers-panel", "us-rank-panel"],
+      pairRows: [{ rowId: "ov-bottom-row", left: "ov-alloc-panel", right: "ov-movers-panel" }],
+      redraw() {
+        if (typeof nwChart !== "undefined" && nwChart) { nwChart.lastDrawKey = ""; nwChart.draw(); }
+        if (typeof donutChart !== "undefined" && donutChart) { donutChart.lastDrawKey = ""; donutChart.draw(); }
+        if (typeof usRankChart !== "undefined" && usRankChart) usRankChart.draw(true);
+      },
+    },
+    holdings: {
+      viewId: "view-holdings",
+      layoutId: "holdings-layout",
+      panels: ["hld-map-panel", "hld-table-panel"],
+      redraw() {
+        if (typeof treemapChart !== "undefined" && treemapChart) { treemapChart.lastDrawKey = ""; treemapChart.draw(); }
+      },
+    },
+    cashflow: {
+      viewId: "view-cashflow",
+      layoutId: "cashflow-layout",
+      panels: ["cf-chart-panel", "cf-table-panel"],
+      redraw() {
+        if (typeof cashflowChart !== "undefined" && cashflowChart) { cashflowChart.lastDrawKey = ""; cashflowChart.draw(); }
+      },
+    },
+    spending: {
+      viewId: "view-spending",
+      layoutId: "spending-layout",
+      panels: ["sp-chart-panel", "sp-donut-card", "sp-merch-card", "sp-table-panel"],
+      pairRows: [{ rowId: "spend-mid-grid", left: "sp-donut-card", right: "sp-merch-card" }],
+      redraw() {
+        if (typeof spendingChart !== "undefined" && spendingChart) { spendingChart.lastDrawKey = ""; spendingChart.draw(); }
+        if (typeof spendDonutChart !== "undefined" && spendDonutChart) { spendDonutChart.lastDrawKey = ""; spendDonutChart.draw(); }
+      },
+    },
+    retirement: {
+      viewId: "view-retirement",
+      layoutId: "retirement-layout",
+      panels: ["ret-controls-panel", "ret-chart-panel", "ret-table-panel"],
+      sidebars: [{ wsId: "ret-workspace", sideId: "ret-controls-panel" }],
+      redraw() {
+        if (typeof retirementChart !== "undefined" && retirementChart) { retirementChart.lastDrawKey = ""; retirementChart.draw(); }
+      },
+    },
+    assets: {
+      viewId: "view-assets",
+      layoutId: "assets-layout",
+      panels: ["fa-form-panel", "fa-chart-panel", "fa-list-panel"],
+      sidebars: [{ wsId: "assets-workspace", sideId: "fa-form-panel" }],
+      redraw() {
+        if (typeof fixedAssetsChart !== "undefined" && fixedAssetsChart) { fixedAssetsChart.lastDrawKey = ""; fixedAssetsChart.draw(); }
+      },
+    },
+  };
 
-    const nwWin = APP.ovNwWin || "normal";
-    const alWin = APP.ovAllocWin || "normal";
-    const anyMax = nwWin === "maximized" || alWin === "maximized";
+  function getPanelWinState(panelId) {
+    return (APP.panelWinState && APP.panelWinState[panelId]) || "normal";
+  }
 
-    if (viewEl) viewEl.classList.toggle("ov-max-mode", anyMax);
-    if (gridEl) gridEl.classList.toggle("ov-has-max", anyMax);
-    if (nextDayEl) nextDayEl.classList.toggle("win-hidden-by-max", anyMax);
-    if (rankPanel) rankPanel.classList.toggle("win-hidden-by-max", anyMax);
-
-    if (nwPanel) {
-      nwPanel.classList.toggle("win-minimized", nwWin === "minimized");
-      nwPanel.classList.toggle("win-maximized", nwWin === "maximized");
-      nwPanel.classList.toggle("win-hidden-by-max", alWin === "maximized");
+  function findViewKeyForPanel(panelId) {
+    for (const [vk, cfg] of Object.entries(VIEW_WIN_GROUPS)) {
+      if (cfg.panels.includes(panelId)) return vk;
     }
-    if (botRow) {
-      botRow.classList.toggle("win-hidden-by-max", nwWin === "maximized");
-      botRow.classList.toggle("ov-row-has-max", alWin === "maximized");
-      botRow.classList.toggle("ov-alloc-min", alWin === "minimized");
-    }
-    if (allocPanel) {
-      allocPanel.classList.toggle("win-minimized", alWin === "minimized");
-      allocPanel.classList.toggle("win-maximized", alWin === "maximized");
-    }
-    if (moversPanel) {
-      moversPanel.classList.toggle("win-hidden-by-max", alWin === "maximized");
+    return null;
+  }
+
+  function applyViewWindowLayout(viewKey) {
+    const cfg = VIEW_WIN_GROUPS[viewKey];
+    if (!cfg) return;
+    const viewEl = document.getElementById(cfg.viewId);
+    const layoutEl = document.getElementById(cfg.layoutId);
+    if (!viewEl || !layoutEl) return;
+
+    // Keep legacy Overview state aliases synchronized
+    if (viewKey === "overview") {
+      APP.ovNwWin = getPanelWinState("ov-nw-panel");
+      APP.ovAllocWin = getPanelWinState("ov-alloc-panel");
     }
 
-    const syncBtn = (id, active, symActive, symIdle, tipActive, tipIdle) => {
-      const btn = document.getElementById(id);
-      if (!btn) return;
-      btn.classList.toggle("active", Boolean(active));
-      btn.setAttribute("aria-pressed", String(Boolean(active)));
-      btn.textContent = active ? symActive : symIdle;
-      btn.title = nwTr(active ? tipActive : tipIdle);
-    };
-    syncBtn("btn-ov-nw-min", nwWin === "minimized", "＋", "─", "Restore Net Worth window", "Minimize to title bar");
-    syncBtn("btn-ov-nw-max", nwWin === "maximized", "⤡", "⤢", "Restore overview layout", "Maximize to full space");
-    syncBtn("btn-ov-alloc-min", alWin === "minimized", "＋", "─", "Restore Asset Allocation window", "Minimize to title bar");
-    syncBtn("btn-ov-alloc-max", alWin === "maximized", "⤡", "⤢", "Restore overview layout", "Maximize to full space");
+    // Clear previous maximize tree classes cleanly before re-evaluating
+    layoutEl.querySelectorAll(".win-hidden-by-max, .win-ancestor-max").forEach((node) => {
+      node.classList.remove("win-hidden-by-max", "win-ancestor-max");
+    });
 
-    if (APP.activeView === "overview") {
-      requestAnimationFrame(() => {
-        if (nwWin !== "minimized" && alWin !== "maximized" && typeof nwChart !== "undefined" && nwChart) {
-          nwChart.lastDrawKey = "";
-          nwChart.draw();
+    const maxId = cfg.panels.find((pid) => getPanelWinState(pid) === "maximized") || null;
+    viewEl.classList.toggle("view-has-max", Boolean(maxId));
+    layoutEl.classList.toggle("layout-has-max", Boolean(maxId));
+
+    for (const pid of cfg.panels) {
+      const pEl = document.getElementById(pid);
+      const st = getPanelWinState(pid);
+      if (pEl) {
+        pEl.classList.toggle("win-minimized", st === "minimized");
+        pEl.classList.toggle("win-maximized", st === "maximized");
+      }
+      const minBtn = document.querySelector(`.win-ctrl-btn[data-win-act="min"][data-win-target="${pid}"]`);
+      const maxBtn = document.querySelector(`.win-ctrl-btn[data-win-act="max"][data-win-target="${pid}"]`);
+      if (minBtn) {
+        const active = st === "minimized";
+        minBtn.classList.toggle("active", active);
+        minBtn.setAttribute("aria-pressed", String(active));
+        minBtn.textContent = active ? "＋" : "─";
+        minBtn.title = nwTr(active ? "Restore window" : "Minimize to title bar");
+      }
+      if (maxBtn) {
+        const active = st === "maximized";
+        maxBtn.classList.toggle("active", active);
+        maxBtn.setAttribute("aria-pressed", String(active));
+        maxBtn.textContent = active ? "⤡" : "⤢";
+        maxBtn.title = nwTr(active ? "Restore layout" : "Maximize to full space");
+      }
+    }
+
+    if (maxId) {
+      // Walk up from maximized panel to layoutEl, hiding all non-ancestor siblings at every level
+      let cur = document.getElementById(maxId);
+      while (cur && cur !== layoutEl && cur.parentElement) {
+        const parent = cur.parentElement;
+        for (const sib of parent.children) {
+          if (sib !== cur) sib.classList.add("win-hidden-by-max");
         }
-        if (alWin !== "minimized" && nwWin !== "maximized" && typeof donutChart !== "undefined" && donutChart) {
-          donutChart.lastDrawKey = "";
-          donutChart.draw();
-        }
-        if (!anyMax && typeof usRankChart !== "undefined" && usRankChart) {
-          usRankChart.draw(true);
-        }
-      });
+        if (parent !== layoutEl) parent.classList.add("win-ancestor-max");
+        cur = parent;
+      }
+    }
+
+    // Update 2-column pair rows & sidebar workspaces when not maximized
+    for (const pr of (cfg.pairRows || [])) {
+      const rowEl = document.getElementById(pr.rowId);
+      if (!rowEl) continue;
+      const lMin = !maxId && getPanelWinState(pr.left) === "minimized";
+      const rMin = !maxId && getPanelWinState(pr.right) === "minimized";
+      rowEl.classList.toggle("pair-min-left", lMin && !rMin);
+      rowEl.classList.toggle("pair-min-right", !lMin && rMin);
+      rowEl.classList.toggle("pair-min-both", lMin && rMin);
+    }
+    for (const sb of (cfg.sidebars || [])) {
+      const wsEl = document.getElementById(sb.wsId);
+      if (!wsEl) continue;
+      wsEl.classList.toggle("ws-side-min", !maxId && getPanelWinState(sb.sideId) === "minimized");
+    }
+
+    if (APP.activeView === viewKey && typeof cfg.redraw === "function") {
+      requestAnimationFrame(() => cfg.redraw());
     }
   }
 
+  function applyOverviewWindowLayout() {
+    applyViewWindowLayout("overview");
+  }
+
+  function initUnifiedWindowControls() {
+    document.querySelectorAll(".win-ctrl-btn[data-win-target][data-win-act]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pid = btn.dataset.winTarget;
+        const act = btn.dataset.winAct;
+        const vk = findViewKeyForPanel(pid);
+        if (!vk) return;
+        const cfg = VIEW_WIN_GROUPS[vk];
+        const cur = getPanelWinState(pid);
+        if (act === "min") {
+          APP.panelWinState[pid] = cur === "minimized" ? "normal" : "minimized";
+        } else if (act === "max") {
+          if (cur === "maximized") {
+            APP.panelWinState[pid] = "normal";
+          } else {
+            for (const other of cfg.panels) {
+              if (other !== pid && getPanelWinState(other) === "maximized") {
+                APP.panelWinState[other] = "normal";
+              }
+            }
+            APP.panelWinState[pid] = "maximized";
+          }
+        }
+        applyViewWindowLayout(vk);
+      });
+    });
+    for (const vk of Object.keys(VIEW_WIN_GROUPS)) {
+      applyViewWindowLayout(vk);
+    }
+  }
+
+  // --- Header Navigation, Account Scope Picker, Chart Controls & Statusbar ---
   function initHeaderNav() {
     const pickerBtn = document.getElementById("acct-picker-btn");
     const pickerPop = document.getElementById("acct-pop");
@@ -21985,38 +22235,8 @@
       });
     });
 
-    // Overview window resize controls (Minimize / Maximize / Restore) for Net Worth & Asset Allocation
-    const bindOvBtn = (id, fn) => {
-      const btn = document.getElementById(id);
-      if (btn) btn.addEventListener("click", fn);
-    };
-    bindOvBtn("btn-ov-nw-min", () => {
-      APP.ovNwWin = APP.ovNwWin === "minimized" ? "normal" : "minimized";
-      applyOverviewWindowLayout();
-    });
-    bindOvBtn("btn-ov-nw-max", () => {
-      if (APP.ovNwWin === "maximized") {
-        APP.ovNwWin = "normal";
-      } else {
-        APP.ovNwWin = "maximized";
-        if (APP.ovAllocWin === "maximized") APP.ovAllocWin = "normal";
-      }
-      applyOverviewWindowLayout();
-    });
-    bindOvBtn("btn-ov-alloc-min", () => {
-      APP.ovAllocWin = APP.ovAllocWin === "minimized" ? "normal" : "minimized";
-      applyOverviewWindowLayout();
-    });
-    bindOvBtn("btn-ov-alloc-max", () => {
-      if (APP.ovAllocWin === "maximized") {
-        APP.ovAllocWin = "normal";
-      } else {
-        APP.ovAllocWin = "maximized";
-        if (APP.ovNwWin === "maximized") APP.ovNwWin = "normal";
-      }
-      applyOverviewWindowLayout();
-    });
-    applyOverviewWindowLayout();
+    // Unified window resize controls (Minimize / Maximize / Restore) across all multi-panel views
+    initUnifiedWindowControls();
 
     // US Nationwide Net Worth Rank cohort selector, dataset basis toggle & Fed refresh
     const rankAgeSel = document.getElementById("us-rank-age-sel");
@@ -29040,7 +29260,6 @@
       renderAllocationLegend();
       renderTopHoldings();
       renderUsNetWorthRank();
-      if (typeof applyOverviewWindowLayout === "function") applyOverviewWindowLayout();
     } else if (v === "holdings") {
       renderHoldingsTable();
     } else if (v === "trading") {
@@ -29055,6 +29274,9 @@
       renderRetirementView();
     } else if (v === "statements") {
       renderStatementsView();
+    }
+    if (typeof applyViewWindowLayout === "function" && v !== "trading") {
+      applyViewWindowLayout(v);
     }
     APP.viewRenderKeys[v] = key;
     scheduleActiveCanvasRedraw();
@@ -29289,6 +29511,7 @@
         aiReportCount: (APP.vault.aiTradingReports || []).length,
         trTab: APP.trTab,
         ovWinState: { networth: APP.ovNwWin, alloc: APP.ovAllocWin },
+        panelWinState: Object.assign({}, APP.panelWinState),
         trWinState: { chart: APP.trChartWin, bottom: APP.trBottomWin, aiReport: APP.trAiReportWin },
         trAiPreset: APP.trAiPreset,
         trAiMetrics: APP.trAiMetrics,

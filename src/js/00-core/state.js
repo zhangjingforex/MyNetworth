@@ -62,8 +62,9 @@
     nwScale: "linear",     // linear | log | pct
     showDrawdown: true,
     showCashflow: true,
-    ovNwWin: "normal",     // normal | minimized | maximized
-    ovAllocWin: "normal",  // normal | minimized | maximized
+    ovNwWin: "normal",     // normal | minimized | maximized (synced with panelWinState)
+    ovAllocWin: "normal",  // normal | minimized | maximized (synced with panelWinState)
+    panelWinState: {},     // { [panelId]: "normal" | "minimized" | "maximized" } across all multi-panel views
     allocDim: "assetClass", // assetClass | institution | taxBucket | account
     flowMode: "sankey",    // sankey | institution_flow | network | capital_flow
     tmMetric: "totalGainPct", // totalGainPct | dayGainPct | assetClass

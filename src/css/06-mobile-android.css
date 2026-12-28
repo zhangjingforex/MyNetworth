@@ -421,28 +421,52 @@
       min-height: 304px;
     }
 
-    #view-overview.ov-max-mode {
+    .view-pane.view-has-max {
       overflow-y: auto;
     }
 
-    .overview-grid.ov-has-max {
-      flex: 0 0 auto;
-      height: auto;
-      overflow: visible;
+    .layout-has-max,
+    .win-ancestor-max {
+      flex: 0 0 auto !important;
+      height: auto !important;
+      overflow: visible !important;
     }
 
-    .nw-main-panel.win-maximized .nw-stage {
+    .canvas-panel.win-maximized,
+    .table-panel.win-maximized,
+    .card-panel.win-maximized {
+      height: auto !important;
+    }
+
+    .nw-main-panel.win-maximized .nw-stage,
+    .treemap-panel.win-maximized .treemap-stage,
+    .cf-chart-panel.win-maximized .cf-stage,
+    .spend-chart-panel.win-maximized .spend-stage,
+    .fa-chart-panel.win-maximized .assets-stage,
+    .ret-chart-panel.win-maximized .ret-stage,
+    .us-rank-panel.win-maximized .us-rank-stage {
       height: calc(100vh - 210px);
-      min-height: 380px;
+      min-height: 360px;
     }
 
-    .alloc-panel.win-maximized .alloc-body {
+    .alloc-panel.win-maximized .alloc-body,
+    .spend-donut-card.win-maximized .alloc-body {
       grid-template-columns: 1fr;
     }
 
-    .alloc-panel.win-maximized .donut-stage {
+    .alloc-panel.win-maximized .donut-stage,
+    .spend-donut-card.win-maximized .donut-stage {
       height: 280px;
       min-height: 280px;
+    }
+
+    .table-panel.win-maximized .table-wrap {
+      max-height: calc(100vh - 210px);
+    }
+
+    .overview-bottom-row.pair-min-both,
+    .spend-mid-grid.pair-min-both {
+      grid-template-columns: 1fr;
     }
 
     .overview-bottom-row {

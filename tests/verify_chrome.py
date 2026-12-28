@@ -602,6 +602,53 @@ def main() -> int:
     wait_ms(120)
     print(f"[PASS] 6c. Retirement Plan, Past-Year Estimator & Monte Carlo OK (traj={ret_px}, bkt={ret_bkt_px}, cf={ret_cf_px}, sr={base_sr}%->{shock_sr}%, estSave=${hist_chk['plan']['annualContribution']:,}, estRet={hist_chk['plan']['preRetireReturn']}%, rows={ret_info['rows']})")
 
+    # === 6d. Unified Window Resizing Across All Applicable Multi-Panel Views ===
+    multi_win_specs = [
+        ("overview", "overview-grid", "us-rank-panel", "us-rank-stage", "us-rank-canvas-base", "ov-nw-panel"),
+        ("overview", "overview-grid", "ov-movers-panel", "top-holdings-list", None, "ov-alloc-panel"),
+        ("holdings", "holdings-layout", "hld-map-panel", "treemap-stage", "tm-canvas-base", "hld-table-panel"),
+        ("holdings", "holdings-layout", "hld-table-panel", "holdings-table", None, "hld-map-panel"),
+        ("cashflow", "cashflow-layout", "cf-chart-panel", "cf-stage", "cf-canvas-base", "cf-table-panel"),
+        ("spending", "spending-layout", "sp-donut-card", "spend-donut-stage", "spend-donut-base", "sp-table-panel"),
+        ("spending", "spending-layout", "sp-table-panel", "spend-table", None, "sp-chart-panel"),
+        ("retirement", "retirement-layout", "ret-chart-panel", "ret-stage", "ret-canvas-base", "ret-controls-panel"),
+        ("retirement", "retirement-layout", "ret-controls-panel", "ret-presets-group", None, "ret-table-panel"),
+        ("assets", "assets-layout", "fa-chart-panel", "assets-stage", None, "fa-form-panel"),
+        ("assets", "assets-layout", "fa-form-panel", "fa-form", None, "fa-list-panel"),
+    ]
+    for vk, layout_id, pid, body_id, cv_id, sib_id in multi_win_specs:
+      cdp.eval(f"window.__MYNETWORTH__.setView({json.dumps(vk)})")
+      wait_ms(150)
+      # Minimize -> title bar only (<= 60px) and body collapses to 0px
+      cdp.eval(f"document.querySelector('.win-ctrl-btn[data-win-act=\"min\"][data-win-target=\"{pid}\"]').click()")
+      wait_ms(120)
+      m_chk = cdp.eval(f"""(() => ({{
+        st: window.__MYNETWORTH__.getState().panelWinState[{json.dumps(pid)}],
+        pH: Math.round(document.getElementById({json.dumps(pid)}).getBoundingClientRect().height),
+        bH: Math.round(document.getElementById({json.dumps(body_id)}).getBoundingClientRect().height),
+      }}))()""")
+      assert m_chk["st"] == "minimized" and m_chk["bH"] == 0 and m_chk["pH"] <= 60, (vk, pid, m_chk)
+
+      # Maximize -> fills full parent layout space, hides sibling, and redraws canvas cleanly
+      cdp.eval(f"document.querySelector('.win-ctrl-btn[data-win-act=\"max\"][data-win-target=\"{pid}\"]').click()")
+      wait_ms(160)
+      x_chk = cdp.eval(f"""(() => ({{
+        st: window.__MYNETWORTH__.getState().panelWinState[{json.dumps(pid)}],
+        lH: Math.round(document.getElementById({json.dumps(layout_id)}).getBoundingClientRect().height),
+        pH: Math.round(document.getElementById({json.dumps(pid)}).getBoundingClientRect().height),
+        sH: Math.round(document.getElementById({json.dumps(sib_id)}).getBoundingClientRect().height),
+      }}))()""")
+      assert x_chk["st"] == "maximized" and x_chk["sH"] == 0 and abs(x_chk["pH"] - x_chk["lH"]) <= 4 and x_chk["pH"] > 500, (vk, pid, x_chk)
+      if cv_id:
+        c_px = count_non_white_pixels(cdp, cv_id)
+        assert c_px > 200, (vk, pid, cv_id, c_px)
+
+      # Restore back to normal
+      cdp.eval(f"document.querySelector('.win-ctrl-btn[data-win-act=\"max\"][data-win-target=\"{pid}\"]').click()")
+      wait_ms(120)
+      assert cdp.eval(f"window.__MYNETWORTH__.getState().panelWinState[{json.dumps(pid)}]") == "normal", (vk, pid)
+    print(f"[PASS] 6d. Unified Multi-View Window Resizing OK ({len(multi_win_specs)} panels tested across Overview, Holdings, Cash Flow, Spending, Retirement & Fixed Assets)")
+
     cdp.eval("window.__MYNETWORTH__.setView('statements')")
     wait_ms(200)
     st_cnt = cdp.eval("document.querySelectorAll('#stmt-tbody tr').length")

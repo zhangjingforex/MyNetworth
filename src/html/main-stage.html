@@ -140,8 +140,8 @@
                   <span>Cash Flow</span>
                 </label>
                 <div class="win-ctrl-group" id="ov-nw-win-ctrls" role="group" aria-label="Net Worth window controls">
-                  <button type="button" class="win-ctrl-btn" id="btn-ov-nw-min" title="Minimize to title bar" aria-label="Minimize Net Worth window" aria-pressed="false">─</button>
-                  <button type="button" class="win-ctrl-btn" id="btn-ov-nw-max" title="Maximize to full space" aria-label="Maximize Net Worth window" aria-pressed="false">⤢</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-ov-nw-min" data-win-act="min" data-win-target="ov-nw-panel" title="Minimize to title bar" aria-label="Minimize Net Worth window" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-ov-nw-max" data-win-act="max" data-win-target="ov-nw-panel" title="Maximize to full space" aria-label="Maximize Net Worth window" aria-pressed="false">⤢</button>
                 </div>
               </div>
             </div>
@@ -176,8 +176,8 @@
                 </div>
                 <div class="panel-bar-right">
                   <div class="win-ctrl-group" id="ov-alloc-win-ctrls" role="group" aria-label="Asset Allocation window controls">
-                    <button type="button" class="win-ctrl-btn" id="btn-ov-alloc-min" title="Minimize to title bar" aria-label="Minimize Asset Allocation window" aria-pressed="false">─</button>
-                    <button type="button" class="win-ctrl-btn" id="btn-ov-alloc-max" title="Maximize to full space" aria-label="Maximize Asset Allocation window" aria-pressed="false">⤢</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-ov-alloc-min" data-win-act="min" data-win-target="ov-alloc-panel" title="Minimize to title bar" aria-label="Minimize Asset Allocation window" aria-pressed="false">─</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-ov-alloc-max" data-win-act="max" data-win-target="ov-alloc-panel" title="Maximize to full space" aria-label="Maximize Asset Allocation window" aria-pressed="false">⤢</button>
                   </div>
                 </div>
               </div>
@@ -197,6 +197,10 @@
                 </div>
                 <div class="panel-bar-right">
                   <span class="muted-meta" id="conc-badge">Top 5: --%</span>
+                  <div class="win-ctrl-group" id="ov-movers-win-ctrls" role="group" aria-label="Top Holdings window controls">
+                    <button type="button" class="win-ctrl-btn" id="btn-ov-movers-min" data-win-act="min" data-win-target="ov-movers-panel" title="Minimize to title bar" aria-label="Minimize Top Holdings window" aria-pressed="false">─</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-ov-movers-max" data-win-act="max" data-win-target="ov-movers-panel" title="Maximize to full space" aria-label="Maximize Top Holdings window" aria-pressed="false">⤢</button>
+                  </div>
                 </div>
               </div>
               <div class="movers-list" id="top-holdings-list"></div>
@@ -225,6 +229,10 @@
                   <option value="75p">Age 75+</option>
                 </select>
                 <button type="button" class="btn-secondary btn-sm us-rank-refresh-btn" id="us-rank-refresh-btn" hidden title="Check federalreserve.gov for newer quarterly DFA or triennial SCF releases">Refresh Fed</button>
+                <div class="win-ctrl-group" id="ov-rank-win-ctrls" role="group" aria-label="US Net Worth Rank window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-ov-rank-min" data-win-act="min" data-win-target="us-rank-panel" title="Minimize to title bar" aria-label="Minimize US Rank window" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-ov-rank-max" data-win-act="max" data-win-target="us-rank-panel" title="Maximize to full space" aria-label="Maximize US Rank window" aria-pressed="false">⤢</button>
+                </div>
               </div>
             </div>
             <div class="us-rank-body">
@@ -301,7 +309,7 @@
 
       <!-- VIEW 3: HOLDINGS -->
       <section class="view-pane" id="view-holdings" data-view="holdings">
-        <div class="holdings-layout">
+        <div class="holdings-layout" id="holdings-layout">
           <div class="holdings-freshness-banner" id="holdings-freshness-banner" hidden>
             <div class="hfb-main">
               <span class="hfb-dot" id="hfb-dot" aria-hidden="true"></span>
@@ -313,7 +321,7 @@
             </div>
           </div>
 
-          <div class="canvas-panel treemap-panel">
+          <div class="canvas-panel treemap-panel" id="hld-map-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
                 <h2 class="panel-title">Holdings Map</h2>
@@ -330,6 +338,10 @@
                   <span>Combine same ticker across accounts</span>
                 </label>
                 <button type="button" class="btn-secondary btn-sm" id="btn-refresh-quotes" hidden title="Fetch latest regular, pre-market &amp; after-hours quotes for equity/ETF holdings">Refresh Quotes</button>
+                <div class="win-ctrl-group" role="group" aria-label="Holdings Map window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-hld-map-min" data-win-act="min" data-win-target="hld-map-panel" title="Minimize to title bar" aria-label="Minimize Holdings Map window" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-hld-map-max" data-win-act="max" data-win-target="hld-map-panel" title="Maximize to full space" aria-label="Maximize Holdings Map window" aria-pressed="false">⤢</button>
+                </div>
               </div>
             </div>
             <div class="stage treemap-stage" id="treemap-stage">
@@ -338,21 +350,27 @@
             </div>
           </div>
 
-          <div class="table-panel holdings-table-panel">
+          <div class="table-panel holdings-table-panel" id="hld-table-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
                 <h2 class="panel-title">Positions Ledger</h2>
                 <span class="count-pill" id="holdings-count-pill">0</span>
               </div>
-              <div class="panel-bar-right table-filters">
-                <input type="search" id="holdings-search" class="ctrl-input" placeholder="Search symbol, name, account...">
-                <select id="holdings-class-sel" class="ctrl-select" aria-label="Filter asset class">
-                  <option value="">All Asset Classes</option>
-                </select>
-                <label class="inline-chk">
-                  <input type="checkbox" id="chk-holdings-group">
-                  <span>Aggregate Tickers</span>
-                </label>
+              <div class="panel-bar-right tr-bar-right-wrap">
+                <div class="table-filters">
+                  <input type="search" id="holdings-search" class="ctrl-input" placeholder="Search symbol, name, account...">
+                  <select id="holdings-class-sel" class="ctrl-select" aria-label="Filter asset class">
+                    <option value="">All Asset Classes</option>
+                  </select>
+                  <label class="inline-chk">
+                    <input type="checkbox" id="chk-holdings-group">
+                    <span>Aggregate Tickers</span>
+                  </label>
+                </div>
+                <div class="win-ctrl-group" role="group" aria-label="Positions Ledger window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-hld-table-min" data-win-act="min" data-win-target="hld-table-panel" title="Minimize to title bar" aria-label="Minimize Positions Ledger window" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-hld-table-max" data-win-act="max" data-win-target="hld-table-panel" title="Maximize to full space" aria-label="Maximize Positions Ledger window" aria-pressed="false">⤢</button>
+                </div>
               </div>
             </div>
             <div class="table-wrap">
@@ -530,8 +548,8 @@
 
       <!-- VIEW 5: CASH FLOW & INCOME -->
       <section class="view-pane" id="view-cashflow" data-view="cashflow">
-        <div class="cashflow-layout">
-          <div class="canvas-panel cf-chart-panel">
+        <div class="cashflow-layout" id="cashflow-layout">
+          <div class="canvas-panel cf-chart-panel" id="cf-chart-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
                 <h2 class="panel-title">Cash Flow &amp; Passive Income</h2>
@@ -541,7 +559,13 @@
                   <button type="button" class="seg-btn" data-mode="cumulative">Invested Capital vs Value</button>
                 </div>
               </div>
-              <div class="panel-bar-right cf-summary-strip" id="cf-summary-strip"></div>
+              <div class="panel-bar-right tr-bar-right-wrap">
+                <div class="cf-summary-strip" id="cf-summary-strip"></div>
+                <div class="win-ctrl-group" role="group" aria-label="Cash Flow chart window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-cf-chart-min" data-win-act="min" data-win-target="cf-chart-panel" title="Minimize to title bar" aria-label="Minimize Cash Flow chart" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-cf-chart-max" data-win-act="max" data-win-target="cf-chart-panel" title="Maximize to full space" aria-label="Maximize Cash Flow chart" aria-pressed="false">⤢</button>
+                </div>
+              </div>
             </div>
             <div class="stage cf-stage" id="cf-stage">
               <canvas id="cf-canvas-base" class="cv-base" aria-label="Cash Flow &amp; Income Chart"></canvas>
@@ -549,13 +573,17 @@
             </div>
           </div>
 
-          <div class="table-panel cf-table-panel">
+          <div class="table-panel cf-table-panel" id="cf-table-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
                 <h2 class="panel-title">Monthly Cash Flow Breakdown</h2>
               </div>
               <div class="panel-bar-right">
                 <span class="muted-meta" id="cf-months-meta">0 months</span>
+                <div class="win-ctrl-group" role="group" aria-label="Cash Flow table window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-cf-table-min" data-win-act="min" data-win-target="cf-table-panel" title="Minimize to title bar" aria-label="Minimize Cash Flow table" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-cf-table-max" data-win-act="max" data-win-target="cf-table-panel" title="Maximize to full space" aria-label="Maximize Cash Flow table" aria-pressed="false">⤢</button>
+                </div>
               </div>
             </div>
             <div class="table-wrap">
@@ -581,14 +609,14 @@
 
       <!-- VIEW 7: SPENDING & INCOME (BofA, Citi, Bank & Card Accounts) -->
       <section class="view-pane" id="view-spending" data-view="spending">
-        <div class="spending-layout">
+        <div class="spending-layout" id="spending-layout">
           <div class="spend-top-controls">
             <div class="spend-inst-bar" id="spend-inst-bar" role="group" aria-label="Filter by Bank or Card Institution"></div>
             <div class="spend-acct-panel" id="spend-acct-panel" hidden aria-label="Select Accounts per Institution"></div>
             <div class="spend-sync-notice" id="spend-sync-notice" hidden></div>
           </div>
 
-          <div class="canvas-panel spend-chart-panel">
+          <div class="canvas-panel spend-chart-panel" id="sp-chart-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
                 <h2 class="panel-title">Spending &amp; Income</h2>
@@ -598,7 +626,13 @@
                   <button type="button" class="seg-btn" data-mode="institution">By Institution</button>
                 </div>
               </div>
-              <div class="panel-bar-right cf-summary-strip" id="spend-summary-strip"></div>
+              <div class="panel-bar-right tr-bar-right-wrap">
+                <div class="cf-summary-strip" id="spend-summary-strip"></div>
+                <div class="win-ctrl-group" role="group" aria-label="Spending chart window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-sp-chart-min" data-win-act="min" data-win-target="sp-chart-panel" title="Minimize to title bar" aria-label="Minimize Spending chart" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-sp-chart-max" data-win-act="max" data-win-target="sp-chart-panel" title="Maximize to full space" aria-label="Maximize Spending chart" aria-pressed="false">⤢</button>
+                </div>
+              </div>
             </div>
             <div class="stage spend-stage" id="spend-stage">
               <canvas id="spend-canvas-base" class="cv-base" aria-label="Monthly Spending and Income Chart"></canvas>
@@ -606,13 +640,19 @@
             </div>
           </div>
 
-          <div class="spend-mid-grid">
-            <div class="card-panel spend-donut-card">
+          <div class="spend-mid-grid" id="spend-mid-grid">
+            <div class="card-panel spend-donut-card" id="sp-donut-card">
               <div class="panel-bar">
                 <div class="panel-bar-left">
                   <h3 class="panel-title">Spending by Category</h3>
                 </div>
-                <span class="muted-meta">Click category to filter</span>
+                <div class="panel-bar-right">
+                  <span class="muted-meta">Click category to filter</span>
+                  <div class="win-ctrl-group" role="group" aria-label="Spending by Category window controls">
+                    <button type="button" class="win-ctrl-btn" id="btn-sp-donut-min" data-win-act="min" data-win-target="sp-donut-card" title="Minimize to title bar" aria-label="Minimize Spending by Category" aria-pressed="false">─</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-sp-donut-max" data-win-act="max" data-win-target="sp-donut-card" title="Maximize to full space" aria-label="Maximize Spending by Category" aria-pressed="false">⤢</button>
+                  </div>
+                </div>
               </div>
               <div class="alloc-body">
                 <div class="stage donut-stage" id="spend-donut-stage">
@@ -623,20 +663,27 @@
               </div>
             </div>
 
-            <div class="card-panel spend-merch-card">
+            <div class="card-panel spend-merch-card" id="sp-merch-card">
               <div class="panel-bar">
                 <div class="panel-bar-left">
                   <h3 class="panel-title">Top Merchants &amp; Payees</h3>
                 </div>
-                <span class="muted-meta" id="spend-merch-meta">0 payees</span>
+                <div class="panel-bar-right">
+                  <span class="muted-meta" id="spend-merch-meta">0 payees</span>
+                  <div class="win-ctrl-group" role="group" aria-label="Top Merchants window controls">
+                    <button type="button" class="win-ctrl-btn" id="btn-sp-merch-min" data-win-act="min" data-win-target="sp-merch-card" title="Minimize to title bar" aria-label="Minimize Top Merchants" aria-pressed="false">─</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-sp-merch-max" data-win-act="max" data-win-target="sp-merch-card" title="Maximize to full space" aria-label="Maximize Top Merchants" aria-pressed="false">⤢</button>
+                  </div>
+                </div>
               </div>
               <div class="movers-list" id="spend-merchants-list"></div>
             </div>
           </div>
 
-          <div class="table-panel spend-table-panel">
+          <div class="table-panel spend-table-panel" id="sp-table-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">
+                <h2 class="panel-title">Transactions</h2>
                 <div class="seg-group" id="spend-type-tabs">
                   <button type="button" class="seg-btn active" data-stype="all">All</button>
                   <button type="button" class="seg-btn" data-stype="spending">Spending</button>
@@ -645,11 +692,17 @@
                 </div>
                 <span class="count-pill" id="spend-count-pill">0</span>
               </div>
-              <div class="panel-bar-right table-filters">
-                <input type="search" id="spend-search" class="ctrl-input" placeholder="Search merchant, bank, category...">
-                <select id="spend-cat-sel" class="ctrl-select">
-                  <option value="">All Categories</option>
-                </select>
+              <div class="panel-bar-right tr-bar-right-wrap">
+                <div class="table-filters">
+                  <input type="search" id="spend-search" class="ctrl-input" placeholder="Search merchant, bank, category...">
+                  <select id="spend-cat-sel" class="ctrl-select">
+                    <option value="">All Categories</option>
+                  </select>
+                </div>
+                <div class="win-ctrl-group" role="group" aria-label="Spending transactions window controls">
+                  <button type="button" class="win-ctrl-btn" id="btn-sp-table-min" data-win-act="min" data-win-target="sp-table-panel" title="Minimize to title bar" aria-label="Minimize Spending transactions" aria-pressed="false">─</button>
+                  <button type="button" class="win-ctrl-btn" id="btn-sp-table-max" data-win-act="max" data-win-target="sp-table-panel" title="Maximize to full space" aria-label="Maximize Spending transactions" aria-pressed="false">⤢</button>
+                </div>
               </div>
             </div>
             <div class="table-wrap">
@@ -673,7 +726,7 @@
 
       <!-- VIEW 9: FIXED ASSETS (HOUSES, CARS & PROPERTY) -->
       <section class="view-pane" id="view-assets" data-view="assets">
-        <div class="assets-layout">
+        <div class="assets-layout" id="assets-layout">
           <div class="fa-master-bar">
             <div class="fa-master-left">
               <label class="nw-switch" for="fa-global-include-chk" title="Include or exclude all fixed assets (houses, vehicles, property) from Total Net Worth, charts, and US Rank">
@@ -711,14 +764,18 @@
             </div>
           </div>
 
-          <div class="assets-workspace">
-            <aside class="table-panel fa-form-panel" aria-label="Add or Estimate Fixed Asset">
+          <div class="assets-workspace" id="assets-workspace">
+            <aside class="table-panel fa-form-panel" id="fa-form-panel" aria-label="Add or Estimate Fixed Asset">
               <div class="panel-bar">
                 <div class="panel-bar-left">
                   <h2 class="panel-title">Add &amp; Estimate Fixed Asset</h2>
                 </div>
                 <div class="panel-bar-right">
                   <button type="button" class="link-btn" id="fa-cancel-edit-btn" hidden>Cancel Edit</button>
+                  <div class="win-ctrl-group" role="group" aria-label="Fixed Asset form window controls">
+                    <button type="button" class="win-ctrl-btn" id="btn-fa-form-min" data-win-act="min" data-win-target="fa-form-panel" title="Minimize to title bar" aria-label="Minimize Fixed Asset form" aria-pressed="false">─</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-fa-form-max" data-win-act="max" data-win-target="fa-form-panel" title="Maximize to full space" aria-label="Maximize Fixed Asset form" aria-pressed="false">⤢</button>
+                  </div>
                 </div>
               </div>
               <form class="fa-form-scroll" id="fa-form" autocomplete="off">
@@ -866,7 +923,7 @@
             </aside>
 
             <div class="assets-main-col">
-              <div class="canvas-panel fa-chart-panel">
+              <div class="canvas-panel fa-chart-panel" id="fa-chart-panel">
                 <div class="panel-bar">
                   <div class="panel-bar-left">
                     <h2 class="panel-title">Fixed Asset Value History</h2>
@@ -877,6 +934,10 @@
                   </div>
                   <div class="panel-bar-right">
                     <button type="button" class="btn-secondary btn-sm" id="fa-refresh-all-btn" hidden>Refresh Online Estimates</button>
+                    <div class="win-ctrl-group" role="group" aria-label="Fixed Asset chart window controls">
+                      <button type="button" class="win-ctrl-btn" id="btn-fa-chart-min" data-win-act="min" data-win-target="fa-chart-panel" title="Minimize to title bar" aria-label="Minimize Fixed Asset chart" aria-pressed="false">─</button>
+                      <button type="button" class="win-ctrl-btn" id="btn-fa-chart-max" data-win-act="max" data-win-target="fa-chart-panel" title="Maximize to full space" aria-label="Maximize Fixed Asset chart" aria-pressed="false">⤢</button>
+                    </div>
                   </div>
                 </div>
                 <div class="stage assets-stage" id="assets-stage">
@@ -885,7 +946,7 @@
                 </div>
               </div>
 
-              <div class="table-panel fa-list-panel">
+              <div class="table-panel fa-list-panel" id="fa-list-panel">
                 <div class="panel-bar">
                   <div class="panel-bar-left">
                     <h2 class="panel-title">Tracked Houses, Vehicles &amp; Property</h2>
@@ -893,6 +954,10 @@
                   </div>
                   <div class="panel-bar-right">
                     <span class="muted-meta">Powered by US Census Geocoder, Zillow Research ZHVI &amp; US DOT NHTSA vPIC</span>
+                    <div class="win-ctrl-group" role="group" aria-label="Tracked Assets list window controls">
+                      <button type="button" class="win-ctrl-btn" id="btn-fa-list-min" data-win-act="min" data-win-target="fa-list-panel" title="Minimize to title bar" aria-label="Minimize Tracked Assets list" aria-pressed="false">─</button>
+                      <button type="button" class="win-ctrl-btn" id="btn-fa-list-max" data-win-act="max" data-win-target="fa-list-panel" title="Maximize to full space" aria-label="Maximize Tracked Assets list" aria-pressed="false">⤢</button>
+                    </div>
                   </div>
                 </div>
                 <div class="fa-cards-list" id="fa-cards-list"></div>
@@ -904,7 +969,7 @@
 
       <!-- VIEW 8: RETIREMENT PLAN & NET WORTH PROJECTION -->
       <section class="view-pane" id="view-retirement" data-view="retirement">
-        <div class="retirement-layout">
+        <div class="retirement-layout" id="retirement-layout">
           <div class="ret-kpi-strip" aria-label="Retirement Plan Summary">
             <div class="ret-kpi-card">
               <div class="ret-kpi-k">Success Probability</div>
@@ -933,15 +998,19 @@
             </div>
           </div>
 
-          <div class="ret-workspace">
+          <div class="ret-workspace" id="ret-workspace">
             <!-- Left Interactive Plan Controls -->
-            <aside class="table-panel ret-controls-panel" aria-label="Retirement Plan Assumptions">
+            <aside class="table-panel ret-controls-panel" id="ret-controls-panel" aria-label="Retirement Plan Assumptions">
               <div class="panel-bar">
                 <div class="panel-bar-left">
                   <h2 class="panel-title">Retirement Plan</h2>
                 </div>
                 <div class="panel-bar-right">
                   <button type="button" class="link-btn" id="ret-reset-btn" title="Reset retirement assumptions to defaults">Reset</button>
+                  <div class="win-ctrl-group" role="group" aria-label="Retirement Plan controls window controls">
+                    <button type="button" class="win-ctrl-btn" id="btn-ret-ctrl-min" data-win-act="min" data-win-target="ret-controls-panel" title="Minimize to title bar" aria-label="Minimize Retirement Plan assumptions" aria-pressed="false">─</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-ret-ctrl-max" data-win-act="max" data-win-target="ret-controls-panel" title="Maximize to full space" aria-label="Maximize Retirement Plan assumptions" aria-pressed="false">⤢</button>
+                  </div>
                 </div>
               </div>
 
@@ -1119,7 +1188,7 @@
 
             <!-- Right Interactive Projection Chart + Year-by-Year Schedule -->
             <div class="ret-main-col">
-              <div class="canvas-panel ret-chart-panel">
+              <div class="canvas-panel ret-chart-panel" id="ret-chart-panel">
                 <div class="panel-bar">
                   <div class="panel-bar-left">
                     <h2 class="panel-title">Net Worth Projection</h2>
@@ -1134,6 +1203,10 @@
                       <button type="button" class="seg-btn active" data-dollars="real" title="Inflation-adjusted purchasing power in today's dollars">Today's $</button>
                       <button type="button" class="seg-btn" data-dollars="nominal" title="Unadjusted future nominal dollars">Future $</button>
                     </div>
+                    <div class="win-ctrl-group" role="group" aria-label="Net Worth Projection window controls">
+                      <button type="button" class="win-ctrl-btn" id="btn-ret-chart-min" data-win-act="min" data-win-target="ret-chart-panel" title="Minimize to title bar" aria-label="Minimize Net Worth Projection" aria-pressed="false">─</button>
+                      <button type="button" class="win-ctrl-btn" id="btn-ret-chart-max" data-win-act="max" data-win-target="ret-chart-panel" title="Maximize to full space" aria-label="Maximize Net Worth Projection" aria-pressed="false">⤢</button>
+                    </div>
                   </div>
                 </div>
                 <div class="chart-legend-bar" id="ret-legend-bar"></div>
@@ -1143,7 +1216,7 @@
                 </div>
               </div>
 
-              <div class="table-panel ret-table-panel">
+              <div class="table-panel ret-table-panel" id="ret-table-panel">
                 <div class="panel-bar">
                   <div class="panel-bar-left">
                     <h2 class="panel-title">Year-by-Year Projection Schedule</h2>
@@ -1154,6 +1227,10 @@
                       <button type="button" class="seg-btn active" data-phase="all">All</button>
                       <button type="button" class="seg-btn" data-phase="accumulating">Accumulating</button>
                       <button type="button" class="seg-btn" data-phase="retired">Retired</button>
+                    </div>
+                    <div class="win-ctrl-group" role="group" aria-label="Projection Schedule window controls">
+                      <button type="button" class="win-ctrl-btn" id="btn-ret-table-min" data-win-act="min" data-win-target="ret-table-panel" title="Minimize to title bar" aria-label="Minimize Projection Schedule" aria-pressed="false">─</button>
+                      <button type="button" class="win-ctrl-btn" id="btn-ret-table-max" data-win-act="max" data-win-target="ret-table-panel" title="Maximize to full space" aria-label="Maximize Projection Schedule" aria-pressed="false">⤢</button>
                     </div>
                   </div>
                 </div>

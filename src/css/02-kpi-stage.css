@@ -156,7 +156,8 @@
 
   /* Shared Panel Chrome */
   .canvas-panel,
-  .table-panel {
+  .table-panel,
+  .card-panel {
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
@@ -559,76 +560,102 @@
     min-height: 206px;
   }
 
-  /* Overview Window Resize States (Minimize / Maximize / Restore) */
-  #view-overview.ov-max-mode {
+  /* Unified Multi-Panel Window Resize States (Minimize / Maximize / Restore) */
+  .view-pane.view-has-max {
     overflow: hidden;
   }
-  .overview-grid.ov-has-max {
-    flex: 1 1 0;
-    height: 100%;
-    min-height: 0;
-    overflow: hidden;
+  .layout-has-max {
+    flex: 1 1 0 !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
   }
-
-  .next-day-card.win-hidden-by-max,
-  .nw-main-panel.win-hidden-by-max,
-  .overview-bottom-row.win-hidden-by-max,
-  .movers-panel.win-hidden-by-max,
-  .us-rank-panel.win-hidden-by-max {
+  .win-hidden-by-max {
     display: none !important;
   }
+  .win-ancestor-max {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 auto !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    max-height: none !important;
+  }
 
-  .nw-main-panel.win-minimized {
+  .canvas-panel.win-minimized,
+  .table-panel.win-minimized,
+  .card-panel.win-minimized {
     flex: 0 0 auto !important;
     min-height: 0 !important;
+    max-height: none !important;
+    align-self: start;
   }
-  .nw-main-panel.win-minimized .panel-bar,
-  .alloc-panel.win-minimized .panel-bar {
+  .canvas-panel.win-minimized > :not(.panel-bar),
+  .table-panel.win-minimized > :not(.panel-bar),
+  .card-panel.win-minimized > :not(.panel-bar) {
+    display: none !important;
+  }
+  .canvas-panel.win-minimized > .panel-bar,
+  .table-panel.win-minimized > .panel-bar,
+  .card-panel.win-minimized > .panel-bar {
     border-bottom: 0;
   }
-  .nw-main-panel.win-minimized #nw-mode-group,
-  .nw-main-panel.win-minimized #nw-scale-group,
-  .nw-main-panel.win-minimized .inline-chk,
-  .nw-main-panel.win-minimized #nw-legend-bar,
-  .nw-main-panel.win-minimized #nw-stage {
+  .canvas-panel.win-minimized > .panel-bar .panel-bar-left > :not(.panel-title):not(.count-pill),
+  .table-panel.win-minimized:not(.trading-table-panel) > .panel-bar .panel-bar-left > :not(.panel-title):not(.count-pill),
+  .card-panel.win-minimized > .panel-bar .panel-bar-left > :not(.panel-title):not(.count-pill),
+  .canvas-panel.win-minimized > .panel-bar .panel-bar-right > :not(.win-ctrl-group),
+  .table-panel.win-minimized > .panel-bar .panel-bar-right > :not(.win-ctrl-group),
+  .card-panel.win-minimized > .panel-bar .panel-bar-right > :not(.win-ctrl-group) {
     display: none !important;
   }
 
-  .nw-main-panel.win-maximized {
+  .canvas-panel.win-maximized,
+  .table-panel.win-maximized,
+  .card-panel.win-maximized {
     flex: 1 1 auto !important;
     min-height: 0 !important;
-    height: 100%;
+    max-height: none !important;
+    height: 100% !important;
+    width: 100% !important;
   }
 
-  .overview-bottom-row.ov-alloc-min {
+  /* 2-column pair rows (Overview bottom row, Spending mid grid) when one/both cards are minimized */
+  .overview-bottom-row.pair-min-left,
+  .spend-mid-grid.pair-min-left {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(180px, 1fr);
+    flex: 0 0 auto;
+    min-height: 230px;
   }
-  .alloc-panel.win-minimized {
-    align-self: start;
+  .overview-bottom-row.pair-min-right,
+  .spend-mid-grid.pair-min-right {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(180px, 1fr) auto;
+    flex: 0 0 auto;
+    min-height: 230px;
+  }
+  .overview-bottom-row.pair-min-both,
+  .spend-mid-grid.pair-min-both {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto;
     flex: 0 0 auto !important;
     min-height: 0 !important;
   }
-  .alloc-panel.win-minimized #alloc-dim-group,
-  .alloc-panel.win-minimized .alloc-body {
-    display: none !important;
+
+  /* Sidebar workspaces (Retirement Plan, Fixed Assets) when left sidebar is minimized */
+  .ret-workspace.ws-side-min,
+  .assets-workspace.ws-side-min {
+    grid-template-columns: 1fr !important;
+    grid-template-rows: auto minmax(0, 1fr) !important;
   }
 
-  .overview-bottom-row.ov-row-has-max {
-    grid-template-columns: 1fr !important;
-    flex: 1 1 auto !important;
-    min-height: 0 !important;
-    height: 100%;
-  }
-  .alloc-panel.win-maximized {
-    flex: 1 1 auto !important;
-    min-height: 0 !important;
-    height: 100%;
-  }
-  .alloc-panel.win-maximized .alloc-body {
+  /* Donut panels (Overview Asset Allocation, Spending by Category) expand donut stage on maximize */
+  .alloc-panel.win-maximized .alloc-body,
+  .spend-donut-card.win-maximized .alloc-body {
     grid-template-columns: minmax(280px, 1.15fr) minmax(260px, 1fr);
   }
-  .alloc-panel.win-maximized .alloc-legend {
+  .alloc-panel.win-maximized .alloc-legend,
+  .spend-donut-card.win-maximized .alloc-legend {
     padding: 14px 18px 14px 8px;
   }
 
