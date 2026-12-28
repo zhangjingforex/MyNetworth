@@ -56,6 +56,7 @@
       spendingInstitutionFilter: APP.spendInstFilter || "",
       spendingCategoryOverrides: APP.spendCategoryOverrides || {},
       spendingCategoryRules: APP.spendCategoryRules || [],
+      holdingClassOverrides: APP.holdingClassOverrides || {},
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);
@@ -905,6 +906,9 @@
           }
           if (Array.isArray(APP.vault.settings.spendingCategoryRules)) {
             APP.spendCategoryRules = APP.vault.settings.spendingCategoryRules.map((r) => Object.assign({}, r));
+          }
+          if (APP.vault.settings.holdingClassOverrides && typeof APP.vault.settings.holdingClassOverrides === "object" && !Array.isArray(APP.vault.settings.holdingClassOverrides)) {
+            APP.holdingClassOverrides = Object.assign({}, APP.vault.settings.holdingClassOverrides);
           }
         }
         notify("server-sync");

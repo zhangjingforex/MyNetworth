@@ -142,6 +142,17 @@
     "Options":              "#dc2626",
   };
 
+  const HOLDING_ASSET_CLASSES = [
+    "Cash & Core",
+    "US Index & ETFs",
+    "US Equities",
+    "International Equity",
+    "Fixed Income",
+    "Crypto & Digital",
+    "Real Assets",
+    "Options",
+  ];
+
   const CANVAS_COLORS = {
     bg: "#ffffff",
     grid: "#eef2f6",
@@ -228,7 +239,11 @@
   }
 
   function assetClassColor(cls) {
-    return ASSET_CLASS_COLORS[cls] || "#475569";
+    if (!cls) return "#475569";
+    if (ASSET_CLASS_COLORS[cls]) return ASSET_CLASS_COLORS[cls];
+    let h = 0;
+    for (let i = 0; i < cls.length; i++) h = ((h * 31) + cls.charCodeAt(i)) >>> 0;
+    return SERIES_PALETTE[h % SERIES_PALETTE.length];
   }
 
   function accountColor(index) {

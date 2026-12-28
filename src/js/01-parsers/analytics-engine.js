@@ -1608,7 +1608,29 @@
       };
     }
 
-    function buildFlowTopology(accounts, positions, aggPositions, series, totalContrib, totalWithdraw, totalIncome) {
+    function resolveHoldingAssetClass(p, overridesMap) {
+      const defaultClass = String((p && p.assetClass) || "").trim() || (p && p.isCoreCash ? "Cash & Core" : "US Equities");
+      if (!overridesMap || typeof overridesMap !== "object") {
+        return { assetClass: defaultClass, defaultAssetClass: defaultClass, overrideSource: null };
+      }
+      const symUp = String((p && p.symbol) || "").trim().toUpperCase();
+      if (!symUp) return { assetClass: defaultClass, defaultAssetClass: defaultClass, overrideSource: null };
+      const aid = String((p && p.accountId) || "").trim();
+      if (aid) {
+        const acctKey = `${aid}|${symUp}`;
+        if (Object.prototype.hasOwnProperty.call(overridesMap, acctKey)) {
+          const v = String(overridesMap[acctKey] || "").trim();
+          if (v) return { assetClass: v, defaultAssetClass: defaultClass, overrideSource: "acct" };
+        }
+      }
+      if (Object.prototype.hasOwnProperty.call(overridesMap, symUp)) {
+        const v = String(overridesMap[symUp] || "").trim();
+        if (v) return { assetClass: v, defaultAssetClass: defaultClass, overrideSource: "symbol" };
+      }
+      return { assetClass: defaultClass, defaultAssetClass: defaultClass, overrideSource: null };
+    }
+
+    function buildFlowTopology(accounts, positions, aggPositions, series, totalContrib, totalWithdraw, totalIncome, cashDeltaByAcct) {
       const bucketTotals = new Map();
       for (const a of accounts) {
         if (!(a.currentValue > 0)) continue;
@@ -1717,10 +1739,20 @@
         { id: "src:gain", label: "Market Appreciation", value: +mktGain.toFixed(2), color: "#089981", kind: "source" },
       ].filter((n) => n.value > 0.5);
 
+      const adjAcctCash = (a) => {
+        const d = (cashDeltaByAcct && cashDeltaByAcct.get(a.id)) || 0;
+        const raw = Math.max(0, Number(a.cashValue || 0) + d);
+        const cap = Math.max(0, Number(a.currentValue || 0));
+        return cap > 0 ? Math.min(cap, raw) : raw;
+      };
+      const adjAcctInv = (a) => {
+        const d = (cashDeltaByAcct && cashDeltaByAcct.get(a.id)) || 0;
+        return Math.max(0, Number(a.investedValue || 0) - d);
+      };
       const capCol1 = col1.map((n) => Object.assign({}, n));
       const capCol2 = [
-        { id: "dst:invested", label: "Invested Portfolio", value: +accounts.reduce((s, a) => s + Math.max(0, a.investedValue || 0), 0).toFixed(2), color: "#0284c7", kind: "dest" },
-        { id: "dst:cash", label: "Cash & Core Reserve", value: +accounts.reduce((s, a) => s + Math.max(0, a.cashValue || 0), 0).toFixed(2), color: "#64748b", kind: "dest" },
+        { id: "dst:invested", label: "Invested Portfolio", value: +accounts.reduce((s, a) => s + adjAcctInv(a), 0).toFixed(2), color: "#0284c7", kind: "dest" },
+        { id: "dst:cash", label: "Cash & Core Reserve", value: +accounts.reduce((s, a) => s + adjAcctCash(a), 0).toFixed(2), color: "#64748b", kind: "dest" },
       ].filter((n) => n.value > 0.5);
 
       const capLinks = [];
@@ -1733,8 +1765,10 @@
         }
       }
       for (const a of accounts) {
-        if ((a.investedValue || 0) > 1) capLinks.push({ from: `acct:${a.id}`, to: "dst:invested", value: +a.investedValue.toFixed(2), color: a.color });
-        if ((a.cashValue || 0) > 1) capLinks.push({ from: `acct:${a.id}`, to: "dst:cash", value: +a.cashValue.toFixed(2), color: "#64748b" });
+        const invV = adjAcctInv(a);
+        const cashV = adjAcctCash(a);
+        if (invV > 1) capLinks.push({ from: `acct:${a.id}`, to: "dst:invested", value: +invV.toFixed(2), color: a.color });
+        if (cashV > 1) capLinks.push({ from: `acct:${a.id}`, to: "dst:cash", value: +cashV.toFixed(2), color: "#64748b" });
       }
 
       // Mode 3: Account-Asset Network Graph
@@ -1977,6 +2011,13 @@
 
       // 1. Scoped positions (only touch scoped accounts)
       const positions = [];
+      const holdingClassOverrides = (
+        vault && vault.settings && vault.settings.holdingClassOverrides
+        && typeof vault.settings.holdingClassOverrides === "object"
+        && !Array.isArray(vault.settings.holdingClassOverrides)
+      ) ? vault.settings.holdingClassOverrides : null;
+      let cashOverrideDelta = 0;
+      const cashDeltaByAcct = new Map();
       let totalHoldingsDayGain = 0;
       let totalHoldingsAcctDayGain = 0;
       let extTotalGain = 0;
@@ -2004,6 +2045,21 @@
         for (let j = 0; j < list.length; j++) {
           const p = Object.assign({}, list[j]);
           const symUp = String(p.symbol || "").trim().toUpperCase();
+          const hcRes = resolveHoldingAssetClass(p, holdingClassOverrides);
+          p.defaultAssetClass = hcRes.defaultAssetClass;
+          p.assetClassOverrideSource = hcRes.overrideSource;
+          p.assetClass = hcRes.assetClass;
+          const wasCashCls = Boolean(p.isCoreCash || hcRes.defaultAssetClass === "Cash & Core");
+          const isCashClsNow = hcRes.assetClass === "Cash & Core";
+          if (!wasCashCls && isCashClsNow) {
+            const dv = Math.max(0, Number(p.currentValue || 0));
+            cashOverrideDelta += dv;
+            cashDeltaByAcct.set(acctObj.id, (cashDeltaByAcct.get(acctObj.id) || 0) + dv);
+          } else if (wasCashCls && !isCashClsNow) {
+            const dv = Math.max(0, Number(p.currentValue || 0));
+            cashOverrideDelta -= dv;
+            cashDeltaByAcct.set(acctObj.id, (cashDeltaByAcct.get(acctObj.id) || 0) - dv);
+          }
           p.weight = totalNetWorth > 0 ? +((p.currentValue / totalNetWorth) * 100).toFixed(2) : 0;
 
           const om = idx.openMetaByKey ? idx.openMetaByKey.get(`${p.accountId}|${symUp}`) : null;
@@ -2214,6 +2270,9 @@
       }
       totalHoldingsDayGain = +totalHoldingsDayGain.toFixed(2);
       totalHoldingsAcctDayGain = +totalHoldingsAcctDayGain.toFixed(2);
+      if (Math.abs(cashOverrideDelta) > 0.005) {
+        totalCash = Math.max(0, +(totalCash + cashOverrideDelta).toFixed(2));
+      }
       extTotalGain = +extTotalGain.toFixed(2);
       extQuotedBaseValue = +extQuotedBaseValue.toFixed(2);
       const nonHoldingsDayGain = +(totalDayGain - totalHoldingsAcctDayGain).toFixed(2);
@@ -2228,8 +2287,12 @@
             symbol: p.symbol,
             description: p.description,
             assetClass: p.assetClass,
+            defaultAssetClass: p.defaultAssetClass || p.assetClass,
+            assetClassOverrideSource: p.assetClassOverrideSource || null,
+            classTotals: {},
             isCoreCash: p.isCoreCash,
             accounts: [],
+            accountIds: [],
             quantity: 0,
             lastPrice: p.lastPrice,
             marketQuotePrice: p.marketQuotePrice || 0,
@@ -2302,7 +2365,18 @@
           cur.openNotional += p.quantity * p.openPrice;
           cur.openQty += p.quantity;
         }
+        const pClsVal = Math.max(0, Number(p.currentValue || 0));
+        cur.classTotals[p.assetClass] = (cur.classTotals[p.assetClass] || 0) + pClsVal;
+        if (cur.classTotals[p.assetClass] >= (cur.classTotals[cur.assetClass] || 0)) {
+          cur.assetClass = p.assetClass;
+        }
+        if (p.assetClassOverrideSource === "symbol") {
+          cur.assetClassOverrideSource = "symbol";
+        } else if (p.assetClassOverrideSource === "acct" && !cur.assetClassOverrideSource) {
+          cur.assetClassOverrideSource = "acct";
+        }
         if (!cur.accounts.includes(p.accountName)) cur.accounts.push(p.accountName);
+        if (p.accountId && !cur.accountIds.includes(p.accountId)) cur.accountIds.push(p.accountId);
       }
       const aggregatedPositions = Array.from(aggMap.values())
         .map((g) => {
@@ -2770,7 +2844,7 @@
       })));
 
       // 5. Flow & Network Topology
-      const flowTopology = buildFlowTopology(scopedAccounts, positions, aggregatedPositions, series, totalContrib, totalWithdraw, totalIncome);
+      const flowTopology = buildFlowTopology(scopedAccounts, positions, aggregatedPositions, series, totalContrib, totalWithdraw, totalIncome, cashDeltaByAcct);
 
       // 6. Scoped Statements
       const statements = ((vault && vault.statements) || []).map((st) => {
@@ -2861,6 +2935,7 @@
       compileCategoryRules,
       makeSpendCategoryConfig,
       txMatchesRulePattern,
+      resolveHoldingAssetClass,
     };
   }
 

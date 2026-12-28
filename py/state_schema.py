@@ -365,6 +365,7 @@ def empty_vault() -> dict[str, object]:
           "spendingInstitutionFilter": "",
           "spendingCategoryOverrides": {},
           "spendingCategoryRules": [],
+          "holdingClassOverrides": {},
           "watchDownloads": False,
           "watchDirs": [],
       },
@@ -399,6 +400,53 @@ def sanitize_spending_category_settings(settings: dict[str, object]) -> None:
         if len(pat) >= 2 and cat:
           by_pat[pat] = {"pattern": pat, "category": cat, "updatedAt": upd}
     settings["spendingCategoryRules"] = list(by_pat.values())
+
+  if "holdingClassOverrides" in settings:
+    raw_hc = settings.get("holdingClassOverrides")
+    clean_hc: dict[str, str] = {}
+    if isinstance(raw_hc, dict):
+      for k, v in raw_hc.items():
+        raw_k = str(k or "").strip()[:160]
+        vs = str(v or "").strip()[:80]
+        if not raw_k or not vs:
+          continue
+        if "|" in raw_k:
+          aid_part, sym_part = raw_k.split("|", 1)
+          aid_clean = aid_part.strip()
+          sym_clean = sym_part.strip().upper()
+          if aid_clean and sym_clean:
+            clean_hc[f"{aid_clean}|{sym_clean}"] = vs
+        else:
+          sym_clean = raw_k.upper()
+          if sym_clean:
+            clean_hc[sym_clean] = vs
+    settings["holdingClassOverrides"] = clean_hc
+
+
+def resolve_holding_asset_class(
+    symbol: str,
+    default_class: str,
+    settings: dict[str, object] | None,
+    account_id: str = "",
+) -> str:
+  """Return user-overridden asset class for (account_id, symbol) if set, else default_class."""
+  if not isinstance(settings, dict):
+    return default_class
+  ov = settings.get("holdingClassOverrides")
+  if not isinstance(ov, dict) or not ov:
+    return default_class
+  sym_up = str(symbol or "").strip().upper()
+  if not sym_up:
+    return default_class
+  aid = str(account_id or "").strip()
+  if aid:
+    acct_val = ov.get(f"{aid}|{sym_up}")
+    if isinstance(acct_val, str) and acct_val.strip():
+      return acct_val.strip()
+  sym_val = ov.get(sym_up)
+  if isinstance(sym_val, str) and sym_val.strip():
+    return sym_val.strip()
+  return default_class
 
 
 def client_schema_payload() -> dict[str, object]:

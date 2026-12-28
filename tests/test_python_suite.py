@@ -4475,6 +4475,112 @@ class WatcherBuilderServerTests(unittest.TestCase):
       self.assertEqual(reloaded["settings"]["spendingCategoryOverrides"], {"tx-99": "Education & Family"})
       self.assertEqual(reloaded["settings"]["spendingCategoryRules"][0]["category"], "Groceries")
 
+  def test_holding_asset_class_overrides_persistence_trading_metrics_and_backup(self) -> None:
+    """Verify holdingClassOverrides sanitize cleanly, respect account > symbol > default precedence,
+    propagate into trading_analysis exposure metrics, and persist across vault save & backup/restore."""
+    import threading
+    import urllib.request
+    from py.server import VaultStore, create_server
+    from py.state_schema import (
+        empty_vault,
+        resolve_holding_asset_class,
+        sanitize_spending_category_settings,
+    )
+    from py.trading_analysis import compute_trading_analysis_metrics
+
+    # 1. Sanitizer & precedence
+    settings = {
+        "holdingClassOverrides": {
+            " sgov ": " Cash & Core ",
+            "FID_IRA|sgov": "Fixed Income",
+            "bad|": "Ignored",
+            "": "Ignored",
+            "XYZ": "",
+        }
+    }
+    sanitize_spending_category_settings(settings)
+    self.assertEqual(settings["holdingClassOverrides"], {
+        "SGOV": "Cash & Core",
+        "FID_IRA|SGOV": "Fixed Income",
+    })
+    self.assertEqual(resolve_holding_asset_class("SGOV", "US Equities", settings, "FID_TAX"), "Cash & Core")
+    self.assertEqual(resolve_holding_asset_class("SGOV", "US Equities", settings, "FID_IRA"), "Fixed Income")
+    self.assertEqual(resolve_holding_asset_class("VOO", "US Index & ETFs", settings, "FID_TAX"), "US Index & ETFs")
+
+    # 2. Trading analysis risk exposure honors holdingClassOverrides
+    v = empty_vault()
+    v["accounts"] = {
+        "FID_TAX": {
+            "id": "FID_TAX", "name": "Individual", "institution": "Fidelity",
+            "type": "Brokerage", "taxBucket": "taxable", "currentValue": 100000.0,
+            "cashValue": 0.0, "investedValue": 100000.0, "asOf": "2026-12-28",
+        }
+    }
+    v["positions"] = [
+        {"accountId": "FID_TAX", "symbol": "CUSTC", "description": "Custom Crypto Trust", "quantity": 100, "lastPrice": 250.0, "currentValue": 25000.0, "assetClass": "US Equities", "isCoreCash": False},
+        {"accountId": "FID_TAX", "symbol": "SGOV", "description": "iShares 0-3 Month Treasury", "quantity": 750, "lastPrice": 100.0, "currentValue": 75000.0, "assetClass": "US Equities", "isCoreCash": False},
+    ]
+    v["settings"]["holdingClassOverrides"] = {"CUSTC": "Crypto & Digital", "SGOV": "Cash & Core"}
+    m = compute_trading_analysis_metrics(v, preset="ALL")
+    self.assertAlmostEqual(m["riskMetrics"]["currentCryptoPctOfNetWorth"], 25.0, places=1)
+    # SGOV overridden to Cash & Core should not inflate top-1 risky equity concentration
+    self.assertAlmostEqual(m["riskMetrics"]["top1HoldingPctOfNetWorth"], 25.0, places=1)
+
+    # 3. HTTP settingsOnly persistence + backup export/restore + VaultStore reload
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      vpath = tmp / "vault.json"
+      vpath.write_text(json.dumps(empty_vault()), encoding="utf-8")
+      srv = create_server(
+          host="127.0.0.1", port=0, html_path=ROOT / "networth_dashboard.html",
+          vault_path=vpath, imports_dir=tmp / "imp", archive_dir=tmp / "arch",
+          snaptrade_config_path=tmp / "st.json", plaid_config_path=tmp / "pl.json",
+          ai_config_path=tmp / "ai.json",
+      )
+      threading.Thread(target=srv.serve_forever, daemon=True).start()
+      base = f"http://127.0.0.1:{srv.server_address[1]}"
+      try:
+        def post_j(ep: str, body: dict) -> dict:
+          req = urllib.request.Request(
+              f"{base}{ep}",
+              data=json.dumps(body).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=5) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+        res = post_j("/api/vault", {
+            "settingsOnly": True,
+            "settings": {
+                "holdingClassOverrides": {
+                    "sgov": "Cash & Core",
+                    "FID_IRA|sgov": "Fixed Income",
+                    "MYETF": "Leveraged ETFs",
+                }
+            },
+        })
+        self.assertTrue(res["ok"])
+
+        exp = post_j("/api/backup/export", {})
+        self.assertTrue(exp["ok"])
+        self.assertEqual(exp["backup"]["vault"]["settings"]["holdingClassOverrides"], {
+            "SGOV": "Cash & Core",
+            "FID_IRA|SGOV": "Fixed Income",
+            "MYETF": "Leveraged ETFs",
+        })
+        post_j("/api/reset", {})
+        rst = post_j("/api/backup/restore", exp["backup"])
+        self.assertTrue(rst["ok"] and rst["restoredVault"])
+      finally:
+        srv.shutdown()
+        srv.server_close()
+
+      reloaded = VaultStore(vpath).snapshot()[1]
+      self.assertEqual(reloaded["settings"]["holdingClassOverrides"]["SGOV"], "Cash & Core")
+      self.assertEqual(reloaded["settings"]["holdingClassOverrides"]["FID_IRA|SGOV"], "Fixed Income")
+      self.assertEqual(reloaded["settings"]["holdingClassOverrides"]["MYETF"], "Leveraged ETFs")
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

@@ -26,6 +26,7 @@ from py.state_schema import (
     MONEY_MARKET_SYMBOLS,
     OPTION_SYMBOL_RE,
     classify_asset_class,
+    resolve_holding_asset_class,
 )
 
 # Well-known 2x / 3x leveraged & inverse ETFs (checked alongside description keywords)
@@ -511,8 +512,9 @@ def compute_trading_analysis_metrics(
   crypto_open_val = 0.0
   options_open_val = 0.0
   weighted_leverage_sum = 0.0
+  vault_settings = vault.get("settings") if isinstance(vault.get("settings"), dict) else {}
   for p in vault.get("positions") or []:
-    if not isinstance(p, dict) or p.get("isCoreCash"):
+    if not isinstance(p, dict):
       continue
     sym = str(p.get("symbol") or "").strip().upper()
     if _is_non_security_sym(sym):
@@ -521,10 +523,13 @@ def compute_trading_analysis_metrics(
     if val <= 0.0:
       continue
     desc = str(p.get("description") or sym)
-    ac = str(p.get("assetClass") or classify_asset_class(sym, desc, str(p.get("holdingType") or "")))
+    default_ac = str(p.get("assetClass") or classify_asset_class(sym, desc, str(p.get("holdingType") or "")))
+    ac = resolve_holding_asset_class(sym, default_ac, vault_settings, str(p.get("accountId") or ""))
+    if ac == "Cash & Core":
+      continue
     lev, is_inv = detect_leverage_profile(sym, desc)
     is_opt = bool(OPTION_SYMBOL_RE.match(sym)) or ac == "Options"
-    is_crypto = sym in CRYPTO_SYMBOLS or ac == "Crypto & Digital"
+    is_crypto = ac == "Crypto & Digital" or (sym in CRYPTO_SYMBOLS and ac == default_ac)
     if lev > 1.0 or is_inv:
       lev_open_val += val
     if is_inv:

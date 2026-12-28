@@ -2416,6 +2416,195 @@ def main() -> int:
         srv_sc.shutdown()
         srv_sc.server_close()
 
+    # === 23. Manual Holding Asset Class Overrides, Multi-Account Scope, Custom Class, Cash KPI & Persistence ===
+    with tempfile.TemporaryDirectory(prefix="nw_hold_cls_e2e_") as td_hc:
+      tdp_hc = Path(td_hc)
+      v_hc = {
+          "version": 1,
+          "isDemo": False,
+          "accounts": {
+              "FID_TAX": {
+                  "id": "FID_TAX", "name": "Individual Brokerage", "institution": "Fidelity",
+                  "type": "Brokerage", "taxBucket": "taxable", "currentValue": 55000.0,
+                  "cashValue": 10000.0, "investedValue": 45000.0, "costBasis": 50000.0,
+                  "dayGain": 0.0, "totalGain": 5000.0, "asOf": "2026-12-28",
+              },
+              "FID_IRA": {
+                  "id": "FID_IRA", "name": "JING IRA", "institution": "Fidelity",
+                  "type": "IRA", "taxBucket": "tax_deferred", "currentValue": 45000.0,
+                  "cashValue": 0.0, "investedValue": 45000.0, "costBasis": 40000.0,
+                  "dayGain": 0.0, "totalGain": 5000.0, "asOf": "2026-12-28",
+              },
+          },
+          "positions": [
+              {"accountId": "FID_TAX", "accountName": "Individual Brokerage", "symbol": "SPAXX", "description": "Fidelity Gov Money Market", "quantity": 10000, "lastPrice": 1.0, "currentValue": 10000.0, "costBasis": 10000.0, "avgCost": 1.0, "totalGain": 0.0, "totalGainPct": 0.0, "dayGain": 0.0, "dayGainPct": 0.0, "assetClass": "Cash & Core", "isCoreCash": True, "asOf": "2026-12-28"},
+              {"accountId": "FID_TAX", "accountName": "Individual Brokerage", "symbol": "SGOV", "description": "iShares 0-3 Month Treasury", "quantity": 300, "lastPrice": 100.0, "currentValue": 30000.0, "costBasis": 29900.0, "avgCost": 99.67, "totalGain": 100.0, "totalGainPct": 0.33, "dayGain": 0.0, "dayGainPct": 0.0, "assetClass": "US Equities", "isCoreCash": False, "asOf": "2026-12-28"},
+              {"accountId": "FID_TAX", "accountName": "Individual Brokerage", "symbol": "MYETF", "description": "2x Tactical Growth ETF", "quantity": 150, "lastPrice": 100.0, "currentValue": 15000.0, "costBasis": 10100.0, "avgCost": 67.33, "totalGain": 4900.0, "totalGainPct": 48.51, "dayGain": 0.0, "dayGainPct": 0.0, "assetClass": "US Equities", "isCoreCash": False, "asOf": "2026-12-28"},
+              {"accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "SGOV", "description": "iShares 0-3 Month Treasury", "quantity": 200, "lastPrice": 100.0, "currentValue": 20000.0, "costBasis": 19950.0, "avgCost": 99.75, "totalGain": 50.0, "totalGainPct": 0.25, "dayGain": 0.0, "dayGainPct": 0.0, "assetClass": "US Equities", "isCoreCash": False, "asOf": "2026-12-28"},
+              {"accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "VOO", "description": "Vanguard S&P 500 ETF", "quantity": 50, "lastPrice": 500.0, "currentValue": 25000.0, "costBasis": 20050.0, "avgCost": 401.0, "totalGain": 4950.0, "totalGainPct": 24.69, "dayGain": 0.0, "dayGainPct": 0.0, "assetClass": "US Index & ETFs", "isCoreCash": False, "asOf": "2026-12-28"},
+          ],
+          "balanceHistory": [
+              {"date": "2026-12-01", "accountId": "FID_TAX", "balance": 54000.0},
+              {"date": "2026-12-01", "accountId": "FID_IRA", "balance": 44000.0},
+              {"date": "2026-12-28", "accountId": "FID_TAX", "balance": 55000.0},
+              {"date": "2026-12-28", "accountId": "FID_IRA", "balance": 45000.0},
+          ],
+          "transactions": [],
+          "orders": [],
+          "statements": [],
+          "fixedAssets": [],
+          "settings": {"holdingClassOverrides": {}},
+      }
+      (tdp_hc / "vault.json").write_text(json.dumps(v_hc), encoding="utf-8")
+      srv_hc = create_server(
+          host="127.0.0.1", port=0, html_path=html_path,
+          vault_path=tdp_hc / "vault.json", imports_dir=tdp_hc / "imp", archive_dir=tdp_hc / "arch",
+          snaptrade_config_path=tdp_hc / "st.json", plaid_config_path=tdp_hc / "pl.json",
+          ai_config_path=tdp_hc / "ai.json", quote_fetcher=None,
+      )
+      threading.Thread(target=srv_hc.serve_forever, daemon=True).start()
+      hc_url = f"http://127.0.0.1:{srv_hc.server_address[1]}/"
+      try:
+        cdp.call("Page.navigate", {"url": hc_url})
+        wait_ms(800)
+        cdp.eval("window.__MYNETWORTH__.setView('holdings')")
+        wait_ms(260)
+
+        init_hc = cdp.eval("""(() => {
+          const st = window.__MYNETWORTH__.getState();
+          const alloc = {};
+          for (const a of (st.allocByClass || [])) alloc[a.key] = a.value;
+          return {
+            alloc,
+            totalCash: st.totalCash,
+            totalNetWorth: st.totalNetWorth,
+            ovBtnHidden: document.getElementById('holdings-overrides-btn').hidden,
+          };
+        })()""")
+        assert abs(init_hc["totalNetWorth"] - 100000.0) < 0.05 and abs(init_hc["totalCash"] - 10000.0) < 0.05, init_hc
+        assert abs(init_hc["alloc"].get("Cash & Core", 0) - 10000.0) < 0.05 and init_hc["ovBtnHidden"], init_hc
+
+        # 23a. Click SGOV badge (in FID_TAX) -> all 2 accounts pre-checked -> change to Cash & Core -> both accounts & Cash KPI jump $10k -> $60k!
+        cdp.eval("document.querySelector('#holdings-tbody .cat-badge-editable[data-sym=\"SGOV\"][data-acct-id=\"FID_TAX\"]').click()")
+        wait_ms(180)
+        hc_m1 = cdp.eval("""(() => ({
+          open: !document.getElementById('holding-class-modal').hidden,
+          chk: document.getElementById('hc-all-accts-chk').checked,
+          pill: document.getElementById('hc-acct-count-pill').textContent,
+          prevRows: document.querySelectorAll('#hc-accts-preview .hc-acct-preview-row').length,
+        }))()""")
+        assert hc_m1["open"] and hc_m1["chk"] and hc_m1["pill"] == "2" and hc_m1["prevRows"] == 2, hc_m1
+        cdp.eval("""(() => {
+          const sel = document.getElementById('hc-class-sel');
+          sel.value = 'Cash & Core';
+          sel.dispatchEvent(new Event('change'));
+          document.getElementById('hc-save-btn').click();
+        })()""")
+        wait_ms(280)
+        after_sym = cdp.eval("""(() => {
+          const st = window.__MYNETWORTH__.getState();
+          const alloc = {};
+          for (const a of (st.allocByClass || [])) alloc[a.key] = a.value;
+          const rows = {};
+          document.querySelectorAll('#holdings-tbody .cat-badge-editable').forEach(b => rows[b.dataset.acctId + '|' + b.dataset.sym] = b.dataset.assetClass);
+          return { rows, alloc, totalCash: st.totalCash, totalNetWorth: st.totalNetWorth };
+        })()""")
+        assert after_sym["rows"]["FID_TAX|SGOV"] == "Cash & Core" and after_sym["rows"]["FID_IRA|SGOV"] == "Cash & Core", after_sym
+        assert abs(after_sym["alloc"].get("Cash & Core", 0) - 60000.0) < 0.05 and abs(after_sym["totalCash"] - 60000.0) < 0.05, after_sym
+        assert abs(after_sym["totalNetWorth"] - 100000.0) < 0.05, after_sym
+
+        # 23b. Override FID_IRA|SGOV ONLY -> uncheck apply-all, set to Fixed Income -> FID_TAX stays Cash & Core ($40k), FID_IRA becomes Fixed Income ($20k)
+        cdp.eval("document.querySelector('#holdings-tbody .cat-badge-editable[data-sym=\"SGOV\"][data-acct-id=\"FID_IRA\"]').click()")
+        wait_ms(180)
+        cdp.eval("""(() => {
+          const chk = document.getElementById('hc-all-accts-chk');
+          chk.checked = false;
+          chk.dispatchEvent(new Event('change'));
+          const sel = document.getElementById('hc-class-sel');
+          sel.value = 'Fixed Income';
+          sel.dispatchEvent(new Event('change'));
+          document.getElementById('hc-save-btn').click();
+        })()""")
+        wait_ms(280)
+        after_acct = cdp.eval("""(() => {
+          const st = window.__MYNETWORTH__.getState();
+          const alloc = {};
+          for (const a of (st.allocByClass || [])) alloc[a.key] = a.value;
+          const rows = {};
+          document.querySelectorAll('#holdings-tbody .cat-badge-editable').forEach(b => rows[b.dataset.acctId + '|' + b.dataset.sym] = b.dataset.assetClass);
+          return { rows, alloc, totalCash: st.totalCash };
+        })()""")
+        assert after_acct["rows"]["FID_TAX|SGOV"] == "Cash & Core" and after_acct["rows"]["FID_IRA|SGOV"] == "Fixed Income", after_acct
+        assert abs(after_acct["alloc"].get("Cash & Core", 0) - 40000.0) < 0.05 and abs(after_acct["alloc"].get("Fixed Income", 0) - 20000.0) < 0.05, after_acct
+        assert abs(after_acct["totalCash"] - 40000.0) < 0.05, after_acct
+
+        # 23c. Switch to Aggregate Tickers & create a Custom Asset Class ('Leveraged ETFs') for MYETF
+        cdp.eval("(() => { const c = document.getElementById('chk-holdings-group'); c.checked = true; c.dispatchEvent(new Event('change')); })()")
+        wait_ms(160)
+        cdp.eval("document.querySelector('#holdings-tbody .cat-badge-editable[data-sym=\"MYETF\"]').click()")
+        wait_ms(180)
+        cdp.eval("""(() => {
+          const sel = document.getElementById('hc-class-sel');
+          sel.value = '__custom__';
+          sel.dispatchEvent(new Event('change'));
+          const ci = document.getElementById('hc-custom-in');
+          ci.value = 'Leveraged ETFs';
+          ci.dispatchEvent(new Event('input'));
+          document.getElementById('hc-save-btn').click();
+        })()""")
+        wait_ms(300)
+
+        # 23d. Full page reload verifies durable server persistence across reload + Overview allocation + Asset Class treemap mode
+        cdp.call("Page.reload")
+        wait_ms(800)
+        cdp.eval("window.__MYNETWORTH__.setView('holdings')")
+        wait_ms(260)
+        cdp.eval("document.querySelector('#tm-color-group .seg-btn[data-metric=\"assetClass\"]').click()")
+        wait_ms(160)
+        after_hc_reload = cdp.eval("""(() => {
+          const st = window.__MYNETWORTH__.getState();
+          const alloc = {};
+          for (const a of (st.allocByClass || [])) alloc[a.key] = a.value;
+          const rows = {};
+          document.querySelectorAll('#holdings-tbody .cat-badge-editable').forEach(b => rows[b.dataset.acctId + '|' + b.dataset.sym] = b.dataset.assetClass);
+          return {
+            rows,
+            alloc,
+            totalCash: st.totalCash,
+            ovBtnTxt: document.getElementById('holdings-overrides-btn')?.textContent || '',
+            ovBtnHidden: document.getElementById('holdings-overrides-btn').hidden,
+          };
+        })()""")
+        assert after_hc_reload["rows"]["FID_TAX|SGOV"] == "Cash & Core" and after_hc_reload["rows"]["FID_IRA|SGOV"] == "Fixed Income", after_hc_reload
+        assert after_hc_reload["rows"]["FID_TAX|MYETF"] == "Leveraged ETFs", after_hc_reload
+        assert abs(after_hc_reload["alloc"].get("Leveraged ETFs", 0) - 15000.0) < 0.05, after_hc_reload
+        assert not after_hc_reload["ovBtnHidden"] and "Class Overrides (3)" in after_hc_reload["ovBtnTxt"], after_hc_reload
+
+        # 23e. Open Overrides Manager, verify Chinese UI + mobile zero overflow, then delete MYETF override -> restores US Equities
+        cdp.eval("document.getElementById('holdings-overrides-btn').click()")
+        wait_ms(160)
+        assert cdp.eval("document.querySelectorAll('#ho-body .spend-rule-row').length") == 3
+        cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+        wait_ms(160)
+        assert cdp.eval("document.getElementById('ho-modal-title').textContent") == "持仓资产类别覆盖"
+        cdp.call("Emulation.setDeviceMetricsOverride", {"width": 412, "height": 915, "deviceScaleFactor": 2, "mobile": True})
+        wait_ms(160)
+        hc_mob_ov = cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
+        assert hc_mob_ov <= 1, f"Mobile Holding Class Overrides modal overflow: {hc_mob_ov}px"
+        cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False})
+        cdp.eval("window.__MYNETWORTH__.setLang('en')")
+        wait_ms(140)
+        # Rows are sorted alphabetically: FID_IRA|SGOV (0), MYETF (1), SGOV (2) -> delete MYETF (index 1)
+        cdp.eval("document.querySelectorAll('#ho-body .spend-rule-row button')[1].click()")
+        wait_ms(260)
+        cdp.eval("document.querySelector('#holding-overrides-modal [data-close=\"holding-overrides-modal\"]').click()")
+        wait_ms(140)
+        assert cdp.eval("document.querySelector('#holdings-tbody .cat-badge-editable[data-sym=\"MYETF\"]').dataset.assetClass") == "US Equities"
+        print(f"[PASS] 23. Holding Asset Class Overrides, Multi-Account Scope, Custom Class, Cash KPI & Persistence E2E OK (Cash=$10k->$60k->$40k, mobileOverflow={hc_mob_ov}px)")
+      finally:
+        srv_hc.shutdown()
+        srv_hc.server_close()
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

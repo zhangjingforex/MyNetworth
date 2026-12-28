@@ -2,6 +2,359 @@
   let holdingsSearchTimer = null;
   let holdingsScrollBound = false;
   let holdingsCurrentTotal = 0;
+  let holdingClassEditCtx = null; // { pos, symUp, isAggregated, matchingPositions }
+
+  function getAllAvailableCustomHoldingClasses() {
+    const std = new Set(HOLDING_ASSET_CLASSES);
+    const custom = new Set();
+    for (const v of Object.values(APP.holdingClassOverrides || {})) {
+      const s = String(v || "").trim();
+      if (s && !std.has(s)) custom.add(s);
+    }
+    return Array.from(custom).sort((a, b) => a.localeCompare(b));
+  }
+
+  function findPositionsForSymbol(symUp) {
+    const target = String(symUp || "").trim().toUpperCase();
+    if (!target) return [];
+    const list = (APP.vault && APP.vault.positions) || [];
+    const acctMap = (APP.derived && APP.derived.accountById) || {};
+    const ovMap = APP.holdingClassOverrides || {};
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (!p) continue;
+      if (String(p.symbol || "").trim().toUpperCase() !== target) continue;
+      const acct = acctMap[p.accountId];
+      const res = MAIN_KERNEL.resolveHoldingAssetClass(p, ovMap);
+      out.push({
+        raw: p,
+        acct,
+        accountId: p.accountId || "",
+        accountName: (acct && acct.name) || p.accountName || p.accountId || "",
+        institution: (acct && acct.institution) || "",
+        currentValue: Number(p.currentValue || 0),
+        assetClass: res.assetClass,
+        defaultAssetClass: res.defaultAssetClass,
+        overrideSource: res.overrideSource,
+      });
+    }
+    out.sort((a, b) => b.currentValue - a.currentValue);
+    return out;
+  }
+
+  function commitHoldingClassChanges() {
+    APP.vault.settings = Object.assign({}, APP.vault.settings, {
+      holdingClassOverrides: Object.assign({}, APP.holdingClassOverrides || {}),
+    });
+    if (typeof treemapChart !== "undefined" && treemapChart) treemapChart.lastDrawKey = "";
+    if (typeof donutChart !== "undefined" && donutChart) donutChart.lastDrawKey = "";
+    if (typeof flowCanvas !== "undefined" && flowCanvas) flowCanvas.lastDrawKey = "";
+    if (typeof persistVault === "function") {
+      persistVault({ replaceFull: false, settingsOnly: true });
+    } else if (typeof scheduleSettingsSave === "function") {
+      scheduleSettingsSave();
+    }
+    notify("update");
+  }
+
+  function populateHoldingClassSelect(sel, currentClass) {
+    if (!sel) return;
+    clearEl(sel);
+    const customClasses = getAllAvailableCustomHoldingClasses();
+    const opts = [...HOLDING_ASSET_CLASSES, ...customClasses];
+    const grp = el("optgroup", { label: nwTr("Asset Classes") });
+    for (const c of opts) {
+      grp.appendChild(el("option", { value: c, text: nwTr(c), "data-no-i18n": true }));
+    }
+    sel.appendChild(grp);
+    sel.appendChild(el("option", { value: "__custom__", text: nwTr("+ Custom Asset Class…"), "data-no-i18n": true }));
+
+    if (currentClass && opts.includes(currentClass)) {
+      sel.value = currentClass;
+    } else if (currentClass) {
+      sel.value = "__custom__";
+    } else {
+      sel.value = "US Equities";
+    }
+  }
+
+  function syncHoldingClassSwatch() {
+    const sel = document.getElementById("hc-class-sel");
+    const customWrap = document.getElementById("hc-custom-wrap");
+    const customIn = document.getElementById("hc-custom-in");
+    const swatch = document.getElementById("hc-swatch");
+    if (!sel) return;
+    const isCustom = sel.value === "__custom__";
+    if (customWrap) customWrap.hidden = !isCustom;
+    const clsName = isCustom ? (customIn ? customIn.value.trim() : "") : sel.value;
+    if (swatch) swatch.style.background = assetClassColor(clsName || "US Equities");
+  }
+
+  function openHoldingClassEditor(pos, isAggregated) {
+    const symUp = String((pos && pos.symbol) || "").trim().toUpperCase();
+    if (!symUp) return;
+    const matchingPositions = findPositionsForSymbol(symUp);
+    holdingClassEditCtx = { pos, symUp, isAggregated: Boolean(isAggregated), matchingPositions };
+
+    const summaryEl = document.getElementById("hc-summary");
+    const sel = document.getElementById("hc-class-sel");
+    const customIn = document.getElementById("hc-custom-in");
+    const chk = document.getElementById("hc-all-accts-chk");
+    const lbl = document.getElementById("hc-all-accts-lbl");
+    const pill = document.getElementById("hc-acct-count-pill");
+    const prevEl = document.getElementById("hc-accts-preview");
+    const resetBtn = document.getElementById("hc-reset-btn");
+    const fb = document.getElementById("hc-feedback");
+
+    if (fb) { fb.hidden = true; fb.textContent = ""; }
+    const defCls = pos.defaultAssetClass || pos.assetClass || "US Equities";
+    const ovSrc = pos.assetClassOverrideSource || null;
+
+    if (summaryEl) {
+      clearEl(summaryEl);
+      summaryEl.appendChild(el("div", { class: "spend-cat-tx-top" }, [
+        el("div", { class: "spend-cat-tx-merch", text: symUp + (pos.isCoreCash ? " ★" : ""), "data-no-i18n": true }),
+        el("div", { class: "mono spend-cat-tx-amt", text: fmtMoney(pos.currentValue || 0) }),
+      ]));
+      if (pos.description && pos.description.toUpperCase() !== symUp) {
+        summaryEl.appendChild(el("div", { class: "spend-cat-tx-meta", text: pos.description, "data-no-i18n": true }));
+      }
+      if (!isAggregated && pos.accountName) {
+        summaryEl.appendChild(el("div", { class: "spend-cat-tx-raw muted", text: pos.accountName, "data-no-i18n": true }));
+      }
+      const defMeta = ovSrc === "acct"
+        ? `Auto-detected: ${defCls} • Account override`
+        : (ovSrc === "symbol"
+            ? `Auto-detected: ${defCls} • Custom override`
+            : `Auto-detected: ${defCls}`);
+      summaryEl.appendChild(el("div", { class: "spend-cat-tx-default muted", text: defMeta }));
+    }
+
+    populateHoldingClassSelect(sel, pos.assetClass);
+    if (customIn) {
+      customIn.value = sel && sel.value === "__custom__" ? (pos.assetClass || "") : "";
+    }
+    syncHoldingClassSwatch();
+
+    const acctCnt = Math.max(1, matchingPositions.length);
+    if (pill) pill.textContent = String(acctCnt);
+    if (chk) {
+      chk.disabled = Boolean(isAggregated && !pos.accountId);
+      chk.checked = Boolean(isAggregated || ovSrc !== "acct");
+    }
+    if (lbl) {
+      lbl.textContent = acctCnt > 1
+        ? `Apply to all ${acctCnt} accounts holding ${symUp} & future syncs`
+        : `Apply to ${symUp} across all accounts & future syncs`;
+    }
+    if (prevEl) {
+      clearEl(prevEl);
+      if (matchingPositions.length > 1) {
+        prevEl.hidden = false;
+        for (const m of matchingPositions.slice(0, 6)) {
+          prevEl.appendChild(el("div", { class: "hc-acct-preview-row" }, [
+            el("span", { class: "spend-cat-prev-merch", text: m.institution ? `${institutionShort(m.institution)} • ${m.accountName}` : m.accountName, "data-no-i18n": true }),
+            el("span", { class: "spend-cat-prev-cat", text: m.assetClass }),
+            el("span", { class: "mono spend-cat-prev-amt", text: fmtMoney(m.currentValue) }),
+          ]));
+        }
+        if (matchingPositions.length > 6) {
+          prevEl.appendChild(el("div", {
+            class: "spend-cat-preview-more muted",
+            text: `+ ${matchingPositions.length - 6} more accounts`,
+          }));
+        }
+      } else {
+        prevEl.hidden = true;
+      }
+    }
+
+    const hasAnyOvForSym = Boolean(
+      ovSrc
+      || (APP.holdingClassOverrides && Object.prototype.hasOwnProperty.call(APP.holdingClassOverrides, symUp))
+      || (pos.accountId && APP.holdingClassOverrides && Object.prototype.hasOwnProperty.call(APP.holdingClassOverrides, `${pos.accountId}|${symUp}`))
+    );
+    if (resetBtn) resetBtn.hidden = !hasAnyOvForSym;
+
+    openModal("holding-class-modal");
+    if (sel) sel.focus();
+  }
+
+  function openHoldingOverridesModal() {
+    renderHoldingOverridesModalBody();
+    openModal("holding-overrides-modal");
+  }
+
+  function renderHoldingOverridesModalBody() {
+    const body = document.getElementById("ho-body");
+    const clearAllBtn = document.getElementById("ho-clear-all-btn");
+    if (!body) return;
+    clearEl(body);
+
+    const ovMap = APP.holdingClassOverrides || {};
+    const entries = Object.entries(ovMap).sort((a, b) => a[0].localeCompare(b[0]));
+    if (clearAllBtn) clearAllBtn.hidden = entries.length === 0;
+
+    if (!entries.length) {
+      body.appendChild(el("div", { class: "muted", style: { padding: "8px 0" }, text: "No custom holding asset class overrides yet. Click any Class badge in the Positions Ledger to change it." }));
+      return;
+    }
+
+    const acctMap = (APP.derived && APP.derived.accountById) || {};
+    const list = el("div", { class: "spend-rules-list" });
+    for (const [key, clsName] of entries) {
+      let symLbl = key;
+      let scopeLbl = "All accounts";
+      if (key.includes("|")) {
+        const idxBar = key.indexOf("|");
+        const aid = key.slice(0, idxBar);
+        symLbl = key.slice(idxBar + 1);
+        const aObj = acctMap[aid];
+        scopeLbl = aObj ? aObj.name : aid;
+      }
+      const clsColor = assetClassColor(clsName);
+      list.appendChild(el("div", { class: "spend-rule-row" }, [
+        el("div", { class: "spend-rule-info" }, [
+          el("span", { class: "spend-rule-pat mono", text: symLbl, "data-no-i18n": true }),
+          el("span", { class: "muted", text: " → ", "data-no-i18n": true }),
+          el("span", {
+            class: "cat-badge",
+            style: { borderColor: clsColor + "66" },
+            text: clsName,
+          }),
+          el("span", { class: "spend-rule-cnt muted", text: scopeLbl, ...(key.includes("|") ? { "data-no-i18n": true } : {}) }),
+        ]),
+        el("button", {
+          type: "button",
+          class: "btn-secondary btn-sm",
+          text: "Delete",
+          onClick: () => {
+            delete APP.holdingClassOverrides[key];
+            commitHoldingClassChanges();
+            renderHoldingOverridesModalBody();
+            showToast(`Removed asset class override for ${symLbl}`, "ok", 3200);
+          },
+        }),
+      ]));
+    }
+    body.appendChild(list);
+
+    const modal = document.getElementById("holding-overrides-modal");
+    if (modal && !modal.hidden && isZh()) translateDomTree(modal);
+  }
+
+  function initHoldingClassModals() {
+    const sel = document.getElementById("hc-class-sel");
+    const customIn = document.getElementById("hc-custom-in");
+    const chk = document.getElementById("hc-all-accts-chk");
+    const form = document.getElementById("hc-form");
+    const resetBtn = document.getElementById("hc-reset-btn");
+    const ovBtn = document.getElementById("holdings-overrides-btn");
+    const clearAllBtn = document.getElementById("ho-clear-all-btn");
+
+    if (sel) {
+      sel.addEventListener("change", () => {
+        syncHoldingClassSwatch();
+        if (sel.value === "__custom__" && customIn) customIn.focus();
+      });
+    }
+    if (customIn) {
+      customIn.addEventListener("input", () => syncHoldingClassSwatch());
+    }
+    if (ovBtn) {
+      ovBtn.addEventListener("click", () => openHoldingOverridesModal());
+    }
+
+    if (form) {
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (!holdingClassEditCtx) return;
+        const fb = document.getElementById("hc-feedback");
+        const chosen = sel && sel.value === "__custom__"
+          ? (customIn ? customIn.value.trim() : "")
+          : (sel ? sel.value.trim() : "");
+        if (!chosen) {
+          if (fb) {
+            fb.textContent = nwTr("Please enter an asset class name.");
+            fb.className = "import-feedback err";
+            fb.hidden = false;
+          }
+          if (customIn) customIn.focus();
+          return;
+        }
+
+        const { pos, symUp, isAggregated, matchingPositions } = holdingClassEditCtx;
+        const applyAll = Boolean(isAggregated || !pos.accountId || (chk && chk.checked));
+        if (!APP.holdingClassOverrides || typeof APP.holdingClassOverrides !== "object") {
+          APP.holdingClassOverrides = {};
+        }
+
+        if (applyAll) {
+          // Clear any per-account overrides for this ticker so all accounts unify cleanly
+          for (const k of Object.keys(APP.holdingClassOverrides)) {
+            if (k.endsWith(`|${symUp}`)) delete APP.holdingClassOverrides[k];
+          }
+          const allMatchDefault = matchingPositions.length > 0 && matchingPositions.every((m) => m.defaultAssetClass === chosen);
+          if (allMatchDefault) {
+            delete APP.holdingClassOverrides[symUp];
+          } else {
+            APP.holdingClassOverrides[symUp] = chosen;
+          }
+          commitHoldingClassChanges();
+          closeModal("holding-class-modal");
+          showToast(
+            matchingPositions.length > 1
+              ? `Updated ${symUp} (${matchingPositions.length} accounts) to ${chosen}`
+              : `Updated ${symUp} class to ${chosen}`,
+            "ok",
+            3600
+          );
+        } else {
+          const acctKey = `${pos.accountId}|${symUp}`;
+          const fallbackCls = APP.holdingClassOverrides[symUp] || pos.defaultAssetClass || "US Equities";
+          if (chosen === fallbackCls) {
+            delete APP.holdingClassOverrides[acctKey];
+          } else {
+            APP.holdingClassOverrides[acctKey] = chosen;
+          }
+          commitHoldingClassChanges();
+          closeModal("holding-class-modal");
+          showToast(`Updated ${symUp} (${pos.accountName}) to ${chosen}`, "ok", 3600);
+        }
+      });
+    }
+
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        if (!holdingClassEditCtx) return;
+        const { pos, symUp, isAggregated } = holdingClassEditCtx;
+        const applyAll = Boolean(isAggregated || !pos.accountId || (chk && chk.checked));
+        if (!APP.holdingClassOverrides) APP.holdingClassOverrides = {};
+        if (pos.accountId) {
+          delete APP.holdingClassOverrides[`${pos.accountId}|${symUp}`];
+        }
+        if (applyAll || pos.assetClassOverrideSource === "symbol") {
+          delete APP.holdingClassOverrides[symUp];
+          for (const k of Object.keys(APP.holdingClassOverrides)) {
+            if (k.endsWith(`|${symUp}`)) delete APP.holdingClassOverrides[k];
+          }
+        }
+        commitHoldingClassChanges();
+        closeModal("holding-class-modal");
+        showToast(`Restored default class for ${symUp}`, "ok", 3200);
+      });
+    }
+
+    if (clearAllBtn) {
+      clearAllBtn.addEventListener("click", () => {
+        APP.holdingClassOverrides = {};
+        commitHoldingClassChanges();
+        renderHoldingOverridesModalBody();
+        showToast("Cleared all holding asset class overrides", "ok", 3200);
+      });
+    }
+  }
 
   function initHoldingsView() {
     document.querySelectorAll("#tm-color-group .seg-btn").forEach((btn) => {
@@ -112,6 +465,8 @@
         renderHoldingsTable();
       });
     });
+
+    initHoldingClassModals();
   }
 
   function renderHoldingsFreshnessBanner() {
@@ -163,7 +518,16 @@
     const pill = document.getElementById("holdings-count-pill");
     const clsSel = document.getElementById("holdings-class-sel");
     const refQBtn = document.getElementById("btn-refresh-quotes");
+    const ovBtn = document.getElementById("holdings-overrides-btn");
     if (refQBtn) refQBtn.hidden = !APP.serverMode;
+    if (ovBtn) {
+      const ovCnt = Object.keys(APP.holdingClassOverrides || {}).length;
+      ovBtn.hidden = ovCnt === 0;
+      if (ovCnt > 0) {
+        ovBtn.textContent = `Class Overrides (${ovCnt})`;
+        if (isZh()) translateDomTree(ovBtn);
+      }
+    }
     if (!tbody || !APP.derived) return;
 
     const rawList = APP.holdingsAggregate ? (APP.derived.aggregatedPositions || []) : (APP.derived.positions || []);
@@ -222,6 +586,13 @@
             document.createTextNode(`${institutionShort(instName)} • ${p.accountName}`),
           ])
         : el("td", { class: "acct-cell", text: p.accountName, title: p.accountName });
+      const symUp = String(p.symbol || "").trim().toUpperCase();
+      const clsColor = assetClassColor(p.assetClass);
+      const clsEditTitle = p.assetClassOverrideSource === "acct"
+        ? "Click to change asset class (Account override)"
+        : (p.assetClassOverrideSource === "symbol"
+            ? "Click to change asset class (Custom override)"
+            : "Click to change asset class");
       const tr = el("tr", {}, [
         el("td", {}, [
           el("div", { class: "sym-cell" }, [
@@ -231,7 +602,18 @@
         ]),
         acctCell,
         el("td", {}, [
-          el("span", { class: "cat-badge", style: { borderColor: assetClassColor(p.assetClass) + "66" }, text: p.assetClass }),
+          el("button", {
+            type: "button",
+            class: `cat-badge cat-badge-editable${p.assetClassOverrideSource ? " is-custom" : ""}`,
+            style: { borderColor: clsColor + "66" },
+            title: clsEditTitle,
+            dataset: { sym: symUp, acctId: p.accountId || "", assetClass: p.assetClass },
+            onClick: () => openHoldingClassEditor(p, Boolean(APP.holdingsAggregate)),
+          }, [
+            el("span", { class: "cat-badge-dot", style: { background: clsColor } }),
+            el("span", { class: "cat-badge-txt", text: p.assetClass }),
+            el("span", { class: "cat-badge-edit-ic", text: "✎", "aria-hidden": "true", "data-no-i18n": true }),
+          ]),
         ]),
         el("td", { class: "num", text: fmtQty(p.quantity) }),
         el("td", {
@@ -287,4 +669,5 @@
       ]));
     }
     tbody.appendChild(frag);
+    if (isZh()) translateDomTree(tbody);
   }

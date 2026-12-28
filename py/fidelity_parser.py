@@ -2565,7 +2565,7 @@ def deduplicate_cross_provider_accounts(vault: dict[str, Any]) -> int:
         remapped_sa.append(sa_copy)
       st["accounts"] = remapped_sa
 
-  # 8. Remap Spending per-institution saved account selection cleanly
+  # 8. Remap Spending per-institution saved account selection & holding class account overrides cleanly
   settings = vault.get("settings")
   if isinstance(settings, dict) and isinstance(settings.get("spendingAccountSelection"), dict):
     sel_map = settings["spendingAccountSelection"]
@@ -2577,6 +2577,18 @@ def deduplicate_cross_provider_accounts(vault: dict[str, Any]) -> int:
           if mapped not in dedup_ids:
             dedup_ids.append(mapped)
         sel_map[inst_k] = dedup_ids
+  if isinstance(settings, dict) and isinstance(settings.get("holdingClassOverrides"), dict):
+    hc_map = settings["holdingClassOverrides"]
+    remapped_hc: dict[str, Any] = {}
+    for k, v in hc_map.items():
+      ks = str(k or "")
+      if "|" in ks:
+        aid_p, sym_p = ks.split("|", 1)
+        new_aid = merges.get(aid_p, aid_p)
+        remapped_hc[f"{new_aid}|{sym_p}"] = v
+      else:
+        remapped_hc[ks] = v
+    settings["holdingClassOverrides"] = remapped_hc
 
   # 9. Remove duplicate account shells & refresh dayGain on surviving accounts
   for drop_aid in merges:

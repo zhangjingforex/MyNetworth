@@ -299,6 +299,25 @@
     }
     APP.spendCategoryRules = cleanCatRules;
 
+    // Restore persisted Holding Asset Class overrides
+    const cleanHoldingOv = {};
+    if (s.holdingClassOverrides && typeof s.holdingClassOverrides === "object" && !Array.isArray(s.holdingClassOverrides)) {
+      for (const [k, v] of Object.entries(s.holdingClassOverrides)) {
+        const rawK = String(k || "").trim();
+        const vs = String(v || "").trim();
+        if (!rawK || !vs) continue;
+        if (rawK.includes("|")) {
+          const idxBar = rawK.indexOf("|");
+          const aidP = rawK.slice(0, idxBar).trim();
+          const symP = rawK.slice(idxBar + 1).trim().toUpperCase();
+          if (aidP && symP) cleanHoldingOv[`${aidP}|${symP}`] = vs;
+        } else {
+          cleanHoldingOv[rawK.toUpperCase()] = vs;
+        }
+      }
+    }
+    APP.holdingClassOverrides = cleanHoldingOv;
+
     // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
     window.__MYNETWORTH__ = {
       getState: () => ({
@@ -321,8 +340,11 @@
         spendAcctSelection: APP.spendAcctSelection || {},
         spendCategoryOverrides: APP.spendCategoryOverrides || {},
         spendCategoryRules: APP.spendCategoryRules || [],
+        holdingClassOverrides: APP.holdingClassOverrides || {},
         spendingSummary: APP.derived && APP.derived.spendingIncome ? APP.derived.spendingIncome.summary : null,
         spendingByCategory: APP.derived && APP.derived.spendingIncome ? APP.derived.spendingIncome.byCategory : [],
+        allocByClass: APP.derived && APP.derived.allocation ? APP.derived.allocation.assetClass : [],
+        totalCash: APP.derived ? (APP.derived.kpis.totalCash || 0) : 0,
         snaptrade: APP.snaptrade,
         plaid: APP.plaid,
         ai: APP.ai,

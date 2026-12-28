@@ -31,6 +31,7 @@
         spendingInstitutionFilter: "",
         spendingCategoryOverrides: {},
         spendingCategoryRules: [],
+        holdingClassOverrides: {},
         watchDownloads: false,
         watchDirs: [],
       },
@@ -108,6 +109,7 @@
     spendAcctPickerOpen: false,
     spendCategoryOverrides: {},    // { [txOverrideKey]: categoryName }
     spendCategoryRules: [],        // [{ pattern, category, updatedAt }]
+    holdingClassOverrides: {},     // { [SYM | accountId|SYM]: assetClassName }
     spendTypeFilter: "all", // all | spending | income | transfers
     spendCategory: "",
     spendSearch: "",

@@ -2866,6 +2866,17 @@
     background: var(--bg);
     font-size: 11px;
   }
+  .hc-acct-preview-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 7px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    font-size: 11px;
+  }
   .spend-cat-prev-merch {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -7268,6 +7279,7 @@
                     <input type="checkbox" id="chk-holdings-group">
                     <span>Aggregate Tickers</span>
                   </label>
+                  <button type="button" id="holdings-overrides-btn" class="spend-rules-btn" hidden title="View or remove saved holding asset class overrides">Class Overrides (0)</button>
                 </div>
                 <div class="win-ctrl-group" role="group" aria-label="Positions Ledger window controls">
                   <button type="button" class="win-ctrl-btn" id="btn-hld-table-min" data-win-act="min" data-win-target="hld-table-panel" title="Minimize to title bar" aria-label="Minimize Positions Ledger window" aria-pressed="false">─</button>
@@ -9114,6 +9126,74 @@
     </div>
   </div>
 
+  <!-- EDIT HOLDING ASSET CLASS MODAL -->
+  <div class="modal-backdrop" id="holding-class-modal" hidden role="dialog" aria-modal="true" aria-labelledby="hc-modal-title">
+    <div class="modal-card modal-narrow">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="hc-modal-title">Edit Holding Asset Class</h2>
+          <p class="modal-subtitle">Override this holding's asset class across Holdings, Asset Allocation, and Flow charts.</p>
+        </div>
+        <button type="button" class="modal-close" data-close="holding-class-modal" aria-label="Close">✕</button>
+      </div>
+      <form class="modal-body form-stack" id="hc-form">
+        <div class="spend-cat-tx-card" id="hc-summary"></div>
+
+        <label class="field">
+          <span>Asset Class</span>
+          <div class="spend-cat-select-row">
+            <span class="spend-cat-swatch" id="hc-swatch"></span>
+            <select id="hc-class-sel" required></select>
+          </div>
+        </label>
+
+        <label class="field" id="hc-custom-wrap" hidden>
+          <span>Custom Asset Class Name</span>
+          <input type="text" id="hc-custom-in" maxlength="60" placeholder="e.g. Leveraged ETFs, Treasury Bills, Alternatives">
+        </label>
+
+        <div class="spend-cat-similar-box" id="hc-scope-box">
+          <label class="spend-cat-similar-hdr">
+            <input type="checkbox" id="hc-all-accts-chk" checked>
+            <span class="spend-cat-similar-title" id="hc-all-accts-lbl">Apply to all accounts holding this ticker &amp; future syncs</span>
+            <span class="count-pill" id="hc-acct-count-pill">1</span>
+          </label>
+          <div class="spend-cat-preview-list" id="hc-accts-preview" hidden></div>
+        </div>
+
+        <div class="import-feedback" id="hc-feedback" hidden></div>
+
+        <div class="form-actions ai-cfg-actions">
+          <button type="button" class="btn-secondary btn-sm" id="hc-reset-btn" hidden>Reset to Default</button>
+          <div class="ai-cfg-actions-right">
+            <button type="button" class="btn-secondary" data-close="holding-class-modal">Cancel</button>
+            <button type="submit" class="btn-primary" id="hc-save-btn">Save Class</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- HOLDING CLASS OVERRIDES MANAGER MODAL -->
+  <div class="modal-backdrop" id="holding-overrides-modal" hidden role="dialog" aria-modal="true" aria-labelledby="ho-modal-title">
+    <div class="modal-card modal-narrow">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="ho-modal-title">Holding Asset Class Overrides</h2>
+          <p class="modal-subtitle">Saved overrides apply automatically across syncs, CSV re-imports, and all charts.</p>
+        </div>
+        <button type="button" class="modal-close" data-close="holding-overrides-modal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body form-stack" id="ho-body"></div>
+      <div class="form-actions ai-cfg-actions" style="padding:0 18px 16px">
+        <button type="button" class="btn-danger btn-sm" id="ho-clear-all-btn" hidden>Clear All Overrides</button>
+        <div class="ai-cfg-actions-right">
+          <button type="button" class="btn-primary btn-sm" data-close="holding-overrides-modal">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- CONFIRM DIALOG -->
   <div class="modal-backdrop" id="confirm-modal" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-title">
     <div class="modal-card modal-xs">
@@ -9283,6 +9363,17 @@
     "Options":              "#dc2626",
   };
 
+  const HOLDING_ASSET_CLASSES = [
+    "Cash & Core",
+    "US Index & ETFs",
+    "US Equities",
+    "International Equity",
+    "Fixed Income",
+    "Crypto & Digital",
+    "Real Assets",
+    "Options",
+  ];
+
   const CANVAS_COLORS = {
     bg: "#ffffff",
     grid: "#eef2f6",
@@ -9369,7 +9460,11 @@
   }
 
   function assetClassColor(cls) {
-    return ASSET_CLASS_COLORS[cls] || "#475569";
+    if (!cls) return "#475569";
+    if (ASSET_CLASS_COLORS[cls]) return ASSET_CLASS_COLORS[cls];
+    let h = 0;
+    for (let i = 0; i < cls.length; i++) h = ((h * 31) + cls.charCodeAt(i)) >>> 0;
+    return SERIES_PALETTE[h % SERIES_PALETTE.length];
   }
 
   function accountColor(index) {
@@ -9799,6 +9894,25 @@
     "Click to change category (Custom override)": "点击修改分类（已手动覆盖）",
     "Cleared all individual category overrides": "已清空全部单笔分类覆盖",
     "Cleared all custom category rules & overrides": "已清空全部自定义分类规则与覆盖",
+    "Edit Holding Asset Class": "修改持仓资产类别",
+    "Override this holding's asset class across Holdings, Asset Allocation, and Flow charts.": "自定义该持仓的资产类别，并同步更新持仓明细、资产配置与资金流向图表。",
+    "Asset Classes": "资产类别",
+    "+ Custom Asset Class…": "+ 自定义资产类别…",
+    "Custom Asset Class Name": "自定义资产类别名称",
+    "e.g. Leveraged ETFs, Treasury Bills, Alternatives": "例如：杠杆 ETF、短期国债、另类投资",
+    "Apply to all accounts holding this ticker & future syncs": "应用于持有该代码的全部账户及后续同步",
+    "Save Class": "保存类别",
+    "Holding Asset Class Overrides": "持仓资产类别覆盖",
+    "Saved overrides apply automatically across syncs, CSV re-imports, and all charts.": "已保存的类别覆盖会自动应用于后续同步、CSV 重导及所有图表。",
+    "Clear All Overrides": "清空全部覆盖",
+    "No custom holding asset class overrides yet. Click any Class badge in the Positions Ledger to change it.": "暂无自定义持仓类别覆盖。点击持仓明细中的任意类别标签即可修改。",
+    "View or remove saved holding asset class overrides": "查看或删除已保存的持仓资产类别覆盖",
+    "Click to change asset class": "点击修改资产类别",
+    "Click to change asset class (Custom override)": "点击修改资产类别（已手动覆盖）",
+    "Click to change asset class (Account override)": "点击修改资产类别（仅当前账户覆盖）",
+    "Please enter an asset class name.": "请输入资产类别名称。",
+    "All accounts": "全部账户",
+    "Cleared all holding asset class overrides": "已清空全部持仓资产类别覆盖",
 
     // Fixed Assets View
     "Include Fixed Assets in Net Worth": "将固定资产计入总净资产",
@@ -10539,6 +10653,16 @@
     [/^Restored category \((.+)\)$/, (_, cat) => `已还原分类 (${nwTr(cat)})`],
     [/^Removed category rule for "(.+)"$/, '已删除 "$1" 的分类规则'],
     [/^([\d,]+) tx$/, "$1 笔"],
+    [/^Class Overrides \((\d+)\)$/, "类别覆盖 ($1)"],
+    [/^Auto-detected: (.+) • Account override$/, (_, d) => `系统默认：${nwTr(d)} • 单账户覆盖`],
+    [/^Apply to all (\d+) accounts holding (.+) & future syncs$/, "应用于持有 $2 的全部 $1 个账户及后续同步"],
+    [/^Apply to (.+) across all accounts & future syncs$/, "将 $1 的类别应用于所有账户及后续同步"],
+    [/^\+ (\d+) more accounts$/, "+ 其余 $1 个账户"],
+    [/^Updated (.+) \((\d+) accounts\) to (.+)$/, (_, sym, cnt, cls) => `已将 ${sym}（${cnt} 个账户）类别更新为 ${nwTr(cls)}`],
+    [/^Updated (.+) \((.+)\) to (.+)$/, (_, sym, acct, cls) => `已将 ${sym}（${acct}）类别更新为 ${nwTr(cls)}`],
+    [/^Updated (.+) class to (.+)$/, (_, sym, cls) => `已将 ${sym} 类别更新为 ${nwTr(cls)}`],
+    [/^Restored default class for (.+)$/, "已恢复 $1 的默认类别"],
+    [/^Removed asset class override for (.+)$/, "已删除 $1 的资产类别覆盖"],
   ];
 
   function nwTr(raw) {
@@ -11022,6 +11146,7 @@
         spendingInstitutionFilter: "",
         spendingCategoryOverrides: {},
         spendingCategoryRules: [],
+        holdingClassOverrides: {},
         watchDownloads: false,
         watchDirs: [],
       },
@@ -11099,6 +11224,7 @@
     spendAcctPickerOpen: false,
     spendCategoryOverrides: {},    // { [txOverrideKey]: categoryName }
     spendCategoryRules: [],        // [{ pattern, category, updatedAt }]
+    holdingClassOverrides: {},     // { [SYM | accountId|SYM]: assetClassName }
     spendTypeFilter: "all", // all | spending | income | transfers
     spendCategory: "",
     spendSearch: "",
@@ -11351,6 +11477,7 @@
       spendingInstitutionFilter: APP.spendInstFilter || "",
       spendingCategoryOverrides: APP.spendCategoryOverrides || {},
       spendingCategoryRules: APP.spendCategoryRules || [],
+      holdingClassOverrides: APP.holdingClassOverrides || {},
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);
@@ -12200,6 +12327,9 @@
           }
           if (Array.isArray(APP.vault.settings.spendingCategoryRules)) {
             APP.spendCategoryRules = APP.vault.settings.spendingCategoryRules.map((r) => Object.assign({}, r));
+          }
+          if (APP.vault.settings.holdingClassOverrides && typeof APP.vault.settings.holdingClassOverrides === "object" && !Array.isArray(APP.vault.settings.holdingClassOverrides)) {
+            APP.holdingClassOverrides = Object.assign({}, APP.vault.settings.holdingClassOverrides);
           }
         }
         notify("server-sync");
@@ -15707,7 +15837,29 @@
       };
     }
 
-    function buildFlowTopology(accounts, positions, aggPositions, series, totalContrib, totalWithdraw, totalIncome) {
+    function resolveHoldingAssetClass(p, overridesMap) {
+      const defaultClass = String((p && p.assetClass) || "").trim() || (p && p.isCoreCash ? "Cash & Core" : "US Equities");
+      if (!overridesMap || typeof overridesMap !== "object") {
+        return { assetClass: defaultClass, defaultAssetClass: defaultClass, overrideSource: null };
+      }
+      const symUp = String((p && p.symbol) || "").trim().toUpperCase();
+      if (!symUp) return { assetClass: defaultClass, defaultAssetClass: defaultClass, overrideSource: null };
+      const aid = String((p && p.accountId) || "").trim();
+      if (aid) {
+        const acctKey = `${aid}|${symUp}`;
+        if (Object.prototype.hasOwnProperty.call(overridesMap, acctKey)) {
+          const v = String(overridesMap[acctKey] || "").trim();
+          if (v) return { assetClass: v, defaultAssetClass: defaultClass, overrideSource: "acct" };
+        }
+      }
+      if (Object.prototype.hasOwnProperty.call(overridesMap, symUp)) {
+        const v = String(overridesMap[symUp] || "").trim();
+        if (v) return { assetClass: v, defaultAssetClass: defaultClass, overrideSource: "symbol" };
+      }
+      return { assetClass: defaultClass, defaultAssetClass: defaultClass, overrideSource: null };
+    }
+
+    function buildFlowTopology(accounts, positions, aggPositions, series, totalContrib, totalWithdraw, totalIncome, cashDeltaByAcct) {
       const bucketTotals = new Map();
       for (const a of accounts) {
         if (!(a.currentValue > 0)) continue;
@@ -15816,10 +15968,20 @@
         { id: "src:gain", label: "Market Appreciation", value: +mktGain.toFixed(2), color: "#089981", kind: "source" },
       ].filter((n) => n.value > 0.5);
 
+      const adjAcctCash = (a) => {
+        const d = (cashDeltaByAcct && cashDeltaByAcct.get(a.id)) || 0;
+        const raw = Math.max(0, Number(a.cashValue || 0) + d);
+        const cap = Math.max(0, Number(a.currentValue || 0));
+        return cap > 0 ? Math.min(cap, raw) : raw;
+      };
+      const adjAcctInv = (a) => {
+        const d = (cashDeltaByAcct && cashDeltaByAcct.get(a.id)) || 0;
+        return Math.max(0, Number(a.investedValue || 0) - d);
+      };
       const capCol1 = col1.map((n) => Object.assign({}, n));
       const capCol2 = [
-        { id: "dst:invested", label: "Invested Portfolio", value: +accounts.reduce((s, a) => s + Math.max(0, a.investedValue || 0), 0).toFixed(2), color: "#0284c7", kind: "dest" },
-        { id: "dst:cash", label: "Cash & Core Reserve", value: +accounts.reduce((s, a) => s + Math.max(0, a.cashValue || 0), 0).toFixed(2), color: "#64748b", kind: "dest" },
+        { id: "dst:invested", label: "Invested Portfolio", value: +accounts.reduce((s, a) => s + adjAcctInv(a), 0).toFixed(2), color: "#0284c7", kind: "dest" },
+        { id: "dst:cash", label: "Cash & Core Reserve", value: +accounts.reduce((s, a) => s + adjAcctCash(a), 0).toFixed(2), color: "#64748b", kind: "dest" },
       ].filter((n) => n.value > 0.5);
 
       const capLinks = [];
@@ -15832,8 +15994,10 @@
         }
       }
       for (const a of accounts) {
-        if ((a.investedValue || 0) > 1) capLinks.push({ from: `acct:${a.id}`, to: "dst:invested", value: +a.investedValue.toFixed(2), color: a.color });
-        if ((a.cashValue || 0) > 1) capLinks.push({ from: `acct:${a.id}`, to: "dst:cash", value: +a.cashValue.toFixed(2), color: "#64748b" });
+        const invV = adjAcctInv(a);
+        const cashV = adjAcctCash(a);
+        if (invV > 1) capLinks.push({ from: `acct:${a.id}`, to: "dst:invested", value: +invV.toFixed(2), color: a.color });
+        if (cashV > 1) capLinks.push({ from: `acct:${a.id}`, to: "dst:cash", value: +cashV.toFixed(2), color: "#64748b" });
       }
 
       // Mode 3: Account-Asset Network Graph
@@ -16076,6 +16240,13 @@
 
       // 1. Scoped positions (only touch scoped accounts)
       const positions = [];
+      const holdingClassOverrides = (
+        vault && vault.settings && vault.settings.holdingClassOverrides
+        && typeof vault.settings.holdingClassOverrides === "object"
+        && !Array.isArray(vault.settings.holdingClassOverrides)
+      ) ? vault.settings.holdingClassOverrides : null;
+      let cashOverrideDelta = 0;
+      const cashDeltaByAcct = new Map();
       let totalHoldingsDayGain = 0;
       let totalHoldingsAcctDayGain = 0;
       let extTotalGain = 0;
@@ -16103,6 +16274,21 @@
         for (let j = 0; j < list.length; j++) {
           const p = Object.assign({}, list[j]);
           const symUp = String(p.symbol || "").trim().toUpperCase();
+          const hcRes = resolveHoldingAssetClass(p, holdingClassOverrides);
+          p.defaultAssetClass = hcRes.defaultAssetClass;
+          p.assetClassOverrideSource = hcRes.overrideSource;
+          p.assetClass = hcRes.assetClass;
+          const wasCashCls = Boolean(p.isCoreCash || hcRes.defaultAssetClass === "Cash & Core");
+          const isCashClsNow = hcRes.assetClass === "Cash & Core";
+          if (!wasCashCls && isCashClsNow) {
+            const dv = Math.max(0, Number(p.currentValue || 0));
+            cashOverrideDelta += dv;
+            cashDeltaByAcct.set(acctObj.id, (cashDeltaByAcct.get(acctObj.id) || 0) + dv);
+          } else if (wasCashCls && !isCashClsNow) {
+            const dv = Math.max(0, Number(p.currentValue || 0));
+            cashOverrideDelta -= dv;
+            cashDeltaByAcct.set(acctObj.id, (cashDeltaByAcct.get(acctObj.id) || 0) - dv);
+          }
           p.weight = totalNetWorth > 0 ? +((p.currentValue / totalNetWorth) * 100).toFixed(2) : 0;
 
           const om = idx.openMetaByKey ? idx.openMetaByKey.get(`${p.accountId}|${symUp}`) : null;
@@ -16313,6 +16499,9 @@
       }
       totalHoldingsDayGain = +totalHoldingsDayGain.toFixed(2);
       totalHoldingsAcctDayGain = +totalHoldingsAcctDayGain.toFixed(2);
+      if (Math.abs(cashOverrideDelta) > 0.005) {
+        totalCash = Math.max(0, +(totalCash + cashOverrideDelta).toFixed(2));
+      }
       extTotalGain = +extTotalGain.toFixed(2);
       extQuotedBaseValue = +extQuotedBaseValue.toFixed(2);
       const nonHoldingsDayGain = +(totalDayGain - totalHoldingsAcctDayGain).toFixed(2);
@@ -16327,8 +16516,12 @@
             symbol: p.symbol,
             description: p.description,
             assetClass: p.assetClass,
+            defaultAssetClass: p.defaultAssetClass || p.assetClass,
+            assetClassOverrideSource: p.assetClassOverrideSource || null,
+            classTotals: {},
             isCoreCash: p.isCoreCash,
             accounts: [],
+            accountIds: [],
             quantity: 0,
             lastPrice: p.lastPrice,
             marketQuotePrice: p.marketQuotePrice || 0,
@@ -16401,7 +16594,18 @@
           cur.openNotional += p.quantity * p.openPrice;
           cur.openQty += p.quantity;
         }
+        const pClsVal = Math.max(0, Number(p.currentValue || 0));
+        cur.classTotals[p.assetClass] = (cur.classTotals[p.assetClass] || 0) + pClsVal;
+        if (cur.classTotals[p.assetClass] >= (cur.classTotals[cur.assetClass] || 0)) {
+          cur.assetClass = p.assetClass;
+        }
+        if (p.assetClassOverrideSource === "symbol") {
+          cur.assetClassOverrideSource = "symbol";
+        } else if (p.assetClassOverrideSource === "acct" && !cur.assetClassOverrideSource) {
+          cur.assetClassOverrideSource = "acct";
+        }
         if (!cur.accounts.includes(p.accountName)) cur.accounts.push(p.accountName);
+        if (p.accountId && !cur.accountIds.includes(p.accountId)) cur.accountIds.push(p.accountId);
       }
       const aggregatedPositions = Array.from(aggMap.values())
         .map((g) => {
@@ -16869,7 +17073,7 @@
       })));
 
       // 5. Flow & Network Topology
-      const flowTopology = buildFlowTopology(scopedAccounts, positions, aggregatedPositions, series, totalContrib, totalWithdraw, totalIncome);
+      const flowTopology = buildFlowTopology(scopedAccounts, positions, aggregatedPositions, series, totalContrib, totalWithdraw, totalIncome, cashDeltaByAcct);
 
       // 6. Scoped Statements
       const statements = ((vault && vault.statements) || []).map((st) => {
@@ -16960,6 +17164,7 @@
       compileCategoryRules,
       makeSpendCategoryConfig,
       txMatchesRulePattern,
+      resolveHoldingAssetClass,
     };
   }
 
@@ -24314,6 +24519,359 @@
   let holdingsSearchTimer = null;
   let holdingsScrollBound = false;
   let holdingsCurrentTotal = 0;
+  let holdingClassEditCtx = null; // { pos, symUp, isAggregated, matchingPositions }
+
+  function getAllAvailableCustomHoldingClasses() {
+    const std = new Set(HOLDING_ASSET_CLASSES);
+    const custom = new Set();
+    for (const v of Object.values(APP.holdingClassOverrides || {})) {
+      const s = String(v || "").trim();
+      if (s && !std.has(s)) custom.add(s);
+    }
+    return Array.from(custom).sort((a, b) => a.localeCompare(b));
+  }
+
+  function findPositionsForSymbol(symUp) {
+    const target = String(symUp || "").trim().toUpperCase();
+    if (!target) return [];
+    const list = (APP.vault && APP.vault.positions) || [];
+    const acctMap = (APP.derived && APP.derived.accountById) || {};
+    const ovMap = APP.holdingClassOverrides || {};
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (!p) continue;
+      if (String(p.symbol || "").trim().toUpperCase() !== target) continue;
+      const acct = acctMap[p.accountId];
+      const res = MAIN_KERNEL.resolveHoldingAssetClass(p, ovMap);
+      out.push({
+        raw: p,
+        acct,
+        accountId: p.accountId || "",
+        accountName: (acct && acct.name) || p.accountName || p.accountId || "",
+        institution: (acct && acct.institution) || "",
+        currentValue: Number(p.currentValue || 0),
+        assetClass: res.assetClass,
+        defaultAssetClass: res.defaultAssetClass,
+        overrideSource: res.overrideSource,
+      });
+    }
+    out.sort((a, b) => b.currentValue - a.currentValue);
+    return out;
+  }
+
+  function commitHoldingClassChanges() {
+    APP.vault.settings = Object.assign({}, APP.vault.settings, {
+      holdingClassOverrides: Object.assign({}, APP.holdingClassOverrides || {}),
+    });
+    if (typeof treemapChart !== "undefined" && treemapChart) treemapChart.lastDrawKey = "";
+    if (typeof donutChart !== "undefined" && donutChart) donutChart.lastDrawKey = "";
+    if (typeof flowCanvas !== "undefined" && flowCanvas) flowCanvas.lastDrawKey = "";
+    if (typeof persistVault === "function") {
+      persistVault({ replaceFull: false, settingsOnly: true });
+    } else if (typeof scheduleSettingsSave === "function") {
+      scheduleSettingsSave();
+    }
+    notify("update");
+  }
+
+  function populateHoldingClassSelect(sel, currentClass) {
+    if (!sel) return;
+    clearEl(sel);
+    const customClasses = getAllAvailableCustomHoldingClasses();
+    const opts = [...HOLDING_ASSET_CLASSES, ...customClasses];
+    const grp = el("optgroup", { label: nwTr("Asset Classes") });
+    for (const c of opts) {
+      grp.appendChild(el("option", { value: c, text: nwTr(c), "data-no-i18n": true }));
+    }
+    sel.appendChild(grp);
+    sel.appendChild(el("option", { value: "__custom__", text: nwTr("+ Custom Asset Class…"), "data-no-i18n": true }));
+
+    if (currentClass && opts.includes(currentClass)) {
+      sel.value = currentClass;
+    } else if (currentClass) {
+      sel.value = "__custom__";
+    } else {
+      sel.value = "US Equities";
+    }
+  }
+
+  function syncHoldingClassSwatch() {
+    const sel = document.getElementById("hc-class-sel");
+    const customWrap = document.getElementById("hc-custom-wrap");
+    const customIn = document.getElementById("hc-custom-in");
+    const swatch = document.getElementById("hc-swatch");
+    if (!sel) return;
+    const isCustom = sel.value === "__custom__";
+    if (customWrap) customWrap.hidden = !isCustom;
+    const clsName = isCustom ? (customIn ? customIn.value.trim() : "") : sel.value;
+    if (swatch) swatch.style.background = assetClassColor(clsName || "US Equities");
+  }
+
+  function openHoldingClassEditor(pos, isAggregated) {
+    const symUp = String((pos && pos.symbol) || "").trim().toUpperCase();
+    if (!symUp) return;
+    const matchingPositions = findPositionsForSymbol(symUp);
+    holdingClassEditCtx = { pos, symUp, isAggregated: Boolean(isAggregated), matchingPositions };
+
+    const summaryEl = document.getElementById("hc-summary");
+    const sel = document.getElementById("hc-class-sel");
+    const customIn = document.getElementById("hc-custom-in");
+    const chk = document.getElementById("hc-all-accts-chk");
+    const lbl = document.getElementById("hc-all-accts-lbl");
+    const pill = document.getElementById("hc-acct-count-pill");
+    const prevEl = document.getElementById("hc-accts-preview");
+    const resetBtn = document.getElementById("hc-reset-btn");
+    const fb = document.getElementById("hc-feedback");
+
+    if (fb) { fb.hidden = true; fb.textContent = ""; }
+    const defCls = pos.defaultAssetClass || pos.assetClass || "US Equities";
+    const ovSrc = pos.assetClassOverrideSource || null;
+
+    if (summaryEl) {
+      clearEl(summaryEl);
+      summaryEl.appendChild(el("div", { class: "spend-cat-tx-top" }, [
+        el("div", { class: "spend-cat-tx-merch", text: symUp + (pos.isCoreCash ? " ★" : ""), "data-no-i18n": true }),
+        el("div", { class: "mono spend-cat-tx-amt", text: fmtMoney(pos.currentValue || 0) }),
+      ]));
+      if (pos.description && pos.description.toUpperCase() !== symUp) {
+        summaryEl.appendChild(el("div", { class: "spend-cat-tx-meta", text: pos.description, "data-no-i18n": true }));
+      }
+      if (!isAggregated && pos.accountName) {
+        summaryEl.appendChild(el("div", { class: "spend-cat-tx-raw muted", text: pos.accountName, "data-no-i18n": true }));
+      }
+      const defMeta = ovSrc === "acct"
+        ? `Auto-detected: ${defCls} • Account override`
+        : (ovSrc === "symbol"
+            ? `Auto-detected: ${defCls} • Custom override`
+            : `Auto-detected: ${defCls}`);
+      summaryEl.appendChild(el("div", { class: "spend-cat-tx-default muted", text: defMeta }));
+    }
+
+    populateHoldingClassSelect(sel, pos.assetClass);
+    if (customIn) {
+      customIn.value = sel && sel.value === "__custom__" ? (pos.assetClass || "") : "";
+    }
+    syncHoldingClassSwatch();
+
+    const acctCnt = Math.max(1, matchingPositions.length);
+    if (pill) pill.textContent = String(acctCnt);
+    if (chk) {
+      chk.disabled = Boolean(isAggregated && !pos.accountId);
+      chk.checked = Boolean(isAggregated || ovSrc !== "acct");
+    }
+    if (lbl) {
+      lbl.textContent = acctCnt > 1
+        ? `Apply to all ${acctCnt} accounts holding ${symUp} & future syncs`
+        : `Apply to ${symUp} across all accounts & future syncs`;
+    }
+    if (prevEl) {
+      clearEl(prevEl);
+      if (matchingPositions.length > 1) {
+        prevEl.hidden = false;
+        for (const m of matchingPositions.slice(0, 6)) {
+          prevEl.appendChild(el("div", { class: "hc-acct-preview-row" }, [
+            el("span", { class: "spend-cat-prev-merch", text: m.institution ? `${institutionShort(m.institution)} • ${m.accountName}` : m.accountName, "data-no-i18n": true }),
+            el("span", { class: "spend-cat-prev-cat", text: m.assetClass }),
+            el("span", { class: "mono spend-cat-prev-amt", text: fmtMoney(m.currentValue) }),
+          ]));
+        }
+        if (matchingPositions.length > 6) {
+          prevEl.appendChild(el("div", {
+            class: "spend-cat-preview-more muted",
+            text: `+ ${matchingPositions.length - 6} more accounts`,
+          }));
+        }
+      } else {
+        prevEl.hidden = true;
+      }
+    }
+
+    const hasAnyOvForSym = Boolean(
+      ovSrc
+      || (APP.holdingClassOverrides && Object.prototype.hasOwnProperty.call(APP.holdingClassOverrides, symUp))
+      || (pos.accountId && APP.holdingClassOverrides && Object.prototype.hasOwnProperty.call(APP.holdingClassOverrides, `${pos.accountId}|${symUp}`))
+    );
+    if (resetBtn) resetBtn.hidden = !hasAnyOvForSym;
+
+    openModal("holding-class-modal");
+    if (sel) sel.focus();
+  }
+
+  function openHoldingOverridesModal() {
+    renderHoldingOverridesModalBody();
+    openModal("holding-overrides-modal");
+  }
+
+  function renderHoldingOverridesModalBody() {
+    const body = document.getElementById("ho-body");
+    const clearAllBtn = document.getElementById("ho-clear-all-btn");
+    if (!body) return;
+    clearEl(body);
+
+    const ovMap = APP.holdingClassOverrides || {};
+    const entries = Object.entries(ovMap).sort((a, b) => a[0].localeCompare(b[0]));
+    if (clearAllBtn) clearAllBtn.hidden = entries.length === 0;
+
+    if (!entries.length) {
+      body.appendChild(el("div", { class: "muted", style: { padding: "8px 0" }, text: "No custom holding asset class overrides yet. Click any Class badge in the Positions Ledger to change it." }));
+      return;
+    }
+
+    const acctMap = (APP.derived && APP.derived.accountById) || {};
+    const list = el("div", { class: "spend-rules-list" });
+    for (const [key, clsName] of entries) {
+      let symLbl = key;
+      let scopeLbl = "All accounts";
+      if (key.includes("|")) {
+        const idxBar = key.indexOf("|");
+        const aid = key.slice(0, idxBar);
+        symLbl = key.slice(idxBar + 1);
+        const aObj = acctMap[aid];
+        scopeLbl = aObj ? aObj.name : aid;
+      }
+      const clsColor = assetClassColor(clsName);
+      list.appendChild(el("div", { class: "spend-rule-row" }, [
+        el("div", { class: "spend-rule-info" }, [
+          el("span", { class: "spend-rule-pat mono", text: symLbl, "data-no-i18n": true }),
+          el("span", { class: "muted", text: " → ", "data-no-i18n": true }),
+          el("span", {
+            class: "cat-badge",
+            style: { borderColor: clsColor + "66" },
+            text: clsName,
+          }),
+          el("span", { class: "spend-rule-cnt muted", text: scopeLbl, ...(key.includes("|") ? { "data-no-i18n": true } : {}) }),
+        ]),
+        el("button", {
+          type: "button",
+          class: "btn-secondary btn-sm",
+          text: "Delete",
+          onClick: () => {
+            delete APP.holdingClassOverrides[key];
+            commitHoldingClassChanges();
+            renderHoldingOverridesModalBody();
+            showToast(`Removed asset class override for ${symLbl}`, "ok", 3200);
+          },
+        }),
+      ]));
+    }
+    body.appendChild(list);
+
+    const modal = document.getElementById("holding-overrides-modal");
+    if (modal && !modal.hidden && isZh()) translateDomTree(modal);
+  }
+
+  function initHoldingClassModals() {
+    const sel = document.getElementById("hc-class-sel");
+    const customIn = document.getElementById("hc-custom-in");
+    const chk = document.getElementById("hc-all-accts-chk");
+    const form = document.getElementById("hc-form");
+    const resetBtn = document.getElementById("hc-reset-btn");
+    const ovBtn = document.getElementById("holdings-overrides-btn");
+    const clearAllBtn = document.getElementById("ho-clear-all-btn");
+
+    if (sel) {
+      sel.addEventListener("change", () => {
+        syncHoldingClassSwatch();
+        if (sel.value === "__custom__" && customIn) customIn.focus();
+      });
+    }
+    if (customIn) {
+      customIn.addEventListener("input", () => syncHoldingClassSwatch());
+    }
+    if (ovBtn) {
+      ovBtn.addEventListener("click", () => openHoldingOverridesModal());
+    }
+
+    if (form) {
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (!holdingClassEditCtx) return;
+        const fb = document.getElementById("hc-feedback");
+        const chosen = sel && sel.value === "__custom__"
+          ? (customIn ? customIn.value.trim() : "")
+          : (sel ? sel.value.trim() : "");
+        if (!chosen) {
+          if (fb) {
+            fb.textContent = nwTr("Please enter an asset class name.");
+            fb.className = "import-feedback err";
+            fb.hidden = false;
+          }
+          if (customIn) customIn.focus();
+          return;
+        }
+
+        const { pos, symUp, isAggregated, matchingPositions } = holdingClassEditCtx;
+        const applyAll = Boolean(isAggregated || !pos.accountId || (chk && chk.checked));
+        if (!APP.holdingClassOverrides || typeof APP.holdingClassOverrides !== "object") {
+          APP.holdingClassOverrides = {};
+        }
+
+        if (applyAll) {
+          // Clear any per-account overrides for this ticker so all accounts unify cleanly
+          for (const k of Object.keys(APP.holdingClassOverrides)) {
+            if (k.endsWith(`|${symUp}`)) delete APP.holdingClassOverrides[k];
+          }
+          const allMatchDefault = matchingPositions.length > 0 && matchingPositions.every((m) => m.defaultAssetClass === chosen);
+          if (allMatchDefault) {
+            delete APP.holdingClassOverrides[symUp];
+          } else {
+            APP.holdingClassOverrides[symUp] = chosen;
+          }
+          commitHoldingClassChanges();
+          closeModal("holding-class-modal");
+          showToast(
+            matchingPositions.length > 1
+              ? `Updated ${symUp} (${matchingPositions.length} accounts) to ${chosen}`
+              : `Updated ${symUp} class to ${chosen}`,
+            "ok",
+            3600
+          );
+        } else {
+          const acctKey = `${pos.accountId}|${symUp}`;
+          const fallbackCls = APP.holdingClassOverrides[symUp] || pos.defaultAssetClass || "US Equities";
+          if (chosen === fallbackCls) {
+            delete APP.holdingClassOverrides[acctKey];
+          } else {
+            APP.holdingClassOverrides[acctKey] = chosen;
+          }
+          commitHoldingClassChanges();
+          closeModal("holding-class-modal");
+          showToast(`Updated ${symUp} (${pos.accountName}) to ${chosen}`, "ok", 3600);
+        }
+      });
+    }
+
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        if (!holdingClassEditCtx) return;
+        const { pos, symUp, isAggregated } = holdingClassEditCtx;
+        const applyAll = Boolean(isAggregated || !pos.accountId || (chk && chk.checked));
+        if (!APP.holdingClassOverrides) APP.holdingClassOverrides = {};
+        if (pos.accountId) {
+          delete APP.holdingClassOverrides[`${pos.accountId}|${symUp}`];
+        }
+        if (applyAll || pos.assetClassOverrideSource === "symbol") {
+          delete APP.holdingClassOverrides[symUp];
+          for (const k of Object.keys(APP.holdingClassOverrides)) {
+            if (k.endsWith(`|${symUp}`)) delete APP.holdingClassOverrides[k];
+          }
+        }
+        commitHoldingClassChanges();
+        closeModal("holding-class-modal");
+        showToast(`Restored default class for ${symUp}`, "ok", 3200);
+      });
+    }
+
+    if (clearAllBtn) {
+      clearAllBtn.addEventListener("click", () => {
+        APP.holdingClassOverrides = {};
+        commitHoldingClassChanges();
+        renderHoldingOverridesModalBody();
+        showToast("Cleared all holding asset class overrides", "ok", 3200);
+      });
+    }
+  }
 
   function initHoldingsView() {
     document.querySelectorAll("#tm-color-group .seg-btn").forEach((btn) => {
@@ -24424,6 +24982,8 @@
         renderHoldingsTable();
       });
     });
+
+    initHoldingClassModals();
   }
 
   function renderHoldingsFreshnessBanner() {
@@ -24475,7 +25035,16 @@
     const pill = document.getElementById("holdings-count-pill");
     const clsSel = document.getElementById("holdings-class-sel");
     const refQBtn = document.getElementById("btn-refresh-quotes");
+    const ovBtn = document.getElementById("holdings-overrides-btn");
     if (refQBtn) refQBtn.hidden = !APP.serverMode;
+    if (ovBtn) {
+      const ovCnt = Object.keys(APP.holdingClassOverrides || {}).length;
+      ovBtn.hidden = ovCnt === 0;
+      if (ovCnt > 0) {
+        ovBtn.textContent = `Class Overrides (${ovCnt})`;
+        if (isZh()) translateDomTree(ovBtn);
+      }
+    }
     if (!tbody || !APP.derived) return;
 
     const rawList = APP.holdingsAggregate ? (APP.derived.aggregatedPositions || []) : (APP.derived.positions || []);
@@ -24534,6 +25103,13 @@
             document.createTextNode(`${institutionShort(instName)} • ${p.accountName}`),
           ])
         : el("td", { class: "acct-cell", text: p.accountName, title: p.accountName });
+      const symUp = String(p.symbol || "").trim().toUpperCase();
+      const clsColor = assetClassColor(p.assetClass);
+      const clsEditTitle = p.assetClassOverrideSource === "acct"
+        ? "Click to change asset class (Account override)"
+        : (p.assetClassOverrideSource === "symbol"
+            ? "Click to change asset class (Custom override)"
+            : "Click to change asset class");
       const tr = el("tr", {}, [
         el("td", {}, [
           el("div", { class: "sym-cell" }, [
@@ -24543,7 +25119,18 @@
         ]),
         acctCell,
         el("td", {}, [
-          el("span", { class: "cat-badge", style: { borderColor: assetClassColor(p.assetClass) + "66" }, text: p.assetClass }),
+          el("button", {
+            type: "button",
+            class: `cat-badge cat-badge-editable${p.assetClassOverrideSource ? " is-custom" : ""}`,
+            style: { borderColor: clsColor + "66" },
+            title: clsEditTitle,
+            dataset: { sym: symUp, acctId: p.accountId || "", assetClass: p.assetClass },
+            onClick: () => openHoldingClassEditor(p, Boolean(APP.holdingsAggregate)),
+          }, [
+            el("span", { class: "cat-badge-dot", style: { background: clsColor } }),
+            el("span", { class: "cat-badge-txt", text: p.assetClass }),
+            el("span", { class: "cat-badge-edit-ic", text: "✎", "aria-hidden": "true", "data-no-i18n": true }),
+          ]),
         ]),
         el("td", { class: "num", text: fmtQty(p.quantity) }),
         el("td", {
@@ -24599,6 +25186,7 @@
       ]));
     }
     tbody.appendChild(frag);
+    if (isZh()) translateDomTree(tbody);
   }
 
   /* === 03-ui/trading-view.js === */
@@ -31672,6 +32260,25 @@
     }
     APP.spendCategoryRules = cleanCatRules;
 
+    // Restore persisted Holding Asset Class overrides
+    const cleanHoldingOv = {};
+    if (s.holdingClassOverrides && typeof s.holdingClassOverrides === "object" && !Array.isArray(s.holdingClassOverrides)) {
+      for (const [k, v] of Object.entries(s.holdingClassOverrides)) {
+        const rawK = String(k || "").trim();
+        const vs = String(v || "").trim();
+        if (!rawK || !vs) continue;
+        if (rawK.includes("|")) {
+          const idxBar = rawK.indexOf("|");
+          const aidP = rawK.slice(0, idxBar).trim();
+          const symP = rawK.slice(idxBar + 1).trim().toUpperCase();
+          if (aidP && symP) cleanHoldingOv[`${aidP}|${symP}`] = vs;
+        } else {
+          cleanHoldingOv[rawK.toUpperCase()] = vs;
+        }
+      }
+    }
+    APP.holdingClassOverrides = cleanHoldingOv;
+
     // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
     window.__MYNETWORTH__ = {
       getState: () => ({
@@ -31694,8 +32301,11 @@
         spendAcctSelection: APP.spendAcctSelection || {},
         spendCategoryOverrides: APP.spendCategoryOverrides || {},
         spendCategoryRules: APP.spendCategoryRules || [],
+        holdingClassOverrides: APP.holdingClassOverrides || {},
         spendingSummary: APP.derived && APP.derived.spendingIncome ? APP.derived.spendingIncome.summary : null,
         spendingByCategory: APP.derived && APP.derived.spendingIncome ? APP.derived.spendingIncome.byCategory : [],
+        allocByClass: APP.derived && APP.derived.allocation ? APP.derived.allocation.assetClass : [],
+        totalCash: APP.derived ? (APP.derived.kpis.totalCash || 0) : 0,
         snaptrade: APP.snaptrade,
         plaid: APP.plaid,
         ai: APP.ai,
