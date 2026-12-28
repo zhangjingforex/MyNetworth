@@ -4,8 +4,70 @@
   let spendCurrentTotal = 0;
   let spendInstCacheKey = "";
   let spendInstCacheData = null;
+  let spendCatEditCtx = null; // { tx, acct, cls } currently open in #spend-cat-modal
 
   const SPEND_ACCT_LS_KEY = "mynetworth_spend_accts_v1";
+
+  function getActiveSpendCategoryConfig() {
+    return MAIN_KERNEL.makeSpendCategoryConfig({
+      spendingCategoryOverrides: APP.spendCategoryOverrides || {},
+      spendingCategoryRules: APP.spendCategoryRules || [],
+    });
+  }
+
+  function getAllAvailableCustomSpendCategories() {
+    const std = new Set([...SPENDING_CATEGORIES, ...INCOME_CATEGORIES, TRANSFER_CATEGORY]);
+    const custom = new Set();
+    for (const v of Object.values(APP.spendCategoryOverrides || {})) {
+      const s = String(v || "").trim();
+      if (s && !std.has(s)) custom.add(s);
+    }
+    for (const r of (APP.spendCategoryRules || [])) {
+      const s = String((r && r.category) || "").trim();
+      if (s && !std.has(s)) custom.add(s);
+    }
+    return Array.from(custom).sort((a, b) => a.localeCompare(b));
+  }
+
+  function findSimilarTransactionsForPattern(pattern) {
+    const pat = MAIN_KERNEL.normalizeCategoryRulePattern(pattern);
+    if (pat.length < 2) return [];
+    const txs = (APP.vault && APP.vault.transactions) || [];
+    const acctMap = (APP.derived && APP.derived.accountById) || {};
+    const catCfg = getActiveSpendCategoryConfig();
+    const compiled = MAIN_KERNEL.compileCategoryRules([{ pattern: pat, category: "_probe" }]);
+    const re = compiled.length ? compiled[0].re : null;
+    const matches = [];
+    for (let i = 0; i < txs.length; i++) {
+      const tx = txs[i];
+      if (!tx) continue;
+      const acct = acctMap[tx.accountId];
+      const cls = MAIN_KERNEL.classifySpendRole(tx, acct, catCfg);
+      if (cls.role === "ignore") continue;
+      if (MAIN_KERNEL.txMatchesRulePattern(tx, pat, re)) {
+        matches.push({ tx, acct, cls });
+      }
+    }
+    matches.sort((a, b) => String(b.tx.date || "").localeCompare(String(a.tx.date || "")));
+    return matches;
+  }
+
+  function commitSpendCategoryChanges() {
+    APP.vault.settings = Object.assign({}, APP.vault.settings, {
+      spendingCategoryOverrides: Object.assign({}, APP.spendCategoryOverrides || {}),
+      spendingCategoryRules: (APP.spendCategoryRules || []).map((r) => Object.assign({}, r)),
+    });
+    spendInstCacheKey = "";
+    spendInstCacheData = null;
+    spendingChart.lastDrawKey = "";
+    spendDonutChart.lastDrawKey = "";
+    if (typeof persistVault === "function") {
+      persistVault({ replaceFull: false, settingsOnly: true });
+    } else if (typeof scheduleSettingsSave === "function") {
+      scheduleSettingsSave();
+    }
+    notify("update");
+  }
 
   function getSpendAccountsByInstitution(base) {
     const map = new Map();
@@ -142,6 +204,7 @@
     };
 
     const sIdx = base.spendRowIndices || [];
+    const catCfg = getActiveSpendCategoryConfig();
     for (let i = 0; i < sIdx.length; i++) {
       const ti = sIdx[i];
       const tx = txs[ti];
@@ -153,7 +216,7 @@
       } else if (target && acct.institution !== target) {
         continue;
       }
-      const cls = MAIN_KERNEL.classifySpendRole(tx, acct);
+      const cls = MAIN_KERNEL.classifySpendRole(tx, acct, catCfg);
       const ym = (tx.date || "").slice(0, 7);
       if (!ym) continue;
       const mo = ensureMo(ym);
@@ -190,8 +253,10 @@
         c.amount += absAmt; c.count++;
         catMap.set(cls.category, c);
         const mk = cls.merchant.toLowerCase();
-        const mr = merchMap.get(mk) || { merchant: cls.merchant, category: cls.category, amount: 0, count: 0 };
+        const mr = merchMap.get(mk) || { merchant: cls.merchant, category: cls.category, catTotals: {}, amount: 0, count: 0 };
         mr.amount += absAmt; mr.count++;
+        mr.catTotals[cls.category] = (mr.catTotals[cls.category] || 0) + absAmt;
+        if (mr.catTotals[cls.category] >= (mr.catTotals[mr.category] || 0)) mr.category = cls.category;
         merchMap.set(mk, mr);
       } else if (cls.role === "refund") {
         totalRefunds += absAmt;
@@ -350,6 +415,384 @@
         }
       }, { passive: true });
     }
+
+    initSpendCategoryModals();
+  }
+
+  function populateSpendCategorySelect(sel, currentCat) {
+    if (!sel) return;
+    clearEl(sel);
+    const customCats = getAllAvailableCustomSpendCategories();
+    const spendOpts = [...SPENDING_CATEGORIES, ...customCats];
+    const grpSpend = el("optgroup", { label: nwTr("Spending Categories") });
+    for (const c of spendOpts) {
+      grpSpend.appendChild(el("option", { value: c, text: nwTr(c), "data-no-i18n": true }));
+    }
+    const grpInc = el("optgroup", { label: nwTr("Income Categories") });
+    for (const c of INCOME_CATEGORIES) {
+      grpInc.appendChild(el("option", { value: c, text: nwTr(c), "data-no-i18n": true }));
+    }
+    const grpXfer = el("optgroup", { label: nwTr("Transfers (Excluded)") });
+    grpXfer.appendChild(el("option", { value: TRANSFER_CATEGORY, text: nwTr(TRANSFER_CATEGORY), "data-no-i18n": true }));
+    sel.appendChild(grpSpend);
+    sel.appendChild(grpInc);
+    sel.appendChild(grpXfer);
+    sel.appendChild(el("option", { value: "__custom__", text: nwTr("+ Custom Category…"), "data-no-i18n": true }));
+
+    const allKnown = new Set([...spendOpts, ...INCOME_CATEGORIES, TRANSFER_CATEGORY]);
+    if (currentCat && allKnown.has(currentCat)) {
+      sel.value = currentCat;
+    } else if (currentCat) {
+      sel.value = "__custom__";
+    } else {
+      sel.value = "Other Spending";
+    }
+  }
+
+  function syncSpendCategorySwatch() {
+    const sel = document.getElementById("spend-cat-edit-sel");
+    const customWrap = document.getElementById("spend-cat-custom-wrap");
+    const customIn = document.getElementById("spend-cat-custom-in");
+    const swatch = document.getElementById("spend-cat-swatch");
+    if (!sel) return;
+    const isCustom = sel.value === "__custom__";
+    if (customWrap) customWrap.hidden = !isCustom;
+    const catName = isCustom ? (customIn ? customIn.value.trim() : "") : sel.value;
+    if (swatch) swatch.style.background = spendingCategoryColor(catName || "Other Spending");
+  }
+
+  function refreshSpendSimilarPreview() {
+    const patIn = document.getElementById("spend-cat-pattern-in");
+    const chk = document.getElementById("spend-cat-similar-chk");
+    const details = document.getElementById("spend-cat-similar-details");
+    const pill = document.getElementById("spend-cat-match-pill");
+    const lbl = document.getElementById("spend-cat-similar-lbl");
+    const hint = document.getElementById("spend-cat-match-hint");
+    const listEl = document.getElementById("spend-cat-preview-list");
+    if (!patIn) return;
+
+    const rawPat = patIn.value || "";
+    const normPat = MAIN_KERNEL.normalizeCategoryRulePattern(rawPat);
+    const matches = normPat.length >= 2 ? findSimilarTransactionsForPattern(normPat) : [];
+    const cnt = matches.length;
+
+    if (pill) pill.textContent = String(cnt);
+    if (lbl) {
+      lbl.textContent = cnt > 1
+        ? `Also update all ${cnt.toLocaleString("en-US")} similar transactions & future syncs`
+        : "Save rule for future matching transactions";
+    }
+    if (details) details.hidden = !(chk && chk.checked);
+
+    if (hint) {
+      if (normPat.length < 2) {
+        hint.textContent = "Enter at least 2 characters to match similar transactions.";
+      } else {
+        hint.textContent = cnt === 1
+          ? `Matches 1 transaction across all dates (rule will also apply to future syncs).`
+          : `Matches ${cnt.toLocaleString("en-US")} transactions across all dates & accounts (and future syncs).`;
+      }
+    }
+
+    if (listEl) {
+      clearEl(listEl);
+      const preview = matches.slice(0, 5);
+      for (const { tx, cls } of preview) {
+        const amtNum = Number(tx.amount || 0);
+        listEl.appendChild(el("div", { class: "spend-cat-preview-row" }, [
+          el("span", { class: "mono spend-cat-prev-date", text: tx.date || "" }),
+          el("span", { class: "spend-cat-prev-merch", text: cls.merchant, title: tx.description || tx.action, "data-no-i18n": true }),
+          el("span", { class: "spend-cat-prev-cat", text: cls.category }),
+          el("span", { class: `mono spend-cat-prev-amt ${amtNum >= 0 ? "pos" : "neg"}`, text: fmtMoney(amtNum, { signed: true }) }),
+        ]));
+      }
+      if (matches.length > preview.length) {
+        listEl.appendChild(el("div", {
+          class: "spend-cat-preview-more muted",
+          text: `+ ${(matches.length - preview.length).toLocaleString("en-US")} more matching transactions`,
+        }));
+      }
+    }
+    const modal = document.getElementById("spend-cat-modal");
+    if (modal && !modal.hidden && isZh()) translateDomTree(modal);
+  }
+
+  function openSpendCategoryEditor(tx, acct, cls) {
+    spendCatEditCtx = { tx, acct, cls };
+    const summaryEl = document.getElementById("spend-cat-tx-summary");
+    const sel = document.getElementById("spend-cat-edit-sel");
+    const customIn = document.getElementById("spend-cat-custom-in");
+    const chk = document.getElementById("spend-cat-similar-chk");
+    const patIn = document.getElementById("spend-cat-pattern-in");
+    const resetBtn = document.getElementById("spend-cat-reset-btn");
+    const fb = document.getElementById("spend-cat-feedback");
+
+    if (fb) { fb.hidden = true; fb.textContent = ""; }
+    if (summaryEl) {
+      clearEl(summaryEl);
+      const instName = (acct && acct.institution) || "Bank";
+      const amtNum = Number(tx.amount || 0);
+      const rawDesc = String(tx.description || tx.action || cls.merchant || "").trim();
+      summaryEl.appendChild(el("div", { class: "spend-cat-tx-top" }, [
+        el("div", { class: "spend-cat-tx-merch", text: cls.merchant, title: rawDesc, "data-no-i18n": true }),
+        el("div", { class: `mono spend-cat-tx-amt ${amtNum >= 0 ? "pos" : "neg"}`, text: fmtMoney(amtNum, { signed: true }) }),
+      ]));
+      summaryEl.appendChild(el("div", { class: "spend-cat-tx-meta" }, [
+        el("span", { class: "mono", text: tx.date || "" }),
+        el("span", { text: " • ", "data-no-i18n": true }),
+        el("span", { text: `${institutionShort(instName)} • ${tx.accountName || ""}`, "data-no-i18n": true }),
+      ]));
+      if (rawDesc && rawDesc.toLowerCase() !== cls.merchant.toLowerCase()) {
+        summaryEl.appendChild(el("div", { class: "spend-cat-tx-raw muted", text: rawDesc, "data-no-i18n": true }));
+      }
+      const defMeta = cls.overrideSource === "rule"
+        ? `Auto-detected: ${cls.defaultCategory} • Active rule: "${cls.matchedRulePattern}"`
+        : (cls.overrideSource === "tx"
+            ? `Auto-detected: ${cls.defaultCategory} • Custom override`
+            : `Auto-detected: ${cls.defaultCategory}`);
+      summaryEl.appendChild(el("div", { class: "spend-cat-tx-default muted", text: defMeta }));
+    }
+
+    populateSpendCategorySelect(sel, cls.category);
+    if (customIn) {
+      customIn.value = sel && sel.value === "__custom__" ? cls.category : "";
+    }
+    syncSpendCategorySwatch();
+
+    const defaultPat = cls.matchedRulePattern || cls.simKey || MAIN_KERNEL.merchantSimilarityKey(tx);
+    if (patIn) patIn.value = defaultPat;
+    if (chk) chk.checked = cls.overrideSource === "rule";
+    if (resetBtn) resetBtn.hidden = !cls.overrideSource;
+
+    openModal("spend-cat-modal");
+    refreshSpendSimilarPreview();
+    if (sel) sel.focus();
+  }
+
+  function openSpendRulesModal() {
+    renderSpendRulesModalBody();
+    openModal("spend-rules-modal");
+  }
+
+  function renderSpendRulesModalBody() {
+    const body = document.getElementById("spend-rules-body");
+    const clearAllBtn = document.getElementById("spend-rules-clear-all-btn");
+    if (!body) return;
+    clearEl(body);
+
+    const rules = (APP.spendCategoryRules || []).slice();
+    const overrides = APP.spendCategoryOverrides || {};
+    const ovKeys = Object.keys(overrides);
+    if (clearAllBtn) clearAllBtn.hidden = !(rules.length || ovKeys.length);
+
+    if (!rules.length && !ovKeys.length) {
+      body.appendChild(el("div", { class: "muted", style: { padding: "8px 0" }, text: "No custom category rules or transaction overrides yet. Click any category badge in the Transactions table to edit it." }));
+      return;
+    }
+
+    if (rules.length) {
+      body.appendChild(el("div", { class: "spend-rules-sec-title", text: `Similar-Transaction Rules (${rules.length})` }));
+      const list = el("div", { class: "spend-rules-list" });
+      for (const r of rules) {
+        const matchCnt = findSimilarTransactionsForPattern(r.pattern).length;
+        const row = el("div", { class: "spend-rule-row" }, [
+          el("div", { class: "spend-rule-info" }, [
+            el("span", { class: "spend-rule-pat mono", text: r.pattern, "data-no-i18n": true }),
+            el("span", { class: "muted", text: " → ", "data-no-i18n": true }),
+            el("span", {
+              class: "cat-badge",
+              style: { borderColor: spendingCategoryColor(r.category) + "66" },
+              text: r.category,
+            }),
+            el("span", { class: "spend-rule-cnt muted", text: `${matchCnt.toLocaleString("en-US")} tx` }),
+          ]),
+          el("button", {
+            type: "button",
+            class: "btn-secondary btn-sm",
+            text: "Delete",
+            onClick: () => {
+              APP.spendCategoryRules = (APP.spendCategoryRules || []).filter((x) => x.pattern !== r.pattern);
+              commitSpendCategoryChanges();
+              renderSpendRulesModalBody();
+              showToast(`Removed category rule for "${r.pattern}"`, "ok", 3200);
+            },
+          }),
+        ]);
+        list.appendChild(row);
+      }
+      body.appendChild(list);
+    }
+
+    if (ovKeys.length) {
+      body.appendChild(el("div", { class: "spend-rules-ov-row" }, [
+        el("span", { class: "muted", text: `Individual transaction overrides: ${ovKeys.length.toLocaleString("en-US")}` }),
+        el("button", {
+          type: "button",
+          class: "btn-secondary btn-sm",
+          text: "Clear Overrides",
+          onClick: () => {
+            APP.spendCategoryOverrides = {};
+            commitSpendCategoryChanges();
+            renderSpendRulesModalBody();
+            showToast("Cleared all individual category overrides", "ok", 3200);
+          },
+        }),
+      ]));
+    }
+
+    const modal = document.getElementById("spend-rules-modal");
+    if (modal && !modal.hidden && isZh()) translateDomTree(modal);
+  }
+
+  function initSpendCategoryModals() {
+    const sel = document.getElementById("spend-cat-edit-sel");
+    const customIn = document.getElementById("spend-cat-custom-in");
+    const chk = document.getElementById("spend-cat-similar-chk");
+    const patIn = document.getElementById("spend-cat-pattern-in");
+    const form = document.getElementById("spend-cat-form");
+    const resetBtn = document.getElementById("spend-cat-reset-btn");
+    const clearAllBtn = document.getElementById("spend-rules-clear-all-btn");
+
+    if (sel) {
+      sel.addEventListener("change", () => {
+        syncSpendCategorySwatch();
+        if (sel.value === "__custom__" && customIn) customIn.focus();
+      });
+    }
+    if (customIn) {
+      customIn.addEventListener("input", () => syncSpendCategorySwatch());
+    }
+    if (chk) {
+      chk.addEventListener("change", () => refreshSpendSimilarPreview());
+    }
+    if (patIn) {
+      patIn.addEventListener("input", () => refreshSpendSimilarPreview());
+    }
+
+    if (form) {
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (!spendCatEditCtx) return;
+        const fb = document.getElementById("spend-cat-feedback");
+        const chosen = sel && sel.value === "__custom__"
+          ? (customIn ? customIn.value.trim() : "")
+          : (sel ? sel.value.trim() : "");
+        if (!chosen) {
+          if (fb) {
+            fb.textContent = nwTr("Please enter a category name.");
+            fb.className = "import-feedback err";
+            fb.hidden = false;
+          }
+          if (customIn) customIn.focus();
+          return;
+        }
+        const applySimilar = Boolean(chk && chk.checked);
+        const { tx, cls } = spendCatEditCtx;
+        const txKey = cls.txKey || MAIN_KERNEL.txOverrideKey(tx);
+
+        if (!APP.spendCategoryOverrides || typeof APP.spendCategoryOverrides !== "object") {
+          APP.spendCategoryOverrides = {};
+        }
+        if (!Array.isArray(APP.spendCategoryRules)) {
+          APP.spendCategoryRules = [];
+        }
+
+        if (applySimilar) {
+          const normPat = MAIN_KERNEL.normalizeCategoryRulePattern(patIn ? patIn.value : "");
+          if (normPat.length < 2) {
+            if (fb) {
+              fb.textContent = nwTr("Enter at least 2 characters for the similar-transaction match pattern.");
+              fb.className = "import-feedback err";
+              fb.hidden = false;
+            }
+            if (patIn) patIn.focus();
+            return;
+          }
+          const matchedRows = findSimilarTransactionsForPattern(normPat);
+          const nowIso = new Date().toISOString();
+          APP.spendCategoryRules = APP.spendCategoryRules.filter((r) => MAIN_KERNEL.normalizeCategoryRulePattern(r.pattern) !== normPat);
+          APP.spendCategoryRules.push({ pattern: normPat, category: chosen, updatedAt: nowIso });
+
+          // Clear stale per-transaction overrides on matching rows so all similar transactions update uniformly
+          for (const m of matchedRows) {
+            const mk = m.cls.txKey || MAIN_KERNEL.txOverrideKey(m.tx);
+            if (mk && Object.prototype.hasOwnProperty.call(APP.spendCategoryOverrides, mk)) {
+              delete APP.spendCategoryOverrides[mk];
+            }
+          }
+          // Ensure clicked transaction gets the chosen category even if a longer rule exists
+          const checkCfg = getActiveSpendCategoryConfig();
+          const postCls = MAIN_KERNEL.classifySpendRole(tx, spendCatEditCtx.acct, checkCfg);
+          if (postCls.category !== chosen) {
+            APP.spendCategoryOverrides[txKey] = chosen;
+          }
+
+          commitSpendCategoryChanges();
+          closeModal("spend-cat-modal");
+          const cnt = Math.max(1, matchedRows.length);
+          showToast(
+            cnt > 1
+              ? `Updated ${cnt.toLocaleString("en-US")} similar transactions to ${chosen}`
+              : `Saved category rule for "${normPat}" → ${chosen}`,
+            "ok",
+            4200
+          );
+        } else {
+          // Single-transaction update only
+          const rulesOnlyCfg = MAIN_KERNEL.makeSpendCategoryConfig({
+            spendingCategoryOverrides: {},
+            spendingCategoryRules: APP.spendCategoryRules,
+          });
+          const fallbackCls = MAIN_KERNEL.classifySpendRole(tx, spendCatEditCtx.acct, rulesOnlyCfg);
+          if (chosen === fallbackCls.category) {
+            delete APP.spendCategoryOverrides[txKey];
+          } else {
+            APP.spendCategoryOverrides[txKey] = chosen;
+          }
+          commitSpendCategoryChanges();
+          closeModal("spend-cat-modal");
+          showToast(`Updated category to ${chosen}`, "ok", 3200);
+        }
+      });
+    }
+
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        if (!spendCatEditCtx) return;
+        const { tx, acct, cls } = spendCatEditCtx;
+        const txKey = cls.txKey || MAIN_KERNEL.txOverrideKey(tx);
+        const hadTxOv = Boolean(APP.spendCategoryOverrides && Object.prototype.hasOwnProperty.call(APP.spendCategoryOverrides, txKey));
+        if (hadTxOv) {
+          delete APP.spendCategoryOverrides[txKey];
+        }
+        const removeRule = cls.overrideSource === "rule" && (!hadTxOv || Boolean(chk && chk.checked));
+        if (removeRule && cls.matchedRulePattern) {
+          APP.spendCategoryRules = (APP.spendCategoryRules || []).filter(
+            (r) => MAIN_KERNEL.normalizeCategoryRulePattern(r.pattern) !== cls.matchedRulePattern
+          );
+        }
+        const postCls = MAIN_KERNEL.classifySpendRole(tx, acct, getActiveSpendCategoryConfig());
+        commitSpendCategoryChanges();
+        closeModal("spend-cat-modal");
+        showToast(
+          postCls.overrideSource
+            ? `Restored category (${postCls.category})`
+            : `Restored default category (${postCls.category})`,
+          "ok",
+          3200
+        );
+      });
+    }
+
+    if (clearAllBtn) {
+      clearAllBtn.addEventListener("click", () => {
+        APP.spendCategoryOverrides = {};
+        APP.spendCategoryRules = [];
+        commitSpendCategoryChanges();
+        renderSpendRulesModalBody();
+        showToast("Cleared all custom category rules & overrides", "ok", 3500);
+      });
+    }
   }
 
   function renderSpendingView() {
@@ -430,13 +873,26 @@
         instBar.appendChild(mkPill(b.name, b.name, b.color, String(st ? st.txCount : b.txCount), badge));
       }
 
+      const customRuleTotal = (APP.spendCategoryRules || []).length + Object.keys(APP.spendCategoryOverrides || {}).length;
+      const rightActions = [];
+      if (customRuleTotal > 0) {
+        rightActions.push(el("button", {
+          type: "button",
+          id: "spend-rules-btn",
+          class: "spend-rules-btn",
+          title: "View or remove saved spending category rules & overrides",
+          text: `Category Rules (${customRuleTotal})`,
+          onClick: () => openSpendRulesModal(),
+        }));
+      }
+
       if (totalBankAccts > 0) {
         const focusedInst = APP.spendInstFilter || "";
         const panelVisible = Boolean(
           (focusedInst && APP.spendAcctPanelCollapsedInst !== focusedInst)
           || (!focusedInst && APP.spendAcctPickerOpen)
         );
-        instBar.appendChild(el("button", {
+        rightActions.push(el("button", {
           type: "button",
           id: "spend-acct-toggle-btn",
           class: `spend-acct-toggle-btn${anyCustomized ? " customized" : ""}${panelVisible ? " open" : ""}`,
@@ -453,6 +909,10 @@
             renderSpendingView();
           },
         }));
+      }
+
+      if (rightActions.length) {
+        instBar.appendChild(el("div", { class: "spend-inst-bar-right" }, rightActions));
       }
     }
 
@@ -701,12 +1161,13 @@
 
     const pageRows = [];
     let totalMatches = 0;
+    const catCfg = getActiveSpendCategoryConfig();
 
     for (let i = 0; i < srcIndices.length; i++) {
       const tx = allTxs[srcIndices[i]];
       if (!tx) continue;
       const acct = acctMap[tx.accountId];
-      const cls = MAIN_KERNEL.classifySpendRole(tx, acct);
+      const cls = MAIN_KERNEL.classifySpendRole(tx, acct, catCfg);
       if (typeFilter === "spending" && cls.role !== "spending" && cls.role !== "refund") continue;
       if (typeFilter === "income" && cls.role !== "income") continue;
       if (catFilter && cls.category !== catFilter) continue;
@@ -737,7 +1198,16 @@
       const amtNum = Number(tx.amount || 0);
       const amtCls = cls.role === "income" || cls.role === "refund" ? "pos" : (cls.role === "transfer" ? "muted" : "neg");
 
-      frag.appendChild(el("tr", {}, [
+      const catColor = cls.role === "spending" || cls.role === "refund"
+        ? spendingCategoryColor(cls.category)
+        : (cls.role === "income" ? "#089981" : "#64748b");
+      const editTitle = cls.overrideSource === "rule"
+        ? `Click to change category (Rule: "${cls.matchedRulePattern}")`
+        : (cls.overrideSource === "tx"
+            ? "Click to change category (Custom override)"
+            : "Click to change category");
+
+      frag.appendChild(el("tr", { dataset: { txKey: cls.txKey || "" } }, [
         el("td", { class: "mono", text: tx.date }),
         el("td", { title: `${instName} — ${tx.accountName}` }, [
           el("span", { class: "rail-inst-dot", style: { background: institutionColor(instName), marginRight: "5px" } }),
@@ -745,11 +1215,18 @@
         ]),
         el("td", { text: cls.merchant, title: tx.description || tx.action }),
         el("td", {}, [
-          el("span", {
-            class: "cat-badge",
-            style: { borderColor: (cls.role === "spending" ? spendingCategoryColor(cls.category) : "#089981") + "66" },
-            text: cls.category,
-          }),
+          el("button", {
+            type: "button",
+            class: `cat-badge cat-badge-editable${cls.overrideSource ? " is-custom" : ""}`,
+            style: { borderColor: catColor + "66" },
+            title: editTitle,
+            dataset: { txKey: cls.txKey || "", spendCat: cls.category },
+            onClick: () => openSpendCategoryEditor(tx, acct, cls),
+          }, [
+            el("span", { class: "cat-badge-dot", style: { background: catColor } }),
+            el("span", { class: "cat-badge-txt", text: cls.category }),
+            el("span", { class: "cat-badge-edit-ic", text: "✎", "aria-hidden": "true", "data-no-i18n": true }),
+          ]),
         ]),
         el("td", {}, [el("span", { class: `cat-badge ${roleCls}`, text: roleLbl })]),
         el("td", { class: `num ${amtCls}`, style: { fontWeight: "700" }, text: fmtMoney(amtNum, { signed: true }) }),
@@ -774,4 +1251,5 @@
       ]));
     }
     tbody.appendChild(frag);
+    if (isZh()) translateDomTree(tbody);
   }

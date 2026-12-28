@@ -51,7 +51,7 @@ from py.snaptrade_client import (
     SnapTradeManager,
     repair_snaptrade_vault_anomalies,
 )
-from py.state_schema import empty_vault
+from py.state_schema import empty_vault, sanitize_spending_category_settings
 from py.trading_analysis import build_ai_trading_prompt, compute_trading_analysis_metrics
 from py.watcher import FidelityFolderWatcher
 
@@ -175,6 +175,7 @@ class VaultStore:
         if isinstance(incoming.get("settings"), dict):
           s = dict(base["settings"])
           s.update(incoming["settings"])
+          sanitize_spending_category_settings(s)
           base["settings"] = s
         self._vault = base
         deduplicate_cross_provider_accounts(self._vault)
@@ -185,6 +186,7 @@ class VaultStore:
           cur_s = dict(self._vault.get("settings") or {})
           prev_inc_fa = bool(cur_s.get("includeFixedAssetsInNetWorth", True))
           cur_s.update(payload["settings"])
+          sanitize_spending_category_settings(cur_s)
           self._vault["settings"] = cur_s
           if bool(cur_s.get("includeFixedAssetsInNetWorth", True)) != prev_inc_fa:
             sync_fixed_assets_into_vault(self._vault)

@@ -26,6 +26,8 @@
       assetClassColor,
       accountColor,
       spendingCategoryColor,
+      INCOME_CATEGORIES,
+      TRANSFER_CATEGORY,
       isoToMs,
       pad2,
       todayIso,
@@ -89,7 +91,99 @@
       return "Other Spending";
     }
 
-    function classifySpendRole(tx, acct) {
+    function txOverrideKey(tx) {
+      if (!tx) return "";
+      const id = String(tx.id || "").trim();
+      if (id) return id;
+      const desc = String(tx.action || tx.description || "").trim().toLowerCase().replace(/\s+/g, " ").slice(0, 64);
+      return `${tx.accountId || ""}|${tx.date || ""}|${Number(tx.amount || 0).toFixed(2)}|${desc}`;
+    }
+
+    function normalizeCategoryRulePattern(raw) {
+      return String(raw || "").trim().toLowerCase().replace(/\s+/g, " ").slice(0, 120);
+    }
+
+    function escapeRegExp(s) {
+      return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+
+    function merchantSimilarityKey(tx) {
+      if (!tx) return "";
+      let s = String(tx.action || tx.description || "").trim();
+      s = s.replace(/^(?:CREDIT_TRANSACTION|WITHDRAWAL|DEPOSIT|CONTRIBUTION|DIVIDEND_AND_INTEREST|OTHER|ADJUSTMENTS?|TRANSFER)\s*:\s*/i, "");
+      s = s.replace(/^ACH\s+Electronic\s+(?:Debit|Credit)\s*(?:-|and)?\s*/i, "");
+      s = s.replace(/^(?:RECURRING\s+)?(?:DEBIT|CREDIT)?\s*CARD\s+PURCHASE\s*(?:ADJUSTMENT\s+AND\s*)?(?:\d{2}[/-]\d{2}(?:[/-]\d{2,4})?\s+)?/i, "");
+      s = s.replace(/^(?:CHECKCARD|PURCHASE|POS\s+DEBIT|POS\s+PURCHASE|DBT\s+CRD)\s+(?:\d{2,4}[/-]?\d{0,2}\s+)?/i, "");
+      s = s.replace(/\s+(?:DES|ID|INDN|CO\s+ID|TRACE|REF|SEQ|CONF#?)\s*:.*$/i, "");
+      // Strip random alphanumeric order/confirmation codes after '*' that contain digits (e.g. AMZN Mktp US*AB12CD34)
+      s = s.replace(/\*[A-Z0-9-]*\d[A-Z0-9-]*\b/gi, "");
+      s = s.replace(/\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/g, "");
+      s = s.replace(/\b\d{2}[/-]\d{2}(?:[/-]\d{2,4})?\b/g, "");
+      // Strip store/branch/reference numbers while preserving leading numbers like "99 RANCH" or "7-ELEVEN"
+      s = s.replace(/\s+(?:STORE|ST\.?|BRANCH|LOC\.?|LOCATION|UNIT|NO\.?)\s*#?\d+.*$/i, "");
+      s = s.replace(/\s+#\d+.*$/g, "");
+      s = s.replace(/\s+\d{3,}\b.*$/g, "");
+      s = s.replace(/\s+(?:US\s+)?\d{3}-[A-Z0-9]+.*$/i, "");
+      s = s.replace(/\s+(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)(?:\s+\d{5}(?:-\d{4})?)?\s*$/i, "");
+      s = s.replace(/[*]+/g, " ");
+      s = s.replace(/[\s\-_,.;:/]+$/g, "");
+      s = s.replace(/\s{2,}/g, " ").trim().toLowerCase();
+      if (!s) s = cleanMerchantName(tx).replace(/…$/, "").trim().toLowerCase();
+      return s.slice(0, 96);
+    }
+
+    function compileCategoryRules(rules) {
+      if (!Array.isArray(rules) || !rules.length) return [];
+      const out = [];
+      for (let i = 0; i < rules.length; i++) {
+        const r = rules[i];
+        if (!r || typeof r !== "object") continue;
+        const pat = normalizeCategoryRulePattern(r.pattern);
+        const cat = String(r.category || "").trim();
+        if (pat.length < 2 || !cat) continue;
+        const re = pat.length <= 3
+          ? new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(pat)}(?:$|[^a-z0-9])`)
+          : null;
+        out.push({ pattern: pat, category: cat, updatedAt: String(r.updatedAt || ""), re });
+      }
+      out.sort((a, b) => b.pattern.length - a.pattern.length || b.updatedAt.localeCompare(a.updatedAt));
+      return out;
+    }
+
+    function makeSpendCategoryConfig(settings) {
+      if (!settings || typeof settings !== "object") return null;
+      const ovRaw = (settings.spendingCategoryOverrides && typeof settings.spendingCategoryOverrides === "object" && !Array.isArray(settings.spendingCategoryOverrides))
+        ? settings.spendingCategoryOverrides
+        : null;
+      const hasOv = Boolean(ovRaw && Object.keys(ovRaw).length > 0);
+      const compiledRules = Array.isArray(settings.spendingCategoryRules) && settings.spendingCategoryRules.length
+        ? compileCategoryRules(settings.spendingCategoryRules)
+        : [];
+      if (!hasOv && !compiledRules.length) return null;
+      return { overrides: hasOv ? ovRaw : null, compiledRules };
+    }
+
+    function txMatchesRulePattern(tx, pattern, compiledRe) {
+      const pat = normalizeCategoryRulePattern(pattern);
+      if (pat.length < 2 || !tx) return false;
+      const simKey = merchantSimilarityKey(tx);
+      const rawText = `${tx.action || ""} ${tx.description || ""}`.toLowerCase().replace(/[*]+/g, " ").replace(/\s+/g, " ").trim();
+      if (pat.length <= 3) {
+        const re = compiledRe || new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(pat)}(?:$|[^a-z0-9])`);
+        return re.test(simKey) || re.test(rawText);
+      }
+      return simKey === pat || simKey.includes(pat) || rawText.includes(pat);
+    }
+
+    function resolveTargetRoleForCategory(tx, baseRole, targetCategory) {
+      if (targetCategory === TRANSFER_CATEGORY) return "transfer";
+      if (INCOME_CATEGORIES.includes(targetCategory)) return "income";
+      const amt = Number((tx && tx.amount) || 0);
+      if (baseRole === "refund" || (amt > 0 && baseRole !== "spending")) return "refund";
+      return "spending";
+    }
+
+    function classifyBaseSpendRole(tx, acct) {
       if (!tx || tx.isSweep) return { role: "ignore", category: "", merchant: "" };
       const amt = Number(tx.amount || 0);
       if (Math.abs(amt) < 0.005) return { role: "ignore", category: "", merchant: "" };
@@ -144,7 +238,61 @@
       return { role: "ignore", category: "", merchant: "" };
     }
 
-    function computeSpendingIncome(txs, txIndices, accountById, scopedAccounts) {
+    function classifySpendRole(tx, acct, catCfg) {
+      const base = classifyBaseSpendRole(tx, acct);
+      if (base.role === "ignore") return base;
+      const txKey = txOverrideKey(tx);
+      const simKey = merchantSimilarityKey(tx);
+      let chosenCat = "";
+      let overrideSource = null;
+      let matchedRulePattern = "";
+      if (catCfg) {
+        if (catCfg.overrides && Object.prototype.hasOwnProperty.call(catCfg.overrides, txKey)) {
+          const ovCat = String(catCfg.overrides[txKey] || "").trim();
+          if (ovCat) {
+            chosenCat = ovCat;
+            overrideSource = "tx";
+          }
+        }
+        if (!chosenCat && catCfg.compiledRules && catCfg.compiledRules.length) {
+          for (let i = 0; i < catCfg.compiledRules.length; i++) {
+            const r = catCfg.compiledRules[i];
+            if (txMatchesRulePattern(tx, r.pattern, r.re)) {
+              chosenCat = r.category;
+              overrideSource = "rule";
+              matchedRulePattern = r.pattern;
+              break;
+            }
+          }
+        }
+      }
+      if (chosenCat) {
+        return {
+          role: resolveTargetRoleForCategory(tx, base.role, chosenCat),
+          category: chosenCat,
+          merchant: base.merchant,
+          defaultCategory: base.category,
+          defaultRole: base.role,
+          overrideSource,
+          matchedRulePattern,
+          txKey,
+          simKey,
+        };
+      }
+      return {
+        role: base.role,
+        category: base.category,
+        merchant: base.merchant,
+        defaultCategory: base.category,
+        defaultRole: base.role,
+        overrideSource: null,
+        matchedRulePattern: "",
+        txKey,
+        simKey,
+      };
+    }
+
+    function computeSpendingIncome(txs, txIndices, accountById, scopedAccounts, catCfg) {
       const bankCardIds = new Set();
       const bankCardInstitutions = new Map(); // instName -> { name, short, color, acctCount, txCount, pendingSync }
       const bankAccountMap = new Map(); // aid -> { id, name, institution, shortInst, type, taxBucket, maskedNumber, currentValue, txCount, transferCount }
@@ -205,7 +353,7 @@
         // Focus on banking & credit-card accounts whenever any exist in current scope
         if (hasBankCardScope && !bankCardIds.has(tx.accountId)) continue;
 
-        const cls = classifySpendRole(tx, acct);
+        const cls = classifySpendRole(tx, acct, catCfg);
         if (cls.role === "ignore") continue;
         if (cls.role === "transfer") {
           transferRowIndices.push(ti);
@@ -255,11 +403,15 @@
           const mk = cls.merchant.toLowerCase();
           let mr = merchMap.get(mk);
           if (!mr) {
-            mr = { merchant: cls.merchant, category: cls.category, amount: 0, count: 0 };
+            mr = { merchant: cls.merchant, category: cls.category, catTotals: {}, amount: 0, count: 0 };
             merchMap.set(mk, mr);
           }
           mr.amount += absAmt;
           mr.count++;
+          mr.catTotals[cls.category] = (mr.catTotals[cls.category] || 0) + absAmt;
+          if (mr.catTotals[cls.category] >= (mr.catTotals[mr.category] || 0)) {
+            mr.category = cls.category;
+          }
         } else if (cls.role === "refund") {
           totalRefunds += absAmt;
           mo.refunds += absAmt;
@@ -2405,7 +2557,8 @@
       const trading = computeFifoTradingFromIndices(
         txs, idx.tradeIndices, scopedIds, cutoff, (vault && vault.orders) || [], totalNetWorth, aggScopeIds
       );
-      const spendingIncome = computeSpendingIncome(txs, txIndices, accountById, scopedAccounts);
+      const spendCatCfg = makeSpendCategoryConfig(vault && vault.settings);
+      const spendingIncome = computeSpendingIncome(txs, txIndices, accountById, scopedAccounts, spendCatCfg);
 
       // 3b. Timeframe-independent Trailing 12-Month (Past Year) summary for Retirement Plan estimation
       const cutoff1Y = cutoffDateForTimeframe(lastDate, "1Y");
@@ -2427,7 +2580,7 @@
           if (!earliestBankTx1Y || d < earliestBankTx1Y) earliestBankTx1Y = d;
         }
       }
-      const sp1Y = computeSpendingIncome(txs, Int32Array.from(txIdx1YList), accountById, scopedAccounts);
+      const sp1Y = computeSpendingIncome(txs, Int32Array.from(txIdx1YList), accountById, scopedAccounts, spendCatCfg);
       let spendMonthsCovered = 0;
       if (sp1Y.summary.txCount > 0) {
         if (hasPre1YBankTx || sp1Y.monthly.length >= 11) {
@@ -2698,7 +2851,17 @@
       };
     }
 
-    return { buildVaultIndex, computeAnalyticsWithIndex, classifySpendRole };
+    return {
+      buildVaultIndex,
+      computeAnalyticsWithIndex,
+      classifySpendRole,
+      txOverrideKey,
+      merchantSimilarityKey,
+      normalizeCategoryRulePattern,
+      compileCategoryRules,
+      makeSpendCategoryConfig,
+      txMatchesRulePattern,
+    };
   }
 
   // Instantiate main-thread kernel
@@ -2711,6 +2874,8 @@
     assetClassColor,
     accountColor,
     spendingCategoryColor,
+    INCOME_CATEGORIES,
+    TRANSFER_CATEGORY,
     isoToMs,
     pad2,
     todayIso,
@@ -2807,6 +2972,8 @@
           const INSTITUTION_META = ${JSON.stringify(INSTITUTION_META)};
           const ASSET_CLASS_COLORS = ${JSON.stringify(ASSET_CLASS_COLORS)};
           const SPENDING_CATEGORY_COLORS = ${JSON.stringify(SPENDING_CATEGORY_COLORS)};
+          const INCOME_CATEGORIES = ${JSON.stringify(INCOME_CATEGORIES)};
+          const TRANSFER_CATEGORY = ${JSON.stringify(TRANSFER_CATEGORY)};
           const SERIES_PALETTE = ${JSON.stringify(SERIES_PALETTE)};
           const MONEY_MARKET_SET = new Set(${JSON.stringify(Array.from(MONEY_MARKET_SET))});
           ${normalizeInstitutionName.toString()}
@@ -2822,7 +2989,8 @@
           const KERNEL = createAnalyticsKernel({
             TAX_BUCKET_META, MONEY_MARKET_SET, normalizeInstitutionName,
             institutionColor, institutionShort, assetClassColor, accountColor,
-            spendingCategoryColor, isoToMs, pad2, todayIso,
+            spendingCategoryColor, INCOME_CATEGORIES, TRANSFER_CATEGORY,
+            isoToMs, pad2, todayIso,
           });
           let curVaultSeq = -1;
           let curVault = null;

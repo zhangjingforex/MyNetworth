@@ -363,10 +363,42 @@ def empty_vault() -> dict[str, object]:
           "includeFixedAssetsInNetWorth": True,
           "spendingAccountSelection": {},
           "spendingInstitutionFilter": "",
+          "spendingCategoryOverrides": {},
+          "spendingCategoryRules": [],
           "watchDownloads": False,
           "watchDirs": [],
       },
   }
+
+
+def sanitize_spending_category_settings(settings: dict[str, object]) -> None:
+  """Normalize spendingCategoryOverrides & spendingCategoryRules in-place inside vault settings."""
+  if not isinstance(settings, dict):
+    return
+  if "spendingCategoryOverrides" in settings:
+    raw_ov = settings.get("spendingCategoryOverrides")
+    clean_ov: dict[str, str] = {}
+    if isinstance(raw_ov, dict):
+      for k, v in raw_ov.items():
+        ks = str(k or "").strip()[:160]
+        vs = str(v or "").strip()[:80]
+        if ks and vs:
+          clean_ov[ks] = vs
+    settings["spendingCategoryOverrides"] = clean_ov
+
+  if "spendingCategoryRules" in settings:
+    raw_rules = settings.get("spendingCategoryRules")
+    by_pat: dict[str, dict[str, str]] = {}
+    if isinstance(raw_rules, list):
+      for item in raw_rules:
+        if not isinstance(item, dict):
+          continue
+        pat = " ".join(str(item.get("pattern") or "").strip().lower().split())[:120]
+        cat = str(item.get("category") or "").strip()[:80]
+        upd = str(item.get("updatedAt") or "").strip()[:40]
+        if len(pat) >= 2 and cat:
+          by_pat[pat] = {"pattern": pat, "category": cat, "updatedAt": upd}
+    settings["spendingCategoryRules"] = list(by_pat.values())
 
 
 def client_schema_payload() -> dict[str, object]:

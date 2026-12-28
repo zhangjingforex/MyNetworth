@@ -29,6 +29,8 @@
         includeFixedAssetsInNetWorth: true,
         spendingAccountSelection: {},
         spendingInstitutionFilter: "",
+        spendingCategoryOverrides: {},
+        spendingCategoryRules: [],
         watchDownloads: false,
         watchDirs: [],
       },
@@ -104,6 +106,8 @@
     spendAcctSelection: {},        // { [institutionName]: string[] of selected accountIds } (absent key = all accounts for that inst)
     spendAcctSelectionVersion: 0,
     spendAcctPickerOpen: false,
+    spendCategoryOverrides: {},    // { [txOverrideKey]: categoryName }
+    spendCategoryRules: [],        // [{ pattern, category, updatedAt }]
     spendTypeFilter: "all", // all | spending | income | transfers
     spendCategory: "",
     spendSearch: "",

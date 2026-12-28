@@ -54,6 +54,8 @@
       includeFixedAssetsInNetWorth: APP.includeFixedAssets,
       spendingAccountSelection: APP.spendAcctSelection || {},
       spendingInstitutionFilter: APP.spendInstFilter || "",
+      spendingCategoryOverrides: APP.spendCategoryOverrides || {},
+      spendingCategoryRules: APP.spendCategoryRules || [],
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);
@@ -896,6 +898,14 @@
         }
         if (APP.vault.settings && typeof APP.vault.settings.includeFixedAssetsInNetWorth === "boolean") {
           APP.includeFixedAssets = APP.vault.settings.includeFixedAssetsInNetWorth;
+        }
+        if (APP.vault.settings && typeof APP.vault.settings === "object") {
+          if (APP.vault.settings.spendingCategoryOverrides && typeof APP.vault.settings.spendingCategoryOverrides === "object" && !Array.isArray(APP.vault.settings.spendingCategoryOverrides)) {
+            APP.spendCategoryOverrides = Object.assign({}, APP.vault.settings.spendingCategoryOverrides);
+          }
+          if (Array.isArray(APP.vault.settings.spendingCategoryRules)) {
+            APP.spendCategoryRules = APP.vault.settings.spendingCategoryRules.map((r) => Object.assign({}, r));
+          }
         }
         notify("server-sync");
         if (typeof renderSyncModalState === "function") renderSyncModalState();

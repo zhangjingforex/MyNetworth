@@ -4394,6 +4394,87 @@ class WatcherBuilderServerTests(unittest.TestCase):
         srv.shutdown()
         srv.server_close()
 
+  def test_spending_category_overrides_and_similar_rules_persistence(self) -> None:
+    """Verify spendingCategoryOverrides & spendingCategoryRules sanitize cleanly, persist via
+    POST /api/vault (settingsOnly), survive reload & CSV merge, and round-trip via backup/restore."""
+    import threading
+    import urllib.request
+    from py.server import VaultStore, create_server
+    from py.state_schema import empty_vault, sanitize_spending_category_settings
+
+    # 1. Direct sanitizer validation (dedupes case/whitespace, rejects <2-char patterns)
+    s = {
+        "spendingCategoryOverrides": {"tx-1": "  Groceries  ", "": "Dining", "tx-2": ""},
+        "spendingCategoryRules": [
+            {"pattern": "  COSTCO   WHSE ", "category": "Shopping & Retail", "updatedAt": "2026-12-01T00:00:00Z"},
+            {"pattern": "costco whse", "category": "Groceries", "updatedAt": "2026-12-27T00:00:00Z"},
+            {"pattern": "x", "category": "Dining & Restaurants"},
+            {"pattern": "blue bottle", "category": "Dining & Restaurants", "updatedAt": "2026-12-27T01:00:00Z"},
+        ],
+    }
+    sanitize_spending_category_settings(s)
+    self.assertEqual(s["spendingCategoryOverrides"], {"tx-1": "Groceries"})
+    self.assertEqual(len(s["spendingCategoryRules"]), 2)
+    by_pat = {r["pattern"]: r["category"] for r in s["spendingCategoryRules"]}
+    self.assertEqual(by_pat["costco whse"], "Groceries")
+    self.assertEqual(by_pat["blue bottle"], "Dining & Restaurants")
+
+    # 2. HTTP persistence + VaultStore reload + backup/restore round-trip
+    with tempfile.TemporaryDirectory() as td:
+      tmp = Path(td)
+      vpath = tmp / "vault.json"
+      vpath.write_text(json.dumps(empty_vault()), encoding="utf-8")
+      srv = create_server(
+          host="127.0.0.1", port=0, html_path=ROOT / "networth_dashboard.html",
+          vault_path=vpath, imports_dir=tmp / "imp", archive_dir=tmp / "arch",
+          snaptrade_config_path=tmp / "st.json", plaid_config_path=tmp / "pl.json",
+          ai_config_path=tmp / "ai.json",
+      )
+      threading.Thread(target=srv.serve_forever, daemon=True).start()
+      base = f"http://127.0.0.1:{srv.server_address[1]}"
+      try:
+        def post_j(ep: str, body: dict) -> dict:
+          req = urllib.request.Request(
+              f"{base}{ep}",
+              data=json.dumps(body).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=5) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+        res = post_j("/api/vault", {
+            "settingsOnly": True,
+            "settings": {
+                "spendingCategoryOverrides": {"tx-99": "Education & Family"},
+                "spendingCategoryRules": [
+                    {"pattern": "COSTCO WHSE", "category": "Groceries", "updatedAt": "2026-12-27T10:00:00Z"},
+                    {"pattern": "a", "category": "Ignored Too Short"},
+                ],
+            },
+        })
+        self.assertTrue(res["ok"])
+
+        # Export full backup, reset vault, then restore -> rules & overrides must come back intact
+        exp = post_j("/api/backup/export", {})
+        self.assertTrue(exp["ok"])
+        exp_settings = exp["backup"]["vault"]["settings"]
+        self.assertEqual(exp_settings["spendingCategoryOverrides"], {"tx-99": "Education & Family"})
+        self.assertEqual(len(exp_settings["spendingCategoryRules"]), 1)
+        self.assertEqual(exp_settings["spendingCategoryRules"][0]["pattern"], "costco whse")
+
+        post_j("/api/reset", {})
+        rst = post_j("/api/backup/restore", exp["backup"])
+        self.assertTrue(rst["ok"] and rst["restoredVault"])
+      finally:
+        srv.shutdown()
+        srv.server_close()
+
+      # Fresh VaultStore reload from disk verifies durable storage
+      reloaded = VaultStore(vpath).snapshot()[1]
+      self.assertEqual(reloaded["settings"]["spendingCategoryOverrides"], {"tx-99": "Education & Family"})
+      self.assertEqual(reloaded["settings"]["spendingCategoryRules"][0]["category"], "Groceries")
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

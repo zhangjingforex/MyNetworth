@@ -582,6 +582,81 @@
     </div>
   </div>
 
+  <!-- EDIT SPENDING CATEGORY MODAL -->
+  <div class="modal-backdrop" id="spend-cat-modal" hidden role="dialog" aria-modal="true" aria-labelledby="spend-cat-modal-title">
+    <div class="modal-card modal-narrow">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="spend-cat-modal-title">Edit Spending Category</h2>
+          <p class="modal-subtitle">Change this transaction's category, or update all similar transactions &amp; future syncs.</p>
+        </div>
+        <button type="button" class="modal-close" data-close="spend-cat-modal" aria-label="Close">✕</button>
+      </div>
+      <form class="modal-body form-stack" id="spend-cat-form">
+        <div class="spend-cat-tx-card" id="spend-cat-tx-summary"></div>
+
+        <label class="field">
+          <span>Category</span>
+          <div class="spend-cat-select-row">
+            <span class="spend-cat-swatch" id="spend-cat-swatch"></span>
+            <select id="spend-cat-edit-sel" required></select>
+          </div>
+        </label>
+
+        <label class="field" id="spend-cat-custom-wrap" hidden>
+          <span>Custom Category Name</span>
+          <input type="text" id="spend-cat-custom-in" maxlength="60" placeholder="e.g. Subscriptions, Pets, Gifts &amp; Charity">
+        </label>
+
+        <div class="spend-cat-similar-box" id="spend-cat-similar-box">
+          <label class="spend-cat-similar-hdr">
+            <input type="checkbox" id="spend-cat-similar-chk">
+            <span class="spend-cat-similar-title" id="spend-cat-similar-lbl">Also update all similar transactions &amp; future syncs</span>
+            <span class="count-pill" id="spend-cat-match-pill">0</span>
+          </label>
+          <div class="spend-cat-similar-details" id="spend-cat-similar-details" hidden>
+            <label class="field">
+              <span>Match Merchant / Description Pattern</span>
+              <input type="text" id="spend-cat-pattern-in" maxlength="100" placeholder="e.g. costco whse, starbucks">
+            </label>
+            <div class="spend-cat-match-hint muted" id="spend-cat-match-hint"></div>
+            <div class="spend-cat-preview-list" id="spend-cat-preview-list"></div>
+          </div>
+        </div>
+
+        <div class="import-feedback" id="spend-cat-feedback" hidden></div>
+
+        <div class="form-actions ai-cfg-actions">
+          <button type="button" class="btn-secondary btn-sm" id="spend-cat-reset-btn" hidden>Reset to Default</button>
+          <div class="ai-cfg-actions-right">
+            <button type="button" class="btn-secondary" data-close="spend-cat-modal">Cancel</button>
+            <button type="submit" class="btn-primary" id="spend-cat-save-btn">Save Category</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- SPENDING CATEGORY RULES MANAGER MODAL -->
+  <div class="modal-backdrop" id="spend-rules-modal" hidden role="dialog" aria-modal="true" aria-labelledby="spend-rules-modal-title">
+    <div class="modal-card modal-narrow">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="spend-rules-modal-title">Spending Category Rules</h2>
+          <p class="modal-subtitle">Saved rules apply automatically to all matching transactions and future syncs.</p>
+        </div>
+        <button type="button" class="modal-close" data-close="spend-rules-modal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body form-stack" id="spend-rules-body"></div>
+      <div class="form-actions ai-cfg-actions" style="padding:0 18px 16px">
+        <button type="button" class="btn-danger btn-sm" id="spend-rules-clear-all-btn" hidden>Clear All Rules &amp; Overrides</button>
+        <div class="ai-cfg-actions-right">
+          <button type="button" class="btn-primary btn-sm" data-close="spend-rules-modal">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- CONFIRM DIALOG -->
   <div class="modal-backdrop" id="confirm-modal" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-title">
     <div class="modal-card modal-xs">

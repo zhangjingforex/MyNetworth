@@ -274,6 +274,31 @@
       APP.spendInstFilter = s.spendingInstitutionFilter;
     }
 
+    // Restore persisted Spending category overrides & similar-transaction rules
+    const cleanCatOv = {};
+    if (s.spendingCategoryOverrides && typeof s.spendingCategoryOverrides === "object" && !Array.isArray(s.spendingCategoryOverrides)) {
+      for (const [k, v] of Object.entries(s.spendingCategoryOverrides)) {
+        const ks = String(k || "").trim();
+        const vs = String(v || "").trim();
+        if (ks && vs) cleanCatOv[ks] = vs;
+      }
+    }
+    APP.spendCategoryOverrides = cleanCatOv;
+    const cleanCatRules = [];
+    if (Array.isArray(s.spendingCategoryRules)) {
+      const seenPat = new Set();
+      for (const r of s.spendingCategoryRules) {
+        if (!r || typeof r !== "object") continue;
+        const pat = String(r.pattern || "").trim().toLowerCase().replace(/\s+/g, " ");
+        const cat = String(r.category || "").trim();
+        if (pat.length >= 2 && cat && !seenPat.has(pat)) {
+          seenPat.add(pat);
+          cleanCatRules.push({ pattern: pat, category: cat, updatedAt: String(r.updatedAt || "") });
+        }
+      }
+    }
+    APP.spendCategoryRules = cleanCatRules;
+
     // Expose safe read-only debug hooks for E2E verification (verify_chrome.py)
     window.__MYNETWORTH__ = {
       getState: () => ({
@@ -294,6 +319,10 @@
         includeFixedAssets: APP.includeFixedAssets,
         spendInstFilter: APP.spendInstFilter || "",
         spendAcctSelection: APP.spendAcctSelection || {},
+        spendCategoryOverrides: APP.spendCategoryOverrides || {},
+        spendCategoryRules: APP.spendCategoryRules || [],
+        spendingSummary: APP.derived && APP.derived.spendingIncome ? APP.derived.spendingIncome.summary : null,
+        spendingByCategory: APP.derived && APP.derived.spendingIncome ? APP.derived.spendingIncome.byCategory : [],
         snaptrade: APP.snaptrade,
         plaid: APP.plaid,
         ai: APP.ai,

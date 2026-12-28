@@ -107,8 +107,26 @@
     "Other Spending":       "#64748b",
   };
 
+  const SPENDING_CATEGORIES = Object.keys(SPENDING_CATEGORY_COLORS);
+
+  const INCOME_CATEGORIES = [
+    "Salary & Payroll",
+    "Rewards & Cashback",
+    "Interest & Yield",
+    "Dividends & Yield",
+    "Deposits & Other Income",
+  ];
+
+  const TRANSFER_CATEGORY = "Transfers & Card Payments";
+
   function spendingCategoryColor(cat) {
-    return SPENDING_CATEGORY_COLORS[cat] || "#64748b";
+    if (!cat) return "#64748b";
+    if (SPENDING_CATEGORY_COLORS[cat]) return SPENDING_CATEGORY_COLORS[cat];
+    if (INCOME_CATEGORIES.includes(cat)) return "#089981";
+    if (cat === TRANSFER_CATEGORY) return "#64748b";
+    let h = 0;
+    for (let i = 0; i < cat.length; i++) h = ((h * 31) + cat.charCodeAt(i)) >>> 0;
+    return SERIES_PALETTE[h % SERIES_PALETTE.length];
   }
 
   const ASSET_CLASS_COLORS = {

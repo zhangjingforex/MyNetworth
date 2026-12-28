@@ -2209,6 +2209,213 @@ def main() -> int:
         srv_ai.shutdown()
         srv_ai.server_close()
 
+    # === 22. Spending Category Editing, Similar-Transaction Bulk Update, Custom Category, Rules Manager & Persistence ===
+    with tempfile.TemporaryDirectory(prefix="nw_spend_cat_e2e_") as td_sc:
+      tdp_sc = Path(td_sc)
+      v_sc = {
+          "version": 1,
+          "isDemo": False,
+          "accounts": {
+              "BOA_CARD": {
+                  "id": "BOA_CARD", "name": "BoA Customized Cash", "institution": "Bank of America",
+                  "type": "Credit Card", "taxBucket": "liability", "currentValue": -1250.0,
+                  "cashValue": 0.0, "investedValue": 0.0, "asOf": "2026-12-27",
+              },
+              "BOA_CHK": {
+                  "id": "BOA_CHK", "name": "BoA Checking", "institution": "Bank of America",
+                  "type": "Checking", "taxBucket": "cash", "currentValue": 25000.0,
+                  "cashValue": 25000.0, "investedValue": 0.0, "asOf": "2026-12-27",
+              },
+          },
+          "positions": [],
+          "balanceHistory": [
+              {"date": "2026-12-01", "accountId": "BOA_CHK", "balance": 26000.0},
+              {"date": "2026-12-27", "accountId": "BOA_CHK", "balance": 25000.0},
+          ],
+          "transactions": [
+              {"id": "tx-ac-1", "date": "2026-12-26", "accountId": "BOA_CARD", "accountName": "BoA Customized Cash", "action": "ACME WAREHOUSE #0423 SUNNYVALE CA", "description": "ACME WAREHOUSE #0423 SUNNYVALE CA", "category": "spending", "amount": -200.0},
+              {"id": "tx-ac-2", "date": "2026-12-20", "accountId": "BOA_CARD", "accountName": "BoA Customized Cash", "action": "ACME WAREHOUSE #1042 SAN JOSE CA", "description": "ACME WAREHOUSE #1042 SAN JOSE CA", "category": "spending", "amount": -150.0},
+              {"id": "tx-ac-3", "date": "2026-12-12", "accountId": "BOA_CHK", "accountName": "BoA Checking", "action": "CHECKCARD 1212 ACME WAREHOUSE #0999 CA", "description": "CHECKCARD 1212 ACME WAREHOUSE #0999 CA", "category": "spending", "amount": -100.0},
+              {"id": "tx-gas-1", "date": "2026-12-18", "accountId": "BOA_CARD", "accountName": "BoA Customized Cash", "action": "ACME FUEL #0423 SUNNYVALE CA", "description": "ACME FUEL #0423 SUNNYVALE CA", "category": "spending", "amount": -60.0},
+              {"id": "tx-sub-1", "date": "2026-12-15", "accountId": "BOA_CARD", "accountName": "BoA Customized Cash", "action": "MYCLOUD PRO*AB12CD34", "description": "MYCLOUD PRO*AB12CD34", "category": "spending", "amount": -25.0},
+              {"id": "tx-sub-2", "date": "2026-11-15", "accountId": "BOA_CARD", "accountName": "BoA Customized Cash", "action": "MYCLOUD PRO*XY98ZW76", "description": "MYCLOUD PRO*XY98ZW76", "category": "spending", "amount": -25.0},
+              {"id": "tx-xfer-mis", "date": "2026-12-22", "accountId": "BOA_CHK", "accountName": "BoA Checking", "action": "ZELLE TO SELF SAVINGS", "description": "ZELLE TO SELF SAVINGS", "category": "spending", "amount": -500.0},
+          ],
+          "orders": [],
+          "statements": [],
+          "fixedAssets": [],
+          "settings": {"spendingCategoryOverrides": {}, "spendingCategoryRules": []},
+      }
+      (tdp_sc / "vault.json").write_text(json.dumps(v_sc), encoding="utf-8")
+      srv_sc = create_server(
+          host="127.0.0.1", port=0, html_path=html_path,
+          vault_path=tdp_sc / "vault.json", imports_dir=tdp_sc / "imp", archive_dir=tdp_sc / "arch",
+          snaptrade_config_path=tdp_sc / "st.json", plaid_config_path=tdp_sc / "pl.json",
+          ai_config_path=tdp_sc / "ai.json", quote_fetcher=None,
+      )
+      threading.Thread(target=srv_sc.serve_forever, daemon=True).start()
+      sc_url = f"http://127.0.0.1:{srv_sc.server_address[1]}/"
+      try:
+        cdp.call("Page.navigate", {"url": sc_url})
+        wait_ms(800)
+        cdp.eval("window.__MYNETWORTH__.setView('spending')")
+        wait_ms(260)
+
+        # Initial baseline: ACME WAREHOUSE rows default to Other Spending; total spending = 200+150+100+60+25+25+500 = $1,060
+        init_sc = cdp.eval("""(() => {
+          const rows = Array.from(document.querySelectorAll('#spend-tbody tr'));
+          const map = {};
+          for (const r of rows) {
+            const btn = r.querySelector('.cat-badge-editable');
+            if (btn) map[btn.dataset.txKey] = btn.dataset.spendCat;
+          }
+          return {
+            map,
+            totalSpend: window.__MYNETWORTH__.getState().spendingSummary.totalSpending,
+            rulesBtn: Boolean(document.getElementById('spend-rules-btn')),
+          };
+        })()""")
+        assert init_sc["map"]["tx-ac-1"] == "Other Spending" and init_sc["map"]["tx-ac-2"] == "Other Spending" and init_sc["map"]["tx-ac-3"] == "Other Spending", init_sc
+        assert abs(init_sc["totalSpend"] - 1060.0) < 0.05 and not init_sc["rulesBtn"], init_sc
+
+        # 22a. Edit SINGLE transaction only (tx-ac-1 -> Shopping & Retail, checkbox unchecked)
+        cdp.eval("document.querySelector('#spend-tbody .cat-badge-editable[data-tx-key=\"tx-ac-1\"]').click()")
+        wait_ms(180)
+        modal_1 = cdp.eval("""(() => ({
+          open: !document.getElementById('spend-cat-modal').hidden,
+          pat: document.getElementById('spend-cat-pattern-in').value,
+          matchCnt: document.getElementById('spend-cat-match-pill').textContent,
+          chk: document.getElementById('spend-cat-similar-chk').checked,
+        }))()""")
+        assert modal_1["open"] and modal_1["pat"] == "acme warehouse" and modal_1["matchCnt"] == "3" and not modal_1["chk"], modal_1
+        cdp.eval("""(() => {
+          const sel = document.getElementById('spend-cat-edit-sel');
+          sel.value = 'Shopping & Retail';
+          sel.dispatchEvent(new Event('change'));
+          document.getElementById('spend-cat-save-btn').click();
+        })()""")
+        wait_ms(260)
+        after_single = cdp.eval("""(() => {
+          const map = {};
+          document.querySelectorAll('#spend-tbody .cat-badge-editable').forEach(b => map[b.dataset.txKey] = b.dataset.spendCat);
+          return map;
+        })()""")
+        assert after_single["tx-ac-1"] == "Shopping & Retail" and after_single["tx-ac-2"] == "Other Spending" and after_single["tx-ac-3"] == "Other Spending", after_single
+
+        # 22b. Edit tx-ac-2 -> Groceries WITH 'Also update all similar transactions' checked -> updates ALL 3 ACME WAREHOUSE rows (including tx-ac-1!) while keeping ACME FUEL as Gas & Auto
+        cdp.eval("document.querySelector('#spend-tbody .cat-badge-editable[data-tx-key=\"tx-ac-2\"]').click()")
+        wait_ms(180)
+        cdp.eval("""(() => {
+          const sel = document.getElementById('spend-cat-edit-sel');
+          sel.value = 'Groceries';
+          sel.dispatchEvent(new Event('change'));
+          const chk = document.getElementById('spend-cat-similar-chk');
+          chk.checked = true;
+          chk.dispatchEvent(new Event('change'));
+        })()""")
+        wait_ms(140)
+        prev_rows = cdp.eval("document.querySelectorAll('#spend-cat-preview-list .spend-cat-preview-row').length")
+        assert prev_rows == 3, f"Expected 3 similar preview rows for acme warehouse, got {prev_rows}"
+        cdp.eval("document.getElementById('spend-cat-save-btn').click()")
+        wait_ms(280)
+        after_bulk = cdp.eval("""(() => {
+          const map = {};
+          document.querySelectorAll('#spend-tbody .cat-badge-editable').forEach(b => map[b.dataset.txKey] = b.dataset.spendCat);
+          const byCat = {};
+          for (const c of (window.__MYNETWORTH__.getState().spendingByCategory || [])) byCat[c.key] = c.value;
+          return { map, byCat, rules: window.__MYNETWORTH__.getState().spendCategoryRules, overrides: window.__MYNETWORTH__.getState().spendCategoryOverrides };
+        })()""")
+        assert after_bulk["map"]["tx-ac-1"] == "Groceries" and after_bulk["map"]["tx-ac-2"] == "Groceries" and after_bulk["map"]["tx-ac-3"] == "Groceries", after_bulk
+        assert after_bulk["map"]["tx-gas-1"] == "Gas & Auto", after_bulk
+        assert abs(after_bulk["byCat"].get("Groceries", 0) - 450.0) < 0.05, after_bulk
+        assert len(after_bulk["rules"]) == 1 and len(after_bulk["overrides"]) == 0, after_bulk
+
+        # 22c. Custom category on MYCLOUD PRO*<randomCode> -> matches both tx-sub-1 & tx-sub-2 via similarity normalization!
+        cdp.eval("document.querySelector('#spend-tbody .cat-badge-editable[data-tx-key=\"tx-sub-1\"]').click()")
+        wait_ms(160)
+        sub_pat = cdp.eval("({pat: document.getElementById('spend-cat-pattern-in').value, cnt: document.getElementById('spend-cat-match-pill').textContent})")
+        assert sub_pat["pat"] == "mycloud pro" and sub_pat["cnt"] == "2", sub_pat
+        cdp.eval("""(() => {
+          const sel = document.getElementById('spend-cat-edit-sel');
+          sel.value = '__custom__';
+          sel.dispatchEvent(new Event('change'));
+          const ci = document.getElementById('spend-cat-custom-in');
+          ci.value = 'Subscriptions';
+          ci.dispatchEvent(new Event('input'));
+          const chk = document.getElementById('spend-cat-similar-chk');
+          chk.checked = true;
+          chk.dispatchEvent(new Event('change'));
+          document.getElementById('spend-cat-save-btn').click();
+        })()""")
+        wait_ms(260)
+
+        # 22d. Re-tag misclassified spending row (tx-xfer-mis, -$500) to Transfers & Card Payments -> removed from spending total ($1,060 -> $560)!
+        cdp.eval("document.querySelector('#spend-tbody .cat-badge-editable[data-tx-key=\"tx-xfer-mis\"]').click()")
+        wait_ms(160)
+        cdp.eval("""(() => {
+          const sel = document.getElementById('spend-cat-edit-sel');
+          sel.value = 'Transfers & Card Payments';
+          sel.dispatchEvent(new Event('change'));
+          document.getElementById('spend-cat-save-btn').click();
+        })()""")
+        wait_ms(320)
+
+        # 22e. Full reload verifies server persistence across reload + Rules Manager + Chinese translation + Mobile zero overflow!
+        cdp.call("Page.reload")
+        wait_ms(800)
+        cdp.eval("window.__MYNETWORTH__.setView('spending')")
+        wait_ms(260)
+        after_reload = cdp.eval("""(() => {
+          const map = {};
+          document.querySelectorAll('#spend-tbody .cat-badge-editable').forEach(b => map[b.dataset.txKey] = b.dataset.spendCat);
+          const st = window.__MYNETWORTH__.getState();
+          const byCat = {};
+          for (const c of (st.spendingByCategory || [])) byCat[c.key] = c.value;
+          return {
+            map,
+            byCat,
+            totalSpend: st.spendingSummary.totalSpending,
+            excludedXfers: st.spendingSummary.excludedTransfersCount,
+            rulesBtnTxt: document.getElementById('spend-rules-btn')?.textContent || '',
+          };
+        })()""")
+        assert after_reload["map"]["tx-ac-1"] == "Groceries" and after_reload["map"]["tx-ac-3"] == "Groceries", after_reload
+        assert after_reload["map"]["tx-sub-1"] == "Subscriptions" and after_reload["map"]["tx-sub-2"] == "Subscriptions", after_reload
+        assert "tx-xfer-mis" not in after_reload["map"] and after_reload["excludedXfers"] == 1, after_reload
+        assert abs(after_reload["totalSpend"] - 560.0) < 0.05 and abs(after_reload["byCat"].get("Subscriptions", 0) - 50.0) < 0.05, after_reload
+        assert "Category Rules (3)" in after_reload["rulesBtnTxt"], after_reload
+
+        # Open Rules Manager modal & verify Chinese translation + mobile modal overflow <= 1px
+        cdp.eval("document.getElementById('spend-rules-btn').click()")
+        wait_ms(160)
+        assert cdp.eval("document.querySelectorAll('#spend-rules-body .spend-rule-row').length") == 2
+        cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+        wait_ms(160)
+        zh_rules = cdp.eval("document.getElementById('spend-rules-modal-title').textContent")
+        assert zh_rules == "消费分类规则", zh_rules
+        cdp.call("Emulation.setDeviceMetricsOverride", {"width": 412, "height": 915, "deviceScaleFactor": 2, "mobile": True})
+        wait_ms(160)
+        sc_mob_ov = cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
+        assert sc_mob_ov <= 1, f"Mobile Spending Rules modal overflow: {sc_mob_ov}px"
+        cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False})
+        cdp.eval("window.__MYNETWORTH__.setLang('en')")
+        wait_ms(140)
+        # Delete the Subscriptions rule inside Rules Manager -> both tx-sub rows revert to Other Spending
+        cdp.eval("document.querySelectorAll('#spend-rules-body .spend-rule-row button')[1].click()")
+        wait_ms(260)
+        cdp.eval("document.querySelector('#spend-rules-modal [data-close=\"spend-rules-modal\"]').click()")
+        wait_ms(140)
+        after_del = cdp.eval("""(() => {
+          const map = {};
+          document.querySelectorAll('#spend-tbody .cat-badge-editable').forEach(b => map[b.dataset.txKey] = b.dataset.spendCat);
+          return map;
+        })()""")
+        assert after_del["tx-sub-1"] == "Other Spending" and after_del["tx-sub-2"] == "Other Spending", after_del
+        print(f"[PASS] 22. Spending Category Edit, Bulk Similar Rules, Custom Category, Transfer Re-tag & Reload Persistence E2E OK (Groceries=$450, Spend=$1,060->$560, mobileOverflow={sc_mob_ov}px)")
+      finally:
+        srv_sc.shutdown()
+        srv_sc.server_close()
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")
