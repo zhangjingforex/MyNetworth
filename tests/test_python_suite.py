@@ -4081,6 +4081,80 @@ class WatcherBuilderServerTests(unittest.TestCase):
         srv.shutdown()
         srv.server_close()
 
+  def test_fifo_same_day_ordering_carry_in_cd_accrued_interest_401k_gains_and_income_transfers(self) -> None:
+    """Verify exact trading P&L & net-worth consistency:
+    1) Same-day sell-before-buy hash-ID ordering never drops fills or leaves zombie lots across splits.
+    2) Carry-in lots opened before YTD cutoff match accurately on YTD exits.
+    3) Brokered CD sales with accrued interest embedded in amount use full cash proceeds.
+    4) Fidelity NetBenefits 401(k) REALIZEDGAINLOSS rows are captured in trading realized P&L.
+    5) Internal transfers (Interest Credit Transfer, TRANSFERRED FROM/TO VS) & external 401k/Roth
+       payroll contributions (TRANSFER: contribution, JOURNAL FRM external trust) classify cleanly."""
+    import datetime as dt
+    from py.snaptrade_client import repair_snaptrade_vault_anomalies
+    from py.state_schema import empty_vault
+    from py.trading_analysis import compute_trading_analysis_metrics
+
+    v = empty_vault()
+    v["accounts"] = {
+        "FID_IRA": {
+            "id": "FID_IRA", "name": "JING IRA", "institution": "Fidelity",
+            "type": "IRA", "taxBucket": "tax_deferred", "currentValue": 500000.0, "asOf": "2026-12-27",
+        },
+        "FID_401K": {
+            "id": "FID_401K", "name": "LENOVO SAVINGS PLAN", "institution": "Fidelity",
+            "type": "401(k)", "taxBucket": "tax_deferred", "currentValue": 500000.0, "asOf": "2026-12-27",
+        },
+        "SCH_401K": {
+            "id": "SCH_401K", "name": "401K", "institution": "Charles Schwab",
+            "type": "401(k)", "taxBucket": "tax_deferred", "currentValue": 300000.0, "asOf": "2026-12-27",
+        },
+        "CITI_SAV": {
+            "id": "CITI_SAV", "name": "XXXXXXX7164", "institution": "Citi",
+            "type": "Cash & Banking", "taxBucket": "cash", "currentValue": 100000.0, "asOf": "2026-12-27",
+        },
+        "FID_SAV": {
+            "id": "FID_SAV", "name": "JING SAVINGS", "institution": "Fidelity",
+            "type": "Cash & Banking", "taxBucket": "cash", "currentValue": 50000.0, "asOf": "2026-12-27",
+        },
+    }
+    v["transactions"] = [
+        # A. Carry-in lot bought Dec 31, 2025 ($48.00) and sold Jan 7, 2026 ($50.00) -> +$2,000.00 in YTD
+        {"id": "st_01", "date": "2025-12-31", "accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "ETHD", "category": "trade_buy", "quantity": 1000.0, "price": 48.0, "amount": -48000.0, "fees": 0.0, "commission": 0.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "st_02", "date": "2026-01-07", "accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "ETHD", "category": "trade_sell", "quantity": -1000.0, "price": 50.0, "amount": 50000.0, "fees": 0.0, "commission": 0.0, "accountTypeFlag": "SnapTrade"},
+        # B. Same-day trade where SELL id ('st_0a') sorts BEFORE BUY id ('st_ff')! (+$500.00, ZERO zombie lot!)
+        {"id": "st_0a", "date": "2026-06-15", "accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "XXRP", "category": "trade_sell", "quantity": -1000.0, "price": 2.50, "amount": 2500.0, "fees": 0.0, "commission": 0.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "st_ff", "date": "2026-06-15", "accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "XXRP", "category": "trade_buy", "quantity": 1000.0, "price": 2.00, "amount": -2000.0, "fees": 0.0, "commission": 0.0, "accountTypeFlag": "SnapTrade"},
+        # C. Brokered CD bought @ 1.00 ($100k) and sold @ clean 0.965 ($96.5k) + $1,500 accrued interest -> amt=$98,000 -> P&L = -$2,000 (NOT -$3,500!)
+        {"id": "st_cd1", "date": "2026-08-19", "accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "46661FJ34", "action": "BUY: JPMORGAN CHASE BK 4.7%31CD FDIC INS", "category": "trade_buy", "quantity": 100000.0, "price": 1.0, "amount": -100000.0, "fees": 0.0, "commission": 0.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "st_cd2", "date": "2026-12-21", "accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "46661FJ34", "action": "SELL: YOU SOLD JPMORGAN CHASE BK N A CD 4.70000%", "category": "trade_sell", "quantity": -100000.0, "price": 0.965, "amount": 98000.0, "fees": 0.0, "commission": 0.0, "accountTypeFlag": "SnapTrade"},
+        # D. Fidelity NetBenefits 401(k) fund exchange + REALIZEDGAINLOSS (+$14,898.45)
+        {"id": "st_ex1", "date": "2026-12-17", "accountId": "FID_401K", "accountName": "LENOVO SAVINGS PLAN", "symbol": "PKD5", "action": "EXCHANGEOUT: exchangeOut - SS RSL SMMDCP IDX II", "category": "other", "quantity": -23837.491, "price": 0.0, "amount": -535890.64, "accountTypeFlag": "SnapTrade"},
+        {"id": "st_ex2", "date": "2026-12-17", "accountId": "FID_401K", "accountName": "LENOVO SAVINGS PLAN", "symbol": "PKD5", "action": "REALIZEDGAINLOSS: realizedGainLoss - SS RSL SMMDCP IDX II", "category": "other", "quantity": 0.0, "price": 0.0, "amount": 14898.45, "accountTypeFlag": "SnapTrade"},
+        # E. Income vs internal transfer rows to verify repair_snaptrade_vault_anomalies
+        {"id": "st_ic1", "date": "2026-07-31", "accountId": "CITI_SAV", "accountName": "XXXXXXX7164", "action": "DEPOSIT: Interest Credit Transfer", "category": "contribution", "amount": 800.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "st_fv1", "date": "2026-09-30", "accountId": "FID_SAV", "accountName": "JING SAVINGS", "action": "WITHDRAWAL: TRANSFERRED TO VS Z33-946607-1 (Cash)", "category": "withdrawal", "amount": -5000.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "st_fv2", "date": "2026-09-30", "accountId": "FID_IRA", "accountName": "JING IRA", "action": "CONTRIBUTION: TRANSFERRED FROM VS Z34-280954-1 (Cash)", "category": "contribution", "amount": 5000.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "st_401c", "date": "2026-10-15", "accountId": "FID_401K", "accountName": "LENOVO SAVINGS PLAN", "action": "TRANSFER: contribution - PIMCO STABLE INC II", "category": "transfer_in", "amount": 1345.31, "accountTypeFlag": "SnapTrade"},
+        {"id": "st_schc", "date": "2026-10-15", "accountId": "SCH_401K", "accountName": "401K", "action": "TRANSFER: JOURNAL FRM ...745", "category": "transfer_in", "amount": 6000.0, "accountTypeFlag": "SnapTrade"},
+        # Internal journal from an account whose suffix (164) IS in the vault must stay transfer_in
+        {"id": "st_schi", "date": "2026-10-16", "accountId": "SCH_401K", "accountName": "401K", "action": "TRANSFER: JOURNAL FRM ...164", "category": "transfer_in", "amount": 2000.0, "accountTypeFlag": "SnapTrade"},
+    ]
+
+    rep = repair_snaptrade_vault_anomalies(v)
+    self.assertEqual(rep["bankingFixed"], 5)
+    by_id = {t["id"]: t["category"] for t in v["transactions"]}
+    self.assertEqual(by_id["st_ic1"], "transfer_in")
+    self.assertEqual(by_id["st_fv1"], "transfer_out")
+    self.assertEqual(by_id["st_fv2"], "transfer_in")
+    self.assertEqual(by_id["st_401c"], "contribution")
+    self.assertEqual(by_id["st_schc"], "contribution")
+    self.assertEqual(by_id["st_schi"], "transfer_in")
+
+    m_ytd = compute_trading_analysis_metrics(v, preset="YTD", today=dt.date(2026, 12, 27))
+    # Expected YTD Realized P&L: +2000 (carry-in ETHD) + 500 (same-day XXRP) - 2000 (CD w/ accrued int) + 14898.45 (401k RGL) = +15398.45
+    self.assertEqual(m_ytd["performance"]["closedTrades"], 4)
+    self.assertAlmostEqual(m_ytd["performance"]["totalRealizedPnl"], 15398.45, places=2)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

@@ -435,17 +435,45 @@ def compute_trading_analysis_metrics(
   ulcer_index = round(math.sqrt(dd_pct_sq_sum / len(nw_series)), 2) if nw_series else 0.0
 
   # 2. Full-History Carry-In FIFO Round-Trips (up to end_iso) + Period Execution Activity
-  raw_txs = [
-      t for t in (vault.get("transactions") or [])
-      if isinstance(t, dict)
-      and not t.get("isSweep")
-      and str(t.get("accountId") or "") in scoped_ids
-      and str(t.get("date") or "")[:10] <= end_iso
-      and str(t.get("category") or "") in ("trade_buy", "trade_sell", "trade_short", "trade_cover", "reinvestment", "corporate_action")
-      and not _is_non_security_sym(str(t.get("symbol") or ""))
-      and abs(_safe_float(t.get("quantity"))) > 1e-8
-  ]
-  raw_txs.sort(key=lambda t: (str(t.get("date") or "")[:10], str(t.get("id") or "")))
+  exch_out_by_key: dict[tuple[str, str, str], list[float]] = {}
+  raw_txs: list[dict[str, Any]] = []
+  for t in (vault.get("transactions") or []):
+    if not isinstance(t, dict) or t.get("isSweep"):
+      continue
+    aid = str(t.get("accountId") or "")
+    td = str(t.get("date") or "")[:10]
+    if aid not in scoped_ids or td > end_iso:
+      continue
+    act_up = str(t.get("action") or "").upper()
+    sym_up = str(t.get("symbol") or "").strip().upper()
+    if "EXCHANGEOUT" in act_up:
+      rec = exch_out_by_key.setdefault((aid, td, sym_up), [0.0, 0.0])
+      rec[0] += abs(_safe_float(t.get("quantity")))
+      rec[1] += abs(_safe_float(t.get("amount")))
+      continue
+    if "REALIZEDGAINLOSS" in act_up:
+      raw_txs.append(t)
+      continue
+    cat = str(t.get("category") or "")
+    if (
+        cat in ("trade_buy", "trade_sell", "trade_short", "trade_cover", "reinvestment", "corporate_action")
+        and not _is_non_security_sym(sym_up)
+        and abs(_safe_float(t.get("quantity"))) > 1e-8
+    ):
+      raw_txs.append(t)
+
+  # Deterministic chronological order:
+  # Same-day: corporate_action (0) -> buys/covers/reinvestments (1) -> sells/shorts (2) -> realizedGainLoss (3)
+  def _fifo_sort_key(t: dict[str, Any]) -> tuple[str, int, str]:
+    act_up = str(t.get("action") or "").upper()
+    if "REALIZEDGAINLOSS" in act_up:
+      rank = 3
+    else:
+      c = str(t.get("category") or "")
+      rank = 0 if c == "corporate_action" else (1 if c in ("trade_buy", "trade_cover", "reinvestment") else 2)
+    return (str(t.get("date") or "")[:10], rank, str(t.get("id") or ""))
+
+  raw_txs.sort(key=_fifo_sort_key)
 
   # Pre-pair split corporate actions
   ca_by_ad: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
@@ -478,12 +506,70 @@ def compute_trading_analysis_metrics(
   tax_bucket_trades: dict[str, int] = defaultdict(int)
   fills_by_day: dict[str, dict[str, Any]] = {}
 
+  _cd_desc_re = re.compile(r"\b(?:CD|FDIC\s+INS|DUE\s+\d{2}/\d{2}/\d{2,4}|TREASURY\s+(?:BILL|NOTE|BOND)|T-?BILL)\b", re.IGNORECASE)
+
   for tx in raw_txs:
     td = str(tx.get("date") or "")[:10]
     aid = str(tx.get("accountId") or "")
     sym = str(tx.get("symbol") or "").strip().upper()
     desc = str(tx.get("description") or sym)
     cat = str(tx.get("category") or "")
+    act_up = str(tx.get("action") or "").upper()
+    acct_obj = accounts.get(aid) or {}
+    acct_bucket = str(acct_obj.get("taxBucket") or "other")
+
+    # Broker-reported 401(k) fund exchange realized gain/loss (e.g. Fidelity NetBenefits REALIZEDGAINLOSS)
+    if "REALIZEDGAINLOSS" in act_up:
+      pnl = _safe_float(tx.get("amount"))
+      if td >= start_iso and abs(pnl) > 0.005:
+        exch = exch_out_by_key.get((aid, td, sym))
+        eqty = exch[0] if (exch and exch[0] > 1e-6) else 1.0
+        proceeds = exch[1] if (exch and exch[1] > 1e-6) else 0.0
+        cost = max(0.0, proceeds - pnl) if proceeds > 0.0 else 0.0
+        entry_px = (cost / eqty) if cost > 0.0 else 0.0
+        exit_px = (proceeds / eqty) if proceeds > 0.0 else 0.0
+        notional_ex = round(proceeds if proceeds > 0.0 else abs(pnl), 2)
+        period_volume += notional_ex
+        tax_bucket_volume[acct_bucket] += notional_ex
+        period_fills.append({
+            "date": td,
+            "accountId": aid,
+            "taxBucket": acct_bucket,
+            "symbol": sym or "401K",
+            "description": desc or str(tx.get("action") or "Fund Exchange"),
+            "side": "SELL",
+            "quantity": eqty,
+            "price": exit_px,
+            "notional": notional_ex,
+            "fees": 0.0,
+            "leverage": 1.0,
+            "isInverse": False,
+            "isOption": False,
+        })
+        fd = fills_by_day.setdefault(td, {"date": td, "fills": 0, "volume": 0.0, "pnl": 0.0})
+        fd["fills"] += 1
+        fd["volume"] = round(fd["volume"] + notional_ex, 2)
+        period_round_trips.append({
+            "accountId": aid,
+            "taxBucket": acct_bucket,
+            "symbol": sym or "401K",
+            "description": desc or str(tx.get("action") or "Fund Exchange"),
+            "side": "LONG",
+            "openDate": td,
+            "closeDate": td,
+            "quantity": round(eqty, 6),
+            "entryPrice": round(entry_px, 4),
+            "exitPrice": round(exit_px, 4),
+            "notional": round(cost if cost > 0.0 else notional_ex, 2),
+            "pnl": round(pnl, 2),
+            "pnlPct": round((pnl / cost) * 100.0, 2) if cost > 1e-6 else 0.0,
+            "fees": 0.0,
+            "holdDays": 0,
+            "leverage": 1.0,
+            "isInverse": False,
+            "isOption": False,
+        })
+      continue
 
     if cat == "corporate_action":
       ratio = split_ratio_by_id.get(str(tx.get("id") or ""))
@@ -499,22 +585,28 @@ def compute_trading_analysis_metrics(
     amt_abs = abs(_safe_float(tx.get("amount")))
     is_opt = bool(tx.get("isOption")) or bool(OPTION_SYMBOL_RE.match(sym))
     mult = 100.0 if is_opt else 1.0
+    fees = abs(_safe_float(tx.get("commission"))) + abs(_safe_float(tx.get("fees")))
     px = _safe_float(tx.get("price"))
+    is_cd_fi = (
+        bool(tx.get("parQuoted"))
+        or bool(_cd_desc_re.search(f"{tx.get('action') or ''} {desc}"))
+        or (len(sym) == 9 and any(c.isdigit() for c in sym) and any(c.isalpha() for c in sym) and 0.5 <= px <= 1.5)
+    )
     if px <= 0.0 and qty > 0.0:
       px = amt_abs / (qty * mult)
-    if px > 0.0 and amt_abs > 1e-6:
+    elif px > 0.0 and amt_abs > 1e-6:
       par_r = (qty * px * mult) / amt_abs
       if 50.0 <= par_r <= 150.0:
         px = amt_abs / (qty * mult)
+      elif is_cd_fi and abs(amt_abs - qty * px * mult) > max(1.0, fees + 0.5):
+        px = amt_abs / (qty * mult)
+        fees = 0.0
     if px <= 0.0:
       continue
 
     notional = round(qty * px * mult, 2)
-    fees = abs(_safe_float(tx.get("commission"))) + abs(_safe_float(tx.get("fees")))
     fee_per_unit = fees / max(qty, 1e-9)
     is_buy = cat in ("trade_buy", "trade_cover", "reinvestment")
-    acct_obj = accounts.get(aid) or {}
-    acct_bucket = str(acct_obj.get("taxBucket") or "other")
     lev, is_inv = detect_leverage_profile(sym, desc)
     is_crypto = sym in CRYPTO_SYMBOLS or classify_asset_class(sym, desc) == "Crypto & Digital"
 

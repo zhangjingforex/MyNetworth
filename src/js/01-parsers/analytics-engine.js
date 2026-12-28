@@ -31,7 +31,7 @@
       todayIso,
     } = deps;
 
-    const SPEND_XFER_RE = /(?:ONLINE\s+TRANSFER|TRANSFER\s+(?:TO|FROM)\s+|INTERNAL\s+TRANSFER|INTEREST\s+XFR|AUTOPAY|PAYMENT\s*[-–]?\s*THANK\s+YOU|ONLINE\s+PAYMENT|MOBILE\s+PAYMENT|CARD\s+PAYMENT|CREDIT\s+CARD\s+PAY|DISCOVER\s+E-?P|CHASE\s+CREDIT|AMEX\s+EPAY|CITI\s+CARD.*PAY|BANK\s+OF\s+AMERICA.*CARD|JOURNAL\s+FR|MONEY\s+MARKET\s+TRANSFER|AUTOMATIC\s+PAYMENT|ONLINE\s+BANKING\s+PAYMENT\s+TO\s+CRD|ELECTRONIC\s+FUNDS\s+TRANSFER)/i;
+    const SPEND_XFER_RE = /(?:ONLINE\s+TRANSFER|TRANSFER\s+(?:TO|FROM)\s+|TRANSFERRED\s+(?:TO|FROM)\s+(?:VS\s+|TRANSFER\b)|INTERNAL\s+TRANSFER|INTEREST\s+XFR|INTEREST\s+CREDIT\s+TRANSFER|BANK\s+OF\s+AMERICA\s+P2P|AUTOPAY|PAYMENT\s*[-–]?\s*THANK\s+YOU|ONLINE\s+PAYMENT|MOBILE\s+PAYMENT|CARD\s+PAYMENT|CREDIT\s+CARD\s+PAY|DISCOVER\s+E-?P|CHASE\s+CREDIT|AMEX\s+EPAY|CITI\s+CARD.*PAY|BANK\s+OF\s+AMERICA.*CARD|JOURNAL\s+FR|MONEY\s+MARKET\s+TRANSFER|AUTOMATIC\s+PAYMENT|ONLINE\s+BANKING\s+PAYMENT\s+TO\s+CRD|ELECTRONIC\s+FUNDS\s+TRANSFER)/i;
     const PAYROLL_RE = /(?:PAYROLL|DIRECT\s+DEP|DIR\s+DEP|SALARY|PAYCHECK|GUSTO|ADP\s+PAY|WORKDAY|PAY\s+ROLL|\bPAY\b)/i;
 
     function isBankOrCardAcct(acct) {
@@ -516,19 +516,27 @@
             evs.push({ date: td, cat, qty: q, px, id: tx.id || String(i) });
           }
         }
-        // Pre-filter trade rows & stock-split corporate actions for FIFO so computeFifoTrading touches only real fills/splits
+        // Pre-filter trade rows, DRIP reinvestments, 401k fund exchanges/realized gains & stock-split corporate actions for FIFO
+        const actUp = String(tx.action || "").toUpperCase();
+        const is401kRglOrExch = !tx.isSweep && (
+          actUp.includes("REALIZEDGAINLOSS")
+          || actUp.includes("EXCHANGEOUT")
+        );
         if (
-          !tx.isSweep
-          && (
-            cat === "trade_buy" || cat === "trade_sell" || cat === "trade_short" || cat === "trade_cover"
-            || cat === "corporate_action"
+          is401kRglOrExch
+          || (
+            !tx.isSweep
+            && (
+              cat === "trade_buy" || cat === "trade_sell" || cat === "trade_short" || cat === "trade_cover"
+              || cat === "reinvestment" || cat === "corporate_action"
+            )
+            && symUp
+            && Math.abs(tx.quantity) > 1e-8
+            && !MONEY_MARKET_SET.has(symUp)
+            && !symUp.startsWith("FDIC")
           )
-          && symUp
-          && Math.abs(tx.quantity) > 1e-8
         ) {
-          if (!MONEY_MARKET_SET.has(symUp) && !symUp.startsWith("FDIC")) {
-            tradeIdxList.push(i);
-          }
+          tradeIdxList.push(i);
         }
 
         // Pre-aggregate per-account monthly cash flow
@@ -780,19 +788,67 @@
       };
     }
 
+    function isFixedIncomeCdTx(tx, symUp, px) {
+      if (tx.parQuoted) return true;
+      const txt = `${tx.action || ""} ${tx.description || ""}`;
+      if (/\b(?:CD|FDIC\s+INS|DUE\s+\d{2}\/\d{2}\/\d{2,4}|TREASURY\s+(?:BILL|NOTE|BOND)|T-?BILL)\b/i.test(txt)) return true;
+      return /^[A-Z0-9]{9}$/.test(symUp) && /\d/.test(symUp) && /[A-Z]/.test(symUp) && px >= 0.5 && px <= 1.5;
+    }
+
     function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff) {
       const queues = new Map();
       const roundTrips = [];
       let totalFees = 0;
 
-      // Pre-pair same-day reverse/forward split corporate actions (e.g. +10,000 XYZ / -100,000 old CUSIP)
-      const splitRatioByIdx = new Map();
-      const caByAcctDate = new Map();
+      // Sort full-history trade events deterministically:
+      // 1) Calendar date ascending (carry-in from before `cutoff` so YTD/1M/3M/1Y exits match earlier cost lots!)
+      // 2) Same-day ordering: corporate_action (0) -> buys/covers/reinvestments (1) -> sells/shorts (2) -> broker realizedGainLoss (3)
+      //    (Prevents same-day hash-ID ordering from dropping sells before buys & leaving corrupt zombie lots!)
+      const scopedList = [];
+      const exchOutByKey = new Map(); // "aid|date|SYM" -> { qty, amount }
       for (let p = 0; p < tradeIndices.length; p++) {
         const ti = tradeIndices[p];
         const tx = txs[ti];
-        if (tx.category !== "corporate_action" || !scopedIds.has(tx.accountId)) continue;
-        if (cutoff && tx.date < cutoff) continue;
+        if (!tx || !scopedIds.has(tx.accountId)) continue;
+        const actUp = String(tx.action || "").toUpperCase();
+        if (actUp.includes("EXCHANGEOUT")) {
+          const symUp = String(tx.symbol || "").trim().toUpperCase();
+          const k = `${tx.accountId}|${tx.date}|${symUp}`;
+          const prev = exchOutByKey.get(k) || { qty: 0, amount: 0 };
+          prev.qty += Math.abs(Number(tx.quantity || 0));
+          prev.amount += Math.abs(Number(tx.amount || 0));
+          exchOutByKey.set(k, prev);
+          continue;
+        }
+        scopedList.push(ti);
+      }
+      const catRank = (tx) => {
+        const actUp = String(tx.action || "").toUpperCase();
+        if (actUp.includes("REALIZEDGAINLOSS")) return 3;
+        const c = tx.category;
+        if (c === "corporate_action") return 0;
+        if (c === "trade_buy" || c === "trade_cover" || c === "reinvestment") return 1;
+        return 2;
+      };
+      scopedList.sort((ia, ib) => {
+        const a = txs[ia];
+        const b = txs[ib];
+        const da = a.date || "";
+        const db = b.date || "";
+        if (da !== db) return da < db ? -1 : 1;
+        const ra = catRank(a);
+        const rb = catRank(b);
+        if (ra !== rb) return ra - rb;
+        return ia - ib;
+      });
+
+      // Pre-pair same-day reverse/forward split corporate actions (e.g. +10,000 XXRP / -100,000 old CUSIP)
+      const splitRatioByIdx = new Map();
+      const caByAcctDate = new Map();
+      for (let p = 0; p < scopedList.length; p++) {
+        const ti = scopedList[p];
+        const tx = txs[ti];
+        if (tx.category !== "corporate_action") continue;
         const k = `${tx.accountId}|${tx.date}`;
         let list = caByAcctDate.get(k);
         if (!list) { list = []; caByAcctDate.set(k, list); }
@@ -813,16 +869,49 @@
         }
       }
 
-      for (let idxPos = 0; idxPos < tradeIndices.length; idxPos++) {
-        const ti = tradeIndices[idxPos];
+      for (let idxPos = 0; idxPos < scopedList.length; idxPos++) {
+        const ti = scopedList[idxPos];
         const tx = txs[ti];
-        if (!scopedIds.has(tx.accountId)) continue;
-        if (cutoff && tx.date < cutoff) continue;
+        const td = tx.date || "";
+        const inWindow = !cutoff || td >= cutoff;
+        const symUp = String(tx.symbol || "").trim().toUpperCase();
+        const actUp = String(tx.action || "").toUpperCase();
+
+        // Broker-reported 401(k) fund exchange realized gain/loss (e.g. Fidelity NetBenefits REALIZEDGAINLOSS)
+        if (actUp.includes("REALIZEDGAINLOSS")) {
+          const pnl = Number(tx.amount || 0);
+          if (inWindow && Math.abs(pnl) > 0.005) {
+            const exch = exchOutByKey.get(`${tx.accountId}|${td}|${symUp}`);
+            const eqty = exch && exch.qty > 1e-6 ? exch.qty : 1;
+            const proceeds = exch && exch.amount > 1e-6 ? exch.amount : 0;
+            const cost = proceeds > 0 ? Math.max(0, proceeds - pnl) : 0;
+            const entryPx = cost > 0 ? cost / eqty : 0;
+            const exitPx = proceeds > 0 ? proceeds / eqty : 0;
+            roundTrips.push({
+              id: `${tx.id}_${roundTrips.length}`,
+              accountId: tx.accountId,
+              accountName: tx.accountName,
+              symbol: symUp || "401K",
+              description: tx.description || tx.action || symUp || "Fund Exchange",
+              side: "LONG",
+              openDate: td,
+              closeDate: td,
+              quantity: +eqty.toFixed(6),
+              entryPrice: +entryPx.toFixed(4),
+              exitPrice: +exitPx.toFixed(4),
+              pnl: +pnl.toFixed(2),
+              pnlPct: cost > 1e-6 ? +((pnl / cost) * 100).toFixed(2) : 0,
+              fees: 0,
+              holdDays: 0,
+            });
+          }
+          continue;
+        }
 
         if (tx.category === "corporate_action") {
           const ratio = splitRatioByIdx.get(ti);
           if (ratio && ratio > 0) {
-            const q = queues.get(`${tx.accountId}|${tx.symbol}`);
+            const q = queues.get(`${tx.accountId}|${symUp}`);
             if (q) {
               for (const lot of q.longLots) {
                 lot.qty *= ratio;
@@ -840,21 +929,26 @@
         }
 
         const qty = Math.abs(tx.quantity);
-        let px = tx.price > 0 ? tx.price : (Math.abs(tx.amount) / qty);
-        // Guard against par-quoted fixed-income/CD trades (price quoted as % of par, e.g. 100.00 -> 1.00)
-        if (px > 0 && Math.abs(tx.amount) > 1e-6) {
-          const ratio = (qty * px) / Math.abs(tx.amount);
+        const amtAbs = Math.abs(tx.amount || 0);
+        const mult = tx.isOption ? 100 : 1;
+        let fees = Math.abs(tx.commission || 0) + Math.abs(tx.fees || 0);
+        let px = tx.price > 0 ? tx.price : (amtAbs / (qty * mult));
+        // Guard against par-quoted fixed-income/CD trades (100.00 -> 1.00) AND CD dirty-price accrued interest
+        if (px > 0 && amtAbs > 1e-6) {
+          const ratio = (qty * px * mult) / amtAbs;
           if (ratio >= 50 && ratio <= 150) {
-            px = Math.abs(tx.amount) / qty;
+            px = amtAbs / (qty * mult);
+          } else if (isFixedIncomeCdTx(tx, symUp, px) && Math.abs(amtAbs - qty * px * mult) > Math.max(1.0, fees + 0.5)) {
+            px = amtAbs / (qty * mult);
+            fees = 0;
           }
         }
         if (!(px > 0)) continue;
-        const fees = Math.abs(tx.commission || 0) + Math.abs(tx.fees || 0);
-        totalFees += fees;
+        if (inWindow) totalFees += fees;
         const feePerUnit = fees / qty;
 
-        const isBuy = tx.category === "trade_buy" || tx.category === "trade_cover";
-        const key = `${tx.accountId}|${tx.symbol}`;
+        const isBuy = tx.category === "trade_buy" || tx.category === "trade_cover" || tx.category === "reinvestment";
+        const key = `${tx.accountId}|${symUp}`;
         let q = queues.get(key);
         if (!q) {
           q = { longLots: [], shortLots: [] };
@@ -866,61 +960,65 @@
           while (rem > 1e-7 && q.shortLots.length) {
             const lot = q.shortLots[0];
             const take = Math.min(rem, lot.qty);
-            const pnl = (lot.px - px) * take - (lot.feePerUnit + feePerUnit) * take;
-            const cost = lot.px * take;
-            roundTrips.push({
-              id: `${tx.id}_${roundTrips.length}`,
-              accountId: tx.accountId,
-              accountName: tx.accountName,
-              symbol: tx.symbol,
-              description: tx.description || tx.symbol,
-              side: "SHORT",
-              openDate: lot.date,
-              closeDate: tx.date,
-              quantity: +take.toFixed(6),
-              entryPrice: +lot.px.toFixed(4),
-              exitPrice: +px.toFixed(4),
-              pnl: +pnl.toFixed(2),
-              pnlPct: cost > 0 ? +((pnl / cost) * 100).toFixed(2) : 0,
-              fees: +((lot.feePerUnit + feePerUnit) * take).toFixed(2),
-              holdDays: Math.max(0, Math.round((isoToMs(tx.date) - isoToMs(lot.date)) / 86400000)),
-            });
+            const pnl = (lot.px - px) * take * mult - (lot.feePerUnit + feePerUnit) * take;
+            const cost = lot.px * take * mult;
+            if (inWindow) {
+              roundTrips.push({
+                id: `${tx.id}_${roundTrips.length}`,
+                accountId: tx.accountId,
+                accountName: tx.accountName,
+                symbol: symUp,
+                description: tx.description || symUp,
+                side: "SHORT",
+                openDate: lot.date,
+                closeDate: td,
+                quantity: +take.toFixed(6),
+                entryPrice: +lot.px.toFixed(4),
+                exitPrice: +px.toFixed(4),
+                pnl: +pnl.toFixed(2),
+                pnlPct: cost > 0 ? +((pnl / cost) * 100).toFixed(2) : 0,
+                fees: +((lot.feePerUnit + feePerUnit) * take).toFixed(2),
+                holdDays: Math.max(0, Math.round((isoToMs(td) - isoToMs(lot.date)) / 86400000)),
+              });
+            }
             lot.qty -= take;
             rem -= take;
             if (lot.qty <= 1e-7) q.shortLots.shift();
           }
           if (rem > 1e-7) {
-            q.longLots.push({ date: tx.date, qty: rem, px, feePerUnit });
+            q.longLots.push({ date: td, qty: rem, px, feePerUnit });
           }
         } else {
           while (rem > 1e-7 && q.longLots.length) {
             const lot = q.longLots[0];
             const take = Math.min(rem, lot.qty);
-            const pnl = (px - lot.px) * take - (lot.feePerUnit + feePerUnit) * take;
-            const cost = lot.px * take;
-            roundTrips.push({
-              id: `${tx.id}_${roundTrips.length}`,
-              accountId: tx.accountId,
-              accountName: tx.accountName,
-              symbol: tx.symbol,
-              description: tx.description || tx.symbol,
-              side: "LONG",
-              openDate: lot.date,
-              closeDate: tx.date,
-              quantity: +take.toFixed(6),
-              entryPrice: +lot.px.toFixed(4),
-              exitPrice: +px.toFixed(4),
-              pnl: +pnl.toFixed(2),
-              pnlPct: cost > 0 ? +((pnl / cost) * 100).toFixed(2) : 0,
-              fees: +((lot.feePerUnit + feePerUnit) * take).toFixed(2),
-              holdDays: Math.max(0, Math.round((isoToMs(tx.date) - isoToMs(lot.date)) / 86400000)),
-            });
+            const pnl = (px - lot.px) * take * mult - (lot.feePerUnit + feePerUnit) * take;
+            const cost = lot.px * take * mult;
+            if (inWindow) {
+              roundTrips.push({
+                id: `${tx.id}_${roundTrips.length}`,
+                accountId: tx.accountId,
+                accountName: tx.accountName,
+                symbol: symUp,
+                description: tx.description || symUp,
+                side: "LONG",
+                openDate: lot.date,
+                closeDate: td,
+                quantity: +take.toFixed(6),
+                entryPrice: +lot.px.toFixed(4),
+                exitPrice: +px.toFixed(4),
+                pnl: +pnl.toFixed(2),
+                pnlPct: cost > 0 ? +((pnl / cost) * 100).toFixed(2) : 0,
+                fees: +((lot.feePerUnit + feePerUnit) * take).toFixed(2),
+                holdDays: Math.max(0, Math.round((isoToMs(td) - isoToMs(lot.date)) / 86400000)),
+              });
+            }
             lot.qty -= take;
             rem -= take;
             if (lot.qty <= 1e-7) q.longLots.shift();
           }
           if (rem > 1e-7 && tx.category === "trade_short") {
-            q.shortLots.push({ date: tx.date, qty: rem, px, feePerUnit });
+            q.shortLots.push({ date: td, qty: rem, px, feePerUnit });
           }
         }
       }

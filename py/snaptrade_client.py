@@ -627,7 +627,8 @@ def _is_core_sweep_symbol_or_desc(symbol: str, description: str = "") -> bool:
 
 _BANK_TRANSFER_OR_CARD_PAY_RE = re.compile(
     r"(?:"
-    r"ONLINE\s+TRANSFER|TRANSFER\s+(?:TO|FROM)\s+|INTERNAL\s+TRANSFER|INTEREST\s+XFR"
+    r"ONLINE\s+TRANSFER|TRANSFER\s+(?:TO|FROM)\s+|TRANSFERRED\s+(?:TO|FROM)\s+(?:VS\s+|TRANSFER\b)"
+    r"|INTERNAL\s+TRANSFER|INTEREST\s+XFR|INTEREST\s+CREDIT\s+TRANSFER"
     r"|AUTOPAY|PAYMENT\s+THANK\s+YOU|ONLINE\s+PAYMENT|MOBILE\s+PAYMENT|CARD\s+PAYMENT"
     r"|CREDIT\s+CARD\s+PAY|DISCOVER\s+E-?P|CHASE\s+CREDIT|AMEX\s+EPAY"
     r"|CITI\s+CARD.*PAY|BANK\s+OF\s+AMERICA.*CARD|JOURNAL\s+FR"
@@ -635,6 +636,8 @@ _BANK_TRANSFER_OR_CARD_PAY_RE = re.compile(
     r")",
     re.IGNORECASE,
 )
+
+_JOURNAL_FRM_ACCT_RE = re.compile(r"JOURNAL\s+FR(?:M|OM)\s+\.{0,4}(\d{3,6})\b", re.IGNORECASE)
 
 
 def _is_bank_transfer_or_card_payment(description: str) -> bool:
@@ -685,6 +688,14 @@ def _map_snaptrade_activity_type(raw_type: str, symbol: str, amount: float, desc
   if t in ("TAX", "WITHHOLDING", "FOREIGN_TAX"):
     return ("tax", False)
   if "TRANSFER_IN" in t or (t == "TRANSFER" and amount >= 0):
+    # Employer 401(k) payroll contributions reported by Fidelity NetBenefits as
+    # `TRANSFER: contribution - <FUND>` (exclude Citi CD `ONLINE TRANSFER CONTRIBUTION`).
+    if (
+        amount > 0
+        and re.search(r"\bCONTRIBUTION\b", desc_up)
+        and not _is_bank_transfer_or_card_payment(desc)
+    ):
+      return ("contribution", False)
     return ("transfer_in", False)
   if "TRANSFER_OUT" in t or (t == "TRANSFER" and amount < 0):
     return ("transfer_out", False)
@@ -1449,9 +1460,22 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
         a["institution"] = norm_inst
         inst_fixed += 1
 
-  # 4. Upgrade banking/credit-card SnapTrade transactions & masked credit-card accounts idempotently
+  # 4. Upgrade banking/credit-card/retirement SnapTrade transactions & masked credit-card accounts idempotently
   banking_fixed = cd_xfr_tx_fixed
   cc_aids: set[str] = set()
+  vault_acct_suffixes: set[str] = set()
+  for aid_k, a_obj in accts.items():
+    for raw_s in (str(aid_k or ""), str((a_obj or {}).get("number") or ""), str((a_obj or {}).get("maskedNumber") or "")):
+      digits = re.sub(r"\D", "", raw_s)
+      if len(digits) >= 3:
+        vault_acct_suffixes.add(digits[-3:])
+      if len(digits) >= 4:
+        vault_acct_suffixes.add(digits[-4:])
+    name_s = str((a_obj or {}).get("name") or "")
+    for m_dig in re.findall(r"\d{4,}", name_s):
+      vault_acct_suffixes.add(m_dig[-3:])
+      vault_acct_suffixes.add(m_dig[-4:])
+
   for t in txs:
     if t.get("accountTypeFlag") != "SnapTrade":
       continue
@@ -1461,15 +1485,28 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
     else:
       raw_prefix, raw_desc = act, str(t.get("description") or "")
     rp = raw_prefix.strip().upper()
+    aid_t = str(t.get("accountId") or "")
     if rp == "CREDIT_TRANSACTION":
-      cc_aids.add(str(t.get("accountId") or ""))
+      cc_aids.add(aid_t)
     if rp in (
         "CREDIT_TRANSACTION", "DIVIDEND_AND_INTEREST", "OTHER", "ADJUSTMENTS",
-        "ADJUSTMENT", "CONTRIBUTION", "DEPOSIT", "WITHDRAWAL",
+        "ADJUSTMENT", "CONTRIBUTION", "DEPOSIT", "WITHDRAWAL", "TRANSFER",
     ):
+      amt_t = float(t.get("amount") or 0.0)
       new_cat, new_sweep = _map_snaptrade_activity_type(
-          rp, str(t.get("symbol") or ""), float(t.get("amount") or 0.0), raw_desc.strip()
+          rp, str(t.get("symbol") or ""), amt_t, raw_desc.strip()
       )
+      # Retirement plan payroll journals from an external employer core trust (e.g. Schwab PCRA
+      # `TRANSFER: JOURNAL FRM ...745` into 401K/Roth where no account ending in 745 is in the vault)
+      # represent genuine external payroll/retirement contributions rather than internal transfers.
+      if rp == "TRANSFER" and new_cat == "transfer_in" and amt_t > 0.0:
+        acct_t = accts.get(aid_t) if isinstance(accts, dict) else None
+        if isinstance(acct_t, dict) and acct_t.get("taxBucket") in ("tax_deferred", "tax_free", "hsa"):
+          jm = _JOURNAL_FRM_ACCT_RE.search(raw_desc)
+          if jm:
+            src_digits = jm.group(1)
+            if src_digits[-3:] not in vault_acct_suffixes and src_digits[-4:] not in vault_acct_suffixes:
+              new_cat = "contribution"
       if new_cat != t.get("category") and new_cat != "other":
         t["category"] = new_cat
         if new_sweep:

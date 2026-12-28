@@ -1713,10 +1713,13 @@ def main() -> int:
               {"accountId": "FID_IRA", "symbol": "ETHD", "description": "ProShares UltraShort Ether -2x", "quantity": 6000, "lastPrice": 50.0, "currentValue": 300000.0, "costBasis": 280000.0, "isCoreCash": False},
           ],
           "transactions": [
-              {"id": "at1", "date": _d1, "accountId": "FID_IRA", "symbol": "ETHT", "description": "2x Ether ETF", "category": "trade_buy", "quantity": 10000, "price": 10.0, "amount": -100000.0, "fees": 0, "commission": 0},
-              {"id": "at2", "date": _d2, "accountId": "FID_IRA", "symbol": "ETHT", "description": "2x Ether ETF", "category": "trade_sell", "quantity": -10000, "price": 9.0, "amount": 90000.0, "fees": 1, "commission": 0},
-              {"id": "at3", "date": _d3, "accountId": "FID_IRA", "symbol": "ETHD", "description": "ProShares UltraShort Ether", "category": "trade_buy", "quantity": 4000, "price": 45.0, "amount": -180000.0, "fees": 0, "commission": 0},
-              {"id": "at4", "date": _d4, "accountId": "FID_IRA", "symbol": "ETHD", "description": "ProShares UltraShort Ether", "category": "trade_sell", "quantity": -4000, "price": 52.0, "amount": 208000.0, "fees": 2, "commission": 0},
+              {"id": "at0", "date": f"{_ai_today.year - 1}-12-30", "accountId": "FID_IRA", "symbol": "ETHT", "description": "2x Ether ETF", "category": "trade_buy", "quantity": 10000, "price": 10.0, "amount": -100000.0, "fees": 0, "commission": 0},
+              {"id": "at1", "date": _d2, "accountId": "FID_IRA", "symbol": "ETHT", "description": "2x Ether ETF", "category": "trade_sell", "quantity": -10000, "price": 9.0, "amount": 90000.0, "fees": 1, "commission": 0},
+              # Same-day SELL sorted before BUY by id ('at2_sell' < 'at3_buy') -> must still match cleanly!
+              {"id": "at2_sell", "date": _d4, "accountId": "FID_IRA", "symbol": "ETHD", "description": "ProShares UltraShort Ether", "category": "trade_sell", "quantity": -4000, "price": 52.0, "amount": 208000.0, "fees": 2, "commission": 0},
+              {"id": "at3_buy", "date": _d4, "accountId": "FID_IRA", "symbol": "ETHD", "description": "ProShares UltraShort Ether", "category": "trade_buy", "quantity": 4000, "price": 45.0, "amount": -180000.0, "fees": 0, "commission": 0},
+              {"id": "at4_exch", "date": _d4, "accountId": "FID_IRA", "symbol": "PKD5", "action": "EXCHANGEOUT: exchangeOut - SS RSL", "description": "SS RSL", "category": "other", "quantity": -1000, "price": 0.0, "amount": -50000.0},
+              {"id": "at5_rgl", "date": _d4, "accountId": "FID_IRA", "symbol": "PKD5", "action": "REALIZEDGAINLOSS: realizedGainLoss - SS RSL", "description": "SS RSL", "category": "other", "quantity": 0.0, "price": 0.0, "amount": 5000.0},
           ],
           "orders": [],
           "balanceHistory": [
@@ -1791,7 +1794,13 @@ def main() -> int:
           document.getElementById('btn-tr-ai-apply-custom').click();
         }})()""")
         wait_ms(250)
-        assert cdp.eval("window.__MYNETWORTH__.getState().trAiMetrics.performance.closedTrades") == 2
+        assert cdp.eval("window.__MYNETWORTH__.getState().trAiMetrics.performance.closedTrades") == 3
+        # Verify JS Trading YTD Realized P&L matches Python AI YTD Realized P&L to the penny (+$22,997.00)!
+        cdp.eval("document.querySelector('#tf-group [data-tf=\"YTD\"]').click()")
+        wait_ms(250)
+        js_ytd_pnl = cdp.eval("window.__MYNETWORTH__.getState().realizedPnl")
+        py_ytd_pnl = cdp.eval("window.__MYNETWORTH__.getState().trAiMetrics.performance.totalRealizedPnl")
+        assert abs(js_ytd_pnl - 22997.0) < 0.05 and abs(py_ytd_pnl - 22997.0) < 0.05, (js_ytd_pnl, py_ytd_pnl)
 
         # Open AI Settings modal, configure Gemini + privacy mode, save
         cdp.eval("document.getElementById('btn-tr-ai-settings').click()")
