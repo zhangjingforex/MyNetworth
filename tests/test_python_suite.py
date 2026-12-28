@@ -3792,6 +3792,16 @@ class WatcherBuilderServerTests(unittest.TestCase):
         self.assertEqual(url2, url1)
 
         # Verify Chrome --app window launch command & clean wait_for_close behavior
+        from py.desktop_app import APP_PROFILE_NAME, APP_WM_CLASS, compute_app_window_url
+        import urllib.request
+
+        app_url1 = compute_app_window_url(url1)
+        self.assertTrue(app_url1.endswith("/mynetworth"))
+        self.assertTrue(is_server_healthy(app_url1, timeout=1.0))
+        with urllib.request.urlopen(app_url1, timeout=2.0) as resp:
+          self.assertEqual(resp.status, 200)
+          self.assertIn("MyNetWorth", resp.read().decode("utf-8", errors="ignore"))
+
         captured: dict[str, object] = {}
 
         class _FakeProc:
@@ -3816,8 +3826,9 @@ class WatcherBuilderServerTests(unittest.TestCase):
         self.assertTrue(captured.get("waited"))
         cmd = captured["cmd"]
         self.assertEqual(cmd, build_app_browser_cmd("/usr/bin/google-chrome", url1, prof_dir))
-        self.assertIn(f"--app={url1}", cmd)
-        self.assertIn("--class=MyNetWorth", cmd)
+        self.assertIn(f"--app={app_url1}", cmd)
+        self.assertIn(f"--profile-directory={APP_PROFILE_NAME}", cmd)
+        self.assertIn(f"--class={APP_WM_CLASS}", cmd)
         self.assertTrue(prof_dir.is_dir())
       finally:
         sess1.stop()
@@ -3836,7 +3847,7 @@ class WatcherBuilderServerTests(unittest.TestCase):
       desk_txt = Path(res_lin["appMenu"]).read_text(encoding="utf-8")
       self.assertIn("Name=MyNetWorth", desk_txt)
       self.assertIn("Terminal=false", desk_txt)
-      self.assertIn("StartupWMClass=MyNetWorth", desk_txt)
+      self.assertIn(f"StartupWMClass={APP_WM_CLASS}", desk_txt)
       self.assertIn("mynetworth_app.py", desk_txt)
       removed = uninstall_linux(home_dir=fake_home)
       self.assertEqual(len(removed), 3)

@@ -844,7 +844,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
     path = unquote(parsed_url.path)
     qs = parse_qs(parsed_url.query)
 
-    if path in ("/", "/index.html", "/networth_dashboard.html"):
+    if path in ("/", "/index.html", "/networth_dashboard.html", "/mynetworth", "/mynetworth/"):
       # When returning from an external Android OAuth browser tab to 127.0.0.1/?snaptrade=connected,
       # trigger background sync immediately and deep-link straight back into the MyNetWorth Android app!
       if self.server.android_mode and (qs.get("snaptrade") or [""])[0] == "connected":

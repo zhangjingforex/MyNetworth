@@ -24,6 +24,14 @@ import subprocess
 import sys
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
+if str(PROJECT_DIR) not in sys.path:
+  sys.path.insert(0, str(PROJECT_DIR))
+
+try:
+  from py.desktop_app import APP_WM_CLASS
+except Exception:
+  APP_WM_CLASS = "chrome-127.0.0.1__mynetworth-Default"
+
 ICON_SRC = PROJECT_DIR / "desktop" / "mynetworth.svg"
 ENTRYPOINT = PROJECT_DIR / "mynetworth_app.py"
 
@@ -44,7 +52,7 @@ def _desktop_entry_content(python_bin: str, entrypoint: Path, icon_name_or_path:
       "Categories=Finance;Office;",
       "Keywords=networth;portfolio;fidelity;schwab;finance;investing;retirement;",
       "StartupNotify=true",
-      "StartupWMClass=MyNetWorth",
+      f"StartupWMClass={APP_WM_CLASS}",
       "",
   ])
 
@@ -112,6 +120,14 @@ def install_linux(
   if upd and home == Path.home().resolve():
     try:
       subprocess.run([upd, str(apps_dir)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    except Exception:
+      pass
+
+  icon_cache = shutil.which("gtk-update-icon-cache")
+  if icon_cache and home == Path.home().resolve():
+    try:
+      hicolor_dir = home / ".local" / "share" / "icons" / "hicolor"
+      subprocess.run([icon_cache, "-f", "-t", str(hicolor_dir)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
     except Exception:
       pass
 

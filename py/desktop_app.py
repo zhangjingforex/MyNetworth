@@ -9,8 +9,10 @@ Android app) inside a single 1-click desktop application lifecycle:
      automatic fallback to any free local port), folder watcher, SnapTrade/Plaid
      auto-sync, Federal Reserve benchmarks, and live quote enricher.
   3. Opens a clean, chromeless desktop app window via Chrome/Chromium/Brave/Edge
-     `--app=<url>` with a dedicated persistent browser profile and WM class
-     `MyNetWorth` (or falls back gracefully to pywebview / system default browser).
+     `--app=<url>/mynetworth` with a dedicated persistent browser profile and
+     Wayland/X11 WM class `chrome-127.0.0.1__mynetworth-Default` so GNOME/Wayland
+     and X11 match the running window to the pinned `mynetworth.desktop` icon
+     (or falls back gracefully to pywebview / system default browser).
   4. Automatically stops all background jobs and shuts down the embedded server
      as soon as the app window closes.
 """
@@ -33,6 +35,7 @@ import threading
 import time
 from typing import Any, Callable
 import urllib.error
+from urllib.parse import urlsplit, urlunsplit
 import urllib.request
 import webbrowser
 
@@ -57,9 +60,23 @@ from py.server import (
     create_server,
 )
 
-APP_WM_CLASS = "MyNetWorth"
+APP_URL_PATH = "/mynetworth"
+APP_PROFILE_NAME = "Default"
+APP_WM_CLASS = "chrome-127.0.0.1__mynetworth-Default"
 DEFAULT_WINDOW_WIDTH = 1480
 DEFAULT_WINDOW_HEIGHT = 920
+
+
+def compute_app_window_url(url: str) -> str:
+  """Normalize a root loopback URL to `/mynetworth` so Chrome Wayland emits a unique,
+  port-independent `xdg_toplevel.app_id` (`chrome-127.0.0.1__mynetworth-Default`)."""
+  parts = urlsplit(str(url or "").strip())
+  if not parts.scheme or not parts.netloc:
+    return url
+  path = parts.path or ""
+  if path in ("", "/"):
+    path = APP_URL_PATH
+  return urlunsplit((parts.scheme, parts.netloc, path, parts.query, parts.fragment))
 
 
 def default_runtime_dir() -> Path:
@@ -144,10 +161,12 @@ def build_app_browser_cmd(
     height: int = DEFAULT_WINDOW_HEIGHT,
 ) -> list[str]:
   """Build command line for a clean, chromeless desktop app window."""
+  app_url = compute_app_window_url(url)
   return [
       browser_bin,
-      f"--app={url}",
+      f"--app={app_url}",
       f"--user-data-dir={profile_dir}",
+      f"--profile-directory={APP_PROFILE_NAME}",
       f"--class={APP_WM_CLASS}",
       f"--window-size={int(width)},{int(height)}",
       "--no-first-run",
@@ -158,7 +177,11 @@ def build_app_browser_cmd(
 
 def is_server_healthy(url: str, *, timeout: float = 1.5) -> bool:
   """Return True if a local MyNetWorth engine is actively serving `url`."""
-  check_url = url.rstrip("/") + "/api/vault?since=0"
+  parts = urlsplit(str(url or "").strip())
+  if parts.scheme and parts.netloc:
+    check_url = f"{parts.scheme}://{parts.netloc}/api/vault?since=0"
+  else:
+    check_url = url.rstrip("/") + "/api/vault?since=0"
   try:
     req = urllib.request.Request(check_url, headers={"Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
