@@ -1,0 +1,423 @@
+# MyNetWorth User Manual (Desktop & Android)
+
+**Language / 语言:** **English** | [简体中文 (Simplified Chinese)](USER_MANUAL_ZH.md)
+
+MyNetWorth is a **100% local, zero-dependency, bilingual (English / 简体中文)** personal wealth, multi-institution portfolio, trading analytics, spending, and retirement dashboard available as both a **Standalone Desktop App** (Linux, ChromeOS, macOS, Windows) and a **100% Standalone Android App** (`com.mynetworth.app`).
+
+---
+
+## Table of Contents
+
+1. [Core Architecture & Privacy Guarantees](#1-core-architecture--privacy-guarantees)
+2. [Installation & Launching (Desktop & Android)](#2-installation--launching-desktop--android)
+   - [2.1 Desktop Standalone 1-Click App](#21-desktop-standalone-1-click-app-recommended)
+   - [2.2 ChromeOS 1-Click Launcher](#22-chromeos-1-click-launcher)
+   - [2.3 Local Server & Offline `file://` Modes](#23-local-server--offline-file-modes)
+   - [2.4 Standalone Android App (Install & Data-Preserving Upgrades)](#24-standalone-android-app-install--data-preserving-upgrades)
+3. [Connecting Accounts (SnapTrade, Plaid & CSV/PDF)](#3-connecting-accounts-snaptrade-plaid--csvpdf)
+   - [3.1 Direct Brokerage Sync via SnapTrade OAuth](#31-direct-brokerage-sync-via-snaptrade-oauth)
+   - [3.2 Bank of America & Retail Banks via Plaid Trial OAuth](#32-bank-of-america--retail-banks-via-plaid-trial-oauth)
+   - [3.3 Manual CSV/PDF Imports, Empower Backfill & Folder Watcher](#33-manual-csvpdf-imports-empower-backfill--folder-watcher)
+4. [Special Handling for Fidelity Accounts (Essential Guide)](#4-special-handling-for-fidelity-accounts-essential-guide)
+   - [4.1 Why Fidelity Requires Special Handling (Akoya EOD vs Realtime APIs)](#41-why-fidelity-requires-special-handling-akoya-eod-vs-realtime-apis)
+   - [4.2 Intraday Fidelity Positions CSV Workflow](#42-intraday-fidelity-positions-csv-workflow)
+   - [4.3 Automatic Protection Against Delayed Auto-Sync Overwrites](#43-automatic-protection-against-delayed-auto-sync-overwrites)
+   - [4.4 Live Market Quotes & Extended-Hours Marking on CSV Holdings](#44-live-market-quotes--extended-hours-marking-on-csv-holdings)
+   - [4.5 Pending Activity Netting & Today's Change Consistency](#45-pending-activity-netting--todays-change-consistency)
+   - [4.6 Fidelity NetBenefits 401(k) Plan-ID & CUSIP Deduplication](#46-fidelity-netbenefits-401k-plan-id--cusip-deduplication)
+   - [4.7 Brokered CDs, Par-Quoted History, FDIC Sweeps & Reverse Splits](#47-brokered-cds-par-quoted-history-fdic-sweeps--reverse-splits)
+   - [4.8 Multi-Year Fidelity Backfill (Activity CSV & Monthly Statement PDFs)](#48-multi-year-fidelity-backfill-activity-csv--monthly-statement-pdfs)
+5. [Complete Guide to All 9 Dashboard Views](#5-complete-guide-to-all-9-dashboard-views)
+   - [5.1 Overview (Net Worth, Custom Period/Accounts & Next-Day Estimate)](#51-overview-net-worth-custom-periodaccounts--next-day-estimate)
+   - [5.2 Accounts & Wealth Flow Diagrams](#52-accounts--wealth-flow-diagrams)
+   - [5.3 Holdings (Click-to-Flip Map, Today's Profit & Asset Class Overrides)](#53-holdings-click-to-flip-map-todays-profit--asset-class-overrides)
+   - [5.4 Trading & AI Risk Analysis](#54-trading--ai-risk-analysis)
+   - [5.5 Cash Flow & Passive Income](#55-cash-flow--passive-income)
+   - [5.6 Spending & Income (Per-Institution Filter & Category Rules)](#56-spending--income-per-institution-filter--category-rules)
+   - [5.7 Fixed Assets (Houses & Vehicles Online Valuation)](#57-fixed-assets-houses--vehicles-online-valuation)
+   - [5.8 Retirement Planning & Monte Carlo Projection](#58-retirement-planning--monte-carlo-projection)
+   - [5.9 Statements & Manual Balance Snapshots](#59-statements--manual-balance-snapshots)
+6. [Standalone Android App Guide](#6-standalone-android-app-guide)
+7. [Global Controls, Backups, Single-Account Reset & Shortcuts](#7-global-controls-backups-single-account-reset--shortcuts)
+8. [Troubleshooting & FAQ](#8-troubleshooting--faq)
+
+---
+
+## 1. Core Architecture & Privacy Guarantees
+
+- **100% Local Execution (No External MyNetWorth Cloud):** Both Desktop and Android run the exact same Python 3 engine locally on loopback (`127.0.0.1`) serving a single-file, zero-dependency HTML5 Canvas UI (`networth_dashboard.html`).
+- **Official OAuth Only:** Your Fidelity, Charles Schwab, Bank of America, or Citi usernames and passwords never enter MyNetWorth. Logins occur exclusively on each institution's official OAuth portal via SnapTrade or Plaid Hosted Link.
+- **Strict Secret Isolation (`0600` Permissions):**
+  - `vault.json` stores your portfolio, positions, transactions, balance history, statements, AI reports, and settings.
+  - `snaptrade_config.json`, `plaid_config.json`, and `ai_config.json` store API keys strictly locally with owner-only (`0600`) file permissions, are `.gitignore`d, and are **excluded** from standard `Export Vault JSON`.
+- **Unified Desktop & Android Engine:** Because the Android APK embeds Python 3.12 (via Chaquopy) and the exact same `py/*.py` backend modules, all parsing, deduplication, Fidelity CSV override protection, CD sanitization, live quotes, and Federal Reserve benchmarks behave identically on phone and desktop.
+
+![MyNetWorth Desktop Overview (English)](screenshots/01-desktop-overview-en.png)
+
+---
+
+## 2. Installation & Launching (Desktop & Android)
+
+### 2.1 Desktop Standalone 1-Click App (Recommended)
+
+You do **not** need to leave a terminal open or manually run `serve_networth.py`. MyNetWorth ships with a standalone desktop app launcher (`mynetworth_app.py`) that:
+1. Guards against duplicate instances (re-focusing an existing healthy window if already open).
+2. Starts the embedded `127.0.0.1` engine, folder watcher, SnapTrade/Plaid auto-sync, live quotes, and Federal Reserve benchmarks automatically.
+3. Opens a clean, chromeless desktop app window with a dedicated icon and Window Manager class (`chrome-127.0.0.1__mynetworth-Default`) so the running app matches its pinned taskbar/dash icon.
+4. Shuts down the embedded engine cleanly the moment you close the app window.
+
+**Install the 1-click launcher shortcut (Linux / macOS):**
+```bash
+python3 desktop/install_desktop_launcher.py
+```
+- **Linux (GNOME / Wayland / X11 / Cinnamon):** Installs the SVG icon (`~/.local/share/icons/hicolor/scalable/apps/mynetworth.svg`), application menu entry (`~/.local/share/applications/mynetworth.desktop`), and desktop shortcut (`~/Desktop/MyNetWorth.desktop`). Search **MyNetWorth** in your app launcher and pin it to the dock/dash.
+- **macOS:** Creates `~/Applications/MyNetWorth.app`.
+- **Direct command launch (any OS):**
+  ```bash
+  python3 mynetworth_app.py
+  ```
+
+### 2.2 ChromeOS 1-Click Launcher
+
+On ChromeOS with Linux (Crostini) enabled:
+1. Open the Linux terminal inside ChromeOS and run:
+   ```bash
+   cd ~/Dev/MyNetWorth
+   python3 desktop/install_desktop_launcher.py
+   ```
+2. Open the ChromeOS **App Launcher → Linux apps → MyNetWorth**.
+3. Right-click **MyNetWorth** → **Pin to shelf** for permanent 1-click access directly from your ChromeOS shelf.
+
+### 2.3 Local Server & Offline `file://` Modes
+
+| Mode | Command / Entry | Capabilities |
+|---|---|---|
+| **Standalone Desktop App** *(Recommended)* | `python3 mynetworth_app.py` (or pinned icon) | Full local engine + auto-sync + folder watcher + PDF parser + AI analysis + auto-shutdown on window close. |
+| **Local Browser Server** | `python3 serve_networth.py --open` (add `--watch-downloads` to auto-ingest `~/Downloads`) | Runs persistently in a browser tab at `http://127.0.0.1:8780` with all API sync and background jobs. |
+| **Offline `file://` Mode** | Double-click `networth_dashboard.html` | 100% offline CSV drag-and-drop with browser `localStorage` persistence (no API sync or PDF `pdftotext`). |
+
+> **Tip:** Whenever you pull updates from GitHub, close and relaunch **MyNetWorth** so the embedded Python backend reloads the latest code.
+
+### 2.4 Standalone Android App (Install & Data-Preserving Upgrades)
+
+The Android app (`com.mynetworth.app`, Android 8.0+ / API 26+, `arm64-v8a` & `x86_64`) requires **no desktop computer or external server** — everything runs on-device in private app storage (`filesDir/mynetworth_data/`).
+
+**Option A — Download Pre-Built APK from GitHub Actions (Easiest):**
+1. Open your repository on GitHub → **Actions** → **Build Android APK** → select the latest run → download `MyNetWorth-Android-APK-v*`.
+2. Unzip and tap `MyNetWorth.apk` on your Android phone (allow **Install unknown apps** if prompted).
+
+**Option B — Build Locally:**
+```bash
+python3 -m py.builder
+python3 -m py.sync_android_assets
+cd android && CHAQUOPY_BUILD_PYTHON="$(which python3.12)" gradle assembleRelease
+```
+
+**Seamless In-Place Upgrades Without Losing Data or Setup:**
+Android only allows upgrading an existing APK in-place (preserving `vault.json`, SnapTrade keys, and Plaid bank links) when the new APK is signed with the **same release signing keystore** and has a monotonically increasing `versionCode`.
+- Configure the four GitHub Actions secrets once (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) — every CI build automatically signs both debug and release APKs with your persistent key and increments `versionCode`.
+- **Migrating from Desktop ↔ Android (or across devices):** On Desktop, click **Sync Accounts → CSV / PDF & Watcher → Export Full Backup (Data + Keys)** to save a single encrypted-at-rest JSON containing `vault.json` + SnapTrade/Plaid/AI configs. Copy it to your phone and tap **Restore Backup JSON** to transfer everything in one step.
+
+---
+
+## 3. Connecting Accounts (SnapTrade, Plaid & CSV/PDF)
+
+Click **Sync Accounts** in the top-right header (or press `I`) to open the 3-tab Sync & Import modal.
+
+![Sync & Import Modal — SnapTrade Tab](screenshots/05-sync-snaptrade-en.png)
+
+### 3.1 Direct Brokerage Sync via SnapTrade OAuth
+
+Best for **Fidelity**, **Charles Schwab**, **Citi**, and other brokerages/retirement plans:
+1. Create a free **Personal / Build** account at `https://dashboard.snaptrade.com` and copy your **Client ID** and **Consumer Key**.
+2. In **Tab 1: SnapTrade (Brokerages)**:
+   - **Step 1:** Paste Client ID & Consumer Key → click **Save & Verify Keys** (uses **Personal API Key** mode by default).
+   - **Step 2:** Click **Connect Institution (All Banks & Brokers) ↗** (or quick links for **Fidelity ↗** / **Schwab ↗**). Complete MFA login on the institution's official OAuth page and grant read-only access.
+   - **Step 3:** Click **Sync Accounts Now**.
+3. **Configurable Auto-Sync Schedules:**
+   - **Auto-Sync (Market Open, 9:30 AM–4:00 PM ET Mon–Fri):** Manual, **Every 5 minutes**, 15 min, 30 min, 1 hr, 2 hr, or 6 hr.
+   - **Auto-Sync (Market Closed):** Manual, 15 min, 30 min, 1 hr, 2 hr, or 6 hr.
+   - **Extended-Hours Quote Auto-Sync (Next-Day Estimate):** Manual, 1 min, 2 min, **5 min (default)**, 10 min, 15 min, 30 min, or 1 hr.
+4. Syncs run asynchronously in a background thread so the UI stays responsive, showing live progress (`Syncing 12/29…`) in the header and status bar.
+
+### 3.2 Bank of America & Retail Banks via Plaid Trial OAuth
+
+SnapTrade does not receive Bank of America transaction histories. Use **Tab 2: Plaid OAuth (Banks & Cards)** for full Bank of America checking, savings, and credit card balances + up to 24 months of categorized transactions:
+1. Sign up for Plaid's free **Trial Plan** at `https://dashboard.plaid.com/signup` (up to 10 live bank connections, no business verification required).
+2. Copy your **Client ID** and **Production Secret** from **Developers → Keys**, select **Production / Trial**, and click **Save & Verify Keys**.
+3. Click **Connect Bank of America / Bank ↗** to launch **Plaid Hosted Link** (HTTPS OAuth). Once you complete login, MyNetWorth detects completion automatically and pulls transactions.
+4. **Zero Double-Counting Between SnapTrade and Plaid:** If Bank of America is linked in both SnapTrade and Plaid, MyNetWorth automatically merges matching accounts by institution + last-4 digits (and normalizes masked names like `XXXXXXX8522`) so balances and Net Worth are **never** double-counted on either Desktop or Android.
+
+### 3.3 Manual CSV/PDF Imports, Empower Backfill & Folder Watcher
+
+Open **Tab 3: CSV / PDF & Watcher** to drag-and-drop or auto-watch files:
+
+![Sync & Import Modal — CSV / PDF & Folder Watcher Tab](screenshots/06-sync-files-en.png)
+
+Supported file formats (auto-detected & deduplicated across repeated imports):
+- **Fidelity Positions CSV** (`Portfolio_Positions_*.csv`) — intraday live holdings override (see [Section 4](#4-special-handling-for-fidelity-accounts-essential-guide)).
+- **Fidelity Activity & Orders CSV** (`Accounts_History.csv`) — trades, dividends, contributions, and transfers.
+- **Fidelity Balances CSV** & **Consolidated Monthly Statement PDFs** (`pdftotext` on Desktop, bundled `pypdf` on Android).
+- **Empower Personal Dashboard CSVs (2018–present)** — both Transactions CSV and wide/long Net Worth & Account Balances CSVs (auto-links onto live SnapTrade/Plaid accounts via 3-tier matching so multi-year history merges seamlessly with zero duplicates).
+- **Native Bank of America & Citi CSVs** — checking, savings, and credit card activity exports.
+- **Auto-Ingest Folder Watcher (Desktop):** Drop files into `./imports/` (or enable **Also auto-watch `~/Downloads`**) for hands-free automatic parsing and archiving.
+
+---
+
+## 4. Special Handling for Fidelity Accounts (Essential Guide)
+
+> **Why this section matters:** Fidelity is the most feature-rich brokerage in MyNetWorth—and also the one with the most unique data quirks (Akoya End-of-Day batching, unsettled `Pending Activity`, NetBenefits 401(k) plan IDs/CUSIPs, brokered CDs, and FDIC deposit sweeps). MyNetWorth includes dedicated engineering specifically for Fidelity accounts so your Net Worth, Holdings, and Today's Change remain accurate throughout the trading day.
+
+### 4.1 Why Fidelity Requires Special Handling (Akoya EOD vs Realtime APIs)
+
+| Institution | SnapTrade Freshness Mode | When Intraday Trades Appear via API | Recommended Intraday Workflow |
+|---|---|---|---|
+| **Charles Schwab** | `realtime` | Within minutes during market hours | Automatic SnapTrade sync is sufficient |
+| **Fidelity** | **`delayed` (Akoya EOD)** | **Overnight batch only** (next trading day, or after weekends/holidays) | **SnapTrade for daily automation + Fidelity Positions CSV whenever you trade intraday** |
+
+When you sell a position (e.g., `YINN`, `ETHT`, `SOXX`) and buy new positions (e.g., `TSLZ`, `ETHD`) on Fidelity during the day, Fidelity's Akoya API continues reporting **yesterday's pre-trade share counts** until Fidelity's overnight settlement batch completes—even if SnapTrade refreshes its sync timestamp (`brokerSyncedAt`) midday or after the 4:00 PM ET close.
+
+### 4.2 Intraday Fidelity Positions CSV Workflow
+
+Whenever you place intraday trades or initiate pending cash transfers in Fidelity and want your dashboard to reflect them immediately:
+
+1. Open **Fidelity Positions** (`https://digital.fidelity.com/ftgw/digital/portfolio/positions`) — or click the **Fidelity Positions ↗** shortcut directly on the Holdings freshness banner or Sync Modal Tab 3.
+2. Click the **Download (`↓`)** icon to save `Portfolio_Positions_Mon-DD-YYYY.csv`.
+   - **Multi-login households (e.g., Primary + Spouse Fidelity logins):** Download both CSVs (e.g., `Portfolio_Positions_Dec-29-2026.csv` and `Portfolio_Positions_Dec-29-2026_spouse.csv`) and drop/select **both** files—each account matches its own SnapTrade account independently without affecting the other login's accounts.
+3. Import into MyNetWorth via any of these methods:
+   - Click **Update Positions CSV** / **Import Positions CSV** right on the **Holdings** freshness banner;
+   - Drag & drop onto **Sync Accounts → CSV / PDF & Watcher**;
+   - On **Desktop with Downloads Watcher enabled**, simply saving the file into `~/Downloads` ingests it automatically within seconds;
+   - On **Android**, tap **Sync Accounts → CSV / PDF → Choose Files** and pick the downloaded CSV in Android's file picker.
+
+![Fidelity Intraday CSV Active Banner & Click-to-Flip Holdings Map (English)](screenshots/03-fidelity-holdings-en.png)
+
+Look at the **Holdings Freshness Banner** directly above the Holdings Map:
+- **Amber notice (Default when Fidelity is connected via SnapTrade):**
+  `Fidelity API is End-of-Day (Akoya) — today's trades sync overnight. Import a Fidelity Positions CSV for instant intraday holdings (protected from auto-sync overwrites).`
+- **Green active badge (After importing today's CSV):**
+  `Intraday Fidelity Positions CSV active for N account(s) (YYYY-MM-DD) — protected from delayed auto-sync until overnight settlement.`
+
+### 4.3 Automatic Protection Against Delayed Auto-Sync Overwrites
+
+Once you import a Fidelity Positions CSV, subsequent SnapTrade auto-syncs (whether every 5 minutes during market hours, after the 4:00 PM ET close, or across a weekend/holiday up to **4 calendar days**) will **never** revert your fresh CSV holdings back to stale Akoya positions:
+
+```mermaid
+flowchart LR
+  A["Morning SnapTrade Sync<br/>(Stale Akoya Shares: sig_old)"] --> B["User Trades Intraday &<br/>Imports Fidelity Positions CSV<br/>(Fresh Shares: sig_csv)"]
+  B --> C{"Next Auto-Sync<br/>(Midday / Post-Close / Holiday)"}
+  C -->|"Akoya still returns sig_old<br/>(even if prices move or brokerSyncedAt updates)"| D["CSV Override PROTECTED<br/>Keep CSV holdings + apply live quotes"]
+  C -->|"Overnight Akoya settles<br/>(returns new sig != sig_old)"| E["Automatic Handoff<br/>Resume snaptrade_api seamlessly"]
+```
+
+**Exact Protection Rules (per account):**
+1. **Traded Equity/ETF Accounts (`positionsSig` changed):** MyNetWorth fingerprints non-cash `(symbol, quantity)` holdings (`csvOverrideSnapSig`). As long as delayed Fidelity SnapTrade still returns the pre-trade share signature, **your CSV override stays locked in**—completely immune to intraday/post-close market price swings on the stale shares, minor cash sweep ticks, or midday `brokerSyncedAt` timestamp refreshes.
+2. **Cash-Only Deposits / Withdrawals on Equity Accounts:** If share counts did not change but `cashValue` changed by > `$1`, protection ignores equity price swings and tracks `cashValue` until Akoya settles the cash movement.
+3. **All-Cash Accounts Receiving Transfers (`ALL_CASH`, e.g., Savings/CMA with Pending Activity):** Tracks both `cashValue` and `currentValue` so an incoming pending transfer stays visible until Akoya settles the transfer.
+4. **Consecutive-Day CSV Uploads:** If you trade two days in a row and upload a second CSV before an intervening SnapTrade sync, MyNetWorth records prior stale signatures (`csvOverrideStaleSigs`) so yesterday's delayed settlement cannot overwrite today's newer trades.
+5. **Unchanged Accounts:** Fidelity accounts whose holdings and cash did not change in the CSV (e.g., untouched 401(k) or Savings accounts) continue syncing normally with SnapTrade.
+6. **Automatic Overnight Handoff:** The instant Fidelity's overnight Akoya batch settles and returns updated share counts or settled cash, MyNetWorth automatically clears the CSV override flags and resumes live `snaptrade_api` sync—zero manual cleanup required.
+
+### 4.4 Live Market Quotes & Extended-Hours Marking on CSV Holdings
+
+Importing a Positions CSV at 11:30 AM does **not** freeze your portfolio at 11:30 AM prices:
+- MyNetWorth anchors each CSV lot's immutable broker baseline (`csvBrokerPrice` and `csvBrokerDayGain`).
+- During every subsequent quote refresh or SnapTrade auto-sync on the same trading day, MyNetWorth marks your preserved CSV holdings (`TSLZ`, `ETHD`, etc.) to **live regular-session / 4:00 PM closing prices** (`newDayGain = csvBrokerDayGain + qty × (livePrice − csvBrokerPrice)`), updating Holdings, Total Net Worth, Today's Change, and today's `balanceHistory` in 1:1 lockstep with zero cumulative drift.
+- After market close and in pre-market, CNBC extended-hours quotes also apply automatically to preserved Fidelity CSV holdings for the **Next Trading Day Estimate**.
+
+### 4.5 Pending Activity Netting & Today's Change Consistency
+
+Fidelity's Positions CSV includes a `Pending Activity` line for unsettled T+1 trades and incoming/outgoing transfers:
+- **Negative `Pending Activity` (unsettled buys):** Automatically netted against core money-market / FDIC sweep cash (`SPAXX`, `FDRXX`, `CORE`, `FDIC*`) in the same account so the Holdings Map never shows phantom positive cash alongside a hidden negative line. Any genuine debit exceeding core cash (e.g., margin debit) is preserved explicitly so account totals remain exact.
+- **Positive `Pending Activity` (unsettled sale proceeds or incoming transfers):** Kept as a `Cash & Core` (`PENDING`) holding so proceeds from selling stocks/ETFs stay in Total Net Worth and Cash & Core instead of disappearing until T+1 settlement.
+- **Today's Change == Total Net Worth Daily Change:** Fidelity's CSV `Today's Gain/Loss` column only sums currently open lots and **omits realized intraday P&L** from positions you closed or rotated earlier that day. MyNetWorth automatically computes account-level `Today's Change` against your prior trading day's `balanceHistory` point so **Today's Change** always reconciles 1:1 with the real change in **Total Net Worth**.
+
+### 4.6 Fidelity NetBenefits 401(k) Plan-ID & CUSIP Deduplication
+
+Fidelity's **NetBenefits 401(k)** CSV exports identify 401(k) plans differently from Fidelity's Akoya/SnapTrade API:
+- **SnapTrade API:** Uses a long Fidelity account ID, official plan name (e.g., `EMPLOYER SAVINGS PLAN`), and fund ticker (e.g., `PAFP`).
+- **Fidelity Positions CSV:** Uses a 5-digit plan number (e.g., `12345`), your custom nickname (e.g., `My 401K`), and a 9-character CUSIP (e.g., `72200B102` for `PIMCO STABLE INC II`).
+
+MyNetWorth bridges both automatically:
+1. Matches accounts by holdings fingerprint (normalized security description + matching share quantity/value) and persists `altAccountIds` and `symbolAliases` (mapping `72200B102 → PAFP`).
+2. Canonicalizes CUSIP symbols onto the SnapTrade ticker **before** computing `positionsSig`, preventing duplicate 401(k) accounts, duplicate holdings rows, and false `csvOverrideChangedHoldings` triggers.
+3. Self-heals any historical duplicates automatically on startup.
+
+### 4.7 Brokered CDs, Par-Quoted History, FDIC Sweeps & Reverse Splits
+
+- **Brokered CDs (9-character CUSIP CD holdings):** Fidelity & Schwab report brokered CDs with par-price units (`~100`) and sometimes inflate historical `/balanceHistory` points by 100× or report `$1` face cost basis (creating bogus `+9,800%` gains). MyNetWorth automatically:
+  - Detects and normalizes brokered CDs to **0% return (like Cash & Core)** so Holdings Map and Unrealized P&L stay clean.
+  - Sanitizes 100× par-inflated historical balance points and separates CD cash from equity share ledgers during history repair.
+- **Core Money Market & FDIC Deposit Sweeps (`SPAXX`, `FDRXX`, `FDIC99367`, etc.):** Automatically classified as `Cash & Core` and excluded from equity **FIFO Realized P&L** (while still preserved in raw Activity & Orders for full auditability).
+- **Reverse-Split / CUSIP Renames:** Automatically detects split-corrupted `/balanceHistory` segments and repairs historical Net Worth using transaction-only EOD share ledgers calibrated to clean post-split history.
+
+### 4.8 Multi-Year Fidelity Backfill (Activity CSV & Monthly Statement PDFs)
+
+SnapTrade typically exposes ~12–24 months of Fidelity transactions. For complete multi-year history:
+1. Export **Activity & Orders CSV** (`Accounts_History.csv`) in 90-day or annual chunks from `digital.fidelity.com/ftgw/digital/portfolio/activity` — overlapping date ranges deduplicate deterministically.
+2. Export **Consolidated Monthly Statement PDFs** from `digital.fidelity.com/ftgw/digital/portfolio/documents` — MyNetWorth parses account reconciliation tables (`Beginning + Additions − Withdrawals + Market Change = Ending`), backfills monthly Net Worth points, and archives the original PDFs locally for 1-click viewing in the **Statements** tab.
+
+---
+
+## 5. Complete Guide to All 9 Dashboard Views
+
+### 5.1 Overview (Net Worth, Custom Period/Accounts & Next-Day Estimate)
+
+- **Top KPI Strip:** Total Net Worth, Today's Change, Period Change (with CAGR), Unrealized P&L, Realized + Income, and Cash & Core (% of Net Worth).
+- **Next Trading Day Estimate Card (Pre-Market & After-Hours):** Uses **CNBC Quote REST API** (`quote.cnbc.com`) extended-hours quotes to estimate Next-Day Net Worth, Expected Profit (`$` and `%`), ticker coverage, and top movers. Supports configurable **Extended-Hours Auto-Sync** (`1m`–`1h` or manual) and manual **Refresh Quotes**, and hides cleanly during regular market hours.
+- **Net Worth Trajectory Chart:**
+  - **Modes:** Total, By Institution, By Account, By Tax Bucket, Net Worth vs Invested.
+  - **Scale & Sub-Panes:** Linear / Log / `%` return; toggleable **Underwater Drawdown** and **Monthly Net Cash Flow** sub-panes.
+  - **Custom Time Period & Account Combination:** Independently pick any period (`Header (TF)`, `1M`–`ALL`, or **Custom Range** with exact Start/End dates) and any custom combination of accounts via the searchable multi-select popover (with All/Clear, Tax Bucket chips, and Institution tri-state checkboxes). Shows live period `$` / `%` delta badge and persists across reloads.
+  - **Interactive Crosshair & Drag Measure:** Hover any day to inspect Net Worth, **Daily Change**, Drawdown, and Monthly Net Flow; click-and-drag across two dates to measure exact range `Δ$` and `Δ%`.
+- **Asset Allocation Donut & Top Holdings Concentration:** Slice by Asset Class, Institution, Tax Bucket, or Account.
+- **US Nationwide Net Worth Rank:** Benchmarks your Net Worth against official **Federal Reserve DFA (quarterly)** and **SCF (triennial)** household distributions by age group (click **Refresh Fed** to fetch latest releases).
+- **Right Accounts Rail:** Toggle **By Type | By Inst**; click any account to isolate the entire dashboard to that account.
+
+![MyNetWorth Desktop Overview (Simplified Chinese)](screenshots/02-desktop-overview-zh.png)
+
+### 5.2 Accounts & Wealth Flow Diagrams
+
+Press `2` (or tap **More → Wealth Flow** on Android) to inspect four interactive HTML5 Canvas visualizations:
+1. **Wealth Sankey Flow:** `Tax Buckets → Accounts → Asset Classes → Top Holdings`
+2. **Institution Flow:** `Institutions → Tax Buckets → Accounts → Asset Classes`
+3. **Capital Growth Flow:** `Starting Balance + Contributions + Dividends/Interest + Market Gain → Accounts → Invested vs Cash`
+4. **Account-Asset Network Graph:** Draggable node-link graph highlighting shared tickers across accounts.
+
+### 5.3 Holdings (Click-to-Flip Map, Today's Profit & Asset Class Overrides)
+
+Press `3` to open **Holdings**:
+- **Squarified Holdings Map:** Color by **Total Return %**, **Day Return %**, **Ext. Return %**, or **Asset Class**; toggle **Combine same ticker across accounts**.
+  - **Upper-Left Portfolio Weight Badge:** Each tile shows its exact `%` weight of the scoped portfolio in the upper-left corner.
+  - **Click-to-Flip In-Place Details:** Click any symbol tile to flip **only that tile** in-place (no floating hover popups covering neighbor tiles!) to inspect Market Value, Portfolio Weight, **Open Time & Open Price**, Total P&L, Prev Close, **Today's Profit**, After-Hours price/Est. Next-Day P&L, and Asset Class. Click again (or press `Esc`) to flip back.
+- **Accurate "Today's Profit" Calculation:** Uses **whichever price is newer** between yesterday's 4:00 PM ET close (`prevClose`) and the position's open/execution price (`openPrice`), with exact blended calculation when you add shares intraday to an existing overnight position.
+- **Manual Asset Class Overrides:** Click the Asset Class badge on any row in the **Positions Ledger** to reclassify a holding (built-in classes or a **Custom Asset Class** name), apply to either that single account or **all accounts holding that ticker + future syncs**, and manage saved rules via **Class Overrides (N)**. Overrides update Holdings, Asset Allocation, and Flow charts immediately.
+
+### 5.4 Trading & AI Risk Analysis
+
+Press `4` to open **Trading**:
+
+![Trading & Realized P&L View](screenshots/07-trading-ai-en.png)
+
+- **Charts:** Cumulative Realized P&L (Long & Short FIFO), Monthly P&L bar chart, and Per-Ticker P&L breakdown, with Win Rate, Profit Factor, Avg Win/Loss, and Fees.
+- **Three Ledger Views:**
+  1. **FIFO Round-Trips:** Matched buy/sell lots with Open/Close date, Hold days, Realized P&L, and Return %.
+  2. **Aggregated Trades:** Consolidates all same-day, same-symbol, same-action orders across **all account types** (IRA, HSA, Taxable, Roth, etc.) into single logical trades and recalculates trading performance metrics accordingly.
+  3. **All Orders & Activity** + **Broker Orders:** Complete searchable order and activity ledger.
+- **AI Trading Style & Net-Worth Risk Analysis (`✦ AI Analysis`):**
+  - **Pluggable AI Providers:** Configure any AI in **AI Settings** — **Google Gemini**, **OpenAI (ChatGPT/GPT/o3)**, **Anthropic Claude**, **Local Ollama** (100% offline/free), **Custom OpenAI-Compatible API** (DeepSeek, OpenRouter, Groq, xAI, vLLM), or a **Local Desktop CLI Agent** (`jetski`, `gemini`, `claude -p -`, `codex exec -`).
+  - **Period & Scope Controls:** Analyze Last Month, Last Quarter, YTD, Last Year, All Time, or Custom Date Range; choose FIFO round-trips or **Account-Type-Agnostic Aggregated Trades**.
+  - **Net-Worth-Aware Risk Engine:** Evaluates position sizing, drawdowns, leverage, concentration, win/loss asymmetry, and turnover relative to your **Total Net Worth**.
+  - **Privacy Dollar Anonymization:** Optional checkbox replaces exact `$` figures with `[REDACTED]` while sending all `% of Total Net Worth` and risk ratios intact.
+  - **No Forced Timeout + Stop Button:** Displays a live elapsed timer and a **Stop** button so deep reasoning models finish uninterrupted.
+  - **Bilingual EN / 中文 AI Reports:** Automatically generates reports in the currently active language (`EN` or `中文`) and lets you translate saved reports on demand.
+
+### 5.5 Cash Flow & Passive Income
+
+Press `5` to view Monthly Contributions vs Withdrawals vs Dividends/Interest stacked charts, a dedicated Passive Income chart, Invested Capital vs Portfolio Value growth decomposition, and a sortable Monthly Cash Flow table.
+
+### 5.6 Spending & Income (Per-Institution Filter & Category Rules)
+
+Press `7` to open **Spending**:
+
+![Spending & Income View](screenshots/08-spending-en.png)
+
+- **Per-Institution Account Selector:** Filter by institution pills or open **Select Accounts** to pick exact checking/savings/credit card accounts per institution (persists across reloads).
+- **Charts & Tables:** Income vs Spending monthly bar chart, Spending by Category interactive donut (click a slice to filter), Top Merchants & Payees, and searchable Transactions Ledger with `All | Spending | Income | Excluded Transfers` tabs.
+- **Editable Spending Categories & Bulk Rules:** Click any transaction's category pill to re-categorize it (or create a **Custom Category**), optionally check **Also update all similar transactions & future syncs** with a customizable merchant pattern, and manage/reset rules in **Category Rules**.
+
+### 5.7 Fixed Assets (Houses & Vehicles Online Valuation)
+
+Press `9` to track **Real Estate** and **Vehicles**:
+- **Automatic Online Valuation:** Enter a US property address (US Census Geocoder + Zillow Research ZHVI home value index) or vehicle VIN/Year/Make/Model (US DOT NHTSA vPIC decoder) for automated valuation & historical value curves.
+- **Net Worth Toggle:** Include or exclude Fixed Assets from Total Net Worth with a single toggle.
+
+### 5.8 Retirement Planning & Monte Carlo Projection
+
+Press `8` to open **Retirement**:
+
+![Retirement Planning & Monte Carlo View](screenshots/09-retirement-en.png)
+
+- **Past-Year Baseline Auto-Estimator:** Automatically estimates reasonable defaults for **Annual Savings**, **Annual Spending**, and **Expected Return / Volatility** from your past 12 months of actual Income, Spending, and Portfolio Return (click **Apply Estimates** anytime).
+- **Unconstrained Return Controls:** Pre-Retirement and Post-Retirement expected return inputs have no artificial upper cap so you can model any return assumption freely.
+- **Projections:** 500-run **Monte Carlo Fan** (`P10–P90` + Median), **By Tax Bucket** withdrawal sequencing (Taxable / Tax-Deferred / Roth & HSA), **Retirement Cash Flow**, Today's `$` vs Future `$` toggle, FI/FIRE milestone, Max Safe Spending, and year-by-year projection table.
+
+### 5.9 Statements & Manual Balance Snapshots
+
+Press `6` to reconcile monthly statements (`Beginning + Additions − Withdrawals + Market Change = Ending`), inspect per-account breakdowns, open archived original PDFs, or record manual statement/balance snapshots for offline institutions.
+
+---
+
+## 6. Standalone Android App Guide
+
+MyNetWorth Android adapts the full desktop engine to touch-first mobile ergonomics (`0px` horizontal overflow in portrait and compact landscape):
+
+| Overview (English) | Holdings & Fidelity CSV Banner (简体中文) |
+|---|---|
+| ![Android Overview (English)](screenshots/10-android-overview-en.png) | ![Android Holdings (Chinese)](screenshots/11-android-holdings-zh.png) |
+
+- **5-Tab Material Bottom Navigation Bar:** **Overview**, **Holdings**, **Spending**, **Accounts** (opens slide-over Accounts drawer with badge count), and **More** (opens Material bottom sheet for Trading, Cash Flow, Wealth Flow, Fixed Assets, Retirement, Statements, plus quick toggles for Privacy, Theme, EN/中文 Language, and Sync & Import).
+- **Touch-Scrubbing Charts:** Drag your finger across any HTML5 Canvas chart to scrub daily Net Worth, Drawdown, or P&L values with haptic feedback.
+- **Direct On-Device Sync:** Configure SnapTrade and Plaid Trial directly on your phone; completing OAuth deep-links straight back into the app (`mynetworth://open`) and triggers an immediate sync.
+- **Native File Picker & Backups:** Import Fidelity CSVs, Empower CSVs, or Fidelity PDF statements directly from Android Downloads/Files (`ACTION_OPEN_DOCUMENT`), and save **Vault JSON** or **Full Backup (Data + Keys)** to any phone folder (`ACTION_CREATE_DOCUMENT`).
+- **System Back Navigation:** Android's Back gesture/button closes open modals, bottom sheets, drawers, or returns to Overview cleanly.
+
+---
+
+## 7. Global Controls, Backups, Single-Account Reset & Shortcuts
+
+### Header & Panel Tools
+- **Account Scope Picker (`All Accounts`):** Filter the entire app to a single institution, tax bucket, or individual account.
+- **Bilingual Toggle (`中文` / `EN`):** Instantly switches all UI labels, Canvas charts, Holdings flip cards, mobile navigation, and AI trading analysis between English and 简体中文.
+- **Privacy Mode (`P`):** Masks all dollar amounts across both DOM tables and HTML5 Canvas axes/tooltips while keeping percentages and chart geometry intact.
+- **Theme Switcher:** Cycles `System / Light / Dark`.
+- **Window Resizing (`─` Minimize / `⤢` Maximize):** Available on panels across Overview, Holdings, Trading, Cash Flow, Spending, Retirement, and Fixed Assets to collapse a panel to its title bar or expand it to fill the workspace.
+- **PNG Chart Snapshots (`📷` button):** Available on all **11 charts & diagrams** — exports a crisp, high-resolution PNG snapshot (with title, scope, period metadata, and Privacy Mode respected) directly to your Downloads folder.
+
+### Clear Single Account (Fresh Re-Sync)
+Need to wipe and re-pull just one broken or stale account without touching any other account?
+1. Open **Sync Accounts → CSV / PDF & Watcher → Import Log & Vault Tools**.
+2. Choose the target account in **Clear single account (keeps others)…** and click **Clear Account**.
+3. Only that account's positions, transactions, orders, and balance history are cleared; the next SnapTrade/Plaid sync or CSV import populates it cleanly from scratch.
+
+### Vault JSON vs Full Backup — Where Backups Are Saved
+- **Export Vault JSON:** Exports portfolio data only (`vault.json` — **excludes** API keys/secrets; safe for sharing/archiving).
+- **Export Full Backup (Data + Keys):** Exports `vault.json` **plus** `snaptrade_config.json`, `plaid_config.json`, and `ai_config.json` in one private JSON file for device migration or disaster recovery.
+- **Where backups are saved:**
+  - **Desktop App / Browser:** Saved by your browser to your default **Downloads** folder (e.g., `~/Downloads/mynetworth-full-backup-YYYY-MM-DD.json` or `mynetworth-vault-YYYY-MM-DD.json`).
+  - **Android App:** Opens Android's native **Save As** picker (`ACTION_CREATE_DOCUMENT`), letting you choose `Downloads`, Google Drive, or any local folder.
+- **Live Data Directory on Disk:**
+  - **Desktop:** Inside your MyNetWorth repository folder (`vault.json`, `snaptrade_config.json`, `plaid_config.json`, `ai_config.json`, `statements_archive/`).
+  - **Android:** Private app storage (`filesDir/mynetworth_data/`).
+
+### Desktop Keyboard Shortcuts
+
+| Key | Action |
+|---|---|
+| `1` – `5` | Switch to **Overview**, **Flow**, **Holdings**, **Trading**, **Cash Flow** |
+| `6` – `9` | Switch to **Statements** (`6`), **Spending** (`7`), **Retirement** (`8`), **Assets** (`9`) |
+| `I` | Open **Sync & Import Accounts** modal |
+| `P` | Toggle **Privacy Mode** (mask all `$` amounts) |
+| `Esc` | Close open modals, popovers, or flipped Holdings tiles |
+
+---
+
+## 8. Troubleshooting & FAQ
+
+**Q: I traded on Fidelity today and uploaded the Positions CSV — will the next auto-sync overwrite my holdings?**
+- **No.** All accounts whose holdings or cash changed in the CSV stay protected across intraday, post-close, and holiday/weekend SnapTrade syncs (up to 4 days), even when market prices move or Akoya updates `brokerSyncedAt`. Once Fidelity's overnight batch settles your trades, SnapTrade resumes automatically.
+
+**Q: Why is Fidelity "Today's Gain/Loss" in the CSV different from MyNetWorth's "Today's Change"?**
+- Fidelity's CSV `Today's Gain/Loss` column only reflects currently open lots and ignores realized intraday P&L from positions you sold earlier in the day. MyNetWorth calculates account-level **Today's Change** against your prior trading day's closing balance so **Today's Change** always matches your real **Total Net Worth** change.
+
+**Q: My Bank of America balance looks doubled after linking Plaid.**
+- Make sure you are on the latest version (relaunch Desktop app or update Android APK) and run one sync. MyNetWorth deduplicates Bank of America accounts linked via both SnapTrade and Plaid by institution + last-4 digits and heals legacy duplicates automatically on load.
+
+**Q: My Android APK upgrade failed or wiped my setup.**
+- Android blocks in-place upgrades when an APK is signed with a different key (such as an ephemeral debug keystore). Ensure the 4 release signing secrets (`ANDROID_KEYSTORE_*`) are configured in GitHub Actions so every APK uses your persistent signing key. As an extra safeguard, save an **Export Full Backup (Data + Keys)** before any major migration.
+
+**Q: On Linux/ChromeOS, the running desktop app shows a generic icon instead of the pinned MyNetWorth icon.**
+- Re-run `python3 desktop/install_desktop_launcher.py`, close all MyNetWorth windows, and launch from the pinned launcher. The launcher sets `StartupWMClass=chrome-127.0.0.1__mynetworth-Default` matching the app's dedicated `/mynetworth` window class.
+
+**Q: Where does the Next Trading Day Estimate get extended-hours quotes?**
+- From the **CNBC Quote REST API** (`quote.cnbc.com`), which tracks pre-market and after-hours equity/ETF prices accurately outside regular 9:30 AM–4:00 PM ET market hours.

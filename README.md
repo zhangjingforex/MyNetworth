@@ -1,12 +1,16 @@
 # MyNetWorth — Local Multi-Institution Net Worth & Wealth Flow Dashboard
 
-A fast, zero-dependency, local HTML5 Canvas personal wealth dashboard supporting **Fidelity**, **Charles Schwab**, **Citi**, **Bank of America**, and other connected brokerages & banks via SnapTrade OAuth, plus CSV/PDF statement imports and Empower Personal Dashboard history — built in the same modular standalone architecture as `MyTradingGears`.
+> **User Manuals (Desktop & Android):** [English User Manual](docs/USER_MANUAL.md) | [简体中文用户手册](docs/USER_MANUAL_ZH.md) (includes full Fidelity Akoya/CSV guide & screenshots)
 
-- **Zero External Dependencies:** Vanilla ES2020+, CSS, and 2-layer batched HTML5 Canvas on the frontend; Python 3 standard library only on the backend (plus system `pdftotext` for monthly PDF statements).
-- **100% Local & Private:** Your brokerage and bank credentials never enter this app. Personal vault data (`vault.json`, `snaptrade_config.json`, `imports/`, `statements_archive/`) stays strictly on your machine (`0600` file permissions) and is `.gitignore`d.
-- **Dual-Mode Execution:**
-  - **Standalone `file://` mode:** Open `networth_dashboard.html` directly in any modern browser — drag-and-drop Fidelity or Empower CSVs offline with `localStorage` persistence.
-  - **Local Loopback Server (`127.0.0.1:8780`):** Adds direct multi-institution SnapTrade OAuth sync, automatic folder watching (`./imports/` and optional `~/Downloads`), `pdftotext` Monthly Statement PDF parsing + local PDF archiving, and crash-safe atomic `vault.json` sync.
+A fast, zero-dependency, bilingual (**English / 简体中文**) local HTML5 Canvas personal wealth dashboard supporting **Fidelity**, **Charles Schwab**, **Citi**, **Bank of America**, and other connected brokerages & banks via SnapTrade OAuth + Plaid Trial OAuth, plus CSV/PDF statement imports and Empower Personal Dashboard history — available as a **1-Click Standalone Desktop App** (`mynetworth_app.py`) and a **100% Standalone Android App** (`android/`).
+
+- **Zero External Dependencies:** Vanilla ES2020+, CSS, and 2-layer batched HTML5 Canvas on the frontend; Python 3 standard library only on the backend (plus system `pdftotext` on Desktop and bundled `pypdf` on Android for monthly PDF statements).
+- **100% Local & Private:** Your brokerage and bank credentials never enter this app. Personal vault data (`vault.json`, `snaptrade_config.json`, `plaid_config.json`, `ai_config.json`, `imports/`, `statements_archive/`) stays strictly on your device (`0600` file permissions) and is `.gitignore`d.
+- **Multi-Mode Execution:**
+  - **Standalone Desktop App (Recommended):** Run `python3 mynetworth_app.py` (or install a 1-click OS / ChromeOS launcher via `python3 desktop/install_desktop_launcher.py`).
+  - **Standalone Android App:** Embeds Python 3.12 + full engine on-device (`android/README.md`) with zero desktop dependency.
+  - **Local Loopback Server (`127.0.0.1:8780`):** `python3 serve_networth.py --open` for persistent browser-tab usage.
+  - **Offline `file://` mode:** Open `networth_dashboard.html` directly in any modern browser — drag-and-drop Fidelity or Empower CSVs offline with `localStorage` persistence.
 
 ---
 
