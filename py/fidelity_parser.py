@@ -2337,13 +2337,246 @@ def _match_cross_provider_accounts(
   return mapping
 
 
-def deduplicate_cross_provider_accounts(vault: dict[str, Any]) -> int:
-  """Idempotently merge already-duplicated SnapTrade + Plaid accounts in a vault.
+_CUSIP_SYM_RE = re.compile(r"^[A-Z0-9]{8,12}$")
 
-  Self-heals vaults (e.g. Android installs where Plaid synced Bank of America before
-  SnapTrade) by unifying each matching (snapTradeId-only, plaidAccountId-only) pair
-  into a single canonical account while preserving all transactions, balance history,
-  orders, positions, statements, and spending account selections with zero double-counting.
+
+def _looks_like_cusip(sym: Any) -> bool:
+  s = str(sym or "").strip().upper()
+  return len(s) >= 8 and any(ch.isdigit() for ch in s) and bool(_CUSIP_SYM_RE.match(s))
+
+
+def _norm_sec_desc(desc: Any) -> str:
+  s = re.sub(r"[^A-Z0-9]+", " ", str(desc or "").upper()).strip()
+  return re.sub(r"\s+", " ", s)
+
+
+def _sec_descs_match(d1: str, d2: str) -> bool:
+  if not d1 or not d2 or len(d1) < 6 or len(d2) < 6:
+    return False
+  if d1 == d2:
+    return True
+  short_d, long_d = (d1, d2) if len(d1) <= len(d2) else (d2, d1)
+  if len(short_d) >= 12 and long_d.startswith(short_d):
+    return True
+  t1 = {w for w in d1.split() if len(w) >= 2}
+  t2 = {w for w in d2.split() if len(w) >= 2}
+  if len(t1) >= 2 and len(t2) >= 2:
+    inter = len(t1 & t2)
+    if inter >= 2 and (inter / max(1, min(len(t1), len(t2)))) >= 0.75:
+      return True
+  return False
+
+
+def _match_holdings_overlap(
+    pos_a: list[dict[str, Any]],
+    pos_b: list[dict[str, Any]],
+) -> tuple[float, float, dict[str, str]]:
+  """Compare non-cash holdings between two accounts (A = file/CSV, B = canonical SnapTrade).
+
+  Bridges CUSIP-vs-ticker discrepancies (e.g. Fidelity NetBenefits 401(k) CSV reporting CUSIP
+  `72200B102` vs SnapTrade Akoya reporting ticker `PAFP` for identical fund `PIMCO STABLE INC II`
+  with identical share count and value).
+
+  Returns `(coverage_a, coverage_b, cusip_to_ticker_aliases)`.
+  """
+  nc_a = [
+      p for p in pos_a
+      if isinstance(p, dict) and not p.get("isCoreCash") and abs(float(p.get("currentValue") or 0.0)) > 1.0
+  ]
+  nc_b = [
+      p for p in pos_b
+      if isinstance(p, dict) and not p.get("isCoreCash") and abs(float(p.get("currentValue") or 0.0)) > 1.0
+  ]
+  if not nc_a or not nc_b:
+    return (0.0, 0.0, {})
+
+  tot_a = sum(abs(float(p.get("currentValue") or 0.0)) for p in nc_a)
+  tot_b = sum(abs(float(p.get("currentValue") or 0.0)) for p in nc_b)
+  if tot_a <= 1.0 or tot_b <= 1.0:
+    return (0.0, 0.0, {})
+
+  used_b: set[int] = set()
+  matched_a = 0.0
+  matched_b = 0.0
+  aliases: dict[str, str] = {}
+
+  for pa in nc_a:
+    sa = str(pa.get("symbol") or "").strip().upper()
+    da = _norm_sec_desc(pa.get("description"))
+    qa = float(pa.get("quantity") or 0.0)
+    va = float(pa.get("currentValue") or 0.0)
+    pxa = float(pa.get("lastPrice") or 0.0)
+    best_idx = -1
+    best_err = float("inf")
+    for idx_b, pb in enumerate(nc_b):
+      if idx_b in used_b:
+        continue
+      sb = str(pb.get("symbol") or "").strip().upper()
+      db = _norm_sec_desc(pb.get("description"))
+      qb = float(pb.get("quantity") or 0.0)
+      vb = float(pb.get("currentValue") or 0.0)
+      pxb = float(pb.get("lastPrice") or 0.0)
+
+      sym_same = bool(sa and sb and sa == sb)
+      desc_same = _sec_descs_match(da, db)
+      if not sym_same and not desc_same:
+        continue
+
+      # Require strict share quantity match (<= 0.5% or 0.01 sh) and value/price agreement
+      if qa > 1e-6 and qb > 1e-6:
+        qty_tol = max(0.01, 0.005 * max(abs(qa), abs(qb)))
+        if abs(qa - qb) > qty_tol:
+          continue
+      else:
+        continue
+      val_tol = max(25.0, 0.025 * max(abs(va), abs(vb)))
+      if abs(va - vb) > val_tol:
+        continue
+      if pxa > 0.0 and pxb > 0.0:
+        if abs(pxa - pxb) > max(0.05, 0.025 * max(pxa, pxb)):
+          continue
+
+      err = abs(qa - qb) + abs(va - vb) * 0.001 + (0.0 if sym_same else 0.0001)
+      if err < best_err:
+        best_err = err
+        best_idx = idx_b
+
+    if best_idx >= 0:
+      used_b.add(best_idx)
+      pb = nc_b[best_idx]
+      matched_a += abs(va)
+      matched_b += abs(float(pb.get("currentValue") or 0.0))
+      sb = str(pb.get("symbol") or "").strip().upper()
+      if sa and sb and sa != sb:
+        if _looks_like_cusip(sa) and not _looks_like_cusip(sb):
+          aliases[sa] = sb
+        elif _looks_like_cusip(sb) and not _looks_like_cusip(sa):
+          aliases[sb] = sa
+
+  return (matched_a / tot_a, matched_b / tot_b, aliases)
+
+
+def _match_accounts_by_holdings(
+    target_accts: dict[str, dict[str, Any]],
+    target_positions: list[dict[str, Any]],
+    source_accts: dict[str, dict[str, Any]],
+    source_positions: list[dict[str, Any]],
+    *,
+    already_claimed: set[str] | None = None,
+) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+  """Match file/CSV-only accounts onto canonical SnapTrade accounts via holdings overlap or altAccountIds.
+
+  Never matches two accounts that both carry distinct `snapTradeId`s.
+  Returns `(src_aid -> target_aid, target_aid -> {cusip: ticker})`.
+  """
+  if not target_accts or not source_accts:
+    return ({}, {})
+
+  tgt_pos_by_aid: dict[str, list[dict[str, Any]]] = defaultdict(list)
+  for p in target_positions:
+    if isinstance(p, dict) and p.get("accountId"):
+      tgt_pos_by_aid[str(p["accountId"])].append(p)
+
+  src_pos_by_aid: dict[str, list[dict[str, Any]]] = defaultdict(list)
+  for p in source_positions:
+    if isinstance(p, dict) and p.get("accountId"):
+      src_pos_by_aid[str(p["accountId"])].append(p)
+
+  claimed: set[str] = set(already_claimed or ())
+  mapping: dict[str, str] = {}
+  aliases_by_target: dict[str, dict[str, str]] = {}
+
+  # Pass 1: Direct saved `altAccountIds` alias lookup (e.g. Fidelity NetBenefits plan ID '75596' -> '2106422374')
+  alt_to_target: dict[str, str] = {}
+  for tid, ta in target_accts.items():
+    if not isinstance(ta, dict) or str(tid).startswith("FA_"):
+      continue
+    for alt in ta.get("altAccountIds") or []:
+      alt_s = str(alt or "").strip()
+      if alt_s and alt_s not in alt_to_target:
+        alt_to_target[alt_s] = tid
+
+  for sid, sa in source_accts.items():
+    if not isinstance(sa, dict) or str(sid).startswith("FA_"):
+      continue
+    hit = alt_to_target.get(str(sid).strip())
+    if hit and hit not in claimed and hit in target_accts:
+      mapping[sid] = hit
+      claimed.add(hit)
+      _, _, als = _match_holdings_overlap(src_pos_by_aid.get(sid, []), tgt_pos_by_aid.get(hit, []))
+      if als:
+        aliases_by_target.setdefault(hit, {}).update(als)
+
+  # Pass 2: Strict holdings-fingerprint match (same known institution, compatible taxBucket, >= 80% matched holdings)
+  for sid, sa in source_accts.items():
+    if sid in mapping or not isinstance(sa, dict) or str(sid).startswith("FA_"):
+      continue
+    s_pos = src_pos_by_aid.get(sid, [])
+    if not s_pos:
+      continue
+    s_snap = str(sa.get("snapTradeId") or "").strip()
+    s_val = float(sa.get("currentValue") or 0.0)
+    s_type = str(sa.get("type") or "").lower()
+    hits: list[tuple[float, str, dict[str, str]]] = []
+    for tid, ta in target_accts.items():
+      if tid in claimed or tid == sid or not isinstance(ta, dict) or str(tid).startswith("FA_"):
+        continue
+      t_snap = str(ta.get("snapTradeId") or "").strip()
+      # Never merge two distinct SnapTrade accounts or two non-SnapTrade accounts without SnapTrade anchor
+      if s_snap and t_snap:
+        continue
+      if not s_snap and not t_snap:
+        continue
+      if not _insts_compatible(sa.get("institution"), ta.get("institution"), require_known=True):
+        continue
+      if not _buckets_compatible(sa.get("taxBucket"), ta.get("taxBucket")):
+        continue
+      t_type = str(ta.get("type") or "").lower()
+      # Never link a 401(k)/403(b) plan onto a non-retirement brokerage/cash account
+      if ("401" in s_type or "403" in s_type) and ta.get("taxBucket") not in ("tax_deferred", "tax_free", "other", None, ""):
+        continue
+      if ("401" in t_type or "403" in t_type) and sa.get("taxBucket") not in ("tax_deferred", "tax_free", "other", None, ""):
+        continue
+      t_val = float(ta.get("currentValue") or 0.0)
+      if abs(s_val) > 1.0 and abs(t_val) > 1.0:
+        if abs(s_val - t_val) > max(50.0, 0.03 * max(abs(s_val), abs(t_val))):
+          continue
+      cov_s, cov_t, als = _match_holdings_overlap(s_pos, tgt_pos_by_aid.get(tid, []))
+      if cov_s >= 0.80 and cov_t >= 0.80:
+        hits.append((min(cov_s, cov_t), tid, als))
+
+    if len(hits) == 1:
+      _, chosen, als = hits[0]
+      mapping[sid] = chosen
+      claimed.add(chosen)
+      if als:
+        aliases_by_target.setdefault(chosen, {}).update(als)
+
+  return (mapping, aliases_by_target)
+
+
+def _record_alt_account_id(acct: dict[str, Any], alt_id: str) -> None:
+  alt_s = str(alt_id or "").strip()
+  cur_id = str(acct.get("id") or "").strip()
+  if not alt_s or alt_s == cur_id:
+    return
+  alts = [str(x).strip() for x in (acct.get("altAccountIds") or []) if str(x or "").strip()]
+  if alt_s not in alts:
+    alts.append(alt_s)
+    acct["altAccountIds"] = sorted(alts)
+
+
+def deduplicate_cross_provider_accounts(vault: dict[str, Any]) -> int:
+  """Idempotently merge already-duplicated accounts in a vault (SnapTrade+Plaid AND SnapTrade+CSV/file).
+
+  Self-heals vaults where:
+  1. Plaid synced Bank of America before SnapTrade (`(snapTradeId-only, plaidAccountId-only)` pairs).
+  2. Fidelity NetBenefits / brokerage Positions CSV imported an account under an alternate plan ID
+     & CUSIP (e.g. `75596` / `YINJUN 401K` / `72200B102`) that already exists via SnapTrade Akoya
+     under a different account ID & ticker (e.g. `2106422374` / `LENOVO SAVINGS PLAN` / `PAFP`).
+
+  Unifies each duplicate pair into the canonical SnapTrade account while preserving all transactions,
+  balance history, orders, positions, cost basis, statements, and user overrides with zero double-counting.
   Returns the number of duplicate accounts merged.
   """
   if not isinstance(vault, dict):
@@ -2352,30 +2585,53 @@ def deduplicate_cross_provider_accounts(vault: dict[str, Any]) -> int:
   if not isinstance(accts, dict) or len(accts) < 2:
     return 0
 
-  snap_only = {
+  snap_all = {
       aid: a for aid, a in accts.items()
-      if isinstance(a, dict) and a.get("snapTradeId") and not a.get("plaidAccountId")
+      if isinstance(a, dict) and a.get("snapTradeId")
+  }
+  snap_only = {
+      aid: a for aid, a in snap_all.items()
+      if not a.get("plaidAccountId")
   }
   plaid_only = {
       aid: a for aid, a in accts.items()
       if isinstance(a, dict) and a.get("plaidAccountId") and not a.get("snapTradeId")
   }
-  if not snap_only or not plaid_only:
-    return 0
+  file_only = {
+      aid: a for aid, a in accts.items()
+      if isinstance(a, dict)
+      and not a.get("snapTradeId")
+      and not a.get("plaidAccountId")
+      and not str(aid).startswith("FA_")
+  }
 
-  # Match Plaid-only accounts onto their SnapTrade-only counterparts
-  pair_map = _match_cross_provider_accounts(snap_only, plaid_only, "plaid_api")
-  if not pair_map:
-    return 0
+  merges: dict[str, str] = {}  # drop_aid -> keep_snap_aid
+  aliases_by_keep: dict[str, dict[str, str]] = {}
 
-  # Verify strict known-institution equality on every matched pair before merging
-  merges: dict[str, str] = {}  # drop_plaid_aid -> keep_snap_aid
-  for pl_aid, st_aid in pair_map.items():
-    if pl_aid == st_aid or pl_aid not in accts or st_aid not in accts:
-      continue
-    if not _insts_compatible(accts[pl_aid].get("institution"), accts[st_aid].get("institution"), require_known=True):
-      continue
-    merges[pl_aid] = st_aid
+  # A. Match Plaid-only accounts onto their SnapTrade-only counterparts
+  if snap_only and plaid_only:
+    pair_map = _match_cross_provider_accounts(snap_only, plaid_only, "plaid_api")
+    for pl_aid, st_aid in pair_map.items():
+      if pl_aid == st_aid or pl_aid not in accts or st_aid not in accts:
+        continue
+      if not _insts_compatible(accts[pl_aid].get("institution"), accts[st_aid].get("institution"), require_known=True):
+        continue
+      merges[pl_aid] = st_aid
+
+  # B. Match CSV/file-only accounts (e.g. 401(k) plan ID '75596') onto SnapTrade accounts via holdings overlap
+  if snap_all and file_only:
+    vault_pos = vault.get("positions") or []
+    h_map, h_aliases = _match_accounts_by_holdings(
+        snap_all, vault_pos, file_only, vault_pos, already_claimed=set(merges.values())
+    )
+    for csv_aid, st_aid in h_map.items():
+      if csv_aid == st_aid or csv_aid not in accts or st_aid not in accts:
+        continue
+      if not _insts_compatible(accts[csv_aid].get("institution"), accts[st_aid].get("institution"), require_known=True):
+        continue
+      merges[csv_aid] = st_aid
+      if st_aid in h_aliases:
+        aliases_by_keep.setdefault(st_aid, {}).update(h_aliases[st_aid])
 
   if not merges:
     return 0
@@ -2384,10 +2640,17 @@ def deduplicate_cross_provider_accounts(vault: dict[str, Any]) -> int:
   for drop_aid, keep_aid in merges.items():
     keep = accts[keep_aid]
     drop = accts[drop_aid]
+    _record_alt_account_id(keep, drop_aid)
+    for alt in drop.get("altAccountIds") or []:
+      _record_alt_account_id(keep, str(alt))
+    if keep_aid in aliases_by_keep:
+      sym_als = dict(keep.get("symbolAliases") or {})
+      sym_als.update(aliases_by_keep[keep_aid])
+      keep["symbolAliases"] = sym_als
     for pk in ("plaidAccountId", "plaidItemId"):
       if drop.get(pk):
         keep[pk] = drop[pk]
-    keep["txSyncPending"] = False
+        keep["txSyncPending"] = False
     for k in ("last4", "maskedNumber", "number", "institution"):
       if drop.get(k) and not keep.get(k):
         keep[k] = drop[k]
@@ -2400,11 +2663,21 @@ def deduplicate_cross_provider_accounts(vault: dict[str, Any]) -> int:
       if drop.get("type"):
         keep["type"] = drop["type"]
 
+    # Enrich account costBasis/totalGain when SnapTrade reported dummy costBasis == currentValue (totalGain == 0)
+    k_val = float(keep.get("currentValue") or 0.0)
+    k_cb = float(keep.get("costBasis") or 0.0)
+    k_tg = float(keep.get("totalGain") or 0.0)
+    d_cb = float(drop.get("costBasis") or 0.0)
+    d_tg = float(drop.get("totalGain") or 0.0)
+    if abs(k_tg) < 0.01 and abs(k_cb - k_val) <= 0.05 and d_cb > 0.0 and abs(d_tg) >= 0.01:
+      keep["costBasis"] = round(d_cb, 2)
+      keep["totalGain"] = round(d_tg, 2)
+
     keep_asof = str(keep.get("asOf") or "")
     drop_asof = str(drop.get("asOf") or "")
     # Prefer strictly newer balance; on same date, prefer live Plaid balance for cash/liability accounts
     prefer_drop_bal = (drop_asof > keep_asof) or (
-        drop_asof == keep_asof and keep.get("taxBucket") in ("cash", "liability")
+        drop_asof == keep_asof and bool(drop.get("plaidAccountId")) and keep.get("taxBucket") in ("cash", "liability")
     )
     if prefer_drop_bal and drop.get("currentValue") is not None:
       keep["currentValue"] = drop["currentValue"]
@@ -2415,9 +2688,13 @@ def deduplicate_cross_provider_accounts(vault: dict[str, Any]) -> int:
         keep["asOf"] = drop_asof
     keep.pop("clearedAt", None)
 
-  # 2. Remap & deduplicate positions (keep surviving account's positions; sync synthetic CASH if needed)
+  # 2. Remap & deduplicate positions (keep surviving account's positions; enrich costBasis/cusip from CSV twin)
   old_pos = vault.get("positions") or []
   keep_has_pos = {p.get("accountId") for p in old_pos if isinstance(p, dict) and p.get("accountId") in merges.values()}
+  drop_pos_by_target: dict[str, list[dict[str, Any]]] = defaultdict(list)
+  for p in old_pos:
+    if isinstance(p, dict) and p.get("accountId") in merges:
+      drop_pos_by_target[merges[p["accountId"]]].append(p)
   new_pos: list[dict[str, Any]] = []
   for p in old_pos:
     if not isinstance(p, dict):
@@ -2432,6 +2709,30 @@ def deduplicate_cross_provider_accounts(vault: dict[str, Any]) -> int:
       p_copy["accountName"] = accts[target].get("name") or p_copy.get("accountName")
       new_pos.append(p_copy)
     else:
+      if aid in drop_pos_by_target:
+        # Enrich canonical SnapTrade position with real costBasis/totalGain & CUSIP from merged CSV twin
+        sym_k = str(p.get("symbol") or "").strip().upper()
+        desc_k = _norm_sec_desc(p.get("description"))
+        als_k = aliases_by_keep.get(aid) or {}
+        for dp in drop_pos_by_target[aid]:
+          sym_d = str(dp.get("symbol") or "").strip().upper()
+          desc_d = _norm_sec_desc(dp.get("description"))
+          if sym_d == sym_k or als_k.get(sym_d) == sym_k or _sec_descs_match(desc_d, desc_k):
+            if _looks_like_cusip(sym_d) and not p.get("cusip"):
+              p["cusip"] = sym_d
+            pv = float(p.get("currentValue") or 0.0)
+            pcb = float(p.get("costBasis") or 0.0)
+            ptg = float(p.get("totalGain") or 0.0)
+            dcb = float(dp.get("costBasis") or 0.0)
+            dtg = float(dp.get("totalGain") or 0.0)
+            if abs(ptg) < 0.01 and abs(pcb - pv) <= 0.05 and dcb > 0.0 and abs(dtg) >= 0.01:
+              p["costBasis"] = round(dcb, 2)
+              if dp.get("avgCost"):
+                p["avgCost"] = dp["avgCost"]
+              p["totalGain"] = round(dtg, 2)
+              if dp.get("totalGainPct") is not None:
+                p["totalGainPct"] = dp["totalGainPct"]
+            break
       new_pos.append(p)
   # Sync single synthetic CASH row on merged deposit accounts to unified currentValue
   pos_by_aid: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -2581,15 +2882,22 @@ def deduplicate_cross_provider_accounts(vault: dict[str, Any]) -> int:
         sel_map[inst_k] = dedup_ids
   if isinstance(settings, dict) and isinstance(settings.get("holdingClassOverrides"), dict):
     hc_map = settings["holdingClassOverrides"]
+    all_sym_aliases: dict[str, str] = {}
+    for _als in aliases_by_keep.values():
+      all_sym_aliases.update(_als)
     remapped_hc: dict[str, Any] = {}
     for k, v in hc_map.items():
       ks = str(k or "")
       if "|" in ks:
         aid_p, sym_p = ks.split("|", 1)
         new_aid = merges.get(aid_p, aid_p)
-        remapped_hc[f"{new_aid}|{sym_p}"] = v
+        new_sym = (aliases_by_keep.get(new_aid) or {}).get(sym_p.upper(), sym_p)
+        remapped_hc[f"{new_aid}|{new_sym}"] = v
       else:
-        remapped_hc[ks] = v
+        mapped_sym = all_sym_aliases.get(ks.upper(), ks)
+        if mapped_sym != ks and mapped_sym in hc_map:
+          continue
+        remapped_hc[mapped_sym] = v
     settings["holdingClassOverrides"] = remapped_hc
 
   # 9. Remove duplicate account shells & refresh dayGain on surviving accounts
@@ -2763,6 +3071,14 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
     if unseen_accts:
       matched = _match_cross_provider_accounts(existing_accts_all, unseen_accts, "snaptrade_api")
       acct_map.update(matched)
+      still_unseen = {k: v for k, v in unseen_accts.items() if k not in acct_map}
+      if still_unseen and (parsed.get("positions") or []):
+        h_matched, _ = _match_accounts_by_holdings(
+            existing_accts_all, vault.get("positions") or [],
+            still_unseen, parsed.get("positions") or [],
+            already_claimed=set(acct_map.values()),
+        )
+        acct_map.update(h_matched)
     accounts_linked = len(acct_map)
   elif kind == "plaid_api":
     existing_accts_all = vault.get("accounts") or {}
@@ -2792,10 +3108,32 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
             acct_map[orig_aid] = target_aid
     accounts_linked = len(acct_map)
   elif kind in ("statement_pdf", "positions_csv", "activity_csv", "balances_csv", "bofa_bank_csv", "bofa_card_csv", "citi_csv"):
-    existing_ids = set((vault.get("accounts") or {}).keys())
+    existing_accts_all = vault.get("accounts") or {}
+    existing_ids = set(existing_accts_all.keys())
     unseen_accts = {aid: a for aid, a in (parsed.get("accounts") or {}).items() if aid not in existing_ids}
     if unseen_accts:
-      acct_map = _match_empower_accounts(vault, unseen_accts, parsed.get("transactions") or [])
+      # 1a. Match saved altAccountIds first (e.g. Fidelity NetBenefits 401(k) plan ID '75596' -> '2106422374')
+      for orig_aid in list(unseen_accts.keys()):
+        for ea_id, ea in existing_accts_all.items():
+          if isinstance(ea, dict) and str(orig_aid) in (ea.get("altAccountIds") or []):
+            if ea_id not in acct_map.values():
+              acct_map[orig_aid] = ea_id
+              break
+      rem_unseen = {k: v for k, v in unseen_accts.items() if k not in acct_map}
+      if rem_unseen:
+        emp_m = _match_empower_accounts(vault, rem_unseen, parsed.get("transactions") or [])
+        for k, v in emp_m.items():
+          if v not in acct_map.values():
+            acct_map[k] = v
+      # 1b. Holdings-fingerprint match for positions_csv (bridges 401(k) plan ID + CUSIP vs SnapTrade ID + ticker)
+      rem_unseen = {k: v for k, v in unseen_accts.items() if k not in acct_map}
+      if kind == "positions_csv" and rem_unseen and (parsed.get("positions") or []):
+        h_matched, _ = _match_accounts_by_holdings(
+            existing_accts_all, vault.get("positions") or [],
+            rem_unseen, parsed.get("positions") or [],
+            already_claimed=set(acct_map.values()),
+        )
+        acct_map.update(h_matched)
       # For native single-account BofA / Citi CSVs without last-4 in filename, link cleanly if a unique
       # existing account matches the same institution & taxBucket (e.g., user's sole BofA Credit Card).
       if kind in ("bofa_bank_csv", "bofa_card_csv", "citi_csv"):
@@ -2805,13 +3143,75 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
           want_inst = str(acct.get("institution") or "").lower()
           want_bk = acct.get("taxBucket")
           cands = [
-              ea_id for ea_id, ea in (vault.get("accounts") or {}).items()
+              ea_id for ea_id, ea in existing_accts_all.items()
               if str(ea.get("institution") or "").lower() == want_inst and ea.get("taxBucket") == want_bk
           ]
           if len(cands) == 1:
             acct_map[orig_aid] = cands[0]
       accounts_linked = len(acct_map)
   emp_acct_map = acct_map
+
+  # 1c. Canonicalize incoming CSV CUSIP symbols onto existing account ticker aliases BEFORE computing
+  #     positionsSig / csvOverrideChangedHoldings (e.g. Fidelity 401(k) CSV '72200B102' -> 'PAFP')!
+  csv_pos_canonical: list[dict[str, Any]] | None = None
+  csv_sig_overrides: dict[str, str] = {}
+  csv_sym_aliases_discovered: dict[str, dict[str, str]] = {}
+  if kind == "positions_csv" and (parsed.get("positions") or []):
+    ex_accts_pre = vault.get("accounts") or {}
+    ex_pos_pre: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for ep in vault.get("positions") or []:
+      if isinstance(ep, dict) and ep.get("accountId"):
+        ex_pos_pre[str(ep["accountId"])].append(ep)
+    inc_pos_by_aid: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    csv_pos_canonical = []
+    for p in parsed.get("positions") or []:
+      p_c = dict(p)
+      aid_m = acct_map.get(p_c.get("accountId", ""), p_c.get("accountId", ""))
+      sym_raw = str(p_c.get("symbol") or "").strip().upper()
+      ex_acct_m = ex_accts_pre.get(aid_m) if isinstance(ex_accts_pre, dict) else None
+      saved_aliases = dict(ex_acct_m.get("symbolAliases") or {}) if isinstance(ex_acct_m, dict) else {}
+      target_sym = saved_aliases.get(sym_raw)
+      matched_ep: dict[str, Any] | None = None
+      if target_sym:
+        for ep in ex_pos_pre.get(aid_m, []):
+          if str(ep.get("symbol") or "").strip().upper() == target_sym:
+            matched_ep = ep
+            break
+      elif _looks_like_cusip(sym_raw):
+        d_in = _norm_sec_desc(p_c.get("description"))
+        for ep in ex_pos_pre.get(aid_m, []):
+          sym_e = str(ep.get("symbol") or "").strip().upper()
+          if sym_e and not _looks_like_cusip(sym_e) and _sec_descs_match(d_in, _norm_sec_desc(ep.get("description"))):
+            target_sym = sym_e
+            matched_ep = ep
+            break
+      if target_sym and target_sym != sym_raw:
+        p_c["cusip"] = sym_raw
+        p_c["symbol"] = target_sym
+        csv_sym_aliases_discovered.setdefault(aid_m, {})[sym_raw] = target_sym
+      # Preserve real same-day SnapTrade dayGain on stable-value 401(k) funds whose CSV shows '--' ($0.00)
+      if matched_ep is not None and abs(float(p_c.get("dayGain") or 0.0)) < 0.005:
+        ex_dg = float(matched_ep.get("dayGain") or 0.0)
+        lpc = float(p_c.get("lastPriceChange") or 0.0)
+        qty_c = float(p_c.get("quantity") or 0.0)
+        if abs(ex_dg) >= 0.01 and str(matched_ep.get("asOf") or "") == str(p_c.get("asOf") or ""):
+          p_c["dayGain"] = round(ex_dg, 2)
+          p_c["csvBrokerDayGain"] = round(ex_dg, 2)
+          if matched_ep.get("dayGainPct") is not None:
+            p_c["dayGainPct"] = matched_ep["dayGainPct"]
+          if matched_ep.get("prevClose"):
+            p_c["prevClose"] = matched_ep["prevClose"]
+        elif abs(lpc) > 1e-6 and qty_c > 1e-6:
+          calc_dg = round(qty_c * lpc, 2)
+          p_c["dayGain"] = calc_dg
+          p_c["csvBrokerDayGain"] = calc_dg
+          cb_c = float(p_c.get("costBasis") or 0.0)
+          p_c["dayGainPct"] = round((calc_dg / cb_c) * 100.0, 2) if cb_c > 0.0 else 0.0
+      csv_pos_canonical.append(p_c)
+      inc_pos_by_aid[aid_m].append(p_c)
+    for aid_m, plist in inc_pos_by_aid.items():
+      if aid_m in csv_sym_aliases_discovered:
+        csv_sig_overrides[aid_m] = compute_holdings_signature(plist)
 
   # 2. Merge account metadata
   existing_accts: dict[str, Any] = vault.setdefault("accounts", {})
@@ -2835,6 +3235,12 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
         new_acct.setdefault("positionsUpdatedAt", _now_iso())
       existing_accts[aid] = new_acct
     else:
+      if orig_aid != aid:
+        _record_alt_account_id(cur, orig_aid)
+      if aid in csv_sym_aliases_discovered:
+        sym_als = dict(cur.get("symbolAliases") or {})
+        sym_als.update(csv_sym_aliases_discovered[aid])
+        cur["symbolAliases"] = sym_als
       new_name = str(acct.get("name") or "").strip()
       cur_name = str(cur.get("name") or "").strip()
       # Enrich ugly masked names (e.g., XXXXXXX8522 -> Certificate Of Deposit - Ending in 8522)
@@ -2886,7 +3292,7 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
             continue
         if new_asof >= cur_asof:
           if kind == "positions_csv":
-            new_csv_sig = str(acct.get("positionsSig") or "")
+            new_csv_sig = str(csv_sig_overrides.get(aid) or acct.get("positionsSig") or "")
             if cur.get("positionsSource") != "positions_csv":
               prev_sig = str(cur.get("positionsSig") or compute_holdings_signature(existing_pos_by_aid.get(aid, [])))
               cur["csvOverrideSnapSig"] = prev_sig
@@ -2927,7 +3333,7 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
   # 3. Positions merge (replace positions for accounts present in this newer/equal snapshot)
   if kind in ("positions_csv", "snaptrade_api"):
     snap_date = parsed.get("asOf") or _today_iso()
-    new_positions = parsed.get("positions") or []
+    new_positions = csv_pos_canonical if (kind == "positions_csv" and csv_pos_canonical is not None) else (parsed.get("positions") or [])
 
     # Persist per-symbol daily closing price snapshots (last 10 distinct dates) so
     # SnapTrade positions (which lack previous_close) get exact Day P&L across sync days.

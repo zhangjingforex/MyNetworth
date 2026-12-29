@@ -5097,6 +5097,161 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
         srv.shutdown()
         srv.server_close()
 
+  def test_401k_csv_cusip_vs_snaptrade_ticker_account_dedup_and_linking(self) -> None:
+    """Fidelity 401(k) CSV uses 5-digit plan ID + nickname + CUSIP (75596 / YINJUN 401K / 72200B102)
+    while SnapTrade Akoya uses 10-digit ID + plan name + ticker (2106422374 / LENOVO SAVINGS PLAN / PAFP).
+    Verify upfront linking, CUSIP->ticker canonicalization, retroactive self-heal on load, reverse-order
+    sync, future post-rebalance altAccountIds matching, and zero false-positive merges."""
+    from py.fidelity_parser import (
+        deduplicate_cross_provider_accounts,
+        merge_parsed_into_vault,
+        parse_positions_csv,
+    )
+    from py.server import VaultStore
+    from py.state_schema import compute_holdings_signature, empty_vault
+
+    csv_401k = """Account Number,Account Name,Symbol,Description,Quantity,Last Price,Last Price Change,Current Value,Today's Gain/Loss Dollar,Today's Gain/Loss Percent,Total Gain/Loss Dollar,Total Gain/Loss Percent,Percent Of Account,Cost Basis Total,Average Cost Basis,Type
+75596,YINJUN 401K,72200B102,PIMCO STABLE INC II,4788.159,$112.08,+$0.06,"$536,656.86",--,--,+$766.22,+0.14%,100.00%,"$535,890.64",$111.92,Cash
+
+"Date downloaded Dec-29-2026"
+"""
+    snap_401k_pos = [{
+        "accountId": "2106422374", "accountName": "LENOVO SAVINGS PLAN", "symbol": "PAFP",
+        "description": "PIMCO STABLE INC II", "quantity": 4788.159, "lastPrice": 112.08,
+        "lastPriceChange": 0.06, "currentValue": 536656.86, "costBasis": 536656.86,
+        "avgCost": 112.08, "dayGain": 287.29, "dayGainPct": 0.05, "totalGain": 0.0,
+        "totalGainPct": 0.0, "assetClass": "US Equities", "isCoreCash": False,
+        "asOf": "2026-12-29", "prevClose": 112.02,
+    }]
+    snap_sig = compute_holdings_signature(snap_401k_pos)
+
+    def _make_base_snap_vault() -> dict[str, object]:
+      v = empty_vault()
+      v["accounts"] = {
+          "2106422374": {
+              "id": "2106422374", "snapTradeId": "st-lenovo-401k", "number": "2106422374",
+              "maskedNumber": "****2374", "name": "LENOVO SAVINGS PLAN", "type": "401(k)",
+              "taxBucket": "tax_deferred", "institution": "Fidelity",
+              "currentValue": 536656.86, "cashValue": 0.0, "investedValue": 536656.86,
+              "costBasis": 536656.86, "dayGain": 287.29, "totalGain": 0.0,
+              "dayPrevDate": "2026-12-28", "dayGainSource": "balance_history",
+              "asOf": "2026-12-29", "positionsSource": "snaptrade_api", "positionsSig": snap_sig,
+          },
+          # Two distinct Citi CDs with identical $250k balance — MUST NEVER merge!
+          "CITI_CD_1": {
+              "id": "CITI_CD_1", "snapTradeId": "st-cd-1", "number": "XXXX8522",
+              "name": "CD 8522", "type": "CD", "taxBucket": "cash", "institution": "Citi",
+              "currentValue": 250000.0, "cashValue": 250000.0, "investedValue": 0.0, "asOf": "2026-12-29",
+          },
+          "CITI_CD_2": {
+              "id": "CITI_CD_2", "snapTradeId": "st-cd-2", "number": "XXXX8506",
+              "name": "CD 8506", "type": "CD", "taxBucket": "cash", "institution": "Citi",
+              "currentValue": 250000.0, "cashValue": 250000.0, "investedValue": 0.0, "asOf": "2026-12-29",
+          },
+      }
+      v["positions"] = [dict(snap_401k_pos[0])]
+      v["balanceHistory"] = [
+          {"date": "2026-12-28", "accountId": "2106422374", "balance": 536369.57, "source": "snaptrade_api"},
+          {"date": "2026-12-29", "accountId": "2106422374", "balance": 536656.86, "source": "snaptrade_api"},
+      ]
+      return v
+
+    # 1. Upfront linking: SnapTrade first -> Fidelity Positions CSV second (no duplicate shell created!)
+    v1 = _make_base_snap_vault()
+    parsed_csv = parse_positions_csv(csv_401k, "Portfolio_Positions_Dec-29-2026.csv")
+    sum1 = merge_parsed_into_vault(v1, parsed_csv)
+    self.assertEqual(sum1["accountsLinked"], 1)
+    self.assertNotIn("75596", v1["accounts"])
+    self.assertEqual(len(v1["accounts"]), 3)
+    a210 = v1["accounts"]["2106422374"]
+    self.assertIn("75596", a210["altAccountIds"])
+    self.assertEqual(a210["symbolAliases"].get("72200B102"), "PAFP")
+    self.assertFalse(a210["csvOverrideChangedHoldings"])
+    self.assertAlmostEqual(a210["dayGain"], 287.29, places=2)
+    self.assertAlmostEqual(a210["totalGain"], 766.22, places=2)
+    p210 = [p for p in v1["positions"] if p["accountId"] == "2106422374"]
+    self.assertEqual(len(p210), 1)
+    self.assertEqual(p210[0]["symbol"], "PAFP")
+    self.assertEqual(p210[0]["cusip"], "72200B102")
+    self.assertAlmostEqual(p210[0]["dayGain"], 287.29, places=2)
+
+    # 1b. Future CSV after user completely swaps 401(k) holding (PAFP -> FXAIX) STILL links via altAccountIds!
+    csv_401k_rebal = """Account Number,Account Name,Symbol,Description,Quantity,Last Price,Last Price Change,Current Value,Today's Gain/Loss Dollar,Today's Gain/Loss Percent,Total Gain/Loss Dollar,Total Gain/Loss Percent,Percent Of Account,Cost Basis Total,Average Cost Basis,Type
+75596,YINJUN 401K,FXAIX,FIDELITY 500 INDEX,2500,$215.00,+$1.00,"$537,500.00",+$2500.00,+0.47%,"$5,000.00",+0.94%,100.00%,"$532,500.00",$213.00,Cash
+
+"Date downloaded Dec-30-2026"
+"""
+    merge_parsed_into_vault(v1, parse_positions_csv(csv_401k_rebal, "Portfolio_Positions_Dec-30-2026.csv"))
+    self.assertNotIn("75596", v1["accounts"])
+    self.assertEqual(len(v1["accounts"]), 3)
+    self.assertTrue(v1["accounts"]["2106422374"]["csvOverrideChangedHoldings"])
+    self.assertEqual([p["symbol"] for p in v1["positions"] if p["accountId"] == "2106422374"], ["FXAIX"])
+
+    # 2. Retroactive self-heal on VaultStore load (already-duplicated vault with BOTH 75596 & 2106422374)
+    v2 = _make_base_snap_vault()
+    v2["accounts"]["75596"] = {
+        "id": "75596", "number": "75596", "maskedNumber": "•••5596", "name": "YINJUN 401K",
+        "type": "401(k)", "taxBucket": "tax_deferred", "institution": "Fidelity",
+        "currentValue": 536656.86, "cashValue": 0.0, "investedValue": 536656.86,
+        "costBasis": 535890.64, "dayGain": 0.0, "dayGainSource": "broker", "totalGain": 766.22,
+        "asOf": "2026-12-29", "positionsSource": "positions_csv",
+    }
+    v2["positions"].append({
+        "accountId": "75596", "accountName": "YINJUN 401K", "symbol": "72200B102",
+        "description": "PIMCO STABLE INC II", "quantity": 4788.159, "lastPrice": 112.08,
+        "lastPriceChange": 0.06, "currentValue": 536656.86, "costBasis": 535890.64,
+        "avgCost": 111.92, "dayGain": 0.0, "totalGain": 766.22, "totalGainPct": 0.14,
+        "assetClass": "US Equities", "isCoreCash": False, "asOf": "2026-12-29",
+    })
+    v2["balanceHistory"].append(
+        {"date": "2026-12-29", "accountId": "75596", "balance": 536656.86, "source": "positions_csv"}
+    )
+    v2["settings"]["holdingClassOverrides"] = {"75596|72200B102": "Fixed Income", "72200B102": "Fixed Income"}
+    with tempfile.TemporaryDirectory() as td:
+      vp = Path(td) / "vault.json"
+      vp.write_text(json.dumps(v2), encoding="utf-8")
+      store = VaultStore(vp)
+      _, healed = store.snapshot()
+      self.assertNotIn("75596", healed["accounts"])
+      self.assertEqual(len(healed["accounts"]), 3)
+      self.assertIn("CITI_CD_1", healed["accounts"])
+      self.assertIn("CITI_CD_2", healed["accounts"])
+      h210 = healed["accounts"]["2106422374"]
+      self.assertIn("75596", h210["altAccountIds"])
+      self.assertEqual(h210["symbolAliases"].get("72200B102"), "PAFP")
+      self.assertAlmostEqual(h210["costBasis"], 535890.64, places=2)
+      self.assertAlmostEqual(h210["totalGain"], 766.22, places=2)
+      self.assertAlmostEqual(h210["dayGain"], 287.29, places=2)
+      hp210 = [p for p in healed["positions"] if p["accountId"] == "2106422374"]
+      self.assertEqual(len(hp210), 1)
+      self.assertEqual(hp210[0]["symbol"], "PAFP")
+      self.assertEqual(hp210[0]["cusip"], "72200B102")
+      self.assertAlmostEqual(hp210[0]["totalGain"], 766.22, places=2)
+      # Holding class override remapped cleanly from 75596|72200B102 -> 2106422374|PAFP & 72200B102 -> PAFP!
+      self.assertEqual(healed["settings"]["holdingClassOverrides"].get("2106422374|PAFP"), "Fixed Income")
+      self.assertEqual(healed["settings"]["holdingClassOverrides"].get("PAFP"), "Fixed Income")
+      bh_29 = [b for b in healed["balanceHistory"] if b["date"] == "2026-12-29" and b["accountId"] in ("75596", "2106422374")]
+      self.assertEqual(len(bh_29), 1)
+      # Strictly idempotent
+      self.assertEqual(deduplicate_cross_provider_accounts(healed), 0)
+
+    # 3. Reverse order: CSV imported first -> SnapTrade syncs later -> unified into 1 account with zero double-count
+    v3 = empty_vault()
+    merge_parsed_into_vault(v3, parse_positions_csv(csv_401k, "Portfolio_Positions_Dec-29-2026.csv"))
+    self.assertIn("75596", v3["accounts"])
+    snap_parsed = {
+        "kind": "snaptrade_api",
+        "asOf": "2026-12-29",
+        "accounts": {"2106422374": dict(_make_base_snap_vault()["accounts"]["2106422374"])},
+        "positions": [dict(snap_401k_pos[0])],
+        "balanceHistory": [{"date": "2026-12-29", "accountId": "2106422374", "balance": 536656.86, "source": "snaptrade_api"}],
+        "transactions": [],
+        "orders": [],
+    }
+    merge_parsed_into_vault(v3, snap_parsed)
+    self.assertEqual(len(v3["accounts"]), 1)
+    self.assertAlmostEqual(sum(float(a["currentValue"]) for a in v3["accounts"].values()), 536656.86, places=2)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

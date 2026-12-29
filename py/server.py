@@ -204,7 +204,7 @@ class VaultStore:
                 if ebase > 0.0 and qty_c > 1e-8:
                   p_cur["extGain"] = round(qty_c * (epx - ebase), 2)
         repair_snaptrade_vault_anomalies(self._vault)
-      elif parsed.get("kind") == "plaid_api":
+      elif parsed.get("kind") in ("plaid_api", "positions_csv"):
         merged_dups = deduplicate_cross_provider_accounts(self._vault)
         if merged_dups:
           summary["duplicateAccountsMerged"] = merged_dups
