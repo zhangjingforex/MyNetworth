@@ -108,7 +108,7 @@
     if (scopePill) {
       const isScoped = APP.scope && APP.scope.kind !== "all";
       scopePill.hidden = !isScoped;
-      if (isScoped) scopePill.textContent = nwTr(`Scoped: ${APP.scope.label}`);
+      if (isScoped) scopePill.textContent = nwTr(`Scoped: ${fmtScopeLabel(APP.scope)}`);
     }
 
     const asofEl = document.getElementById("nd-asof-meta");
@@ -285,7 +285,7 @@
         },
       }, [
         el("span", { class: "alloc-dot", style: { background: it.color } }),
-        el("span", { class: "alloc-name", text: it.label }),
+        el("span", { class: "alloc-name", text: APP.allocDim === "account" ? fmtAccountName(it.key, it.label) : it.label }),
         el("span", { class: "alloc-val", text: fmtMoney(it.value, { compact: true }) }),
         el("span", { class: "alloc-pct", text: `${it.pct.toFixed(1)}%` }),
       ]);
@@ -341,7 +341,7 @@
     if (scopePill) {
       const isScoped = APP.scope && APP.scope.kind !== "all";
       scopePill.hidden = !isScoped;
-      if (isScoped) scopePill.textContent = nwTr(`Scoped: ${APP.scope.label}`);
+      if (isScoped) scopePill.textContent = nwTr(`Scoped: ${fmtScopeLabel(APP.scope)}`);
     }
 
     const sel = document.getElementById("us-rank-age-sel");
@@ -443,7 +443,7 @@
     if (countEl) countEl.textContent = String(accts.length);
     if (subEl) subEl.textContent = nwTr(APP.scope.kind === "all"
       ? `Total ${fmtMoney(totalAll, { compact: true })} • click to isolate`
-      : `Filtered: ${APP.scope.label} (click again to clear)`);
+      : `Filtered: ${fmtScopeLabel(APP.scope)} (click again to clear)`);
 
     // Build signature of rail content (excluding active selection) so clicking an account
     // toggles `.active` in-place without destroying DOM nodes or resetting scroll position!
@@ -478,11 +478,14 @@
           : (a.activityOnly
               ? `${(a.txCount || 0).toLocaleString("en-US")} txs`
               : fmtMoney(a.currentValue || 0, { compact: true }));
+        const dispName = fmtAccountName(a);
+        const dispNum = fmtAccountNumber(a.maskedNumber);
+        const numSuffix = dispNum ? ` • ${dispNum}` : "";
         const midLeft = a.activityOnly
-          ? `${a.type} • ${a.maskedNumber}`
+          ? `${a.type}${numSuffix}`
           : (grpMode === "institution"
-              ? `${a.type} • ${a.maskedNumber}`
-              : `${instShort} • ${a.maskedNumber}`);
+              ? `${a.type}${numSuffix}`
+              : `${instShort}${numSuffix}`);
         const midRight = isCleared
           ? "Sync to reload"
           : (a.activityOnly
@@ -505,8 +508,8 @@
         const clearBtn = !isFixedAsset ? el("button", {
           type: "button",
           class: "rail-acct-clear-btn",
-          title: `Clear all stored data for ${a.name} (other accounts stay unchanged; next sync reloads fresh data)`,
-          "aria-label": `Clear data for ${a.name}`,
+          title: `Clear all stored data for ${dispName} (other accounts stay unchanged; next sync reloads fresh data)`,
+          "aria-label": `Clear data for ${dispName}`,
           text: "✕",
           onClick: (e) => {
             e.stopPropagation();
@@ -530,7 +533,7 @@
           },
         }, [
           el("div", { class: "rail-acct-top" }, [
-            el("span", { class: "rail-acct-name", text: a.name, title: `${a.name} (${a.institution || "Account"})` }),
+            el("span", { class: "rail-acct-name", text: dispName, title: `${dispName} (${a.institution || "Account"})` }),
             el("div", { class: "rail-acct-top-right" }, [
               el("span", { class: `rail-acct-bal${isCleared ? " rail-cleared-pill" : (a.activityOnly ? " rail-tx-pill" : "")}`, text: balText }),
               clearBtn,

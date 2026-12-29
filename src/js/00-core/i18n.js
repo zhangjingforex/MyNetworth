@@ -855,6 +855,8 @@
     "Retirement Planning, Calculator & Net Worth Projection (Shortcut: 8)": "退休规划、计算器与净资产预测（快捷键：8）",
     "Monthly Statements & Balance Reconciliation (Shortcut: 6)": "月度对账单与余额核对（快捷键：6）",
     "Toggle Privacy Mode — masks dollar amounts (Shortcut: P)": "切换隐私模式 — 隐藏具体金额（快捷键：P）",
+    "Toggle Privacy Mode — masks amounts, account names & numbers (Shortcut: P)": "切换隐私模式 — 隐藏金额、账户名称与账号（快捷键：P）",
+    "Statement text preview hidden in Privacy Mode.": "隐私模式下已隐藏对账单原始文本预览。",
     "Switch Theme (System / Light / Dark)": "切换主题（跟随系统 / 浅色 / 深色）",
     "Toggle Accounts Side Rail": "展开 / 收起右侧账户栏",
     "Sync all connected brokerage & bank accounts via SnapTrade": "通过 SnapTrade 同步全部已连接券商与银行账户",

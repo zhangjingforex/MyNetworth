@@ -369,7 +369,7 @@ MyNetWorth Android adapts the full desktop engine to touch-first mobile ergonomi
 ### Header & Panel Tools
 - **Account Scope Picker (`All Accounts`):** Filter the entire app to a single institution, tax bucket, or individual account.
 - **Bilingual Toggle (`中文` / `EN`):** Instantly switches all UI labels, Canvas charts, Holdings flip cards, mobile navigation, and AI trading analysis between English and 简体中文.
-- **Privacy Mode (`P`):** Masks all dollar amounts across both DOM tables and HTML5 Canvas axes/tooltips while keeping percentages and chart geometry intact.
+- **Privacy Mode (`P`):** Masks all dollar amounts (`$••••`), share quantities (`•••`), **account names** (displayed as `Account Type ••••`, e.g. `Traditional IRA #1 ••••` / `HSA ••••`), **account numbers** (`••••`), and fixed-asset street addresses across both DOM tables/modals and HTML5 Canvas charts/PNG snapshots while keeping percentages and chart geometry intact.
 - **Theme Switcher:** Cycles `System / Light / Dark`.
 - **Window Resizing (`─` Minimize / `⤢` Maximize):** Available on panels across Overview, Holdings, Trading, Cash Flow, Spending, Retirement, and Fixed Assets to collapse a panel to its title bar or expand it to fill the workspace.
 - **PNG Chart Snapshots (`📷` button):** Available on all **11 charts & diagrams** — exports a crisp, high-resolution PNG snapshot (with title, scope, period metadata, and Privacy Mode respected) directly to your Downloads folder.

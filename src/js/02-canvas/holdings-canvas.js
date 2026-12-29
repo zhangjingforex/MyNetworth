@@ -129,7 +129,8 @@
         ctx.stroke();
         ctx.restore();
 
-        centerTop = s.label.length > 14 ? s.label.slice(0, 13) + "…" : s.label;
+        const dispLabel = APP.allocDim === "account" ? fmtAccountName(s.key, s.label) : s.label;
+        centerTop = dispLabel.length > 14 ? dispLabel.slice(0, 13) + "…" : dispLabel;
         centerMain = `${s.pct.toFixed(1)}%`;
         centerSub = fmtMoney(s.value, { compact: true });
       }
@@ -569,7 +570,8 @@
 
         const iconReserve = showIcon ? Math.max(12, titleFontSz + 4) : 0;
         const maxTitleW = Math.max(16, box.w - padX * 2 - iconReserve);
-        const rawTitle = (includeAcct && r.accountName) ? `${r.symbol} — ${r.accountName}` : String(r.symbol || "");
+        const dispAcctName = r.accountName ? fmtAccountName(r.accountId, r.accountName) : "";
+        const rawTitle = (includeAcct && dispAcctName) ? `${r.symbol} — ${dispAcctName}` : String(r.symbol || "");
         ctx.font = `700 ${titleFontSz}px ${CANVAS_SANS_FONT}`;
         ctx.fillStyle = textCol;
         ctx.textAlign = "left";

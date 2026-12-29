@@ -271,11 +271,14 @@
       drawBottomAxisPill(ctx, x, g.padT + g.plotH, this.dc.w, fmtShortDate(dStr));
 
       const rows = g.mode === "by_asset"
-        ? g.seriesList.slice(0, 6).map((sr) => ({
-            k: sr.asset.name.length > 22 ? sr.asset.name.slice(0, 21) + "…" : sr.asset.name,
-            v: fmtMoney(sr.grossPts[i], { compact: true }),
-            color: sr.color,
-          }))
+        ? g.seriesList.slice(0, 6).map((sr) => {
+            const nm = fmtAccountName(sr.asset);
+            return {
+              k: nm.length > 22 ? nm.slice(0, 21) + "…" : nm,
+              v: fmtMoney(sr.grossPts[i], { compact: true }),
+              color: sr.color,
+            };
+          })
         : [
             { k: "Net Fixed Equity", v: fmtMoney(g.totalEquity[i], { compact: true }), color: "#ea580c" },
             { k: "Gross Market Value", v: fmtMoney(g.totalGross[i], { compact: true }) },

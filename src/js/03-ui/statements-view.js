@@ -131,7 +131,8 @@
     if (sel) {
       clearEl(sel);
       for (const a of (APP.derived && APP.derived.allAccounts) || []) {
-        sel.appendChild(el("option", { value: a.id, text: `${a.name} (${institutionShort(a.institution)} • ${a.maskedNumber})` }));
+        const dispNum = fmtAccountNumber(a.maskedNumber);
+        sel.appendChild(el("option", { value: a.id, text: `${fmtAccountName(a)} (${institutionShort(a.institution)}${dispNum ? ` • ${dispNum}` : ""})` }));
       }
       sel.appendChild(el("option", { value: "__NEW__", text: "+ Create New Account..." }));
     }
@@ -217,8 +218,8 @@
         ]),
       ]),
       el("tbody", {}, (st.accounts || []).map((a) => el("tr", {}, [
-        el("td", { style: { fontWeight: "600" }, text: a.accountName }),
-        el("td", { class: "mono muted", text: a.accountNumber || "--" }),
+        el("td", { style: { fontWeight: "600" }, text: fmtAccountName(a.accountId, a.accountName) }),
+        el("td", { class: "mono muted", text: fmtAccountNumber(a.accountNumber) || "--" }),
         el("td", { class: "num", text: fmtMoney(a.beginningValue) }),
         el("td", { class: "num pos", text: fmtMoney(a.additions || 0, { signed: true }) }),
         el("td", { class: "num neg", text: a.withdrawals ? fmtMoney(a.withdrawals, { signed: true }) : "$0.00" }),
@@ -229,7 +230,11 @@
     body.appendChild(tbl);
 
     if (st.textPreview) {
-      body.appendChild(el("pre", { class: "stmt-preview-pre", text: st.textPreview }));
+      if (isPrivacyOn()) {
+        body.appendChild(el("div", { class: "muted", style: { marginTop: "10px", fontSize: "12px" }, text: "Statement text preview hidden in Privacy Mode." }));
+      } else {
+        body.appendChild(el("pre", { class: "stmt-preview-pre", text: st.textPreview }));
+      }
     }
     openModal("stmt-detail-modal");
   }

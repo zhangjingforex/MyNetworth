@@ -624,10 +624,12 @@
     const txCnt = (APP.vault.transactions || []).filter((t) => t && t.accountId === aid).length;
     const bhCnt = (APP.vault.balanceHistory || []).filter((pt) => pt && pt.accountId === aid).length;
     const instTxt = acct.institution ? `${acct.institution} • ` : "";
-    const maskTxt = acct.maskedNumber ? ` (${acct.maskedNumber})` : "";
+    const dispName = fmtAccountName(acct);
+    const dispNum = fmtAccountNumber(acct.maskedNumber);
+    const maskTxt = dispNum ? ` (${dispNum})` : "";
     const yes = await askConfirm(
-      `Clear Data for "${acct.name}"?`,
-      `Removes ${posCnt} holding(s), ${txCnt.toLocaleString("en-US")} activity row(s), and ${bhCnt.toLocaleString("en-US")} balance history point(s) for ${instTxt}${acct.name}${maskTxt}. All other accounts remain untouched, and the next Sync will reload fresh data for this blank account.`
+      `Clear Data for "${dispName}"?`,
+      `Removes ${posCnt} holding(s), ${txCnt.toLocaleString("en-US")} activity row(s), and ${bhCnt.toLocaleString("en-US")} balance history point(s) for ${instTxt}${dispName}${maskTxt}. All other accounts remain untouched, and the next Sync will reload fresh data for this blank account.`
     );
     if (!yes) return false;
     try {
@@ -638,7 +640,7 @@
       if (res && res.removedTransactions) parts.push(`${res.removedTransactions.toLocaleString("en-US")} txs`);
       if (res && res.removedBalancePoints) parts.push(`${res.removedBalancePoints.toLocaleString("en-US")} history pts`);
       const detail = parts.length ? ` (${parts.join(", ")})` : "";
-      showToast(`Cleared "${acct.name}"${detail} — click Sync Accounts to pull fresh data`, "ok", 5200);
+      showToast(`Cleared "${dispName}"${detail} — click Sync Accounts to pull fresh data`, "ok", 5200);
       return true;
     } catch (err) {
       showToast(err.message || "Failed to clear account", "err", 4800);
@@ -1188,7 +1190,8 @@
       for (const a of accts) {
         const inst = normalizeInstitutionName(a.institution, "");
         const tag = a.clearedAt ? " [Cleared]" : ` — ${fmtMoney(a.currentValue || 0, { compact: true })}`;
-        const label = `${inst ? `${inst} • ` : ""}${a.name}${a.maskedNumber ? ` (${a.maskedNumber})` : ""}${tag}`;
+        const dispNum = fmtAccountNumber(a.maskedNumber);
+        const label = `${inst ? `${inst} • ` : ""}${fmtAccountName(a)}${dispNum ? ` (${dispNum})` : ""}${tag}`;
         clearAcctSel.appendChild(el("option", { value: a.id, text: label }));
       }
       clearAcctSel.value = accts.some((a) => a.id === prevVal) ? prevVal : "";

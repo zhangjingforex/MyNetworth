@@ -416,7 +416,7 @@
               el("span", { class: "sym-desc", text: rt.description }),
             ]),
           ]),
-          el("td", { text: rt.accountName }),
+          el("td", { text: fmtAccountName(rt.accountId, rt.accountName) }),
           el("td", {}, [el("span", { class: `cat-badge ${rt.side === "LONG" ? "buy" : "sell"}`, text: rt.side })]),
           el("td", { class: "num", text: fmtQty(rt.quantity) }),
           el("td", { class: "num", text: fmtPrice(rt.entryPrice) }),
@@ -578,7 +578,7 @@
             text: o.timePlaced ? fmtLocalDateTime(o.timePlaced, { style: "iso" }) : "--",
             title: o.timePlaced ? fmtLocalDateTime(o.timePlaced, { includeSeconds: true }) : "",
           }),
-          el("td", { text: o.accountName }),
+          el("td", { text: fmtAccountName(o.accountId, o.accountName) }),
           el("td", { class: "mono", style: { fontWeight: "700" }, text: o.symbol || "--" }),
           el("td", {}, [el("span", { class: `cat-badge ${o.action === "BUY" ? "buy" : "sell"}`, text: o.action || "--" })]),
           el("td", { text: o.orderType || "--" }),
@@ -706,7 +706,7 @@
           : tx.category.replace("_", " ");
         frag.appendChild(el("tr", {}, [
           el("td", { class: "mono", text: tx.date }),
-          el("td", { text: tx.accountName }),
+          el("td", { text: fmtAccountName(tx.accountId, tx.accountName) }),
           el("td", {}, [el("span", { class: `cat-badge ${badgeStyle(tx.category)}`, text: catLabel, title: tx.empowerCategory ? `${tx.empowerCategory} (${tx.category})` : tx.category })]),
           el("td", { class: "mono", style: { fontWeight: "700" }, text: tx.symbol || "--" }),
           el("td", { text: tx.action.length > 52 ? tx.action.slice(0, 51) + "…" : tx.action, title: tx.description || tx.action }),

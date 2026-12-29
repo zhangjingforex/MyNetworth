@@ -173,11 +173,11 @@
 
       let scopeLabel;
       if (!res.isCustomAccounts) {
-        scopeLabel = (APP.scope && APP.scope.label) || "All Accounts";
+        scopeLabel = fmtScopeLabel(APP.scope);
       } else if (!res.accounts.length) {
         scopeLabel = "0 Selected Accounts";
       } else if (res.accounts.length === 1) {
-        scopeLabel = res.accounts[0].name;
+        scopeLabel = fmtAccountName(res.accounts[0]);
       } else if (res.accounts.length === res.allAccounts.length) {
         scopeLabel = "All Accounts";
       } else {
@@ -204,7 +204,7 @@
         activeEnd: nwd.activeEnd,
         selectedAccountIds: Array.isArray(APP.nwAccountIds) ? APP.nwAccountIds.slice() : null,
         activeAccountIds: (nwd.accounts || []).map((a) => a.id),
-        activeAccountNames: (nwd.accounts || []).map((a) => a.name),
+        activeAccountNames: (nwd.accounts || []).map((a) => fmtAccountName(a)),
         pointsCount: s.length,
         firstPoint: s.length ? { date: s[0].date, total: s[0].total } : null,
         lastPoint: s.length ? { date: s[s.length - 1].date, total: s[s.length - 1].total } : null,
@@ -360,7 +360,7 @@
       let shownCount = 0;
       for (const [instName, instAccts] of instOrder) {
         const filtered = q
-          ? instAccts.filter((a) => `${a.name} ${a.maskedNumber || ""} ${a.type || ""} ${instName}`.toLowerCase().includes(q))
+          ? instAccts.filter((a) => `${fmtAccountName(a)} ${fmtAccountNumber(a.maskedNumber)} ${a.type || ""} ${instName}`.toLowerCase().includes(q))
           : instAccts;
         if (!filtered.length) continue;
         shownCount += filtered.length;
@@ -406,14 +406,16 @@
             this._applyAccountSelectionSet(next, allAccounts);
           });
           const subParts = [nwTr(a.type || "Account")];
-          if (a.maskedNumber) subParts.push(a.maskedNumber);
+          const dispNum = fmtAccountNumber(a.maskedNumber);
+          if (dispNum) subParts.push(dispNum);
           if (a.activityOnly) subParts.push(nwTr("Activity only"));
+          const dispName = fmtAccountName(a);
           grp.appendChild(el("label", { class: "nw-acct-row" }, [
             el("span", { class: "nw-acct-row-l" }, [
               rowChk,
               el("span", { class: "lg-swatch", style: { background: a.color } }),
               el("span", { class: "nw-acct-row-info" }, [
-                el("span", { class: "nw-acct-row-name", text: a.name, title: a.name, "data-no-i18n": true }),
+                el("span", { class: "nw-acct-row-name", text: dispName, title: dispName, "data-no-i18n": true }),
                 el("span", { class: "nw-acct-row-sub", text: subParts.join(" • "), "data-no-i18n": true }),
               ]),
             ]),
@@ -484,11 +486,11 @@
         if (!nwd.isCustomAccounts) {
           btnTxt = (!APP.scope || APP.scope.kind === "all")
             ? nwTr(`Accounts: All (${allCnt})`)
-            : nwTr(`Accounts: ${APP.scope.label}`);
+            : nwTr(`Accounts: ${fmtScopeLabel(APP.scope)}`);
         } else if (actAccts.length === 1) {
-          btnTxt = nwTr(`Accounts: ${actAccts[0].name}`);
+          btnTxt = nwTr(`Accounts: ${fmtAccountName(actAccts[0])}`);
         } else if (actAccts.length === 2) {
-          btnTxt = nwTr(`Accounts: ${actAccts[0].name} +1`);
+          btnTxt = nwTr(`Accounts: ${fmtAccountName(actAccts[0])} +1`);
         } else {
           btnTxt = nwTr(`Accounts: ${actAccts.length} / ${allCnt}`);
         }
@@ -1172,7 +1174,7 @@
         }
       } else if (APP.nwMode === "accounts") {
         for (const a of (g.accounts || []).slice(0, 6)) {
-          rows.push({ k: a.name, v: fmtMoney(pt.byAccount[a.id] || 0), color: a.color });
+          rows.push({ k: fmtAccountName(a), v: fmtMoney(pt.byAccount[a.id] || 0), color: a.color });
         }
       } else if (APP.nwMode === "tax") {
         for (const [bk, meta] of Object.entries(TAX_BUCKET_META)) {
@@ -1239,7 +1241,7 @@
         for (const a of activeAccounts.slice(0, 6)) {
           bar.appendChild(el("span", { class: "lg-item" }, [
             el("span", { class: "lg-swatch", style: { background: a.color } }),
-            el("span", { class: "lg-k", text: a.name }),
+            el("span", { class: "lg-k", text: fmtAccountName(a) }),
             el("span", { class: "lg-v", text: fmtMoney(pt.byAccount[a.id] || 0, { compact: true }) }),
           ]));
         }

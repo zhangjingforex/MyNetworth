@@ -364,7 +364,7 @@
     setTxt("ret-start-val", fmtMoney(startTotal, { compact: true }), null, p.useCustomStart ? "Using custom starting net worth" : `Live portfolio across ${live.accountCount} account(s)`);
     const scopeTag = p.useCustomStart
       ? "Custom override"
-      : (APP.scope && APP.scope.kind !== "all" ? `Scoped: ${APP.scope.label}` : `Live (${live.accountCount} accts)`);
+      : (APP.scope && APP.scope.kind !== "all" ? `Scoped: ${fmtScopeLabel(APP.scope)}` : `Live (${live.accountCount} accts)`);
     setTxt("ret-start-tag", scopeTag);
 
     const bucketBar = document.getElementById("ret-bucket-bar");

@@ -540,7 +540,7 @@
       summaryEl.appendChild(el("div", { class: "spend-cat-tx-meta" }, [
         el("span", { class: "mono", text: tx.date || "" }),
         el("span", { text: " • ", "data-no-i18n": true }),
-        el("span", { text: `${institutionShort(instName)} • ${tx.accountName || ""}`, "data-no-i18n": true }),
+        el("span", { text: `${institutionShort(instName)} • ${fmtAccountName(tx.accountId, tx.accountName || "")}`, "data-no-i18n": true }),
       ]));
       if (rawDesc && rawDesc.toLowerCase() !== cls.merchant.toLowerCase()) {
         summaryEl.appendChild(el("div", { class: "spend-cat-tx-raw muted", text: rawDesc, "data-no-i18n": true }));
@@ -989,12 +989,14 @@
               dataset: { spendAcctId: a.id, spendInst: b.name },
               onChange: () => toggleSpendAccount(b.name, a.id, ia),
             });
+            const dispName = fmtAccountName(a);
+            const dispNum = fmtAccountNumber(a.maskedNumber);
             return el("label", {
               class: `spend-acct-chip${checked ? " selected" : ""}`,
-              title: `${b.name} • ${a.name} (${a.type}${a.maskedNumber ? ` • ${a.maskedNumber}` : ""}) — ${a.txCount} tx(s)`,
+              title: `${b.name} • ${dispName} (${a.type}${dispNum ? ` • ${dispNum}` : ""}) — ${a.txCount} tx(s)`,
             }, [
               chk,
-              el("span", { class: "spend-acct-chip-name", text: a.name, "data-no-i18n": true }),
+              el("span", { class: "spend-acct-chip-name", text: dispName, "data-no-i18n": true }),
               el("span", { class: "spend-acct-chip-tag", text: tagTxt }),
               el("span", { class: "spend-acct-chip-cnt", text: String(a.txCount || 0) }),
             ]);
@@ -1209,9 +1211,9 @@
 
       frag.appendChild(el("tr", { dataset: { txKey: cls.txKey || "" } }, [
         el("td", { class: "mono", text: tx.date }),
-        el("td", { title: `${instName} — ${tx.accountName}` }, [
+        el("td", { title: `${instName} — ${fmtAccountName(tx.accountId, tx.accountName)}` }, [
           el("span", { class: "rail-inst-dot", style: { background: institutionColor(instName), marginRight: "5px" } }),
-          document.createTextNode(`${institutionShort(instName)} • ${tx.accountName}`),
+          document.createTextNode(`${institutionShort(instName)} • ${fmtAccountName(tx.accountId, tx.accountName)}`),
         ]),
         el("td", { text: cls.merchant, title: tx.description || tx.action }),
         el("td", {}, [

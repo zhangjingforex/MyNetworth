@@ -741,7 +741,10 @@
 
     if (ctxEl) {
       clearEl(ctxEl);
-      const scopeLabel = per.scopeLabel || (per.scope && per.scope.label) || (APP.scope && APP.scope.label) || "All Accounts";
+      const rawScope = per.scope || APP.scope;
+      const scopeLabel = (rawScope && rawScope.kind === "account")
+        ? fmtScopeLabel(rawScope)
+        : (per.scopeLabel || fmtScopeLabel(rawScope));
       const daysTxt = isZh() ? `${per.calendarDays || 0}天` : `${per.calendarDays || 0}d`;
       ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill", text: `${per.startDate || "--"} → ${per.endDate || "--"} (${daysTxt})` }));
       if (isAggMode) {

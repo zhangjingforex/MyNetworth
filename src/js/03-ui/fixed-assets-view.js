@@ -528,7 +528,8 @@
 
       const subParts = [];
       if (a.kind === "house") {
-        if (meta.standardizedAddress || meta.address) subParts.push(meta.standardizedAddress || meta.address);
+        const addr = meta.standardizedAddress || meta.address;
+        if (addr) subParts.push(isPrivacyOn() ? "••••" : addr);
         if (meta.bedrooms) subParts.push(`${meta.bedrooms}bd`);
         if (meta.sqft) subParts.push(`${Number(meta.sqft).toLocaleString("en-US")} sqft`);
       } else if (a.kind === "car") {
@@ -554,7 +555,7 @@
         onChange: async (ev) => {
           const checked = Boolean(ev.currentTarget.checked);
           await saveFixedAssetUniversal(Object.assign({}, a, { includeInNetWorth: checked }));
-          showToast(`${a.name} ${checked ? "included in" : "excluded from"} Net Worth`, "info", 2200);
+          showToast(`${fmtAccountName(a)} ${checked ? "included in" : "excluded from"} Net Worth`, "info", 2200);
         },
       });
       actions.push(el("label", {
@@ -577,7 +578,7 @@
             b.textContent = "…";
             try {
               await refreshFixedAssetsUniversal(a.id);
-              showToast(`Updated ${a.name}`, "ok", 2600);
+              showToast(`Updated ${fmtAccountName(a)}`, "ok", 2600);
             } catch (err) {
               showToast(`Refresh failed: ${err.message || err}`, "err", 3600);
             } finally {
@@ -605,7 +606,7 @@
         onClick: async () => {
           await deleteFixedAssetUniversal(a.id);
           if (faEditingId === a.id) _resetFaForm();
-          showToast(`Removed ${a.name}`, "info", 2400);
+          showToast(`Removed ${fmtAccountName(a)}`, "info", 2400);
         },
       }));
 
@@ -614,7 +615,7 @@
         el("div", { class: "fa-item-main" }, [
           el("div", { class: "fa-item-head" }, [
             el("span", { class: badgeCls, text: badgeTxt }),
-            el("span", { class: "fa-item-name", text: a.name }),
+            el("span", { class: "fa-item-name", text: fmtAccountName(a) }),
           ]),
           subParts.length ? el("div", { class: "fa-item-sub", text: subParts.join(" • ") }) : null,
           el("div", { class: "fa-item-meta" }, [

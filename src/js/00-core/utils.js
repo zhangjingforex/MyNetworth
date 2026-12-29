@@ -294,6 +294,86 @@
     return `•••${s.slice(-4)}`;
   }
 
+  function _resolvePrivacyAccount(acctOrId) {
+    if (!acctOrId) return null;
+    const byId = (typeof APP !== "undefined" && APP && APP.derived && APP.derived.accountById) || null;
+    const vaultAccts = (typeof APP !== "undefined" && APP && APP.vault && APP.vault.accounts) || null;
+    if (typeof acctOrId === "object") {
+      const id = acctOrId.id || acctOrId.accountId || "";
+      if (id && byId && byId[id]) return byId[id];
+      if (id && vaultAccts && vaultAccts[id]) return vaultAccts[id];
+      if (acctOrId.id || acctOrId.type || acctOrId.taxBucket || acctOrId.kind) return acctOrId;
+    }
+    const idStr = String(acctOrId);
+    if (byId && byId[idStr]) return byId[idStr];
+    if (vaultAccts && vaultAccts[idStr]) return vaultAccts[idStr];
+    return null;
+  }
+
+  function _privacyAccountTypeLabel(acct, fallbackName = "", fallbackType = "") {
+    if (acct && acct.kind) {
+      if (acct.kind === "house") return "Real Estate";
+      if (acct.kind === "car") return "Vehicle";
+      if (acct.valuationMeta && acct.valuationMeta.category) return String(acct.valuationMeta.category);
+      return "Fixed Asset";
+    }
+    let typ = String((acct && acct.type) || fallbackType || "").trim();
+    if (!typ && acct && acct.taxBucket && typeof TAX_BUCKET_META !== "undefined" && TAX_BUCKET_META[acct.taxBucket]) {
+      typ = TAX_BUCKET_META[acct.taxBucket].short;
+    }
+    if (!typ && fallbackName && typeof classifyAccountType === "function") {
+      const [cType] = classifyAccountType(fallbackName, "");
+      typ = cType || "";
+    }
+    return typ || "Account";
+  }
+
+  function fmtAccountName(acctOrId, fallbackName = "", fallbackType = "") {
+    const rawName = (acctOrId && typeof acctOrId === "object")
+      ? String(acctOrId.name || acctOrId.accountName || fallbackName || acctOrId.id || "")
+      : String(fallbackName || (typeof acctOrId === "string" ? acctOrId : "") || "");
+    if (!isPrivacyOn()) {
+      const acct = _resolvePrivacyAccount(acctOrId);
+      return (acct && acct.name) ? String(acct.name) : rawName;
+    }
+    const trimmed = rawName.trim();
+    if (!trimmed || /^all accounts$/i.test(trimmed) || /^\d+\s+accounts?$/i.test(trimmed)) {
+      return trimmed ? nwTr(trimmed) : "";
+    }
+    const acct = _resolvePrivacyAccount(acctOrId);
+    const baseType = _privacyAccountTypeLabel(acct, rawName, fallbackType);
+    const trType = nwTr(baseType);
+    const targetId = acct && acct.id ? String(acct.id) : (typeof acctOrId === "string" ? acctOrId : "");
+    if (targetId && typeof APP !== "undefined" && APP) {
+      const pool = (acct && acct.kind && APP.vault && Array.isArray(APP.vault.fixedAssets))
+        ? APP.vault.fixedAssets
+        : ((APP.derived && Array.isArray(APP.derived.allAccounts)) ? APP.derived.allAccounts : null);
+      if (pool) {
+        const peers = pool.filter((a) => a && _privacyAccountTypeLabel(a) === baseType);
+        if (peers.length > 1) {
+          const idx = peers.findIndex((a) => String(a.id) === targetId);
+          if (idx >= 0) return `${trType} #${idx + 1} ••••`;
+        }
+      }
+    }
+    return `${trType} ••••`;
+  }
+
+  function fmtAccountNumber(maskedOrRaw) {
+    const s = String(maskedOrRaw || "").trim();
+    if (!s) return "";
+    if (isPrivacyOn()) return "••••";
+    return s;
+  }
+
+  function fmtScopeLabel(scope) {
+    if (!scope) return nwTr("All Accounts");
+    if (scope.kind === "account") {
+      return fmtAccountName(scope.value, scope.label || "");
+    }
+    return nwTr(scope.label || "All Accounts");
+  }
+
   function hashString(str) {
     // Deterministic 64-bit-ish hex string (two FNV-1a lanes) for client-side dedup
     let h1 = 0x811c9dc5;

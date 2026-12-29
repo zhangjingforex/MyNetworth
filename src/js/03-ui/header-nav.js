@@ -466,11 +466,13 @@
     }
 
     // Individual accounts
-    const filteredAccts = accts.filter((a) => !q || `${a.name} ${a.maskedNumber} ${a.type} ${a.institution || ""}`.toLowerCase().includes(q));
+    const filteredAccts = accts.filter((a) => !q || `${fmtAccountName(a)} ${fmtAccountNumber(a.maskedNumber)} ${a.type} ${a.institution || ""}`.toLowerCase().includes(q));
     if (filteredAccts.length) {
       host.appendChild(el("div", { class: "acct-pop-sec", text: "Accounts" }));
       for (const a of filteredAccts) {
-        pickItem("account", a.id, a.name, `${institutionShort(a.institution)} • ${a.type} • ${a.maskedNumber}`, a.currentValue || 0, a.color, APP.scope.kind === "account" && APP.scope.value === a.id);
+        const dispName = fmtAccountName(a);
+        const dispNum = fmtAccountNumber(a.maskedNumber);
+        pickItem("account", a.id, dispName, `${institutionShort(a.institution)} • ${a.type}${dispNum ? ` • ${dispNum}` : ""}`, a.currentValue || 0, a.color, APP.scope.kind === "account" && APP.scope.value === a.id);
       }
     }
   }
@@ -485,7 +487,7 @@
     const lbl = document.getElementById("acct-btn-label");
     const cnt = document.getElementById("acct-btn-count");
     const dot = document.getElementById("acct-btn-dot");
-    if (lbl) lbl.textContent = nwTr(APP.scope.label);
+    if (lbl) lbl.textContent = fmtScopeLabel(APP.scope);
     if (cnt) cnt.textContent = `(${d.scopedAccounts.length})`;
     if (dot) {
       let c = "#0284c7";

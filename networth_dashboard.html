@@ -7318,7 +7318,7 @@
         <button type="button" class="tf-btn active" data-tf="ALL">ALL</button>
       </div>
 
-      <button type="button" class="icon-btn" id="privacy-btn" aria-pressed="false" title="Toggle Privacy Mode — masks dollar amounts (Shortcut: P)">
+      <button type="button" class="icon-btn" id="privacy-btn" aria-pressed="false" title="Toggle Privacy Mode — masks amounts, account names &amp; numbers (Shortcut: P)">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
           <circle cx="12" cy="12" r="3"/>
@@ -10871,6 +10871,8 @@
     "Retirement Planning, Calculator & Net Worth Projection (Shortcut: 8)": "退休规划、计算器与净资产预测（快捷键：8）",
     "Monthly Statements & Balance Reconciliation (Shortcut: 6)": "月度对账单与余额核对（快捷键：6）",
     "Toggle Privacy Mode — masks dollar amounts (Shortcut: P)": "切换隐私模式 — 隐藏具体金额（快捷键：P）",
+    "Toggle Privacy Mode — masks amounts, account names & numbers (Shortcut: P)": "切换隐私模式 — 隐藏金额、账户名称与账号（快捷键：P）",
+    "Statement text preview hidden in Privacy Mode.": "隐私模式下已隐藏对账单原始文本预览。",
     "Switch Theme (System / Light / Dark)": "切换主题（跟随系统 / 浅色 / 深色）",
     "Toggle Accounts Side Rail": "展开 / 收起右侧账户栏",
     "Sync all connected brokerage & bank accounts via SnapTrade": "通过 SnapTrade 同步全部已连接券商与银行账户",
@@ -11658,6 +11660,86 @@
     const s = String(num || "").trim();
     if (s.length <= 4) return s;
     return `•••${s.slice(-4)}`;
+  }
+
+  function _resolvePrivacyAccount(acctOrId) {
+    if (!acctOrId) return null;
+    const byId = (typeof APP !== "undefined" && APP && APP.derived && APP.derived.accountById) || null;
+    const vaultAccts = (typeof APP !== "undefined" && APP && APP.vault && APP.vault.accounts) || null;
+    if (typeof acctOrId === "object") {
+      const id = acctOrId.id || acctOrId.accountId || "";
+      if (id && byId && byId[id]) return byId[id];
+      if (id && vaultAccts && vaultAccts[id]) return vaultAccts[id];
+      if (acctOrId.id || acctOrId.type || acctOrId.taxBucket || acctOrId.kind) return acctOrId;
+    }
+    const idStr = String(acctOrId);
+    if (byId && byId[idStr]) return byId[idStr];
+    if (vaultAccts && vaultAccts[idStr]) return vaultAccts[idStr];
+    return null;
+  }
+
+  function _privacyAccountTypeLabel(acct, fallbackName = "", fallbackType = "") {
+    if (acct && acct.kind) {
+      if (acct.kind === "house") return "Real Estate";
+      if (acct.kind === "car") return "Vehicle";
+      if (acct.valuationMeta && acct.valuationMeta.category) return String(acct.valuationMeta.category);
+      return "Fixed Asset";
+    }
+    let typ = String((acct && acct.type) || fallbackType || "").trim();
+    if (!typ && acct && acct.taxBucket && typeof TAX_BUCKET_META !== "undefined" && TAX_BUCKET_META[acct.taxBucket]) {
+      typ = TAX_BUCKET_META[acct.taxBucket].short;
+    }
+    if (!typ && fallbackName && typeof classifyAccountType === "function") {
+      const [cType] = classifyAccountType(fallbackName, "");
+      typ = cType || "";
+    }
+    return typ || "Account";
+  }
+
+  function fmtAccountName(acctOrId, fallbackName = "", fallbackType = "") {
+    const rawName = (acctOrId && typeof acctOrId === "object")
+      ? String(acctOrId.name || acctOrId.accountName || fallbackName || acctOrId.id || "")
+      : String(fallbackName || (typeof acctOrId === "string" ? acctOrId : "") || "");
+    if (!isPrivacyOn()) {
+      const acct = _resolvePrivacyAccount(acctOrId);
+      return (acct && acct.name) ? String(acct.name) : rawName;
+    }
+    const trimmed = rawName.trim();
+    if (!trimmed || /^all accounts$/i.test(trimmed) || /^\d+\s+accounts?$/i.test(trimmed)) {
+      return trimmed ? nwTr(trimmed) : "";
+    }
+    const acct = _resolvePrivacyAccount(acctOrId);
+    const baseType = _privacyAccountTypeLabel(acct, rawName, fallbackType);
+    const trType = nwTr(baseType);
+    const targetId = acct && acct.id ? String(acct.id) : (typeof acctOrId === "string" ? acctOrId : "");
+    if (targetId && typeof APP !== "undefined" && APP) {
+      const pool = (acct && acct.kind && APP.vault && Array.isArray(APP.vault.fixedAssets))
+        ? APP.vault.fixedAssets
+        : ((APP.derived && Array.isArray(APP.derived.allAccounts)) ? APP.derived.allAccounts : null);
+      if (pool) {
+        const peers = pool.filter((a) => a && _privacyAccountTypeLabel(a) === baseType);
+        if (peers.length > 1) {
+          const idx = peers.findIndex((a) => String(a.id) === targetId);
+          if (idx >= 0) return `${trType} #${idx + 1} ••••`;
+        }
+      }
+    }
+    return `${trType} ••••`;
+  }
+
+  function fmtAccountNumber(maskedOrRaw) {
+    const s = String(maskedOrRaw || "").trim();
+    if (!s) return "";
+    if (isPrivacyOn()) return "••••";
+    return s;
+  }
+
+  function fmtScopeLabel(scope) {
+    if (!scope) return nwTr("All Accounts");
+    if (scope.kind === "account") {
+      return fmtAccountName(scope.value, scope.label || "");
+    }
+    return nwTr(scope.label || "All Accounts");
   }
 
   function hashString(str) {
@@ -20452,7 +20534,7 @@
     }
     const modeTxt = modeParts.join(" • ");
 
-    let scopeLabel = (APP.scope && APP.scope.label) ? nwTr(APP.scope.label) : nwTr("All Accounts");
+    let scopeLabel = fmtScopeLabel(APP.scope);
     let tfLabel = (spec.showTimeframe && APP.timeframe) ? APP.timeframe : "";
     if (chartKey === "networth" && typeof nwChart !== "undefined" && nwChart && typeof nwChart.getActiveData === "function") {
       const nwd = nwChart.getActiveData();
@@ -20884,11 +20966,11 @@
 
       let scopeLabel;
       if (!res.isCustomAccounts) {
-        scopeLabel = (APP.scope && APP.scope.label) || "All Accounts";
+        scopeLabel = fmtScopeLabel(APP.scope);
       } else if (!res.accounts.length) {
         scopeLabel = "0 Selected Accounts";
       } else if (res.accounts.length === 1) {
-        scopeLabel = res.accounts[0].name;
+        scopeLabel = fmtAccountName(res.accounts[0]);
       } else if (res.accounts.length === res.allAccounts.length) {
         scopeLabel = "All Accounts";
       } else {
@@ -20915,7 +20997,7 @@
         activeEnd: nwd.activeEnd,
         selectedAccountIds: Array.isArray(APP.nwAccountIds) ? APP.nwAccountIds.slice() : null,
         activeAccountIds: (nwd.accounts || []).map((a) => a.id),
-        activeAccountNames: (nwd.accounts || []).map((a) => a.name),
+        activeAccountNames: (nwd.accounts || []).map((a) => fmtAccountName(a)),
         pointsCount: s.length,
         firstPoint: s.length ? { date: s[0].date, total: s[0].total } : null,
         lastPoint: s.length ? { date: s[s.length - 1].date, total: s[s.length - 1].total } : null,
@@ -21071,7 +21153,7 @@
       let shownCount = 0;
       for (const [instName, instAccts] of instOrder) {
         const filtered = q
-          ? instAccts.filter((a) => `${a.name} ${a.maskedNumber || ""} ${a.type || ""} ${instName}`.toLowerCase().includes(q))
+          ? instAccts.filter((a) => `${fmtAccountName(a)} ${fmtAccountNumber(a.maskedNumber)} ${a.type || ""} ${instName}`.toLowerCase().includes(q))
           : instAccts;
         if (!filtered.length) continue;
         shownCount += filtered.length;
@@ -21117,14 +21199,16 @@
             this._applyAccountSelectionSet(next, allAccounts);
           });
           const subParts = [nwTr(a.type || "Account")];
-          if (a.maskedNumber) subParts.push(a.maskedNumber);
+          const dispNum = fmtAccountNumber(a.maskedNumber);
+          if (dispNum) subParts.push(dispNum);
           if (a.activityOnly) subParts.push(nwTr("Activity only"));
+          const dispName = fmtAccountName(a);
           grp.appendChild(el("label", { class: "nw-acct-row" }, [
             el("span", { class: "nw-acct-row-l" }, [
               rowChk,
               el("span", { class: "lg-swatch", style: { background: a.color } }),
               el("span", { class: "nw-acct-row-info" }, [
-                el("span", { class: "nw-acct-row-name", text: a.name, title: a.name, "data-no-i18n": true }),
+                el("span", { class: "nw-acct-row-name", text: dispName, title: dispName, "data-no-i18n": true }),
                 el("span", { class: "nw-acct-row-sub", text: subParts.join(" • "), "data-no-i18n": true }),
               ]),
             ]),
@@ -21195,11 +21279,11 @@
         if (!nwd.isCustomAccounts) {
           btnTxt = (!APP.scope || APP.scope.kind === "all")
             ? nwTr(`Accounts: All (${allCnt})`)
-            : nwTr(`Accounts: ${APP.scope.label}`);
+            : nwTr(`Accounts: ${fmtScopeLabel(APP.scope)}`);
         } else if (actAccts.length === 1) {
-          btnTxt = nwTr(`Accounts: ${actAccts[0].name}`);
+          btnTxt = nwTr(`Accounts: ${fmtAccountName(actAccts[0])}`);
         } else if (actAccts.length === 2) {
-          btnTxt = nwTr(`Accounts: ${actAccts[0].name} +1`);
+          btnTxt = nwTr(`Accounts: ${fmtAccountName(actAccts[0])} +1`);
         } else {
           btnTxt = nwTr(`Accounts: ${actAccts.length} / ${allCnt}`);
         }
@@ -21883,7 +21967,7 @@
         }
       } else if (APP.nwMode === "accounts") {
         for (const a of (g.accounts || []).slice(0, 6)) {
-          rows.push({ k: a.name, v: fmtMoney(pt.byAccount[a.id] || 0), color: a.color });
+          rows.push({ k: fmtAccountName(a), v: fmtMoney(pt.byAccount[a.id] || 0), color: a.color });
         }
       } else if (APP.nwMode === "tax") {
         for (const [bk, meta] of Object.entries(TAX_BUCKET_META)) {
@@ -21950,7 +22034,7 @@
         for (const a of activeAccounts.slice(0, 6)) {
           bar.appendChild(el("span", { class: "lg-item" }, [
             el("span", { class: "lg-swatch", style: { background: a.color } }),
-            el("span", { class: "lg-k", text: a.name }),
+            el("span", { class: "lg-k", text: fmtAccountName(a) }),
             el("span", { class: "lg-v", text: fmtMoney(pt.byAccount[a.id] || 0, { compact: true }) }),
           ]));
         }
@@ -22273,11 +22357,14 @@
         const labelX = isLast ? n.x - 8 : n.x + n.w + 8;
         ctx.textAlign = isLast ? "right" : "left";
         const midY = n.y + n.h / 2;
+        const dispLabel = (n.kind === "account" || String(n.id || "").startsWith("acct:"))
+          ? fmtAccountName(String(n.id || "").replace(/^acct:/, ""), n.label)
+          : nwTr(n.label);
 
         ctx.fillStyle = "#0f172a";
         ctx.font = "700 11.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textBaseline = n.h >= 28 ? "bottom" : "middle";
-        ctx.fillText(nwTr(n.label), labelX, n.h >= 28 ? midY : midY);
+        ctx.fillText(dispLabel, labelX, n.h >= 28 ? midY : midY);
 
         if (n.h >= 28) {
           ctx.fillStyle = "#475569";
@@ -22408,7 +22495,10 @@
           ctx.textAlign = n.group === "account" ? "right" : "left";
           const lx = n.group === "account" ? n.x - n.r - 8 : n.x + n.r + 8;
           const ly = n.y - 6;
-          ctx.fillText(nwTr(n.label), lx, ly);
+          const nodeLbl = n.group === "account"
+            ? fmtAccountName(String(n.id || "").replace(/^acct:/, ""), n.label)
+            : nwTr(n.label);
+          ctx.fillText(nodeLbl, lx, ly);
           ctx.fillStyle = "#64748b";
           ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.fillText(fmtMoney(n.value, { compact: true }), lx, ly + 13);
@@ -22500,6 +22590,9 @@
         ctx.stroke();
         ctx.restore();
 
+        const _dispNodeLbl = (nd) => (nd && (nd.group === "account" || nd.kind === "account" || String(nd.id || "").startsWith("acct:")))
+          ? fmtAccountName(String(nd.id || "").replace(/^acct:/, ""), nd.label)
+          : (nd ? nwTr(nd.label) : "");
         const rows = [
           { k: "Total Value", v: fmtMoney(node.value), color: node.color },
           { k: "Connections", v: String(connectedEdges.length) },
@@ -22507,9 +22600,10 @@
         for (const e of connectedEdges.slice(0, 5)) {
           const otherId = e.from === node.id ? e.to : e.from;
           const other = ns.nodeMap.get(otherId);
-          if (other) rows.push({ k: other.label, v: fmtMoney(e.value, { compact: true }), color: other.color });
+          if (other) rows.push({ k: _dispNodeLbl(other), v: fmtMoney(e.value, { compact: true }), color: other.color });
         }
-        drawCanvasTooltip(ctx, this.mouseX, this.mouseY, this.dc.w, this.dc.h, `${node.label}${node.sub ? " • " + node.sub : ""}`, rows);
+        const nodeSub = node.group === "account" ? fmtAccountNumber(node.sub) : node.sub;
+        drawCanvasTooltip(ctx, this.mouseX, this.mouseY, this.dc.w, this.dc.h, `${_dispNodeLbl(node)}${nodeSub ? " • " + nodeSub : ""}`, rows);
         return;
       }
 
@@ -22535,14 +22629,20 @@
         if (node.kind === "account" || node.kind === "bucket" || node.kind === "institution") {
           rows.push({ k: "Action", v: "Click to filter" });
         }
-        drawCanvasTooltip(ctx, this.mouseX, this.mouseY, this.dc.w, this.dc.h, node.label, rows);
+        const _dispSkLbl = (nd, fallback) => (nd && (nd.kind === "account" || String(nd.id || "").startsWith("acct:")))
+          ? fmtAccountName(String(nd.id || "").replace(/^acct:/, ""), nd.label)
+          : (nd ? nwTr(nd.label) : fallback);
+        drawCanvasTooltip(ctx, this.mouseX, this.mouseY, this.dc.w, this.dc.h, _dispSkLbl(node, node.id), rows);
       } else if (this.hoveredLinkIdx >= 0 && this.hoveredLinkIdx < sk.links.length) {
         const l = sk.links[this.hoveredLinkIdx];
         this._drawRibbon(ctx, l, 0.78);
         const src = sk.nodeMap.get(l.from);
         const dst = sk.nodeMap.get(l.to);
+        const _dispSkLbl = (nd, fallback) => (nd && (nd.kind === "account" || String(nd.id || "").startsWith("acct:")))
+          ? fmtAccountName(String(nd.id || "").replace(/^acct:/, ""), nd.label)
+          : (nd ? nwTr(nd.label) : fallback);
         const tot = Math.max(1, APP.derived ? APP.derived.kpis.totalNetWorth : 1);
-        drawCanvasTooltip(ctx, this.mouseX, this.mouseY, this.dc.w, this.dc.h, `${src ? src.label : l.from} → ${dst ? dst.label : l.to}`, [
+        drawCanvasTooltip(ctx, this.mouseX, this.mouseY, this.dc.w, this.dc.h, `${_dispSkLbl(src, l.from)} → ${_dispSkLbl(dst, l.to)}`, [
           { k: "Flow Value", v: fmtMoney(l.value), color: l.color },
           { k: "% of Net Worth", v: `${((l.value / tot) * 100).toFixed(1)}%` },
         ]);
@@ -22682,7 +22782,8 @@
         ctx.stroke();
         ctx.restore();
 
-        centerTop = s.label.length > 14 ? s.label.slice(0, 13) + "…" : s.label;
+        const dispLabel = APP.allocDim === "account" ? fmtAccountName(s.key, s.label) : s.label;
+        centerTop = dispLabel.length > 14 ? dispLabel.slice(0, 13) + "…" : dispLabel;
         centerMain = `${s.pct.toFixed(1)}%`;
         centerSub = fmtMoney(s.value, { compact: true });
       }
@@ -23122,7 +23223,8 @@
 
         const iconReserve = showIcon ? Math.max(12, titleFontSz + 4) : 0;
         const maxTitleW = Math.max(16, box.w - padX * 2 - iconReserve);
-        const rawTitle = (includeAcct && r.accountName) ? `${r.symbol} — ${r.accountName}` : String(r.symbol || "");
+        const dispAcctName = r.accountName ? fmtAccountName(r.accountId, r.accountName) : "";
+        const rawTitle = (includeAcct && dispAcctName) ? `${r.symbol} — ${dispAcctName}` : String(r.symbol || "");
         ctx.font = `700 ${titleFontSz}px ${CANVAS_SANS_FONT}`;
         ctx.fillStyle = textCol;
         ctx.textAlign = "left";
@@ -26039,11 +26141,14 @@
       drawBottomAxisPill(ctx, x, g.padT + g.plotH, this.dc.w, fmtShortDate(dStr));
 
       const rows = g.mode === "by_asset"
-        ? g.seriesList.slice(0, 6).map((sr) => ({
-            k: sr.asset.name.length > 22 ? sr.asset.name.slice(0, 21) + "…" : sr.asset.name,
-            v: fmtMoney(sr.grossPts[i], { compact: true }),
-            color: sr.color,
-          }))
+        ? g.seriesList.slice(0, 6).map((sr) => {
+            const nm = fmtAccountName(sr.asset);
+            return {
+              k: nm.length > 22 ? nm.slice(0, 21) + "…" : nm,
+              v: fmtMoney(sr.grossPts[i], { compact: true }),
+              color: sr.color,
+            };
+          })
         : [
             { k: "Net Fixed Equity", v: fmtMoney(g.totalEquity[i], { compact: true }), color: "#ea580c" },
             { k: "Gross Market Value", v: fmtMoney(g.totalGross[i], { compact: true }) },
@@ -26521,11 +26626,13 @@
     }
 
     // Individual accounts
-    const filteredAccts = accts.filter((a) => !q || `${a.name} ${a.maskedNumber} ${a.type} ${a.institution || ""}`.toLowerCase().includes(q));
+    const filteredAccts = accts.filter((a) => !q || `${fmtAccountName(a)} ${fmtAccountNumber(a.maskedNumber)} ${a.type} ${a.institution || ""}`.toLowerCase().includes(q));
     if (filteredAccts.length) {
       host.appendChild(el("div", { class: "acct-pop-sec", text: "Accounts" }));
       for (const a of filteredAccts) {
-        pickItem("account", a.id, a.name, `${institutionShort(a.institution)} • ${a.type} • ${a.maskedNumber}`, a.currentValue || 0, a.color, APP.scope.kind === "account" && APP.scope.value === a.id);
+        const dispName = fmtAccountName(a);
+        const dispNum = fmtAccountNumber(a.maskedNumber);
+        pickItem("account", a.id, dispName, `${institutionShort(a.institution)} • ${a.type}${dispNum ? ` • ${dispNum}` : ""}`, a.currentValue || 0, a.color, APP.scope.kind === "account" && APP.scope.value === a.id);
       }
     }
   }
@@ -26540,7 +26647,7 @@
     const lbl = document.getElementById("acct-btn-label");
     const cnt = document.getElementById("acct-btn-count");
     const dot = document.getElementById("acct-btn-dot");
-    if (lbl) lbl.textContent = nwTr(APP.scope.label);
+    if (lbl) lbl.textContent = fmtScopeLabel(APP.scope);
     if (cnt) cnt.textContent = `(${d.scopedAccounts.length})`;
     if (dot) {
       let c = "#0284c7";
@@ -26753,7 +26860,7 @@
     if (scopePill) {
       const isScoped = APP.scope && APP.scope.kind !== "all";
       scopePill.hidden = !isScoped;
-      if (isScoped) scopePill.textContent = nwTr(`Scoped: ${APP.scope.label}`);
+      if (isScoped) scopePill.textContent = nwTr(`Scoped: ${fmtScopeLabel(APP.scope)}`);
     }
 
     const asofEl = document.getElementById("nd-asof-meta");
@@ -26930,7 +27037,7 @@
         },
       }, [
         el("span", { class: "alloc-dot", style: { background: it.color } }),
-        el("span", { class: "alloc-name", text: it.label }),
+        el("span", { class: "alloc-name", text: APP.allocDim === "account" ? fmtAccountName(it.key, it.label) : it.label }),
         el("span", { class: "alloc-val", text: fmtMoney(it.value, { compact: true }) }),
         el("span", { class: "alloc-pct", text: `${it.pct.toFixed(1)}%` }),
       ]);
@@ -26986,7 +27093,7 @@
     if (scopePill) {
       const isScoped = APP.scope && APP.scope.kind !== "all";
       scopePill.hidden = !isScoped;
-      if (isScoped) scopePill.textContent = nwTr(`Scoped: ${APP.scope.label}`);
+      if (isScoped) scopePill.textContent = nwTr(`Scoped: ${fmtScopeLabel(APP.scope)}`);
     }
 
     const sel = document.getElementById("us-rank-age-sel");
@@ -27088,7 +27195,7 @@
     if (countEl) countEl.textContent = String(accts.length);
     if (subEl) subEl.textContent = nwTr(APP.scope.kind === "all"
       ? `Total ${fmtMoney(totalAll, { compact: true })} • click to isolate`
-      : `Filtered: ${APP.scope.label} (click again to clear)`);
+      : `Filtered: ${fmtScopeLabel(APP.scope)} (click again to clear)`);
 
     // Build signature of rail content (excluding active selection) so clicking an account
     // toggles `.active` in-place without destroying DOM nodes or resetting scroll position!
@@ -27123,11 +27230,14 @@
           : (a.activityOnly
               ? `${(a.txCount || 0).toLocaleString("en-US")} txs`
               : fmtMoney(a.currentValue || 0, { compact: true }));
+        const dispName = fmtAccountName(a);
+        const dispNum = fmtAccountNumber(a.maskedNumber);
+        const numSuffix = dispNum ? ` • ${dispNum}` : "";
         const midLeft = a.activityOnly
-          ? `${a.type} • ${a.maskedNumber}`
+          ? `${a.type}${numSuffix}`
           : (grpMode === "institution"
-              ? `${a.type} • ${a.maskedNumber}`
-              : `${instShort} • ${a.maskedNumber}`);
+              ? `${a.type}${numSuffix}`
+              : `${instShort}${numSuffix}`);
         const midRight = isCleared
           ? "Sync to reload"
           : (a.activityOnly
@@ -27150,8 +27260,8 @@
         const clearBtn = !isFixedAsset ? el("button", {
           type: "button",
           class: "rail-acct-clear-btn",
-          title: `Clear all stored data for ${a.name} (other accounts stay unchanged; next sync reloads fresh data)`,
-          "aria-label": `Clear data for ${a.name}`,
+          title: `Clear all stored data for ${dispName} (other accounts stay unchanged; next sync reloads fresh data)`,
+          "aria-label": `Clear data for ${dispName}`,
           text: "✕",
           onClick: (e) => {
             e.stopPropagation();
@@ -27175,7 +27285,7 @@
           },
         }, [
           el("div", { class: "rail-acct-top" }, [
-            el("span", { class: "rail-acct-name", text: a.name, title: `${a.name} (${a.institution || "Account"})` }),
+            el("span", { class: "rail-acct-name", text: dispName, title: `${dispName} (${a.institution || "Account"})` }),
             el("div", { class: "rail-acct-top-right" }, [
               el("span", { class: `rail-acct-bal${isCleared ? " rail-cleared-pill" : (a.activityOnly ? " rail-tx-pill" : "")}`, text: balText }),
               clearBtn,
@@ -27452,7 +27562,7 @@
         summaryEl.appendChild(el("div", { class: "spend-cat-tx-meta", text: pos.description, "data-no-i18n": true }));
       }
       if (!isAggregated && pos.accountName) {
-        summaryEl.appendChild(el("div", { class: "spend-cat-tx-raw muted", text: pos.accountName, "data-no-i18n": true }));
+        summaryEl.appendChild(el("div", { class: "spend-cat-tx-raw muted", text: fmtAccountName(pos.accountId, pos.accountName), "data-no-i18n": true }));
       }
       const defMeta = ovSrc === "acct"
         ? `Auto-detected: ${defCls} • Account override`
@@ -27484,8 +27594,9 @@
       if (matchingPositions.length > 1) {
         prevEl.hidden = false;
         for (const m of matchingPositions.slice(0, 6)) {
+          const mDispName = fmtAccountName(m.accountId, m.accountName);
           prevEl.appendChild(el("div", { class: "hc-acct-preview-row" }, [
-            el("span", { class: "spend-cat-prev-merch", text: m.institution ? `${institutionShort(m.institution)} • ${m.accountName}` : m.accountName, "data-no-i18n": true }),
+            el("span", { class: "spend-cat-prev-merch", text: m.institution ? `${institutionShort(m.institution)} • ${mDispName}` : mDispName, "data-no-i18n": true }),
             el("span", { class: "spend-cat-prev-cat", text: m.assetClass }),
             el("span", { class: "mono spend-cat-prev-amt", text: fmtMoney(m.currentValue) }),
           ]));
@@ -27542,7 +27653,7 @@
         const aid = key.slice(0, idxBar);
         symLbl = key.slice(idxBar + 1);
         const aObj = acctMap[aid];
-        scopeLbl = aObj ? aObj.name : aid;
+        scopeLbl = aObj ? fmtAccountName(aObj) : fmtAccountName(aid, aid);
       }
       const clsColor = assetClassColor(clsName);
       list.appendChild(el("div", { class: "spend-rule-row" }, [
@@ -27651,7 +27762,7 @@
           }
           commitHoldingClassChanges();
           closeModal("holding-class-modal");
-          showToast(`Updated ${symUp} (${pos.accountName}) to ${chosen}`, "ok", 3600);
+          showToast(`Updated ${symUp} (${fmtAccountName(pos.accountId, pos.accountName)}) to ${chosen}`, "ok", 3600);
         }
       });
     }
@@ -27912,12 +28023,13 @@
       const p = filtered[i];
       const acctObj = acctMap[p.accountId];
       const instName = acctObj ? acctObj.institution : "";
+      const dispAcct = fmtAccountName(p.accountId, p.accountName);
       const acctCell = (!APP.holdingsAggregate && instName)
-        ? el("td", { class: "acct-cell", title: `${instName} — ${p.accountName}` }, [
+        ? el("td", { class: "acct-cell", title: `${instName} — ${dispAcct}` }, [
             el("span", { class: "rail-inst-dot", style: { background: institutionColor(instName), marginRight: "5px" } }),
-            document.createTextNode(`${institutionShort(instName)} • ${p.accountName}`),
+            document.createTextNode(`${institutionShort(instName)} • ${dispAcct}`),
           ])
-        : el("td", { class: "acct-cell", text: p.accountName, title: p.accountName });
+        : el("td", { class: "acct-cell", text: dispAcct, title: dispAcct });
       const symUp = String(p.symbol || "").trim().toUpperCase();
       const clsColor = assetClassColor(p.assetClass);
       const clsEditTitle = p.assetClassOverrideSource === "acct"
@@ -28423,7 +28535,7 @@
               el("span", { class: "sym-desc", text: rt.description }),
             ]),
           ]),
-          el("td", { text: rt.accountName }),
+          el("td", { text: fmtAccountName(rt.accountId, rt.accountName) }),
           el("td", {}, [el("span", { class: `cat-badge ${rt.side === "LONG" ? "buy" : "sell"}`, text: rt.side })]),
           el("td", { class: "num", text: fmtQty(rt.quantity) }),
           el("td", { class: "num", text: fmtPrice(rt.entryPrice) }),
@@ -28585,7 +28697,7 @@
             text: o.timePlaced ? fmtLocalDateTime(o.timePlaced, { style: "iso" }) : "--",
             title: o.timePlaced ? fmtLocalDateTime(o.timePlaced, { includeSeconds: true }) : "",
           }),
-          el("td", { text: o.accountName }),
+          el("td", { text: fmtAccountName(o.accountId, o.accountName) }),
           el("td", { class: "mono", style: { fontWeight: "700" }, text: o.symbol || "--" }),
           el("td", {}, [el("span", { class: `cat-badge ${o.action === "BUY" ? "buy" : "sell"}`, text: o.action || "--" })]),
           el("td", { text: o.orderType || "--" }),
@@ -28713,7 +28825,7 @@
           : tx.category.replace("_", " ");
         frag.appendChild(el("tr", {}, [
           el("td", { class: "mono", text: tx.date }),
-          el("td", { text: tx.accountName }),
+          el("td", { text: fmtAccountName(tx.accountId, tx.accountName) }),
           el("td", {}, [el("span", { class: `cat-badge ${badgeStyle(tx.category)}`, text: catLabel, title: tx.empowerCategory ? `${tx.empowerCategory} (${tx.category})` : tx.category })]),
           el("td", { class: "mono", style: { fontWeight: "700" }, text: tx.symbol || "--" }),
           el("td", { text: tx.action.length > 52 ? tx.action.slice(0, 51) + "…" : tx.action, title: tx.description || tx.action }),
@@ -29539,7 +29651,10 @@
 
     if (ctxEl) {
       clearEl(ctxEl);
-      const scopeLabel = per.scopeLabel || (per.scope && per.scope.label) || (APP.scope && APP.scope.label) || "All Accounts";
+      const rawScope = per.scope || APP.scope;
+      const scopeLabel = (rawScope && rawScope.kind === "account")
+        ? fmtScopeLabel(rawScope)
+        : (per.scopeLabel || fmtScopeLabel(rawScope));
       const daysTxt = isZh() ? `${per.calendarDays || 0}天` : `${per.calendarDays || 0}d`;
       ctxEl.appendChild(el("span", { class: "tr-ai-ctx-pill", text: `${per.startDate || "--"} → ${per.endDate || "--"} (${daysTxt})` }));
       if (isAggMode) {
@@ -31188,7 +31303,7 @@
       summaryEl.appendChild(el("div", { class: "spend-cat-tx-meta" }, [
         el("span", { class: "mono", text: tx.date || "" }),
         el("span", { text: " • ", "data-no-i18n": true }),
-        el("span", { text: `${institutionShort(instName)} • ${tx.accountName || ""}`, "data-no-i18n": true }),
+        el("span", { text: `${institutionShort(instName)} • ${fmtAccountName(tx.accountId, tx.accountName || "")}`, "data-no-i18n": true }),
       ]));
       if (rawDesc && rawDesc.toLowerCase() !== cls.merchant.toLowerCase()) {
         summaryEl.appendChild(el("div", { class: "spend-cat-tx-raw muted", text: rawDesc, "data-no-i18n": true }));
@@ -31637,12 +31752,14 @@
               dataset: { spendAcctId: a.id, spendInst: b.name },
               onChange: () => toggleSpendAccount(b.name, a.id, ia),
             });
+            const dispName = fmtAccountName(a);
+            const dispNum = fmtAccountNumber(a.maskedNumber);
             return el("label", {
               class: `spend-acct-chip${checked ? " selected" : ""}`,
-              title: `${b.name} • ${a.name} (${a.type}${a.maskedNumber ? ` • ${a.maskedNumber}` : ""}) — ${a.txCount} tx(s)`,
+              title: `${b.name} • ${dispName} (${a.type}${dispNum ? ` • ${dispNum}` : ""}) — ${a.txCount} tx(s)`,
             }, [
               chk,
-              el("span", { class: "spend-acct-chip-name", text: a.name, "data-no-i18n": true }),
+              el("span", { class: "spend-acct-chip-name", text: dispName, "data-no-i18n": true }),
               el("span", { class: "spend-acct-chip-tag", text: tagTxt }),
               el("span", { class: "spend-acct-chip-cnt", text: String(a.txCount || 0) }),
             ]);
@@ -31857,9 +31974,9 @@
 
       frag.appendChild(el("tr", { dataset: { txKey: cls.txKey || "" } }, [
         el("td", { class: "mono", text: tx.date }),
-        el("td", { title: `${instName} — ${tx.accountName}` }, [
+        el("td", { title: `${instName} — ${fmtAccountName(tx.accountId, tx.accountName)}` }, [
           el("span", { class: "rail-inst-dot", style: { background: institutionColor(instName), marginRight: "5px" } }),
-          document.createTextNode(`${institutionShort(instName)} • ${tx.accountName}`),
+          document.createTextNode(`${institutionShort(instName)} • ${fmtAccountName(tx.accountId, tx.accountName)}`),
         ]),
         el("td", { text: cls.merchant, title: tx.description || tx.action }),
         el("td", {}, [
@@ -32433,7 +32550,8 @@
 
       const subParts = [];
       if (a.kind === "house") {
-        if (meta.standardizedAddress || meta.address) subParts.push(meta.standardizedAddress || meta.address);
+        const addr = meta.standardizedAddress || meta.address;
+        if (addr) subParts.push(isPrivacyOn() ? "••••" : addr);
         if (meta.bedrooms) subParts.push(`${meta.bedrooms}bd`);
         if (meta.sqft) subParts.push(`${Number(meta.sqft).toLocaleString("en-US")} sqft`);
       } else if (a.kind === "car") {
@@ -32459,7 +32577,7 @@
         onChange: async (ev) => {
           const checked = Boolean(ev.currentTarget.checked);
           await saveFixedAssetUniversal(Object.assign({}, a, { includeInNetWorth: checked }));
-          showToast(`${a.name} ${checked ? "included in" : "excluded from"} Net Worth`, "info", 2200);
+          showToast(`${fmtAccountName(a)} ${checked ? "included in" : "excluded from"} Net Worth`, "info", 2200);
         },
       });
       actions.push(el("label", {
@@ -32482,7 +32600,7 @@
             b.textContent = "…";
             try {
               await refreshFixedAssetsUniversal(a.id);
-              showToast(`Updated ${a.name}`, "ok", 2600);
+              showToast(`Updated ${fmtAccountName(a)}`, "ok", 2600);
             } catch (err) {
               showToast(`Refresh failed: ${err.message || err}`, "err", 3600);
             } finally {
@@ -32510,7 +32628,7 @@
         onClick: async () => {
           await deleteFixedAssetUniversal(a.id);
           if (faEditingId === a.id) _resetFaForm();
-          showToast(`Removed ${a.name}`, "info", 2400);
+          showToast(`Removed ${fmtAccountName(a)}`, "info", 2400);
         },
       }));
 
@@ -32519,7 +32637,7 @@
         el("div", { class: "fa-item-main" }, [
           el("div", { class: "fa-item-head" }, [
             el("span", { class: badgeCls, text: badgeTxt }),
-            el("span", { class: "fa-item-name", text: a.name }),
+            el("span", { class: "fa-item-name", text: fmtAccountName(a) }),
           ]),
           subParts.length ? el("div", { class: "fa-item-sub", text: subParts.join(" • ") }) : null,
           el("div", { class: "fa-item-meta" }, [
@@ -32910,7 +33028,7 @@
     setTxt("ret-start-val", fmtMoney(startTotal, { compact: true }), null, p.useCustomStart ? "Using custom starting net worth" : `Live portfolio across ${live.accountCount} account(s)`);
     const scopeTag = p.useCustomStart
       ? "Custom override"
-      : (APP.scope && APP.scope.kind !== "all" ? `Scoped: ${APP.scope.label}` : `Live (${live.accountCount} accts)`);
+      : (APP.scope && APP.scope.kind !== "all" ? `Scoped: ${fmtScopeLabel(APP.scope)}` : `Live (${live.accountCount} accts)`);
     setTxt("ret-start-tag", scopeTag);
 
     const bucketBar = document.getElementById("ret-bucket-bar");
@@ -33163,7 +33281,8 @@
     if (sel) {
       clearEl(sel);
       for (const a of (APP.derived && APP.derived.allAccounts) || []) {
-        sel.appendChild(el("option", { value: a.id, text: `${a.name} (${institutionShort(a.institution)} • ${a.maskedNumber})` }));
+        const dispNum = fmtAccountNumber(a.maskedNumber);
+        sel.appendChild(el("option", { value: a.id, text: `${fmtAccountName(a)} (${institutionShort(a.institution)}${dispNum ? ` • ${dispNum}` : ""})` }));
       }
       sel.appendChild(el("option", { value: "__NEW__", text: "+ Create New Account..." }));
     }
@@ -33249,8 +33368,8 @@
         ]),
       ]),
       el("tbody", {}, (st.accounts || []).map((a) => el("tr", {}, [
-        el("td", { style: { fontWeight: "600" }, text: a.accountName }),
-        el("td", { class: "mono muted", text: a.accountNumber || "--" }),
+        el("td", { style: { fontWeight: "600" }, text: fmtAccountName(a.accountId, a.accountName) }),
+        el("td", { class: "mono muted", text: fmtAccountNumber(a.accountNumber) || "--" }),
         el("td", { class: "num", text: fmtMoney(a.beginningValue) }),
         el("td", { class: "num pos", text: fmtMoney(a.additions || 0, { signed: true }) }),
         el("td", { class: "num neg", text: a.withdrawals ? fmtMoney(a.withdrawals, { signed: true }) : "$0.00" }),
@@ -33261,7 +33380,11 @@
     body.appendChild(tbl);
 
     if (st.textPreview) {
-      body.appendChild(el("pre", { class: "stmt-preview-pre", text: st.textPreview }));
+      if (isPrivacyOn()) {
+        body.appendChild(el("div", { class: "muted", style: { marginTop: "10px", fontSize: "12px" }, text: "Statement text preview hidden in Privacy Mode." }));
+      } else {
+        body.appendChild(el("pre", { class: "stmt-preview-pre", text: st.textPreview }));
+      }
     }
     openModal("stmt-detail-modal");
   }
@@ -33893,10 +34016,12 @@
     const txCnt = (APP.vault.transactions || []).filter((t) => t && t.accountId === aid).length;
     const bhCnt = (APP.vault.balanceHistory || []).filter((pt) => pt && pt.accountId === aid).length;
     const instTxt = acct.institution ? `${acct.institution} • ` : "";
-    const maskTxt = acct.maskedNumber ? ` (${acct.maskedNumber})` : "";
+    const dispName = fmtAccountName(acct);
+    const dispNum = fmtAccountNumber(acct.maskedNumber);
+    const maskTxt = dispNum ? ` (${dispNum})` : "";
     const yes = await askConfirm(
-      `Clear Data for "${acct.name}"?`,
-      `Removes ${posCnt} holding(s), ${txCnt.toLocaleString("en-US")} activity row(s), and ${bhCnt.toLocaleString("en-US")} balance history point(s) for ${instTxt}${acct.name}${maskTxt}. All other accounts remain untouched, and the next Sync will reload fresh data for this blank account.`
+      `Clear Data for "${dispName}"?`,
+      `Removes ${posCnt} holding(s), ${txCnt.toLocaleString("en-US")} activity row(s), and ${bhCnt.toLocaleString("en-US")} balance history point(s) for ${instTxt}${dispName}${maskTxt}. All other accounts remain untouched, and the next Sync will reload fresh data for this blank account.`
     );
     if (!yes) return false;
     try {
@@ -33907,7 +34032,7 @@
       if (res && res.removedTransactions) parts.push(`${res.removedTransactions.toLocaleString("en-US")} txs`);
       if (res && res.removedBalancePoints) parts.push(`${res.removedBalancePoints.toLocaleString("en-US")} history pts`);
       const detail = parts.length ? ` (${parts.join(", ")})` : "";
-      showToast(`Cleared "${acct.name}"${detail} — click Sync Accounts to pull fresh data`, "ok", 5200);
+      showToast(`Cleared "${dispName}"${detail} — click Sync Accounts to pull fresh data`, "ok", 5200);
       return true;
     } catch (err) {
       showToast(err.message || "Failed to clear account", "err", 4800);
@@ -34457,7 +34582,8 @@
       for (const a of accts) {
         const inst = normalizeInstitutionName(a.institution, "");
         const tag = a.clearedAt ? " [Cleared]" : ` — ${fmtMoney(a.currentValue || 0, { compact: true })}`;
-        const label = `${inst ? `${inst} • ` : ""}${a.name}${a.maskedNumber ? ` (${a.maskedNumber})` : ""}${tag}`;
+        const dispNum = fmtAccountNumber(a.maskedNumber);
+        const label = `${inst ? `${inst} • ` : ""}${fmtAccountName(a)}${dispNum ? ` (${dispNum})` : ""}${tag}`;
         clearAcctSel.appendChild(el("option", { value: a.id, text: label }));
       }
       clearAcctSel.value = accts.some((a) => a.id === prevVal) ? prevVal : "";
@@ -34918,8 +35044,18 @@
     renderAccountsRail();
     ensureActiveViewRendered(true);
     if (typeof syncMobileChrome === "function") syncMobileChrome();
-    if (reason === "lang" && typeof renderSyncModalState === "function") {
+    if ((reason === "lang" || reason === "privacy") && typeof renderSyncModalState === "function") {
       renderSyncModalState();
+    }
+    if (reason === "privacy" || reason === "lang") {
+      const acctPop = document.getElementById("acct-pop");
+      if (acctPop && !acctPop.hidden && typeof renderAccountPicker === "function") {
+        renderAccountPicker();
+      }
+      const nwPop = document.getElementById("nw-acct-pop");
+      if (nwPop && !nwPop.hidden && typeof nwChart !== "undefined" && nwChart && typeof nwChart.renderAccountComboPopover === "function") {
+        nwChart.renderAccountComboPopover();
+      }
     }
     if (isZh()) {
       const pane = document.querySelector(`.view-pane[data-view="${APP.activeView}"]`);

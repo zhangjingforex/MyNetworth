@@ -108,8 +108,18 @@
     renderAccountsRail();
     ensureActiveViewRendered(true);
     if (typeof syncMobileChrome === "function") syncMobileChrome();
-    if (reason === "lang" && typeof renderSyncModalState === "function") {
+    if ((reason === "lang" || reason === "privacy") && typeof renderSyncModalState === "function") {
       renderSyncModalState();
+    }
+    if (reason === "privacy" || reason === "lang") {
+      const acctPop = document.getElementById("acct-pop");
+      if (acctPop && !acctPop.hidden && typeof renderAccountPicker === "function") {
+        renderAccountPicker();
+      }
+      const nwPop = document.getElementById("nw-acct-pop");
+      if (nwPop && !nwPop.hidden && typeof nwChart !== "undefined" && nwChart && typeof nwChart.renderAccountComboPopover === "function") {
+        nwChart.renderAccountComboPopover();
+      }
     }
     if (isZh()) {
       const pane = document.querySelector(`.view-pane[data-view="${APP.activeView}"]`);

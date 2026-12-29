@@ -748,17 +748,69 @@ def main() -> int:
       cdp.screenshot(args.screenshots_dir / "07_statements.png")
     print(f"[PASS] 6. Cash Flow & Statements OK (cf_px={cf_px}, stmts={st_cnt})")
 
-    # === 7. Privacy Mode & Sync Modal ===
+    # === 7. Privacy Mode (Dollars, Quantities, Account Names & Account Numbers) & Sync Modal ===
     cdp.eval("window.__MYNETWORTH__.setView('overview')")
     wait_ms(150)
+    # Scope to first account first so we also verify scoped header/pill masking in Privacy Mode
+    cdp.eval("document.querySelector('.rail-acct-card').click()")
+    wait_ms(120)
+    scoped_before = cdp.eval("document.getElementById('acct-btn-label').textContent")
+    assert "Individual - TOD" in scoped_before, f"Expected raw scoped account name before privacy: {scoped_before!r}"
     cdp.eval("document.getElementById('privacy-btn').click()")
-    wait_ms(150)
+    wait_ms(180)
     nw_masked = cdp.eval("document.getElementById('kpi-networth').textContent")
     assert nw_masked == "$••••", f"Privacy mode failed to mask Net Worth: {nw_masked!r}"
     rank_priv = cdp.eval("({ med: document.getElementById('us-rank-med-val')?.textContent, gap: document.getElementById('us-rank-ms-gap')?.textContent })")
     assert rank_priv["med"] == "••×" and "$••••" in (rank_priv["gap"] or ""), f"Privacy mode failed to mask US Rank details: {rank_priv}"
-    cdp.eval("document.getElementById('privacy-btn').click()")
+
+    # Verify Accounts Rail, Header Scope, Allocation By Account, Holdings & Trading hide real account names & last-4 digits!
+    priv_acct_check = cdp.eval("""(() => {
+      const hdrLbl = document.getElementById('acct-btn-label')?.textContent || '';
+      const railTxt = document.getElementById('rail-accounts-list')?.textContent || '';
+      const railTitles = Array.from(document.querySelectorAll('#rail-accounts-list .rail-acct-name')).map((el) => el.getAttribute('title') || '').join(' | ');
+      const railNames = Array.from(document.querySelectorAll('#rail-accounts-list .rail-acct-name')).map((el) => el.textContent || '');
+      // Clear single-account scope back to All Accounts while staying in Privacy Mode
+      document.querySelector('.rail-acct-card.active')?.click();
+      // Switch Allocation Donut to By Account
+      document.querySelector('#alloc-dim-group .seg-btn[data-dim="account"]')?.click();
+      const allocTxt = document.getElementById('alloc-legend')?.textContent || '';
+      // Switch Net Worth Trajectory to By Account
+      document.querySelector('#nw-mode-group .seg-btn[data-mode="accounts"]')?.click();
+      const nwLegTxt = document.getElementById('nw-legend-bar')?.textContent || '';
+      // Check Holdings table
+      window.__MYNETWORTH__.setView('holdings');
+      const hldTxt = document.getElementById('holdings-tbody')?.textContent || '';
+      // Check Trading table
+      window.__MYNETWORTH__.setView('trading');
+      const trTxt = document.getElementById('tr-tbody')?.textContent || '';
+      // Restore Overview + default modes
+      window.__MYNETWORTH__.setView('overview');
+      document.querySelector('#alloc-dim-group .seg-btn[data-dim="assetClass"]')?.click();
+      document.querySelector('#nw-mode-group .seg-btn[data-mode="total"]')?.click();
+      return { hdrLbl, railTxt, railTitles, railNames, allocTxt, nwLegTxt, hldTxt, trTxt };
+    })()""")
     wait_ms(120)
+    raw_secrets = ["Individual - TOD", "Employer 401(k)", "Health Savings Account", "9104", "2931", "8209", "8201", "8312", "1442"]
+    for field_name, txt in [
+        ("header", priv_acct_check["hdrLbl"]),
+        ("rail", priv_acct_check["railTxt"]),
+        ("railTitles", priv_acct_check["railTitles"]),
+        ("allocByAcct", priv_acct_check["allocTxt"]),
+        ("nwLegendByAcct", priv_acct_check["nwLegTxt"]),
+        ("holdings", priv_acct_check["hldTxt"]),
+        ("trading", priv_acct_check["trTxt"]),
+    ]:
+      for leak in raw_secrets:
+        assert leak not in txt, f"Privacy Mode leaked {leak!r} in {field_name}: {txt[:220]!r}"
+    assert "••••" in priv_acct_check["hdrLbl"], f"Expected masked scoped header label: {priv_acct_check['hdrLbl']!r}"
+    assert all("••••" in nm for nm in priv_acct_check["railNames"]), f"Expected Account Type + •••• in rail: {priv_acct_check['railNames']}"
+    assert "••••" in priv_acct_check["railTxt"], priv_acct_check["railTxt"]
+
+    # Toggle Privacy Mode OFF and verify real account names & last-4 numbers return cleanly
+    cdp.eval("document.getElementById('privacy-btn').click()")
+    wait_ms(150)
+    rail_restored = cdp.eval("document.getElementById('rail-accounts-list')?.textContent || ''")
+    assert "Individual - TOD" in rail_restored and "9104" in rail_restored, f"Failed to restore account names/numbers after privacy OFF: {rail_restored[:200]!r}"
 
     cdp.eval("document.getElementById('open-sync-btn').click()")
     wait_ms(150)

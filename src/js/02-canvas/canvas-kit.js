@@ -620,7 +620,7 @@
     }
     const modeTxt = modeParts.join(" • ");
 
-    let scopeLabel = (APP.scope && APP.scope.label) ? nwTr(APP.scope.label) : nwTr("All Accounts");
+    let scopeLabel = fmtScopeLabel(APP.scope);
     let tfLabel = (spec.showTimeframe && APP.timeframe) ? APP.timeframe : "";
     if (chartKey === "networth" && typeof nwChart !== "undefined" && nwChart && typeof nwChart.getActiveData === "function") {
       const nwd = nwChart.getActiveData();

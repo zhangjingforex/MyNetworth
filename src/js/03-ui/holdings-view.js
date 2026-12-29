@@ -121,7 +121,7 @@
         summaryEl.appendChild(el("div", { class: "spend-cat-tx-meta", text: pos.description, "data-no-i18n": true }));
       }
       if (!isAggregated && pos.accountName) {
-        summaryEl.appendChild(el("div", { class: "spend-cat-tx-raw muted", text: pos.accountName, "data-no-i18n": true }));
+        summaryEl.appendChild(el("div", { class: "spend-cat-tx-raw muted", text: fmtAccountName(pos.accountId, pos.accountName), "data-no-i18n": true }));
       }
       const defMeta = ovSrc === "acct"
         ? `Auto-detected: ${defCls} • Account override`
@@ -153,8 +153,9 @@
       if (matchingPositions.length > 1) {
         prevEl.hidden = false;
         for (const m of matchingPositions.slice(0, 6)) {
+          const mDispName = fmtAccountName(m.accountId, m.accountName);
           prevEl.appendChild(el("div", { class: "hc-acct-preview-row" }, [
-            el("span", { class: "spend-cat-prev-merch", text: m.institution ? `${institutionShort(m.institution)} • ${m.accountName}` : m.accountName, "data-no-i18n": true }),
+            el("span", { class: "spend-cat-prev-merch", text: m.institution ? `${institutionShort(m.institution)} • ${mDispName}` : mDispName, "data-no-i18n": true }),
             el("span", { class: "spend-cat-prev-cat", text: m.assetClass }),
             el("span", { class: "mono spend-cat-prev-amt", text: fmtMoney(m.currentValue) }),
           ]));
@@ -211,7 +212,7 @@
         const aid = key.slice(0, idxBar);
         symLbl = key.slice(idxBar + 1);
         const aObj = acctMap[aid];
-        scopeLbl = aObj ? aObj.name : aid;
+        scopeLbl = aObj ? fmtAccountName(aObj) : fmtAccountName(aid, aid);
       }
       const clsColor = assetClassColor(clsName);
       list.appendChild(el("div", { class: "spend-rule-row" }, [
@@ -320,7 +321,7 @@
           }
           commitHoldingClassChanges();
           closeModal("holding-class-modal");
-          showToast(`Updated ${symUp} (${pos.accountName}) to ${chosen}`, "ok", 3600);
+          showToast(`Updated ${symUp} (${fmtAccountName(pos.accountId, pos.accountName)}) to ${chosen}`, "ok", 3600);
         }
       });
     }
@@ -581,12 +582,13 @@
       const p = filtered[i];
       const acctObj = acctMap[p.accountId];
       const instName = acctObj ? acctObj.institution : "";
+      const dispAcct = fmtAccountName(p.accountId, p.accountName);
       const acctCell = (!APP.holdingsAggregate && instName)
-        ? el("td", { class: "acct-cell", title: `${instName} — ${p.accountName}` }, [
+        ? el("td", { class: "acct-cell", title: `${instName} — ${dispAcct}` }, [
             el("span", { class: "rail-inst-dot", style: { background: institutionColor(instName), marginRight: "5px" } }),
-            document.createTextNode(`${institutionShort(instName)} • ${p.accountName}`),
+            document.createTextNode(`${institutionShort(instName)} • ${dispAcct}`),
           ])
-        : el("td", { class: "acct-cell", text: p.accountName, title: p.accountName });
+        : el("td", { class: "acct-cell", text: dispAcct, title: dispAcct });
       const symUp = String(p.symbol || "").trim().toUpperCase();
       const clsColor = assetClassColor(p.assetClass);
       const clsEditTitle = p.assetClassOverrideSource === "acct"

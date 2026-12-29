@@ -289,11 +289,14 @@
         const labelX = isLast ? n.x - 8 : n.x + n.w + 8;
         ctx.textAlign = isLast ? "right" : "left";
         const midY = n.y + n.h / 2;
+        const dispLabel = (n.kind === "account" || String(n.id || "").startsWith("acct:"))
+          ? fmtAccountName(String(n.id || "").replace(/^acct:/, ""), n.label)
+          : nwTr(n.label);
 
         ctx.fillStyle = "#0f172a";
         ctx.font = "700 11.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textBaseline = n.h >= 28 ? "bottom" : "middle";
-        ctx.fillText(nwTr(n.label), labelX, n.h >= 28 ? midY : midY);
+        ctx.fillText(dispLabel, labelX, n.h >= 28 ? midY : midY);
 
         if (n.h >= 28) {
           ctx.fillStyle = "#475569";
@@ -424,7 +427,10 @@
           ctx.textAlign = n.group === "account" ? "right" : "left";
           const lx = n.group === "account" ? n.x - n.r - 8 : n.x + n.r + 8;
           const ly = n.y - 6;
-          ctx.fillText(nwTr(n.label), lx, ly);
+          const nodeLbl = n.group === "account"
+            ? fmtAccountName(String(n.id || "").replace(/^acct:/, ""), n.label)
+            : nwTr(n.label);
+          ctx.fillText(nodeLbl, lx, ly);
           ctx.fillStyle = "#64748b";
           ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.fillText(fmtMoney(n.value, { compact: true }), lx, ly + 13);
@@ -516,6 +522,9 @@
         ctx.stroke();
         ctx.restore();
 
+        const _dispNodeLbl = (nd) => (nd && (nd.group === "account" || nd.kind === "account" || String(nd.id || "").startsWith("acct:")))
+          ? fmtAccountName(String(nd.id || "").replace(/^acct:/, ""), nd.label)
+          : (nd ? nwTr(nd.label) : "");
         const rows = [
           { k: "Total Value", v: fmtMoney(node.value), color: node.color },
           { k: "Connections", v: String(connectedEdges.length) },
@@ -523,9 +532,10 @@
         for (const e of connectedEdges.slice(0, 5)) {
           const otherId = e.from === node.id ? e.to : e.from;
           const other = ns.nodeMap.get(otherId);
-          if (other) rows.push({ k: other.label, v: fmtMoney(e.value, { compact: true }), color: other.color });
+          if (other) rows.push({ k: _dispNodeLbl(other), v: fmtMoney(e.value, { compact: true }), color: other.color });
         }
-        drawCanvasTooltip(ctx, this.mouseX, this.mouseY, this.dc.w, this.dc.h, `${node.label}${node.sub ? " • " + node.sub : ""}`, rows);
+        const nodeSub = node.group === "account" ? fmtAccountNumber(node.sub) : node.sub;
+        drawCanvasTooltip(ctx, this.mouseX, this.mouseY, this.dc.w, this.dc.h, `${_dispNodeLbl(node)}${nodeSub ? " • " + nodeSub : ""}`, rows);
         return;
       }
 
@@ -551,14 +561,20 @@
         if (node.kind === "account" || node.kind === "bucket" || node.kind === "institution") {
           rows.push({ k: "Action", v: "Click to filter" });
         }
-        drawCanvasTooltip(ctx, this.mouseX, this.mouseY, this.dc.w, this.dc.h, node.label, rows);
+        const _dispSkLbl = (nd, fallback) => (nd && (nd.kind === "account" || String(nd.id || "").startsWith("acct:")))
+          ? fmtAccountName(String(nd.id || "").replace(/^acct:/, ""), nd.label)
+          : (nd ? nwTr(nd.label) : fallback);
+        drawCanvasTooltip(ctx, this.mouseX, this.mouseY, this.dc.w, this.dc.h, _dispSkLbl(node, node.id), rows);
       } else if (this.hoveredLinkIdx >= 0 && this.hoveredLinkIdx < sk.links.length) {
         const l = sk.links[this.hoveredLinkIdx];
         this._drawRibbon(ctx, l, 0.78);
         const src = sk.nodeMap.get(l.from);
         const dst = sk.nodeMap.get(l.to);
+        const _dispSkLbl = (nd, fallback) => (nd && (nd.kind === "account" || String(nd.id || "").startsWith("acct:")))
+          ? fmtAccountName(String(nd.id || "").replace(/^acct:/, ""), nd.label)
+          : (nd ? nwTr(nd.label) : fallback);
         const tot = Math.max(1, APP.derived ? APP.derived.kpis.totalNetWorth : 1);
-        drawCanvasTooltip(ctx, this.mouseX, this.mouseY, this.dc.w, this.dc.h, `${src ? src.label : l.from} → ${dst ? dst.label : l.to}`, [
+        drawCanvasTooltip(ctx, this.mouseX, this.mouseY, this.dc.w, this.dc.h, `${_dispSkLbl(src, l.from)} → ${_dispSkLbl(dst, l.to)}`, [
           { k: "Flow Value", v: fmtMoney(l.value), color: l.color },
           { k: "% of Net Worth", v: `${((l.value / tot) * 100).toFixed(1)}%` },
         ]);
