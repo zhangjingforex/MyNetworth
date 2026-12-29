@@ -124,6 +124,12 @@
     border-color: var(--accent);
     color: var(--accent-hover);
   }
+  .snap-ctrl-btn svg {
+    width: 13px;
+    height: 13px;
+    display: block;
+    pointer-events: none;
+  }
 
   .trading-chart-panel.win-hidden-by-max,
   .trading-table-panel.win-hidden-by-max {

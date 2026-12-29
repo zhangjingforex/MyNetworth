@@ -154,6 +154,7 @@
                   <span>Cash Flow</span>
                 </label>
                 <div class="win-ctrl-group" id="ov-nw-win-ctrls" role="group" aria-label="Net Worth window controls">
+                  <button type="button" class="win-ctrl-btn snap-ctrl-btn" data-snap-chart="networth" title="Save chart as PNG snapshot" aria-label="Save Net Worth chart as PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
                   <button type="button" class="win-ctrl-btn" id="btn-ov-nw-min" data-win-act="min" data-win-target="ov-nw-panel" title="Minimize to title bar" aria-label="Minimize Net Worth window" aria-pressed="false">─</button>
                   <button type="button" class="win-ctrl-btn" id="btn-ov-nw-max" data-win-act="max" data-win-target="ov-nw-panel" title="Maximize to full space" aria-label="Maximize Net Worth window" aria-pressed="false">⤢</button>
                 </div>
@@ -190,6 +191,7 @@
                 </div>
                 <div class="panel-bar-right">
                   <div class="win-ctrl-group" id="ov-alloc-win-ctrls" role="group" aria-label="Asset Allocation window controls">
+                    <button type="button" class="win-ctrl-btn snap-ctrl-btn" data-snap-chart="allocation" title="Save chart as PNG snapshot" aria-label="Save Asset Allocation chart as PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
                     <button type="button" class="win-ctrl-btn" id="btn-ov-alloc-min" data-win-act="min" data-win-target="ov-alloc-panel" title="Minimize to title bar" aria-label="Minimize Asset Allocation window" aria-pressed="false">─</button>
                     <button type="button" class="win-ctrl-btn" id="btn-ov-alloc-max" data-win-act="max" data-win-target="ov-alloc-panel" title="Maximize to full space" aria-label="Maximize Asset Allocation window" aria-pressed="false">⤢</button>
                   </div>
@@ -244,6 +246,7 @@
                 </select>
                 <button type="button" class="btn-secondary btn-sm us-rank-refresh-btn" id="us-rank-refresh-btn" hidden title="Check federalreserve.gov for newer quarterly DFA or triennial SCF releases">Refresh Fed</button>
                 <div class="win-ctrl-group" id="ov-rank-win-ctrls" role="group" aria-label="US Net Worth Rank window controls">
+                  <button type="button" class="win-ctrl-btn snap-ctrl-btn" data-snap-chart="us-rank" title="Save chart as PNG snapshot" aria-label="Save US Nationwide Net Worth Rank chart as PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
                   <button type="button" class="win-ctrl-btn" id="btn-ov-rank-min" data-win-act="min" data-win-target="us-rank-panel" title="Minimize to title bar" aria-label="Minimize US Rank window" aria-pressed="false">─</button>
                   <button type="button" class="win-ctrl-btn" id="btn-ov-rank-max" data-win-act="max" data-win-target="us-rank-panel" title="Maximize to full space" aria-label="Maximize US Rank window" aria-pressed="false">⤢</button>
                 </div>
@@ -312,6 +315,7 @@
             <div class="panel-bar-right">
               <span class="muted-meta" id="flow-hint">Hover any node or ribbon to trace flows • Click an account node to focus</span>
               <button type="button" class="btn-ghost btn-sm" id="flow-reset-btn">Reset Layout</button>
+              <button type="button" class="win-ctrl-btn snap-ctrl-btn" data-snap-chart="flow" title="Save diagram as PNG snapshot" aria-label="Save Wealth Flow diagram as PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
             </div>
           </div>
           <div class="stage flow-stage" id="flow-stage">
@@ -353,6 +357,7 @@
                 </label>
                 <button type="button" class="btn-secondary btn-sm" id="btn-refresh-quotes" hidden title="Fetch latest regular, pre-market &amp; after-hours quotes for equity/ETF holdings">Refresh Quotes</button>
                 <div class="win-ctrl-group" role="group" aria-label="Holdings Map window controls">
+                  <button type="button" class="win-ctrl-btn snap-ctrl-btn" data-snap-chart="holdings-map" title="Save chart as PNG snapshot" aria-label="Save Holdings Map as PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
                   <button type="button" class="win-ctrl-btn" id="btn-hld-map-min" data-win-act="min" data-win-target="hld-map-panel" title="Minimize to title bar" aria-label="Minimize Holdings Map window" aria-pressed="false">─</button>
                   <button type="button" class="win-ctrl-btn" id="btn-hld-map-max" data-win-act="max" data-win-target="hld-map-panel" title="Maximize to full space" aria-label="Maximize Holdings Map window" aria-pressed="false">⤢</button>
                 </div>
@@ -430,6 +435,7 @@
               <div class="panel-bar-right tr-bar-right-wrap">
                 <div class="trading-stats-strip" id="trading-stats-strip"></div>
                 <div class="win-ctrl-group" id="tr-chart-win-ctrls" role="group" aria-label="Realized P&amp;L window controls">
+                  <button type="button" class="win-ctrl-btn snap-ctrl-btn" data-snap-chart="trading" title="Save chart as PNG snapshot" aria-label="Save Realized P&amp;L chart as PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
                   <button type="button" class="win-ctrl-btn" id="btn-tr-chart-min" title="Minimize to title bar" aria-label="Minimize Realized P&amp;L window" aria-pressed="false">─</button>
                   <button type="button" class="win-ctrl-btn" id="btn-tr-chart-max" title="Maximize to full space" aria-label="Maximize Realized P&amp;L window" aria-pressed="false">⤢</button>
                 </div>
@@ -639,6 +645,7 @@
               <div class="panel-bar-right tr-bar-right-wrap">
                 <div class="cf-summary-strip" id="cf-summary-strip"></div>
                 <div class="win-ctrl-group" role="group" aria-label="Cash Flow chart window controls">
+                  <button type="button" class="win-ctrl-btn snap-ctrl-btn" data-snap-chart="cashflow" title="Save chart as PNG snapshot" aria-label="Save Cash Flow chart as PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
                   <button type="button" class="win-ctrl-btn" id="btn-cf-chart-min" data-win-act="min" data-win-target="cf-chart-panel" title="Minimize to title bar" aria-label="Minimize Cash Flow chart" aria-pressed="false">─</button>
                   <button type="button" class="win-ctrl-btn" id="btn-cf-chart-max" data-win-act="max" data-win-target="cf-chart-panel" title="Maximize to full space" aria-label="Maximize Cash Flow chart" aria-pressed="false">⤢</button>
                 </div>
@@ -706,6 +713,7 @@
               <div class="panel-bar-right tr-bar-right-wrap">
                 <div class="cf-summary-strip" id="spend-summary-strip"></div>
                 <div class="win-ctrl-group" role="group" aria-label="Spending chart window controls">
+                  <button type="button" class="win-ctrl-btn snap-ctrl-btn" data-snap-chart="spending" title="Save chart as PNG snapshot" aria-label="Save Spending chart as PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
                   <button type="button" class="win-ctrl-btn" id="btn-sp-chart-min" data-win-act="min" data-win-target="sp-chart-panel" title="Minimize to title bar" aria-label="Minimize Spending chart" aria-pressed="false">─</button>
                   <button type="button" class="win-ctrl-btn" id="btn-sp-chart-max" data-win-act="max" data-win-target="sp-chart-panel" title="Maximize to full space" aria-label="Maximize Spending chart" aria-pressed="false">⤢</button>
                 </div>
@@ -726,6 +734,7 @@
                 <div class="panel-bar-right">
                   <span class="muted-meta">Click category to filter</span>
                   <div class="win-ctrl-group" role="group" aria-label="Spending by Category window controls">
+                    <button type="button" class="win-ctrl-btn snap-ctrl-btn" data-snap-chart="spending-donut" title="Save chart as PNG snapshot" aria-label="Save Spending by Category chart as PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
                     <button type="button" class="win-ctrl-btn" id="btn-sp-donut-min" data-win-act="min" data-win-target="sp-donut-card" title="Minimize to title bar" aria-label="Minimize Spending by Category" aria-pressed="false">─</button>
                     <button type="button" class="win-ctrl-btn" id="btn-sp-donut-max" data-win-act="max" data-win-target="sp-donut-card" title="Maximize to full space" aria-label="Maximize Spending by Category" aria-pressed="false">⤢</button>
                   </div>
@@ -1012,6 +1021,7 @@
                   <div class="panel-bar-right">
                     <button type="button" class="btn-secondary btn-sm" id="fa-refresh-all-btn" hidden>Refresh Online Estimates</button>
                     <div class="win-ctrl-group" role="group" aria-label="Fixed Asset chart window controls">
+                      <button type="button" class="win-ctrl-btn snap-ctrl-btn" data-snap-chart="fixed-assets" title="Save chart as PNG snapshot" aria-label="Save Fixed Asset chart as PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
                       <button type="button" class="win-ctrl-btn" id="btn-fa-chart-min" data-win-act="min" data-win-target="fa-chart-panel" title="Minimize to title bar" aria-label="Minimize Fixed Asset chart" aria-pressed="false">─</button>
                       <button type="button" class="win-ctrl-btn" id="btn-fa-chart-max" data-win-act="max" data-win-target="fa-chart-panel" title="Maximize to full space" aria-label="Maximize Fixed Asset chart" aria-pressed="false">⤢</button>
                     </div>
@@ -1281,6 +1291,7 @@
                       <button type="button" class="seg-btn" data-dollars="nominal" title="Unadjusted future nominal dollars">Future $</button>
                     </div>
                     <div class="win-ctrl-group" role="group" aria-label="Net Worth Projection window controls">
+                      <button type="button" class="win-ctrl-btn snap-ctrl-btn" data-snap-chart="retirement" title="Save chart as PNG snapshot" aria-label="Save Retirement Projection chart as PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
                       <button type="button" class="win-ctrl-btn" id="btn-ret-chart-min" data-win-act="min" data-win-target="ret-chart-panel" title="Minimize to title bar" aria-label="Minimize Net Worth Projection" aria-pressed="false">─</button>
                       <button type="button" class="win-ctrl-btn" id="btn-ret-chart-max" data-win-act="max" data-win-target="ret-chart-panel" title="Maximize to full space" aria-label="Maximize Net Worth Projection" aria-pressed="false">⤢</button>
                     </div>

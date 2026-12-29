@@ -165,6 +165,7 @@
     initRetirementView();
     initStatementsView();
     initSyncModal();
+    initChartSnapshots();
     initMobileUI();
     bindKeyboardShortcuts();
 
@@ -402,6 +403,14 @@
       },
       setView,
       setLang: (lang) => applyLang(lang),
+      renderChartSnapshot: (chartKey) => {
+        const res = renderChartSnapshot(chartKey);
+        return { filename: res.filename, width: res.width, height: res.height, dataUrl: res.dataUrl };
+      },
+      saveChartSnapshot: (chartKey) => {
+        const res = saveChartSnapshot(chartKey);
+        return res ? { filename: res.filename, width: res.width, height: res.height } : null;
+      },
       mobileBack: () => (typeof window.__mnwHandleBack === "function" ? window.__mnwHandleBack() : false),
     };
 

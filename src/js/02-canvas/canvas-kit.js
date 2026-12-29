@@ -344,3 +344,526 @@
     ctx.lineJoin = "round";
     ctx.stroke();
   }
+
+  // --- Universal High-DPI Chart & Diagram PNG Snapshot Exporter (All 11 Canvases, Desktop + Android) ---
+  const CHART_SNAPSHOT_SPECS = {
+    networth: {
+      slug: "net-worth",
+      title: "Net Worth",
+      panelId: "ov-nw-panel",
+      baseId: "nw-canvas-base",
+      overlayId: "nw-canvas-overlay",
+      modeSel: "#nw-mode-group .seg-btn.active",
+      legendBarId: "nw-legend-bar",
+      showTimeframe: true,
+    },
+    allocation: {
+      slug: "asset-allocation",
+      title: "Asset Allocation",
+      panelId: "ov-alloc-panel",
+      baseId: "donut-canvas-base",
+      overlayId: "donut-canvas-overlay",
+      modeSel: "#alloc-dim-group .seg-btn.active",
+      sideLegendId: "alloc-legend",
+      showTimeframe: false,
+    },
+    "us-rank": {
+      slug: "us-net-worth-rank",
+      title: "US Nationwide Net Worth Rank",
+      panelId: "us-rank-panel",
+      baseId: "us-rank-canvas-base",
+      overlayId: "us-rank-canvas-overlay",
+      modeSel: "#us-rank-basis-group .seg-btn.active",
+      selectId: "us-rank-age-sel",
+      usRankSummary: true,
+      showTimeframe: false,
+    },
+    flow: {
+      slug: "wealth-flow",
+      title: "Accounts & Wealth Flow",
+      panelId: "view-flow",
+      baseId: "flow-canvas-base",
+      overlayId: "flow-canvas-overlay",
+      modeSel: "#flow-mode-group .seg-btn.active",
+      showTimeframe: false,
+    },
+    "holdings-map": {
+      slug: "holdings-map",
+      title: "Holdings Map",
+      panelId: "hld-map-panel",
+      baseId: "tm-canvas-base",
+      overlayId: "tm-canvas-overlay",
+      modeSel: "#tm-color-group .seg-btn.active",
+      showTimeframe: false,
+    },
+    trading: {
+      slug: "trading-pnl",
+      title: "Realized P&L & Trading Performance",
+      panelId: "tr-chart-panel",
+      baseId: "tr-canvas-base",
+      overlayId: "tr-canvas-overlay",
+      modeSel: "#tr-chart-mode .seg-btn.active",
+      statsStripId: "trading-stats-strip",
+      showTimeframe: true,
+    },
+    cashflow: {
+      slug: "cash-flow",
+      title: "Cash Flow & Passive Income",
+      panelId: "cf-chart-panel",
+      baseId: "cf-canvas-base",
+      overlayId: "cf-canvas-overlay",
+      modeSel: "#cf-mode-group .seg-btn.active",
+      statsStripId: "cf-summary-strip",
+      showTimeframe: true,
+    },
+    spending: {
+      slug: "spending-income",
+      title: "Spending & Income",
+      panelId: "sp-chart-panel",
+      baseId: "spend-canvas-base",
+      overlayId: "spend-canvas-overlay",
+      modeSel: "#spend-mode-group .seg-btn.active",
+      statsStripId: "spend-summary-strip",
+      showTimeframe: true,
+    },
+    "spending-donut": {
+      slug: "spending-by-category",
+      title: "Spending by Category",
+      panelId: "sp-donut-card",
+      baseId: "spend-donut-base",
+      overlayId: "spend-donut-overlay",
+      sideLegendId: "spend-cat-legend",
+      showTimeframe: true,
+    },
+    "fixed-assets": {
+      slug: "fixed-assets",
+      title: "Fixed Asset Value History",
+      panelId: "fa-chart-panel",
+      baseId: "assets-canvas-base",
+      overlayId: "assets-canvas-overlay",
+      modeSel: "#fa-chart-mode .seg-btn.active",
+      showTimeframe: false,
+    },
+    retirement: {
+      slug: "retirement-projection",
+      title: "Net Worth Projection",
+      panelId: "ret-chart-panel",
+      baseId: "ret-canvas-base",
+      overlayId: "ret-canvas-overlay",
+      modeSel: "#ret-chart-mode .seg-btn.active",
+      extraModeSel: "#ret-dollars-mode .seg-btn.active",
+      legendBarId: "ret-legend-bar",
+      showTimeframe: false,
+    },
+  };
+
+  function _slugifySnapPart(raw) {
+    return String(raw || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 32);
+  }
+
+  function _collectSnapLegendStrip(spec) {
+    const items = [];
+    if (spec.legendBarId) {
+      const bar = document.getElementById(spec.legendBarId);
+      if (bar) {
+        bar.querySelectorAll(".legend-item").forEach((node) => {
+          const dot = node.querySelector(".legend-dot, .legend-swatch");
+          const color = dot ? (dot.style.background || dot.style.backgroundColor || getComputedStyle(dot).backgroundColor) : "";
+          const text = String(node.textContent || "").replace(/\s+/g, " ").trim();
+          if (text) items.push({ color, text });
+        });
+      }
+    }
+    if (spec.statsStripId) {
+      const strip = document.getElementById(spec.statsStripId);
+      if (strip) {
+        strip.querySelectorAll(".mini-stat").forEach((node) => {
+          const k = String((node.querySelector(".mini-stat-k") || {}).textContent || "").trim();
+          const vEl = node.querySelector(".mini-stat-v");
+          const v = String((vEl || {}).textContent || "").trim();
+          const cls = vEl ? vEl.className : "";
+          const vColor = cls.includes("pos") ? CANVAS_COLORS.up : (cls.includes("neg") ? CANVAS_COLORS.down : "");
+          if (k || v) items.push({ k, v, vColor });
+        });
+      }
+    }
+    if (spec.usRankSummary) {
+      const topLbl = String((document.getElementById("us-rank-top-label") || {}).textContent || "").trim();
+      const pctVal = String((document.getElementById("us-rank-pct-val") || {}).textContent || "").trim();
+      const rankNum = String((document.getElementById("us-rank-rank-num") || {}).textContent || "").trim();
+      const medVal = String((document.getElementById("us-rank-med-val") || {}).textContent || "").trim();
+      const meanVal = String((document.getElementById("us-rank-mean-val") || {}).textContent || "").trim();
+      if (topLbl && topLbl !== "--") items.push({ k: nwTr("Rank"), v: `${topLbl}${pctVal && pctVal !== "--" ? ` (${pctVal})` : ""}`, vColor: CANVAS_COLORS.accent });
+      if (rankNum && rankNum !== "--") items.push({ text: rankNum });
+      if (medVal && medVal !== "--") items.push({ k: nwTr("Median"), v: medVal });
+      if (meanVal && meanVal !== "--") items.push({ k: nwTr("Mean"), v: meanVal });
+    }
+    return items;
+  }
+
+  function _collectSnapSideLegend(spec) {
+    if (!spec.sideLegendId) return [];
+    const host = document.getElementById(spec.sideLegendId);
+    if (!host) return [];
+    const rows = [];
+    host.querySelectorAll(".alloc-row").forEach((row) => {
+      const dot = row.querySelector(".alloc-dot");
+      const name = String((row.querySelector(".alloc-name") || {}).textContent || "").trim();
+      const val = String((row.querySelector(".alloc-val") || {}).textContent || "").trim();
+      const pct = String((row.querySelector(".alloc-pct") || {}).textContent || "").trim();
+      const color = dot ? (dot.style.background || dot.style.backgroundColor || getComputedStyle(dot).backgroundColor) : CANVAS_COLORS.accent;
+      if (name) rows.push({ color, name, val, pct });
+    });
+    return rows;
+  }
+
+  function _clipCanvasText(ctx, text, maxW) {
+    const s = String(text || "");
+    if (ctx.measureText(s).width <= maxW) return s;
+    let out = s;
+    while (out.length > 1 && ctx.measureText(`${out}…`).width > maxW) {
+      out = out.slice(0, -1);
+    }
+    return `${out}…`;
+  }
+
+  function renderChartSnapshot(chartKey) {
+    const spec = CHART_SNAPSHOT_SPECS[chartKey];
+    if (!spec) throw new Error(`Unknown chart snapshot key: ${chartKey}`);
+    const panelEl = document.getElementById(spec.panelId);
+    if (panelEl && panelEl.classList.contains("win-minimized")) {
+      throw new Error(nwTr("Expand chart to save snapshot"));
+    }
+    const baseCv = document.getElementById(spec.baseId);
+    const overCv = spec.overlayId ? document.getElementById(spec.overlayId) : null;
+    if (!baseCv || baseCv.width < 10 || baseCv.height < 10) {
+      throw new Error(nwTr("No chart data to save yet"));
+    }
+
+    const baseRect = baseCv.getBoundingClientRect();
+    const chartW = Math.max(240, Math.round(baseRect.width || (baseCv.width / Math.max(1, window.devicePixelRatio || 1))));
+    const chartH = Math.max(160, Math.round(baseRect.height || (baseCv.height / Math.max(1, window.devicePixelRatio || 1))));
+    const scale = Math.max(2, Math.min(window.devicePixelRatio || 2, 2.5));
+
+    const sideRows = _collectSnapSideLegend(spec);
+    const hasSideLegend = sideRows.length > 0;
+    const sideW = hasSideLegend ? 248 : 0;
+    const stripItems = _collectSnapLegendStrip(spec);
+    const hasStrip = stripItems.length > 0;
+
+    const outerPad = 16;
+    const headerH = 44;
+    const stripH = hasStrip ? 30 : 0;
+    const footerH = 26;
+    const bodyPad = 10;
+    const minSideH = hasSideLegend ? Math.min(460, Math.max(chartH, sideRows.length * 22 + 16)) : chartH;
+    const contentH = Math.max(chartH, minSideH);
+    const cardW = Math.max(480, chartW + sideW + bodyPad * 2 + (hasSideLegend ? 12 : 0));
+    const cardH = headerH + stripH + contentH + bodyPad * 2 + footerH;
+    const totalW = cardW + outerPad * 2;
+    const totalH = cardH + outerPad * 2;
+
+    const outCv = document.createElement("canvas");
+    outCv.width = Math.round(totalW * scale);
+    outCv.height = Math.round(totalH * scale);
+    const ctx = outCv.getContext("2d");
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+
+    const isDark = CANVAS_COLORS.bg === "#0f172a" || document.documentElement.dataset.theme === "dark";
+    const outerBg = isDark ? "#0b1120" : "#f1f5f9";
+    const cardBg = CANVAS_COLORS.bg || "#ffffff";
+    const headerBg = CANVAS_COLORS.surface || (isDark ? "#1e293b" : "#f8fafc");
+    const borderCol = CANVAS_COLORS.border || (isDark ? "#334155" : "#e2e8f0");
+    const textCol = CANVAS_COLORS.text || (isDark ? "#f8fafc" : "#0f172a");
+    const mutedCol = CANVAS_COLORS.muted || (isDark ? "#94a3b8" : "#64748b");
+
+    // 1. Outer backdrop + rounded framed card
+    ctx.fillStyle = outerBg;
+    ctx.fillRect(0, 0, totalW, totalH);
+
+    ctx.save();
+    drawRoundRect(ctx, outerPad, outerPad, cardW, cardH, 10);
+    ctx.fillStyle = cardBg;
+    ctx.fill();
+    ctx.clip();
+
+    // 2. Header bar (Title + Active Mode badge + Scope / Timeframe / Date)
+    ctx.fillStyle = headerBg;
+    ctx.fillRect(outerPad, outerPad, cardW, headerH);
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(outerPad, outerPad + headerH + 0.5);
+    ctx.lineTo(outerPad + cardW, outerPad + headerH + 0.5);
+    ctx.stroke();
+
+    const titleEl = panelEl ? panelEl.querySelector(".panel-title") : null;
+    const titleTxt = String((titleEl && titleEl.textContent) || nwTr(spec.title)).trim();
+    const modeParts = [];
+    if (spec.modeSel) {
+      const mEl = document.querySelector(spec.modeSel);
+      if (mEl && mEl.textContent.trim()) modeParts.push(mEl.textContent.trim());
+    }
+    if (spec.extraModeSel) {
+      const emEl = document.querySelector(spec.extraModeSel);
+      if (emEl && emEl.textContent.trim()) modeParts.push(emEl.textContent.trim());
+    }
+    if (spec.selectId) {
+      const selEl = document.getElementById(spec.selectId);
+      if (selEl && selEl.selectedOptions && selEl.selectedOptions[0]) {
+        modeParts.push(selEl.selectedOptions[0].textContent.trim());
+      }
+    }
+    const modeTxt = modeParts.join(" • ");
+
+    const scopeLabel = (APP.scope && APP.scope.label) ? nwTr(APP.scope.label) : nwTr("All Accounts");
+    const metaParts = [scopeLabel];
+    if (spec.showTimeframe && APP.timeframe) metaParts.push(APP.timeframe);
+    const asOfDate = (APP.derived && APP.derived.kpis && APP.derived.kpis.asOf && APP.derived.kpis.asOf !== "--")
+      ? APP.derived.kpis.asOf
+      : todayIso();
+    metaParts.push(asOfDate);
+    const metaTxt = metaParts.join("  •  ");
+
+    ctx.font = `600 11.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+    const metaW = ctx.measureText(metaTxt).width;
+    ctx.fillStyle = mutedCol;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillText(metaTxt, outerPad + cardW - 14, outerPad + headerH / 2 + 0.5);
+
+    const leftMaxW = Math.max(140, cardW - metaW - 36);
+    ctx.font = `700 14.5px ${CANVAS_SANS_FONT}`;
+    const clippedTitle = _clipCanvasText(ctx, titleTxt, leftMaxW);
+    const titleW = ctx.measureText(clippedTitle).width;
+    ctx.fillStyle = textCol;
+    ctx.textAlign = "left";
+    ctx.fillText(clippedTitle, outerPad + 14, outerPad + headerH / 2 + 0.5);
+
+    if (modeTxt) {
+      const pillX = outerPad + 14 + titleW + 10;
+      const availPillW = (outerPad + cardW - 14 - metaW - 12) - pillX;
+      if (availPillW >= 54) {
+        ctx.font = `600 11px ${CANVAS_SANS_FONT}`;
+        const pillText = _clipCanvasText(ctx, modeTxt, availPillW - 14);
+        const pillW = ctx.measureText(pillText).width + 14;
+        const pillH = 21;
+        const pillY = outerPad + (headerH - pillH) / 2;
+        drawRoundRect(ctx, pillX, pillY, pillW, pillH, 999);
+        ctx.fillStyle = isDark ? "rgba(56, 189, 248, 0.16)" : "rgba(2, 132, 199, 0.10)";
+        ctx.fill();
+        ctx.strokeStyle = isDark ? "rgba(56, 189, 248, 0.35)" : "rgba(2, 132, 199, 0.28)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = CANVAS_COLORS.accent || "#0284c7";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(pillText, pillX + 7, pillY + pillH / 2 + 0.5);
+      }
+    }
+
+    // 3. Optional horizontal legend / summary stats strip
+    let curY = outerPad + headerH;
+    if (hasStrip) {
+      ctx.fillStyle = cardBg;
+      ctx.fillRect(outerPad, curY, cardW, stripH);
+      ctx.strokeStyle = borderCol;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(outerPad, curY + stripH + 0.5);
+      ctx.lineTo(outerPad + cardW, curY + stripH + 0.5);
+      ctx.stroke();
+
+      let sx = outerPad + 14;
+      const sy = curY + stripH / 2 + 0.5;
+      const maxX = outerPad + cardW - 14;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      for (const it of stripItems) {
+        if (sx >= maxX - 30) break;
+        if (it.k !== undefined || it.v !== undefined) {
+          ctx.font = `600 10.5px ${CANVAS_SANS_FONT}`;
+          const kw = it.k ? ctx.measureText(it.k).width : 0;
+          ctx.font = `700 11px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+          const vw = it.v ? ctx.measureText(it.v).width : 0;
+          const itemW = kw + (kw && vw ? 5 : 0) + vw;
+          if (sx + itemW > maxX) break;
+          if (it.k) {
+            ctx.fillStyle = mutedCol;
+            ctx.font = `600 10.5px ${CANVAS_SANS_FONT}`;
+            ctx.fillText(it.k, sx, sy);
+            sx += kw + 5;
+          }
+          if (it.v) {
+            ctx.fillStyle = it.vColor || textCol;
+            ctx.font = `700 11px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+            ctx.fillText(it.v, sx, sy);
+            sx += vw;
+          }
+          sx += 16;
+        } else if (it.text) {
+          ctx.font = `600 11px ${CANVAS_SANS_FONT}`;
+          const dotW = it.color ? 12 : 0;
+          const tw = ctx.measureText(it.text).width;
+          if (sx + dotW + tw > maxX) break;
+          if (it.color) {
+            ctx.fillStyle = it.color;
+            ctx.beginPath();
+            ctx.arc(sx + 4, sy, 3.8, 0, Math.PI * 2);
+            ctx.fill();
+            sx += 12;
+          }
+          ctx.fillStyle = textCol;
+          ctx.fillText(it.text, sx, sy);
+          sx += tw + 14;
+        }
+      }
+      curY += stripH;
+    }
+
+    // 4. Composite base + overlay canvases cleanly
+    const drawX = outerPad + bodyPad;
+    const drawY = curY + bodyPad + Math.max(0, Math.floor((contentH - chartH) / 2));
+    ctx.drawImage(baseCv, 0, 0, baseCv.width, baseCv.height, drawX, drawY, chartW, chartH);
+    if (overCv && overCv.width > 0 && overCv.height > 0) {
+      ctx.drawImage(overCv, 0, 0, overCv.width, overCv.height, drawX, drawY, chartW, chartH);
+    }
+
+    // 5. Optional Side Legend for Donut Charts (Allocation & Spending by Category)
+    if (hasSideLegend) {
+      const lx = drawX + chartW + 12;
+      const lyTop = curY + bodyPad + 6;
+      const maxRows = Math.max(1, Math.floor((contentH - 12) / 22));
+      const shown = sideRows.slice(0, maxRows);
+      ctx.strokeStyle = borderCol;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(lx - 6, curY + bodyPad + 4);
+      ctx.lineTo(lx - 6, curY + bodyPad + contentH - 4);
+      ctx.stroke();
+
+      let ry = lyTop + 9;
+      for (const row of shown) {
+        ctx.fillStyle = row.color || CANVAS_COLORS.accent;
+        ctx.beginPath();
+        ctx.arc(lx + 6, ry, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.font = `700 11px ui-monospace, SFMono-Regular, Menlo, monospace`;
+        ctx.fillStyle = textCol;
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        const pctX = lx + sideW - 6;
+        ctx.fillText(row.pct, pctX, ry);
+        const pctW = ctx.measureText(row.pct).width;
+
+        ctx.font = `600 11px ui-monospace, SFMono-Regular, Menlo, monospace`;
+        ctx.fillStyle = mutedCol;
+        const valX = pctX - pctW - 8;
+        ctx.fillText(row.val, valX, ry);
+        const valW = ctx.measureText(row.val).width;
+
+        const nameMaxW = Math.max(40, (valX - valW - 8) - (lx + 16));
+        ctx.font = `600 11.5px ${CANVAS_SANS_FONT}`;
+        ctx.fillStyle = textCol;
+        ctx.textAlign = "left";
+        ctx.fillText(_clipCanvasText(ctx, row.name, nameMaxW), lx + 16, ry);
+        ry += 22;
+      }
+    }
+
+    // 6. Subtle footer watermark
+    const footY = outerPad + cardH - footerH;
+    ctx.fillStyle = headerBg;
+    ctx.fillRect(outerPad, footY, cardW, footerH);
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(outerPad, footY + 0.5);
+    ctx.lineTo(outerPad + cardW, footY + 0.5);
+    ctx.stroke();
+
+    const privTag = APP.privacyMode ? `  •  ${nwTr("Privacy Mode")}` : "";
+    ctx.font = `600 10.5px ${CANVAS_SANS_FONT}`;
+    ctx.fillStyle = mutedCol;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`MyNetWorth${privTag}`, outerPad + 14, footY + footerH / 2 + 0.5);
+
+    const nowD = new Date();
+    const stamp = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, "0")}-${String(nowD.getDate()).padStart(2, "0")} ${String(nowD.getHours()).padStart(2, "0")}:${String(nowD.getMinutes()).padStart(2, "0")}`;
+    ctx.font = `600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textAlign = "right";
+    ctx.fillText(stamp, outerPad + cardW - 14, footY + footerH / 2 + 0.5);
+    ctx.restore();
+
+    // Card outer border
+    drawRoundRect(ctx, outerPad + 0.5, outerPad + 0.5, cardW - 1, cardH - 1, 10);
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const modeSlug = _slugifySnapPart(modeParts[0] || (spec.showTimeframe ? APP.timeframe : ""));
+    const filename = `mynetworth_${spec.slug}${modeSlug ? `_${modeSlug}` : ""}_${asOfDate}.png`;
+    return {
+      filename,
+      width: outCv.width,
+      height: outCv.height,
+      canvas: outCv,
+      dataUrl: outCv.toDataURL("image/png"),
+    };
+  }
+
+  function saveChartSnapshot(chartKey) {
+    try {
+      const snap = renderChartSnapshot(chartKey);
+      if (window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.saveFile === "function") {
+        const b64 = snap.dataUrl.replace(/^data:image\/png;base64,/, "");
+        window.MyNetWorthAndroid.saveFile(snap.filename, "image/png", b64, true);
+        showToast(`Saved snapshot: ${snap.filename}`, "ok", 3200);
+        return snap;
+      }
+      const triggerDownload = (href, revokeAfter) => {
+        const a = document.createElement("a");
+        a.href = href;
+        a.download = snap.filename;
+        a.style.display = "none";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        if (revokeAfter) setTimeout(() => URL.revokeObjectURL(href), 1500);
+      };
+      if (typeof snap.canvas.toBlob === "function") {
+        snap.canvas.toBlob((blob) => {
+          if (blob) {
+            triggerDownload(URL.createObjectURL(blob), true);
+          } else {
+            triggerDownload(snap.dataUrl, false);
+          }
+        }, "image/png");
+      } else {
+        triggerDownload(snap.dataUrl, false);
+      }
+      showToast(`Saved snapshot: ${snap.filename}`, "ok", 3200);
+      return snap;
+    } catch (err) {
+      showToast(err && err.message ? err.message : "Failed to save chart snapshot", "err", 3600);
+      return null;
+    }
+  }
+
+  function initChartSnapshots() {
+    document.querySelectorAll("[data-snap-chart]").forEach((btn) => {
+      if (btn.dataset.snapBound === "1") return;
+      btn.dataset.snapBound = "1";
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const key = btn.dataset.snapChart;
+        if (key) saveChartSnapshot(key);
+      });
+    });
+  }

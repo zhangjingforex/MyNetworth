@@ -2912,6 +2912,88 @@ def main() -> int:
         srv_eq.shutdown()
         srv_eq.server_close()
 
+    # === 26. Chart & Diagram PNG Snapshot Export Across All 11 Charts (Desktop + Android Bridge + ZH + Minimized Guard) ===
+    cdp.call("Page.navigate", {"url": html_path.resolve().as_uri()})
+    wait_ms(800)
+    # Seed a sample fixed asset so all 11 charts (including Fixed Assets History) have live plotted data
+    cdp.eval("""(() => {
+      window.__MYNETWORTH__.setView('assets');
+    })()""")
+    wait_ms(200)
+    cdp.eval("""(() => {
+      const nameIn = document.getElementById('fa-name');
+      const valIn = document.getElementById('fa-value');
+      if (nameIn && valIn) {
+        nameIn.value = 'Primary Home';
+        valIn.value = '1200000';
+        document.getElementById('fa-save-btn')?.click();
+      }
+    })()""")
+    wait_ms(260)
+
+    snap_cases = [
+        ("overview", "networth"),
+        ("overview", "allocation"),
+        ("overview", "us-rank"),
+        ("flow", "flow"),
+        ("holdings", "holdings-map"),
+        ("trading", "trading"),
+        ("cashflow", "cashflow"),
+        ("spending", "spending"),
+        ("spending", "spending-donut"),
+        ("assets", "fixed-assets"),
+        ("retirement", "retirement"),
+    ]
+    btn_count = cdp.eval("document.querySelectorAll('[data-snap-chart]').length")
+    assert btn_count == 11, f"Expected 11 chart snapshot buttons, found {btn_count}"
+    snaps_ok = {}
+    for view_key, chart_key in snap_cases:
+      cdp.eval(f"window.__MYNETWORTH__.setView({json.dumps(view_key)})")
+      wait_ms(260)
+      res = cdp.eval(f"window.__MYNETWORTH__.renderChartSnapshot({json.dumps(chart_key)})")
+      assert res and res["filename"].endswith(".png"), (chart_key, res)
+      assert res["dataUrl"].startswith("data:image/png;base64,"), (chart_key, res["filename"])
+      raw_png = base64.b64decode(res["dataUrl"].split(",", 1)[1])
+      assert raw_png[:8] == b"\x89PNG\r\n\x1a\n" and len(raw_png) > 4000, (chart_key, len(raw_png))
+      assert res["width"] >= 900 and res["height"] >= 400, (chart_key, res["width"], res["height"])
+      snaps_ok[chart_key] = (res["width"], res["height"], len(raw_png))
+      if args.screenshots_dir and chart_key in ("networth", "allocation", "holdings-map", "flow"):
+        (args.screenshots_dir / f"snap_{chart_key}.png").write_bytes(raw_png)
+
+    # Verify clicking real button on Holdings Map triggers Android native bridge when present + Chinese toast
+    cdp.eval("window.__MYNETWORTH__.setView('holdings')")
+    wait_ms(220)
+    cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+    wait_ms(160)
+    and_snap = cdp.eval("""(() => {
+      let saved = null;
+      window.MyNetWorthAndroid = {
+        saveFile: (fn, mime, b64, isB64) => { saved = { fn, mime, b64Len: b64.length, isB64 }; },
+      };
+      document.getElementById('toast-stack').innerHTML = '';
+      document.querySelector('[data-snap-chart="holdings-map"]').click();
+      const toasts = Array.from(document.querySelectorAll('#toast-stack .toast')).map(t => t.textContent);
+      delete window.MyNetWorthAndroid;
+      return { saved, toasts };
+    })()""")
+    assert and_snap["saved"] and and_snap["saved"]["mime"] == "image/png" and and_snap["saved"]["isB64"] is True and and_snap["saved"]["b64Len"] > 5000, and_snap
+    assert any("已保存图表快照：" in t for t in and_snap["toasts"]), and_snap
+    cdp.eval("window.__MYNETWORTH__.setLang('en')")
+    wait_ms(120)
+
+    # Verify clicking snapshot on a minimized panel gracefully shows error toast instead of crashing
+    cdp.eval("document.getElementById('btn-hld-map-min').click()")
+    wait_ms(140)
+    min_snap = cdp.eval("""(() => {
+      document.getElementById('toast-stack').innerHTML = '';
+      document.querySelector('[data-snap-chart="holdings-map"]').click();
+      return Array.from(document.querySelectorAll('#toast-stack .toast')).map(t => t.textContent);
+    })()""")
+    assert any("Expand chart to save snapshot" in t for t in min_snap), min_snap
+    cdp.eval("document.getElementById('btn-hld-map-min').click()")
+    wait_ms(120)
+    print(f"[PASS] 26. All 11 Chart & Diagram PNG Snapshots E2E OK (Desktop+Android+ZH+MinGuard, sample={snaps_ok['holdings-map']})")
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")
