@@ -1073,6 +1073,13 @@ def _build_global_price_map(
     px = float(p.get("lastPrice") or 0.0)
     d = str(p.get("asOf") or "")
     if sym and d and px > 0.0:
+      if (
+          px > 10.0
+          and is_cd_position(sym, str(p.get("description") or ""), str(p.get("holdingType") or ""))
+          and obs.get(sym)
+          and any(0.0 < v < 10.0 for v in obs[sym].values())
+      ):
+        px = px / 100.0
       obs.setdefault(sym, {})[d] = px
 
   return {sym: sorted(dmap.items()) for sym, dmap in obs.items()}
@@ -1223,15 +1230,22 @@ def _repair_split_corrupted_balance_history(
   if not split_cusip_to_sym or not max_split_date:
     return 0
 
-  # Start from current cash & positions, undoing any unsettled executed orders strictly newer
-  # than /transactions so intraday fills never leak phantom shares across historical dates!
-  cur_cash_init = float(acct_obj.get("cashValue") or 0.0)
+  # Partition live positions strictly into cash vs non-cash securities so
+  # cur_cash_init + sum(cur_shares_init * price) == currentValue ALWAYS.
+  # Never double-count brokered CDs (e.g. 69355NPP4) that sit in acct_obj["cashValue"]
+  # via assetClass=="Cash & Core" while having isCoreCash=False!
+  non_cash_pos_val = 0.0
   cur_shares_init: dict[str, float] = {}
   for p in acct_positions:
     sym = str(p.get("symbol") or "").strip().upper()
     if _is_non_security_cash_sym(sym) or p.get("isCoreCash"):
       continue
+    non_cash_pos_val += float(p.get("currentValue") or 0.0)
     cur_shares_init[sym] = cur_shares_init.get(sym, 0.0) + float(p.get("quantity") or 0.0)
+  if acct_positions and acct_obj.get("currentValue") is not None:
+    cur_cash_init = round(float(acct_obj.get("currentValue") or 0.0) - non_cash_pos_val, 2)
+  else:
+    cur_cash_init = float(acct_obj.get("cashValue") or 0.0)
 
   for o in acct_orders or []:
     if not isinstance(o, dict):
@@ -1258,35 +1272,67 @@ def _repair_split_corrupted_balance_history(
       cur_shares_init[osym] = cur_shares_init.get(osym, 0.0) + oq
       cur_cash_init -= oq * opx
 
-  # Verify that without the CUSIP link, at least one affected symbol actually goes phantom-short (< -1 share)
-  unlinked_shares = dict(cur_shares_init)
-  has_phantom_short = False
-  for d in sorted(tx_by_date.keys(), reverse=True):
+  # Build linked EOD forward share ledger (end-of-day net deltas per date so same-day
+  # buy/sell ordering never creates false negatives). Completely immune to today's
+  # unsettled intraday trades and /positions vs /transactions CD par-unit differences!
+  fwd_shares: dict[str, float] = {}
+  min_eod_shares: dict[str, float] = {}
+  shorted_syms: set[str] = set()
+  for d in sorted(tx_by_date.keys()):
     for t in tx_by_date[d]:
       if t.get("isSweep"):
         continue
       sym = str(t.get("symbol") or "").strip().upper()
-      if sym not in affected_syms:
+      if _is_non_security_cash_sym(sym):
         continue
       cat = t.get("category")
       q = float(t.get("quantity") or 0.0)
       if cat in ("trade_buy", "reinvestment", "trade_cover"):
-        unlinked_shares[sym] = unlinked_shares.get(sym, 0.0) - abs(q)
+        fwd_shares[sym] = fwd_shares.get(sym, 0.0) + abs(q)
       elif cat in ("trade_sell", "trade_short"):
-        unlinked_shares[sym] = unlinked_shares.get(sym, 0.0) + abs(q)
+        if cat == "trade_short":
+          shorted_syms.add(sym)
+        fwd_shares[sym] = fwd_shares.get(sym, 0.0) - abs(q)
       elif cat == "corporate_action":
-        unlinked_shares[sym] = unlinked_shares.get(sym, 0.0) - q
-    for sym in affected_syms:
-      if unlinked_shares.get(sym, 0.0) < -1.0:
-        has_phantom_short = True
-        break
-    if has_phantom_short:
-      break
+        mapped = split_cusip_to_sym.get((d, sym), sym)
+        fwd_shares[mapped] = fwd_shares.get(mapped, 0.0) + q
+    for sym, val in fwd_shares.items():
+      if val < min_eod_shares.get(sym, 0.0):
+        min_eod_shares[sym] = val
 
-  if not has_phantom_short:
+  carry_in = {sym: -val for sym, val in min_eod_shares.items() if val < -1e-4 and sym not in shorted_syms}
+  eod_end_shares = {
+      sym: fwd_shares.get(sym, 0.0) + carry_in.get(sym, 0.0)
+      for sym in (set(fwd_shares.keys()) | set(carry_in.keys()))
+  }
+
+  # Verify that without the CUSIP link, at least one affected symbol actually goes phantom-short (< -1 share)
+  def _check_unlinked_phantom_short(start_shares: dict[str, float]) -> bool:
+    unlinked = dict(start_shares)
+    for d in sorted(tx_by_date.keys(), reverse=True):
+      for t in tx_by_date[d]:
+        if t.get("isSweep"):
+          continue
+        sym = str(t.get("symbol") or "").strip().upper()
+        if sym not in affected_syms:
+          continue
+        cat = t.get("category")
+        q = float(t.get("quantity") or 0.0)
+        if cat in ("trade_buy", "reinvestment", "trade_cover"):
+          unlinked[sym] = unlinked.get(sym, 0.0) - abs(q)
+        elif cat in ("trade_sell", "trade_short"):
+          unlinked[sym] = unlinked.get(sym, 0.0) + abs(q)
+        elif cat == "corporate_action":
+          unlinked[sym] = unlinked.get(sym, 0.0) - q
+      for sym in affected_syms:
+        if unlinked.get(sym, 0.0) < -1.0:
+          return True
+    return False
+
+  if not (_check_unlinked_phantom_short(cur_shares_init) or _check_unlinked_phantom_short(eod_end_shares)):
     return 0
 
-  # Check if any pre-split SnapTrade point still needs v2 repair (fast idempotency exit)
+  # Check if any pre-split SnapTrade point still needs v3 repair (fast idempotency exit)
   bh_by_date: dict[str, dict[str, Any]] = {}
   needs_work = False
   for pt in acct_bh_points:
@@ -1299,42 +1345,32 @@ def _repair_split_corrupted_balance_history(
         and pt.get("source") == "snaptrade_api"
         and pt.get("cash") is None
         and not pt.get("eodSnapshot")
-        and pt.get("splitRepairVersion") != 2
+        and pt.get("splitRepairVersion") != 3
     ):
       needs_work = True
   if not needs_work:
     return 0
 
-  # Reconstruct daily balance backwards from settled cash & positions with split CUSIPs paired
+  all_dates_asc = sorted(set(bh_by_date.keys()) | set(tx_by_date.keys()))
+  max_tx_date = max(tx_by_date.keys()) if tx_by_date else ""
+
+  # Candidate 1: Fixed live-position backwards walk (exact when positions are settled & carry-in holds exist)
   cur_cash = cur_cash_init
   cur_shares = dict(cur_shares_init)
-  all_dates = sorted(set(bh_by_date.keys()) | set(tx_by_date.keys()), reverse=True)
+  cand1_bal: dict[str, float] = {}
+  cand1_has_phantom_short = False
+  for d in reversed(all_dates_asc):
+    pos_val = 0.0
+    for sym, q in cur_shares.items():
+      if abs(q) < 1e-6:
+        continue
+      if q < -1.0 and sym not in shorted_syms and (not max_tx_date or d <= max_tx_date):
+        cand1_has_phantom_short = True
+      px = _interp_split_adjusted_price(sym, d, global_price_map, split_ratios)
+      if px is not None:
+        pos_val += q * px
+    cand1_bal[d] = round(cur_cash + pos_val, 2)
 
-  adjusted = 0
-  for d in all_dates:
-    pt = bh_by_date.get(d)
-    if (
-        pt is not None
-        and d < max_split_date
-        and pt.get("source") == "snaptrade_api"
-        and pt.get("cash") is None
-        and not pt.get("eodSnapshot")
-        and pt.get("splitRepairVersion") != 2
-    ):
-      pos_val = 0.0
-      for sym, q in cur_shares.items():
-        if abs(q) < 1e-6:
-          continue
-        px = _interp_split_adjusted_price(sym, d, global_price_map, split_ratios)
-        if px is not None:
-          pos_val += q * px
-      new_bal = round(cur_cash + pos_val, 2)
-      pt["balance"] = new_bal
-      pt["splitAdjusted"] = True
-      pt["splitRepairVersion"] = 2
-      adjusted += 1
-
-    # Undo date d transactions to step backwards to end of day d-1
     for t in tx_by_date.get(d, []):
       if t.get("isSweep"):
         continue
@@ -1351,6 +1387,99 @@ def _repair_split_corrupted_balance_history(
       elif cat == "corporate_action":
         mapped = split_cusip_to_sym.get((d, sym), sym)
         cur_shares[mapped] = cur_shares.get(mapped, 0.0) - q
+
+  # Candidate 2: Transaction-only EOD forward share ledger anchored to clean post-split /balanceHistory
+  # (immune to unsettled intraday trades not yet in /transactions or /orders, and CD par-unit differences!)
+  shares_fwd = dict(carry_in)
+  cash_cum = 0.0
+  fwd_raw_sum: dict[str, float] = {}
+  fwd_held_cnt: dict[str, int] = {}
+  for d in all_dates_asc:
+    for t in tx_by_date.get(d, []):
+      if t.get("isSweep"):
+        continue
+      cash_cum += float(t.get("amount") or 0.0)
+      sym = str(t.get("symbol") or "").strip().upper()
+      if _is_non_security_cash_sym(sym):
+        continue
+      cat = t.get("category")
+      q = float(t.get("quantity") or 0.0)
+      if cat in ("trade_buy", "reinvestment", "trade_cover"):
+        shares_fwd[sym] = shares_fwd.get(sym, 0.0) + abs(q)
+      elif cat in ("trade_sell", "trade_short"):
+        shares_fwd[sym] = shares_fwd.get(sym, 0.0) - abs(q)
+      elif cat == "corporate_action":
+        mapped = split_cusip_to_sym.get((d, sym), sym)
+        shares_fwd[mapped] = shares_fwd.get(mapped, 0.0) + q
+    pv = 0.0
+    held = 0
+    for sym, q in shares_fwd.items():
+      if abs(q) > 1e-4:
+        held += 1
+        px = _interp_split_adjusted_price(sym, d, global_price_map, split_ratios)
+        if px is not None:
+          pv += q * px
+    fwd_raw_sum[d] = cash_cum + pv
+    fwd_held_cnt[d] = held
+
+  clean_post_dates = [
+      d for d, pt in sorted(bh_by_date.items())
+      if d >= max_split_date
+      and (not max_tx_date or d <= max_tx_date)
+      and pt.get("source") == "snaptrade_api"
+      and pt.get("cash") is None
+      and not pt.get("eodSnapshot")
+      and pt.get("balance") is not None
+  ]
+  if not clean_post_dates:
+    clean_post_dates = [
+        d for d, pt in sorted(bh_by_date.items())
+        if d >= max_split_date and (not max_tx_date or d <= max_tx_date) and pt.get("balance") is not None
+    ]
+
+  cand2_bal: dict[str, float] | None = None
+  zero_hold_offsets = [
+      float(bh_by_date[d]["balance"]) - fwd_raw_sum[d]
+      for d in clean_post_dates
+      if fwd_held_cnt.get(d, 0) == 0
+  ]
+  all_post_offsets = [
+      float(bh_by_date[d]["balance"]) - fwd_raw_sum[d]
+      for d in clean_post_dates
+  ]
+  if zero_hold_offsets or all_post_offsets:
+    ref_offsets = sorted(zero_hold_offsets if zero_hold_offsets else all_post_offsets)
+    cash_offset = ref_offsets[len(ref_offsets) // 2]
+    cand2_bal = {d: round(fwd_raw_sum[d] + cash_offset, 2) for d in all_dates_asc}
+
+  def _post_split_mae(series: dict[str, float]) -> float:
+    if not clean_post_dates:
+      return 0.0
+    errs = sorted(abs(series[d] - float(bh_by_date[d]["balance"])) for d in clean_post_dates)
+    return errs[len(errs) // 2]
+
+  use_cand2 = False
+  if cand2_bal is not None:
+    zero_hold_exact = bool(zero_hold_offsets) and (max(zero_hold_offsets) - min(zero_hold_offsets) <= 10.0)
+    if cand1_has_phantom_short or zero_hold_exact or (_post_split_mae(cand2_bal) + 1.0 < _post_split_mae(cand1_bal)):
+      use_cand2 = True
+  chosen_bal = cand2_bal if (use_cand2 and cand2_bal is not None) else cand1_bal
+
+  adjusted = 0
+  for d in all_dates_asc:
+    pt = bh_by_date.get(d)
+    if (
+        pt is not None
+        and d < max_split_date
+        and pt.get("source") == "snaptrade_api"
+        and pt.get("cash") is None
+        and not pt.get("eodSnapshot")
+        and pt.get("splitRepairVersion") != 3
+    ):
+      pt["balance"] = chosen_bal[d]
+      pt["splitAdjusted"] = True
+      pt["splitRepairVersion"] = 3
+      adjusted += 1
 
   return adjusted
 

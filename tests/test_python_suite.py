@@ -958,6 +958,51 @@ class WatcherBuilderServerTests(unittest.TestCase):
     rep2 = repair_snaptrade_vault_anomalies(vault)
     self.assertEqual(rep2["balancePointsFixed"], 0)
 
+    # Regression test 2: Non-core Cash & Core brokered CD (e.g. 69355NPP4 in cashValue with
+    # isCoreCash=False) + unsettled intraday trades NOT yet in /transactions or /orders must
+    # NEVER double-count the CD or inject phantom shorts into pre-split 2026-01-01 history,
+    # and must self-heal legacy splitRepairVersion==2 corrupted points to v3!
+    vault2 = empty_vault()
+    vault2["accounts"]["A401K"] = {
+        "id": "A401K", "snapTradeId": "u401", "name": "401K", "type": "401(k)",
+        "taxBucket": "tax_deferred", "institution": "Charles Schwab",
+        "currentValue": 600000.0, "cashValue": 500000.0, "investedValue": 100000.0,
+        "asOf": "2026-12-29",
+    }
+    vault2["positions"] = [
+        {"accountId": "A401K", "accountName": "401K", "symbol": "69355NPP4",
+         "description": "PNC BANK, NTNL AS 4.8%27CD FDIC INS DUE 12/31/27US",
+         "quantity": 5000.0, "lastPrice": 100.0, "currentValue": 500000.0,
+         "assetClass": "Cash & Core", "isCoreCash": False, "asOf": "2026-12-29"},
+        {"accountId": "A401K", "accountName": "401K", "symbol": "TSLZ",
+         "description": "T-REX 2X Inverse Tesla ETF",
+         "quantity": 10000.0, "lastPrice": 10.0, "currentValue": 100000.0,
+         "assetClass": "US Index & ETFs", "isCoreCash": False, "asOf": "2026-12-29"},
+    ]
+    vault2["transactions"] = [
+        {"id": "s0", "date": "2026-06-01", "accountId": "A401K", "action": "TRANSFER", "category": "transfer_in", "isSweep": False, "symbol": "SCHFDX0", "quantity": 0.0, "price": 0.0, "amount": 300000.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "s1", "date": "2026-06-23", "accountId": "A401K", "action": "BUY: TEST 2X ETF", "category": "trade_buy", "isSweep": False, "symbol": "XYZ", "quantity": 100000.0, "price": 2.50, "amount": -250000.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "s2", "date": "2026-06-29", "accountId": "A401K", "action": "SPLIT: TEST 2X ETF", "category": "corporate_action", "isSweep": False, "symbol": "XYZ", "quantity": 10000.0, "price": 0.0, "amount": 0.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "s3", "date": "2026-06-29", "accountId": "A401K", "action": "SPLIT: TEST 2X ETF REVERSE SPLIT", "category": "corporate_action", "isSweep": False, "symbol": "53656TEST", "quantity": -100000.0, "price": 0.0, "amount": 0.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "s4", "date": "2026-07-01", "accountId": "A401K", "action": "SELL: TEST 2X ETF", "category": "trade_sell", "isSweep": False, "symbol": "XYZ", "quantity": -10000.0, "price": 25.00, "amount": 250000.0, "accountTypeFlag": "SnapTrade"},
+        # Yesterday's buy of SOXX (sold intraday today 12/29 before settling into /transactions!)
+        {"id": "s5", "date": "2026-12-28", "accountId": "A401K", "action": "BUY: SOXX", "category": "trade_buy", "isSweep": False, "symbol": "SOXX", "quantity": 4000.0, "price": 125.0, "amount": -500000.0, "accountTypeFlag": "SnapTrade"},
+    ]
+    # Simulate v2-corrupted pre-split history (+500k double-counted CD on 2026-01-01 & 2026-06-28)
+    vault2["balanceHistory"] = [
+        {"date": "2026-01-01", "accountId": "A401K", "balance": 700000.0, "source": "snaptrade_api", "splitAdjusted": True, "splitRepairVersion": 2},
+        {"date": "2026-06-28", "accountId": "A401K", "balance": 1000000.0, "source": "snaptrade_api", "splitAdjusted": True, "splitRepairVersion": 2},
+        {"date": "2026-06-29", "accountId": "A401K", "balance": 500000.0, "source": "snaptrade_api"},
+        {"date": "2026-07-01", "accountId": "A401K", "balance": 500000.0, "source": "snaptrade_api"},
+    ]
+    rep3 = repair_snaptrade_vault_anomalies(vault2)
+    self.assertEqual(rep3["balancePointsFixed"], 2)
+    by_d2 = {pt["date"]: pt for pt in vault2["balanceHistory"]}
+    self.assertAlmostEqual(by_d2["2026-01-01"]["balance"], 200000.0, places=2)
+    self.assertAlmostEqual(by_d2["2026-06-28"]["balance"], 500000.0, places=2)
+    self.assertEqual(by_d2["2026-01-01"]["splitRepairVersion"], 3)
+    self.assertEqual(repair_snaptrade_vault_anomalies(vault2)["balancePointsFixed"], 0)
+
   def test_bofa_citi_csv_parsers_and_snaptrade_banking_repair(self) -> None:
     # 1. Native Bank of America Checking CSV (with BofA summary header + Running Bal.)
     bofa_bank_csv = (
@@ -2402,7 +2447,7 @@ class WatcherBuilderServerTests(unittest.TestCase):
     pt_jun28 = next(pt for pt in v_sp["balanceHistory"] if pt["date"] == "2026-06-28")
     # Reconstructed without phantom 5,000 SOXL shares: $200k settled cash + 10,000 pre-split XYZ @ $5 = $250k (minus $0.05 Dec 22 interest)
     self.assertAlmostEqual(pt_jun28["balance"], 249999.95, places=2)
-    self.assertEqual(pt_jun28.get("splitRepairVersion"), 2)
+    self.assertEqual(pt_jun28.get("splitRepairVersion"), 3)
     # 100% idempotent on 2nd pass!
     self.assertEqual(repair_snaptrade_vault_anomalies(v_sp)["balancePointsFixed"], 0)
 
