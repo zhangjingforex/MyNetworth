@@ -33,6 +33,10 @@
         spendingCategoryRules: [],
         holdingClassOverrides: {},
         extQuoteAutoSyncMinutes: 5,
+        nwPeriodMode: "GLOBAL",
+        nwDateStart: "",
+        nwDateEnd: "",
+        nwAccountIds: null,
         watchDownloads: false,
         watchDirs: [],
       },
@@ -66,6 +70,11 @@
     timeframe: "ALL",
     nwMode: "total",       // total | institution | accounts | tax | capital
     nwScale: "linear",     // linear | log | pct
+    nwPeriodMode: "GLOBAL", // GLOBAL | 1M | 3M | 6M | YTD | 1Y | 3Y | 5Y | ALL | CUSTOM
+    nwDateStart: "",       // YYYY-MM-DD (when CUSTOM)
+    nwDateEnd: "",         // YYYY-MM-DD (when CUSTOM)
+    nwAccountIds: null,    // null = follow global APP.scope | string[] = custom combination of accounts
+    nwFilterVersion: 0,
     showDrawdown: true,
     showCashflow: true,
     ovNwWin: "normal",     // normal | minimized | maximized (synced with panelWinState)
@@ -298,6 +307,9 @@
   function setView(viewName) {
     const valid = ["overview", "flow", "holdings", "trading", "cashflow", "spending", "assets", "retirement", "statements"];
     if (!valid.includes(viewName)) return;
+    if (viewName !== "overview" && typeof nwChart !== "undefined" && nwChart && typeof nwChart.closeAccountPopover === "function") {
+      nwChart.closeAccountPopover();
+    }
     if (APP.activeView === viewName && APP.viewRenderKeys[viewName]) return;
     APP.activeView = viewName;
     document.querySelectorAll(".view-tab").forEach((btn) => {

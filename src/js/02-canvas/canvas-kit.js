@@ -620,9 +620,17 @@
     }
     const modeTxt = modeParts.join(" • ");
 
-    const scopeLabel = (APP.scope && APP.scope.label) ? nwTr(APP.scope.label) : nwTr("All Accounts");
+    let scopeLabel = (APP.scope && APP.scope.label) ? nwTr(APP.scope.label) : nwTr("All Accounts");
+    let tfLabel = (spec.showTimeframe && APP.timeframe) ? APP.timeframe : "";
+    if (chartKey === "networth" && typeof nwChart !== "undefined" && nwChart && typeof nwChart.getActiveData === "function") {
+      const nwd = nwChart.getActiveData();
+      if (nwd) {
+        if (nwd.isCustomAccounts && nwd.scopeLabel) scopeLabel = nwTr(nwd.scopeLabel);
+        if (nwd.isCustomPeriod && nwd.periodLabel) tfLabel = nwTr(nwd.periodLabel);
+      }
+    }
     const metaParts = [scopeLabel];
-    if (spec.showTimeframe && APP.timeframe) metaParts.push(APP.timeframe);
+    if (tfLabel) metaParts.push(tfLabel);
     const asOfDate = (APP.derived && APP.derived.kpis && APP.derived.kpis.asOf && APP.derived.kpis.asOf !== "--")
       ? APP.derived.kpis.asOf
       : todayIso();

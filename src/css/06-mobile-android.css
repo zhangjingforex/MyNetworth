@@ -416,6 +416,45 @@
       min-height: 0;
     }
 
+    .nw-filter-bar {
+      padding: 6px 8px;
+      gap: 6px;
+    }
+    .nw-filter-left,
+    .nw-filter-right {
+      width: 100%;
+      justify-content: space-between;
+    }
+    .nw-period-ctrl {
+      width: 100%;
+      gap: 5px;
+    }
+    .nw-date-range {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .nw-date-in {
+      flex: 1 1 0;
+      width: auto;
+      min-width: 0;
+      font-size: 10.5px;
+    }
+    .nw-acct-ctrl {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .nw-acct-btn {
+      width: 100%;
+      max-width: none;
+      justify-content: space-between;
+      height: 28px;
+    }
+    .nw-acct-pop {
+      width: calc(100vw - 20px) !important;
+      max-width: calc(100vw - 20px) !important;
+      max-height: min(72vh, 520px);
+    }
+
     .nw-stage {
       height: 304px;
       min-height: 304px;

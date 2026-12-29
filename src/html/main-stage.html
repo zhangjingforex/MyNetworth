@@ -161,6 +161,42 @@
               </div>
             </div>
 
+            <div class="nw-filter-bar" id="nw-filter-bar" role="region" aria-label="Net Worth Trajectory period and account filters">
+              <div class="nw-filter-left">
+                <div class="nw-period-ctrl">
+                  <span class="nw-filter-lbl">Period</span>
+                  <select id="nw-period-sel" class="ctrl-select nw-period-sel" aria-label="Net Worth Trajectory time period">
+                    <option value="GLOBAL">Follow Header</option>
+                    <option value="1M">1M</option>
+                    <option value="3M">3M</option>
+                    <option value="6M">6M</option>
+                    <option value="YTD">YTD</option>
+                    <option value="1Y">1Y</option>
+                    <option value="3Y">3Y</option>
+                    <option value="5Y">5Y</option>
+                    <option value="ALL">ALL</option>
+                    <option value="CUSTOM">Custom Range</option>
+                  </select>
+                  <div class="nw-date-range">
+                    <input type="date" id="nw-date-start" class="ctrl-select nw-date-in" aria-label="Start date" title="Start date">
+                    <span class="nw-date-sep" aria-hidden="true">→</span>
+                    <input type="date" id="nw-date-end" class="ctrl-select nw-date-in" aria-label="End date" title="End date">
+                  </div>
+                </div>
+                <div class="nw-acct-ctrl">
+                  <button type="button" class="nw-acct-btn" id="nw-acct-picker-btn" aria-haspopup="dialog" aria-expanded="false" title="Select any combination of accounts for Net Worth Trajectory">
+                    <span class="acct-btn-dot" id="nw-acct-btn-dot"></span>
+                    <span id="nw-acct-btn-lbl">Accounts: All</span>
+                    <span class="caret" aria-hidden="true">▾</span>
+                  </button>
+                </div>
+              </div>
+              <div class="nw-filter-right">
+                <span class="nw-filter-summary mono" id="nw-filter-summary" hidden></span>
+                <button type="button" class="btn-secondary btn-xs nw-reset-btn" id="nw-filter-reset-btn" hidden>Reset</button>
+              </div>
+            </div>
+
             <div class="chart-legend-bar" id="nw-legend-bar"></div>
 
             <div class="stage nw-stage" id="nw-stage">
@@ -170,9 +206,30 @@
                 <div class="empty-title">Connect Your Accounts &amp; Exports</div>
                 <p class="empty-desc">Sync Fidelity, Charles Schwab, Citi, and Bank of America via SnapTrade OAuth, drop CSV/PDF statements, or load the sample portfolio to explore immediately.</p>
                 <div class="empty-actions">
+                  <button type="button" class="btn-primary" id="nw-empty-reset-btn" hidden>Reset Chart Filters</button>
                   <button type="button" class="btn-primary" id="empty-sync-btn">Sync / Import Accounts</button>
                   <button type="button" class="btn-secondary" id="empty-demo-btn">Load Sample Portfolio</button>
                 </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Multi-Select Account Combination Popover for Net Worth Trajectory -->
+          <div class="nw-acct-pop" id="nw-acct-pop" role="dialog" aria-label="Select accounts for Net Worth Trajectory" hidden>
+            <div class="nw-acct-pop-head">
+              <input type="search" id="nw-acct-search" class="nw-acct-search" placeholder="Search accounts or institutions…" autocomplete="off">
+              <div class="nw-acct-quick-row">
+                <button type="button" class="nw-mini-btn" id="nw-acct-all-btn">Select All</button>
+                <button type="button" class="nw-mini-btn" id="nw-acct-none-btn">Clear</button>
+                <div class="nw-bucket-chips" id="nw-acct-bucket-chips"></div>
+              </div>
+            </div>
+            <div class="nw-acct-list" id="nw-acct-list"></div>
+            <div class="nw-acct-pop-foot">
+              <span class="nw-acct-foot-sum mono" id="nw-acct-foot-sum"></span>
+              <div class="nw-acct-foot-acts">
+                <button type="button" class="btn-secondary btn-xs" id="nw-acct-reset-btn">Reset to All</button>
+                <button type="button" class="btn-primary btn-xs" id="nw-acct-done-btn">Done</button>
               </div>
             </div>
           </div>

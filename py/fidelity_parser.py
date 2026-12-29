@@ -2889,6 +2889,13 @@ def deduplicate_cross_provider_accounts(vault: dict[str, Any]) -> int:
           if mapped not in dedup_ids:
             dedup_ids.append(mapped)
         sel_map[inst_k] = dedup_ids
+  if isinstance(settings, dict) and isinstance(settings.get("nwAccountIds"), list):
+    dedup_nw_ids: list[str] = []
+    for raw_id in settings["nwAccountIds"]:
+      mapped = merges.get(str(raw_id), str(raw_id))
+      if mapped and mapped not in dedup_nw_ids:
+        dedup_nw_ids.append(mapped)
+    settings["nwAccountIds"] = dedup_nw_ids
   if isinstance(settings, dict) and isinstance(settings.get("holdingClassOverrides"), dict):
     hc_map = settings["holdingClassOverrides"]
     all_sym_aliases: dict[str, str] = {}

@@ -2955,9 +2955,242 @@
       };
     }
 
+    function computeCustomNetWorthSeries(idx, opts) {
+      const { allAccounts, accountById } = idx;
+      const o = opts || {};
+      const isCustomAccounts = Array.isArray(o.accountIds);
+      let selectedAccounts;
+      if (isCustomAccounts) {
+        const want = new Set(o.accountIds);
+        selectedAccounts = allAccounts.filter((a) => want.has(a.id));
+      } else {
+        const sc = o.fallbackScope || { kind: "all", value: "all" };
+        if (sc.kind === "institution") {
+          const target = normalizeInstitutionName(sc.value, "Other");
+          selectedAccounts = allAccounts.filter((a) => a.institution === target);
+        } else if (sc.kind === "bucket") {
+          selectedAccounts = allAccounts.filter((a) => a.taxBucket === sc.value);
+        } else if (sc.kind === "account") {
+          const one = accountById[sc.value];
+          selectedAccounts = one ? [one] : [];
+        } else {
+          selectedAccounts = allAccounts;
+        }
+      }
+
+      const mode = String(o.periodMode || "GLOBAL").toUpperCase();
+      const isCustomPeriod = mode !== "GLOBAL";
+      const allDates = idx.allBalEvents || [];
+      const globalMinDate = allDates.length ? allDates[0].date : "";
+      const globalMaxDate = allDates.length ? allDates[allDates.length - 1].date : "";
+
+      if (!selectedAccounts.length) {
+        return {
+          series: [],
+          accounts: [],
+          allAccounts,
+          minDate: globalMinDate,
+          maxDate: globalMaxDate,
+          activeStart: o.startDate || globalMinDate,
+          activeEnd: o.endDate || globalMaxDate,
+          periodDelta: 0,
+          periodPct: 0,
+          periodDays: 0,
+          periodCagr: null,
+          currentTotal: 0,
+          isCustomAccounts,
+          isCustomPeriod,
+          periodMode: mode,
+        };
+      }
+
+      const selectedIds = new Set(selectedAccounts.map((a) => a.id));
+      const currentTotal = +selectedAccounts.reduce((s, a) => s + (a.currentValue || 0), 0).toFixed(2);
+
+      // Merge monthly cash flow for selected accounts
+      const cfByMonth = new Map();
+      for (let i = 0; i < selectedAccounts.length; i++) {
+        const am = idx.monthlyCfByAcct.get(selectedAccounts[i].id);
+        if (!am) continue;
+        for (const [ym, m] of am.entries()) {
+          let dst = cfByMonth.get(ym);
+          if (!dst) {
+            dst = { contributions: 0, withdrawals: 0 };
+            cfByMonth.set(ym, dst);
+          }
+          dst.contributions += m.contributions;
+          dst.withdrawals += m.withdrawals;
+        }
+      }
+
+      // Build unified balance events for selected accounts
+      const balAcctIds = new Set();
+      const filteredEvents = [];
+      for (let i = 0; i < allDates.length; i++) {
+        const ev = allDates[i];
+        const flat = ev.flat;
+        let matched = null;
+        for (let k = 0; k < flat.length; k += 2) {
+          const aid = flat[k];
+          if (selectedIds.has(aid)) {
+            if (!matched) matched = [];
+            matched.push(aid, flat[k + 1]);
+            balAcctIds.add(aid);
+          }
+        }
+        if (matched) filteredEvents.push({ date: ev.date, flat: matched });
+      }
+
+      const netContribByDate = new Map();
+      for (let i = 0; i < selectedAccounts.length; i++) {
+        const aid = selectedAccounts[i].id;
+        if (balAcctIds.size && !balAcctIds.has(aid)) continue;
+        const ca = idx.contribByAcct.get(aid);
+        if (!ca) continue;
+        for (let j = 0; j < ca.length; j++) {
+          const c = ca[j];
+          netContribByDate.set(c.date, (netContribByDate.get(c.date) || 0) + c.delta);
+        }
+      }
+      const sortedContribs = Array.from(netContribByDate.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+
+      const curBal = {};
+      const fullSeries = new Array(filteredEvents.length);
+      let runningPeak = 0;
+      let cumInvested = null;
+      let contribPtr = 0;
+
+      for (let i = 0; i < filteredEvents.length; i++) {
+        const ev = filteredEvents[i];
+        const d = ev.date;
+        const flat = ev.flat;
+        for (let k = 0; k < flat.length; k += 2) curBal[flat[k]] = flat[k + 1];
+
+        const byAccount = {};
+        const byTax = { taxable: 0, tax_deferred: 0, tax_free: 0, hsa: 0, cash: 0, real_estate: 0, fixed_asset: 0, liability: 0, other: 0 };
+        const byInstitution = {};
+        let total = 0;
+        for (let j = 0; j < selectedAccounts.length; j++) {
+          const a = selectedAccounts[j];
+          const v = curBal[a.id] || 0;
+          if (v !== 0) {
+            byAccount[a.id] = +v.toFixed(2);
+            byTax[a.taxBucket] = +((byTax[a.taxBucket] || 0) + v).toFixed(2);
+            const inst = a.institution || "Other";
+            byInstitution[inst] = +((byInstitution[inst] || 0) + v).toFixed(2);
+            total += v;
+          } else {
+            byAccount[a.id] = 0;
+          }
+        }
+        total = +total.toFixed(2);
+        if (total > runningPeak) runningPeak = total;
+        const drawdownPct = runningPeak > 0 ? +(((total - runningPeak) / runningPeak) * 100).toFixed(2) : 0;
+
+        if (cumInvested === null) {
+          cumInvested = total;
+          while (contribPtr < sortedContribs.length && sortedContribs[contribPtr][0] <= d) contribPtr++;
+        } else {
+          let deltaContrib = 0;
+          while (contribPtr < sortedContribs.length && sortedContribs[contribPtr][0] <= d) {
+            deltaContrib += sortedContribs[contribPtr][1];
+            contribPtr++;
+          }
+          cumInvested = +(cumInvested + deltaContrib).toFixed(2);
+        }
+
+        const ym = d.slice(0, 7);
+        const cf = cfByMonth.get(ym);
+        const netFlow = cf ? +(cf.contributions - cf.withdrawals).toFixed(2) : 0;
+        const prevPt = i > 0 ? fullSeries[i - 1] : null;
+        const dayChange = prevPt ? +(total - prevPt.total).toFixed(2) : null;
+        const dayChangePct = (prevPt && Math.abs(prevPt.total) > 0.005)
+          ? +((dayChange / Math.abs(prevPt.total)) * 100).toFixed(2)
+          : (prevPt ? 0 : null);
+
+        fullSeries[i] = {
+          date: d,
+          total,
+          dayChange,
+          dayChangePct,
+          prevDate: prevPt ? prevPt.date : null,
+          investedCapital: cumInvested,
+          marketGain: +(total - cumInvested).toFixed(2),
+          drawdownPct,
+          netFlow,
+          byAccount,
+          byTax,
+          byInstitution,
+        };
+      }
+
+      const minDate = fullSeries.length ? fullSeries[0].date : globalMinDate;
+      const maxDate = fullSeries.length ? fullSeries[fullSeries.length - 1].date : globalMaxDate;
+      let series;
+      let effStart = "";
+      let effEnd = "";
+      if (mode === "CUSTOM") {
+        effStart = (o.startDate && /^\d{4}-\d{2}-\d{2}$/.test(o.startDate)) ? o.startDate : minDate;
+        effEnd = (o.endDate && /^\d{4}-\d{2}-\d{2}$/.test(o.endDate)) ? o.endDate : maxDate;
+        if (effStart && effEnd && effStart > effEnd) {
+          const tmp = effStart;
+          effStart = effEnd;
+          effEnd = tmp;
+        }
+        series = fullSeries.filter((p) => (!effStart || p.date >= effStart) && (!effEnd || p.date <= effEnd));
+      } else {
+        const effTf = mode === "GLOBAL" ? (o.fallbackTimeframe || "ALL") : mode;
+        const cutoff = cutoffDateForTimeframe(maxDate || todayIso(), effTf);
+        series = cutoff ? fullSeries.filter((p) => p.date >= cutoff) : fullSeries;
+        if (series.length < 2 && fullSeries.length >= 2) {
+          series = fullSeries.slice(-2);
+        }
+        effStart = series.length ? series[0].date : minDate;
+        effEnd = series.length ? series[series.length - 1].date : maxDate;
+      }
+
+      let winPeak = 0;
+      series = series.map((pt) => {
+        if (pt.total > winPeak) winPeak = pt.total;
+        return Object.assign({}, pt, {
+          winDrawdownPct: winPeak > 0 ? +(((pt.total - winPeak) / winPeak) * 100).toFixed(2) : 0,
+        });
+      });
+
+      const periodStartVal = series.length ? series[0].total : currentTotal;
+      const periodEndVal = series.length ? series[series.length - 1].total : currentTotal;
+      const periodDelta = +(periodEndVal - periodStartVal).toFixed(2);
+      const periodPct = Math.abs(periodStartVal) > 0.005 ? +((periodDelta / Math.abs(periodStartVal)) * 100).toFixed(2) : 0;
+      const periodDays = series.length >= 2
+        ? Math.max(1, (isoToMs(series[series.length - 1].date) - isoToMs(series[0].date)) / 86400000)
+        : 0;
+      const periodCagr = (periodStartVal > 0 && periodEndVal > 0 && periodDays >= 180)
+        ? +((Math.pow(periodEndVal / periodStartVal, 365.25 / periodDays) - 1) * 100).toFixed(2)
+        : null;
+
+      return {
+        series,
+        accounts: selectedAccounts,
+        allAccounts,
+        minDate,
+        maxDate,
+        activeStart: series.length ? series[0].date : effStart,
+        activeEnd: series.length ? series[series.length - 1].date : effEnd,
+        periodDelta,
+        periodPct,
+        periodDays,
+        periodCagr,
+        currentTotal,
+        isCustomAccounts,
+        isCustomPeriod,
+        periodMode: mode,
+      };
+    }
+
     return {
       buildVaultIndex,
       computeAnalyticsWithIndex,
+      computeCustomNetWorthSeries,
       classifySpendRole,
       txOverrideKey,
       merchantSimilarityKey,
@@ -3011,6 +3244,7 @@
   const AnalyticsEngine = (() => {
     const MAX_CACHE = 24;
     const cache = new Map(); // cacheKey -> derived
+    const nwCache = new Map(); // custom NW trajectory cacheKey -> result
     let mainIndexSeq = -1;
     let mainIndex = null;
 
@@ -3056,6 +3290,7 @@
 
     function clearCacheForNewVault() {
       cache.clear();
+      nwCache.clear();
       mainIndex = null;
       mainIndexSeq = -1;
       if (warmTimer) {
@@ -3296,6 +3531,27 @@
       }, 220);
     }
 
+    function computeNetWorthSeries(vault, vaultSeq, opts) {
+      const o = opts || {};
+      const acctKey = Array.isArray(o.accountIds) ? o.accountIds.slice().sort().join(",") : "*";
+      const sc = o.fallbackScope || { kind: "all", value: "all" };
+      const k = `${vaultSeq}|${acctKey}|${o.periodMode || "GLOBAL"}|${o.startDate || ""}|${o.endDate || ""}|${sc.kind}:${sc.value}|${o.fallbackTimeframe || "ALL"}`;
+      if (nwCache.has(k)) {
+        const hit = nwCache.get(k);
+        nwCache.delete(k);
+        nwCache.set(k, hit);
+        return hit;
+      }
+      const idx = getMainIndex(vault, vaultSeq);
+      const res = MAIN_KERNEL.computeCustomNetWorthSeries(idx, o);
+      if (nwCache.size >= 24) {
+        const oldest = nwCache.keys().next().value;
+        if (oldest !== undefined) nwCache.delete(oldest);
+      }
+      nwCache.set(k, res);
+      return res;
+    }
+
     return {
       makeKey,
       getCached: (vaultSeq, scope, timeframe) => cacheGet(makeKey(vaultSeq, scope, timeframe)),
@@ -3303,6 +3559,7 @@
       syncVaultToWorker,
       computeSync,
       computeAsync,
+      computeNetWorthSeries,
       scheduleBackgroundWarm,
       getStats: () => Object.assign({}, stats, { cacheSize: cache.size }),
     };

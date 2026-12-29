@@ -393,6 +393,10 @@ def empty_vault() -> dict[str, object]:
           "spendingCategoryRules": [],
           "holdingClassOverrides": {},
           "extQuoteAutoSyncMinutes": 5,
+          "nwPeriodMode": "GLOBAL",
+          "nwDateStart": "",
+          "nwDateEnd": "",
+          "nwAccountIds": None,
           "watchDownloads": False,
           "watchDirs": [],
       },
@@ -456,6 +460,31 @@ def sanitize_spending_category_settings(settings: dict[str, object]) -> None:
     except (TypeError, ValueError):
       ext_m = 5
     settings["extQuoteAutoSyncMinutes"] = max(0, min(1440, ext_m))
+
+  valid_nw_modes = {"GLOBAL", "1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y", "ALL", "CUSTOM"}
+  if "nwPeriodMode" in settings:
+    raw_pm = str(settings.get("nwPeriodMode") or "GLOBAL").strip().upper()
+    settings["nwPeriodMode"] = raw_pm if raw_pm in valid_nw_modes else "GLOBAL"
+  iso_re = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+  for dk in ("nwDateStart", "nwDateEnd"):
+    if dk in settings:
+      ds = str(settings.get(dk) or "").strip()[:10]
+      settings[dk] = ds if iso_re.match(ds) else ""
+  if "nwAccountIds" in settings:
+    raw_ids = settings.get("nwAccountIds")
+    if raw_ids is None:
+      settings["nwAccountIds"] = None
+    elif isinstance(raw_ids, list):
+      seen_ids: set[str] = set()
+      clean_ids: list[str] = []
+      for item in raw_ids:
+        s = str(item or "").strip()[:180]
+        if s and s not in seen_ids:
+          seen_ids.add(s)
+          clean_ids.append(s)
+      settings["nwAccountIds"] = clean_ids
+    else:
+      settings["nwAccountIds"] = None
 
 
 def resolve_holding_asset_class(

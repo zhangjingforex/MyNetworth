@@ -5432,6 +5432,55 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
       rep2 = repair_snaptrade_vault_anomalies(healed)
       self.assertEqual(rep2["bankingFixed"], 0)
 
+  def test_nw_trajectory_custom_period_and_account_selection_settings(self) -> None:
+    """Verify nwPeriodMode, nwDateStart, nwDateEnd, nwAccountIds sanitize, persist & remap on merge."""
+    from py.state_schema import sanitize_spending_category_settings
+    from py.fidelity_parser import deduplicate_cross_provider_accounts
+
+    s = {
+        "nwPeriodMode": "custom",
+        "nwDateStart": "2026-03-01",
+        "nwDateEnd": "2026-09-15",
+        "nwAccountIds": ["A1", "A2", "A1", "", "  A3  "],
+    }
+    sanitize_spending_category_settings(s)
+    self.assertEqual(s["nwPeriodMode"], "CUSTOM")
+    self.assertEqual(s["nwDateStart"], "2026-03-01")
+    self.assertEqual(s["nwDateEnd"], "2026-09-15")
+    self.assertEqual(s["nwAccountIds"], ["A1", "A2", "A3"])
+
+    s_bad = {
+        "nwPeriodMode": "INVALID_MODE",
+        "nwDateStart": "not-a-date",
+        "nwDateEnd": "2026/01/01",
+        "nwAccountIds": "not-a-list",
+    }
+    sanitize_spending_category_settings(s_bad)
+    self.assertEqual(s_bad["nwPeriodMode"], "GLOBAL")
+    self.assertEqual(s_bad["nwDateStart"], "")
+    self.assertEqual(s_bad["nwDateEnd"], "")
+    self.assertIsNone(s_bad["nwAccountIds"])
+
+    # Account merge remaps nwAccountIds cleanly without duplicates
+    v = empty_vault()
+    v["accounts"]["2106422374"] = {
+        "id": "2106422374", "snapTradeId": "st-1", "name": "LENOVO SAVINGS PLAN",
+        "institution": "Fidelity", "type": "401(k)", "taxBucket": "tax_deferred",
+        "currentValue": 500000.0, "asOf": "2026-12-29",
+    }
+    v["accounts"]["75596"] = {
+        "id": "75596", "name": "YINJUN 401K", "institution": "Fidelity",
+        "type": "401(k)", "taxBucket": "tax_deferred",
+        "currentValue": 500000.0, "asOf": "2026-12-29",
+    }
+    v["positions"] = [
+        {"accountId": "2106422374", "accountName": "LENOVO SAVINGS PLAN", "symbol": "PAFP", "description": "PIMCO STABLE INC II", "quantity": 4500.0, "lastPrice": 111.11, "currentValue": 500000.0, "asOf": "2026-12-29"},
+        {"accountId": "75596", "accountName": "YINJUN 401K", "symbol": "72200B102", "description": "PIMCO STABLE INC II", "quantity": 4500.0, "lastPrice": 111.11, "currentValue": 500000.0, "asOf": "2026-12-29"},
+    ]
+    v["settings"]["nwAccountIds"] = ["75596", "2106422374", "OTHER_ID"]
+    deduplicate_cross_provider_accounts(v)
+    self.assertEqual(v["settings"]["nwAccountIds"], ["2106422374", "OTHER_ID"])
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

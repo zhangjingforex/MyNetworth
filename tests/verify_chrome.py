@@ -3088,6 +3088,88 @@ def main() -> int:
     wait_ms(120)
     print(f"[PASS] 26. All 11 Chart & Diagram PNG Snapshots E2E OK (Desktop+Android+ZH+MinGuard, sample={snaps_ok['holdings-map']})")
 
+    # === 27. Net Worth Trajectory Custom Time Period & Arbitrary Account Combination E2E ===
+    cdp.eval("window.__MYNETWORTH__.setView('overview')")
+    wait_ms(260)
+    base_nw = cdp.eval("window.__MYNETWORTH__.getNwTrajectoryState()")
+    assert base_nw["pointsCount"] >= 24 and not base_nw["isCustomPeriod"] and not base_nw["isCustomAccounts"], base_nw
+    all_ids = base_nw["activeAccountIds"]
+    assert len(all_ids) >= 4, f"Expected >=4 accounts in demo vault, got {all_ids}"
+
+    # 27a. Open multi-account combination popover, Clear, select an arbitrary 2-account subset across institutions
+    cdp.eval("document.getElementById('nw-acct-picker-btn').click()")
+    wait_ms(120)
+    assert cdp.eval("!document.getElementById('nw-acct-pop').hidden"), "Account combination popover did not open"
+    pick_two = [all_ids[0], all_ids[2]]
+    cdp.eval("document.getElementById('nw-acct-none-btn').click()")
+    wait_ms(120)
+    empty_nw = cdp.eval("window.__MYNETWORTH__.getNwTrajectoryState()")
+    assert empty_nw["pointsCount"] == 0 and empty_nw["activeAccountIds"] == [], empty_nw
+    assert cdp.eval("!document.getElementById('nw-empty').hidden && !document.getElementById('nw-empty-reset-btn').hidden")
+    for aid in pick_two:
+      cdp.eval(f"document.querySelector('#nw-acct-list input[data-acct-id={json.dumps(aid)}]').click()")
+      wait_ms(80)
+    cdp.eval("document.getElementById('nw-acct-done-btn').click()")
+    wait_ms(140)
+    assert cdp.eval("document.getElementById('nw-acct-pop').hidden"), "Done button should close popover"
+
+    # 27b. Choose an arbitrary custom date range inside history
+    cust_start = "2024-06-01"
+    cust_end = "2025-06-30"
+    cdp.eval(f"""(() => {{
+      const sIn = document.getElementById('nw-date-start');
+      const eIn = document.getElementById('nw-date-end');
+      sIn.value = {json.dumps(cust_start)};
+      sIn.dispatchEvent(new Event('change', {{ bubbles: true }}));
+      eIn.value = {json.dumps(cust_end)};
+      eIn.dispatchEvent(new Event('change', {{ bubbles: true }}));
+    }})()""")
+    wait_ms(220)
+    cust_nw = cdp.eval("window.__MYNETWORTH__.getNwTrajectoryState()")
+    assert cust_nw["periodMode"] == "CUSTOM" and cust_nw["isCustomPeriod"] and cust_nw["isCustomAccounts"], cust_nw
+    assert set(cust_nw["activeAccountIds"]) == set(pick_two), (cust_nw, pick_two)
+    assert cust_nw["pointsCount"] >= 5 and cust_nw["firstPoint"]["date"] >= cust_start and cust_nw["lastPoint"]["date"] <= cust_end, cust_nw
+    assert 0 < cust_nw["lastPoint"]["total"] < base_nw["lastPoint"]["total"], (cust_nw, base_nw)
+    assert count_non_white_pixels(cdp, "nw-canvas-base") > 400, "Custom trajectory chart blank"
+
+    # 27c. Verify all 5 chart modes (Total, By Institution, By Account, By Tax Bucket, Net Worth vs Invested) draw cleanly with custom filter
+    for m_key in ("institution", "accounts", "tax", "capital", "total"):
+      cdp.eval(f"document.querySelector('#nw-mode-group [data-mode=\"{m_key}\"]').click()")
+      wait_ms(100)
+      assert count_non_white_pixels(cdp, "nw-canvas-base") > 300, f"Custom trajectory blank in mode {m_key}"
+
+    # 27d. Verify PNG snapshot renders cleanly with custom period & account combination
+    cust_snap = cdp.eval("window.__MYNETWORTH__.renderChartSnapshot('networth')")
+    assert cust_snap and cust_snap["dataUrl"].startswith("data:image/png;base64,") and cust_snap["width"] >= 900, cust_snap
+
+    # 27e. Verify persistence across page reload (localStorage standalone mode)
+    wait_ms(550)  # let debounced scheduleSettingsSave flush
+    cdp.call("Page.reload", {})
+    wait_ms(900)
+    reloaded_nw = cdp.eval("window.__MYNETWORTH__.getNwTrajectoryState()")
+    assert reloaded_nw["periodMode"] == "CUSTOM" and reloaded_nw["startDate"] == cust_start and reloaded_nw["endDate"] == cust_end, reloaded_nw
+    assert set(reloaded_nw["activeAccountIds"]) == set(pick_two), reloaded_nw
+
+    # 27f. Verify Chinese (ZH) labels & Mobile 412x915 zero horizontal overflow
+    cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+    wait_ms(160)
+    zh_lbl = cdp.eval("document.getElementById('nw-acct-btn-lbl')?.textContent || ''")
+    assert "账户：" in zh_lbl, f"Expected Chinese account combination label, got {zh_lbl!r}"
+    cdp.call("Emulation.setDeviceMetricsOverride", {"width": 412, "height": 915, "deviceScaleFactor": 2, "mobile": True})
+    wait_ms(220)
+    mob_ovf = cdp.eval("Math.max(0, document.documentElement.scrollWidth - window.innerWidth)")
+    assert mob_ovf == 0, f"Mobile horizontal overflow on custom NW filter bar: {mob_ovf}px"
+    cdp.call("Emulation.clearDeviceMetricsOverride", {})
+    cdp.eval("window.__MYNETWORTH__.setLang('en')")
+    wait_ms(140)
+
+    # 27g. Reset restores global timeframe & all accounts cleanly
+    cdp.eval("document.getElementById('nw-filter-reset-btn').click()")
+    wait_ms(200)
+    rst_nw = cdp.eval("window.__MYNETWORTH__.getNwTrajectoryState()")
+    assert not rst_nw["isCustomPeriod"] and not rst_nw["isCustomAccounts"] and len(rst_nw["activeAccountIds"]) == len(all_ids), rst_nw
+    print(f"[PASS] 27. Net Worth Trajectory Custom Period & Account Combination E2E OK (pts={cust_nw['pointsCount']}, {cust_nw['activeStart']}->{cust_nw['activeEnd']}, accts={len(pick_two)}, reloaded=OK, mobileOverflow=0px)")
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

@@ -1293,6 +1293,343 @@
     min-height: 280px;
   }
 
+  /* Net Worth Trajectory Per-Chart Period & Multi-Account Combination Bar */
+  .nw-filter-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 5px 10px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .nw-filter-left,
+  .nw-filter-right {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+  .nw-period-ctrl {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .nw-filter-lbl {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+  .nw-period-sel {
+    height: 24px;
+    padding: 0 20px 0 7px;
+    font-size: 11.5px;
+    font-weight: 600;
+    border-radius: var(--radius-sm);
+  }
+  .nw-period-sel.is-custom {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+  }
+  .nw-date-range {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .nw-date-in {
+    height: 24px;
+    padding: 0 5px;
+    font-size: 11px;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    border-radius: var(--radius-sm);
+    width: 118px;
+  }
+  .nw-date-in.is-custom {
+    border-color: var(--accent-border);
+  }
+  .nw-date-sep {
+    font-size: 11px;
+    color: var(--muted);
+    user-select: none;
+  }
+  .nw-acct-ctrl {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+  .nw-acct-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    max-width: 240px;
+  }
+  .nw-acct-btn:hover {
+    background: var(--btn-hover);
+    border-color: var(--border-strong);
+  }
+  .nw-acct-btn.is-custom {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+  }
+  .nw-acct-btn #nw-acct-btn-lbl {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nw-filter-summary {
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .nw-filter-summary.pos {
+    color: var(--up);
+    border-color: rgba(8, 153, 129, 0.35);
+    background: var(--up-soft);
+  }
+  .nw-filter-summary.neg {
+    color: var(--down);
+    border-color: rgba(217, 45, 32, 0.35);
+    background: var(--down-soft);
+  }
+  .btn-xs {
+    height: 24px;
+    padding: 0 8px;
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: var(--radius-sm);
+  }
+
+  /* Multi-Select Account Combination Popover (fixed to escape .canvas-panel overflow:hidden) */
+  .nw-acct-pop {
+    position: fixed;
+    z-index: 420;
+    width: 390px;
+    max-width: calc(100vw - 24px);
+    max-height: min(520px, calc(100vh - 96px));
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-lg);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .nw-acct-pop[hidden] {
+    display: none !important;
+  }
+  .nw-acct-pop-head {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .nw-acct-search {
+    width: 100%;
+    height: 28px;
+    padding: 0 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 12px;
+    outline: none;
+  }
+  .nw-acct-search:focus {
+    border-color: var(--accent);
+  }
+  .nw-acct-quick-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .nw-mini-btn,
+  .nw-bucket-chip {
+    appearance: none;
+    height: 22px;
+    padding: 0 7px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--bg);
+    color: var(--text-2);
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .nw-mini-btn:hover,
+  .nw-bucket-chip:hover {
+    background: var(--btn-hover);
+    color: var(--text);
+  }
+  .nw-bucket-chips {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .nw-bucket-chip.active {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent-hover);
+  }
+  .nw-bucket-chip.partial {
+    border-style: dashed;
+    border-color: var(--accent-border);
+    color: var(--text);
+  }
+  .nw-acct-list {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .nw-acct-inst-grp {
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .nw-acct-inst-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    user-select: none;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .nw-acct-inst-hdr-l {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .nw-acct-inst-hdr input,
+  .nw-acct-row input {
+    accent-color: var(--accent);
+    margin: 0;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  .nw-acct-inst-meta {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--muted);
+    font-family: var(--mono);
+    white-space: nowrap;
+  }
+  .nw-acct-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px 5px 14px;
+    border-bottom: 1px solid var(--grid);
+    cursor: pointer;
+    user-select: none;
+  }
+  .nw-acct-row:last-child {
+    border-bottom: 0;
+  }
+  .nw-acct-row:hover {
+    background: var(--btn-hover);
+  }
+  .nw-acct-row-l {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .nw-acct-row-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .nw-acct-row-name {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nw-acct-row-sub {
+    font-size: 10px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nw-acct-row-val {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text);
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .nw-acct-pop-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+    flex-shrink: 0;
+  }
+  .nw-acct-foot-sum {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nw-acct-foot-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
   .overview-bottom-row {
     display: grid;
     grid-template-columns: 1.05fr 1fr;
@@ -5908,6 +6245,45 @@
       min-height: 0;
     }
 
+    .nw-filter-bar {
+      padding: 6px 8px;
+      gap: 6px;
+    }
+    .nw-filter-left,
+    .nw-filter-right {
+      width: 100%;
+      justify-content: space-between;
+    }
+    .nw-period-ctrl {
+      width: 100%;
+      gap: 5px;
+    }
+    .nw-date-range {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .nw-date-in {
+      flex: 1 1 0;
+      width: auto;
+      min-width: 0;
+      font-size: 10.5px;
+    }
+    .nw-acct-ctrl {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .nw-acct-btn {
+      width: 100%;
+      max-width: none;
+      justify-content: space-between;
+      height: 28px;
+    }
+    .nw-acct-pop {
+      width: calc(100vw - 20px) !important;
+      max-width: calc(100vw - 20px) !important;
+      max-height: min(72vh, 520px);
+    }
+
     .nw-stage {
       height: 304px;
       min-height: 304px;
@@ -7144,6 +7520,42 @@
               </div>
             </div>
 
+            <div class="nw-filter-bar" id="nw-filter-bar" role="region" aria-label="Net Worth Trajectory period and account filters">
+              <div class="nw-filter-left">
+                <div class="nw-period-ctrl">
+                  <span class="nw-filter-lbl">Period</span>
+                  <select id="nw-period-sel" class="ctrl-select nw-period-sel" aria-label="Net Worth Trajectory time period">
+                    <option value="GLOBAL">Follow Header</option>
+                    <option value="1M">1M</option>
+                    <option value="3M">3M</option>
+                    <option value="6M">6M</option>
+                    <option value="YTD">YTD</option>
+                    <option value="1Y">1Y</option>
+                    <option value="3Y">3Y</option>
+                    <option value="5Y">5Y</option>
+                    <option value="ALL">ALL</option>
+                    <option value="CUSTOM">Custom Range</option>
+                  </select>
+                  <div class="nw-date-range">
+                    <input type="date" id="nw-date-start" class="ctrl-select nw-date-in" aria-label="Start date" title="Start date">
+                    <span class="nw-date-sep" aria-hidden="true">→</span>
+                    <input type="date" id="nw-date-end" class="ctrl-select nw-date-in" aria-label="End date" title="End date">
+                  </div>
+                </div>
+                <div class="nw-acct-ctrl">
+                  <button type="button" class="nw-acct-btn" id="nw-acct-picker-btn" aria-haspopup="dialog" aria-expanded="false" title="Select any combination of accounts for Net Worth Trajectory">
+                    <span class="acct-btn-dot" id="nw-acct-btn-dot"></span>
+                    <span id="nw-acct-btn-lbl">Accounts: All</span>
+                    <span class="caret" aria-hidden="true">▾</span>
+                  </button>
+                </div>
+              </div>
+              <div class="nw-filter-right">
+                <span class="nw-filter-summary mono" id="nw-filter-summary" hidden></span>
+                <button type="button" class="btn-secondary btn-xs nw-reset-btn" id="nw-filter-reset-btn" hidden>Reset</button>
+              </div>
+            </div>
+
             <div class="chart-legend-bar" id="nw-legend-bar"></div>
 
             <div class="stage nw-stage" id="nw-stage">
@@ -7153,9 +7565,30 @@
                 <div class="empty-title">Connect Your Accounts &amp; Exports</div>
                 <p class="empty-desc">Sync Fidelity, Charles Schwab, Citi, and Bank of America via SnapTrade OAuth, drop CSV/PDF statements, or load the sample portfolio to explore immediately.</p>
                 <div class="empty-actions">
+                  <button type="button" class="btn-primary" id="nw-empty-reset-btn" hidden>Reset Chart Filters</button>
                   <button type="button" class="btn-primary" id="empty-sync-btn">Sync / Import Accounts</button>
                   <button type="button" class="btn-secondary" id="empty-demo-btn">Load Sample Portfolio</button>
                 </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Multi-Select Account Combination Popover for Net Worth Trajectory -->
+          <div class="nw-acct-pop" id="nw-acct-pop" role="dialog" aria-label="Select accounts for Net Worth Trajectory" hidden>
+            <div class="nw-acct-pop-head">
+              <input type="search" id="nw-acct-search" class="nw-acct-search" placeholder="Search accounts or institutions…" autocomplete="off">
+              <div class="nw-acct-quick-row">
+                <button type="button" class="nw-mini-btn" id="nw-acct-all-btn">Select All</button>
+                <button type="button" class="nw-mini-btn" id="nw-acct-none-btn">Clear</button>
+                <div class="nw-bucket-chips" id="nw-acct-bucket-chips"></div>
+              </div>
+            </div>
+            <div class="nw-acct-list" id="nw-acct-list"></div>
+            <div class="nw-acct-pop-foot">
+              <span class="nw-acct-foot-sum mono" id="nw-acct-foot-sum"></span>
+              <div class="nw-acct-foot-acts">
+                <button type="button" class="btn-secondary btn-xs" id="nw-acct-reset-btn">Reset to All</button>
+                <button type="button" class="btn-primary btn-xs" id="nw-acct-done-btn">Done</button>
               </div>
             </div>
           </div>
@@ -9783,6 +10216,23 @@
     "Invested Capital": "投入本金",
     "Market Gain": "市场收益",
     "Market Value": "市值",
+    "Follow Header": "跟随顶部",
+    "Custom Range": "自定义区间",
+    "Select All": "全选",
+    "Clear": "清空",
+    "Reset": "重置",
+    "Done": "完成",
+    "Reset to All": "恢复全部",
+    "Reset Filters": "重置筛选",
+    "Reset Chart Filters": "重置图表筛选",
+    "Period": "区间",
+    "Start date": "起始日期",
+    "End date": "结束日期",
+    "No accounts selected for Net Worth Trajectory": "净资产曲线未选择任何账户",
+    "Select one or more accounts from the Accounts menu above to chart their combined balance trajectory.": "请点击上方账户选择器，勾选一个或多个账户以查看合计余额走势。",
+    "No Balance History in Selected Period": "所选时间段内无历史余额数据",
+    "Search accounts or institutions…": "搜索账户或机构…",
+    "Select any combination of accounts for Net Worth Trajectory": "选择任意账户组合以绘制净资产走势",
     "Portfolio Weight": "组合权重",
     "Open Time": "建仓时间",
     "Open Price": "建仓均价",
@@ -10651,6 +11101,14 @@
     [/^SS @ (\d+)$/, "社安金 $1岁"],
     [/^You • (.+)$/, (_, rest) => `您 • ${nwTr(rest)}`],
     [/^Accounts \((\d+\/\d+)\) ([▴▾])$/, "已选账户 ($1) $2"],
+    [/^Accounts: All \((\d+)\)$/, "账户：全部 ($1)"],
+    [/^Accounts: (\d+) \/ (\d+)$/, "账户：已选 $1 / $2"],
+    [/^Accounts: (.+) \+(\d+)$/, "账户：$1 +$2"],
+    [/^Accounts: (.+)$/, "账户：$1"],
+    [/^(\d+) Selected Accounts$/, "已选 $1 个账户"],
+    [/^Header \((.+)\)$/, "跟随顶部 ($1)"],
+    [/^(\d+) selected • (.+)$/, "已选 $1 个 • $2"],
+    [/^No balance snapshots exist between (.+) and (.+) for the selected accounts\.$/, "所选账户在 $1 至 $2 期间无余额快照记录。"],
     [/^Select Accounts \((\d+)\) ([▴▾])$/, "选择账户 ($1) $2"],
     [/^(\d+\/\d+) selected$/, "已选 $1"],
     [/^([\d,]+) transfers\/card payments excluded$/, "已排除 $1 笔转账/还款"],
@@ -11300,6 +11758,10 @@
         spendingCategoryRules: [],
         holdingClassOverrides: {},
         extQuoteAutoSyncMinutes: 5,
+        nwPeriodMode: "GLOBAL",
+        nwDateStart: "",
+        nwDateEnd: "",
+        nwAccountIds: null,
         watchDownloads: false,
         watchDirs: [],
       },
@@ -11333,6 +11795,11 @@
     timeframe: "ALL",
     nwMode: "total",       // total | institution | accounts | tax | capital
     nwScale: "linear",     // linear | log | pct
+    nwPeriodMode: "GLOBAL", // GLOBAL | 1M | 3M | 6M | YTD | 1Y | 3Y | 5Y | ALL | CUSTOM
+    nwDateStart: "",       // YYYY-MM-DD (when CUSTOM)
+    nwDateEnd: "",         // YYYY-MM-DD (when CUSTOM)
+    nwAccountIds: null,    // null = follow global APP.scope | string[] = custom combination of accounts
+    nwFilterVersion: 0,
     showDrawdown: true,
     showCashflow: true,
     ovNwWin: "normal",     // normal | minimized | maximized (synced with panelWinState)
@@ -11565,6 +12032,9 @@
   function setView(viewName) {
     const valid = ["overview", "flow", "holdings", "trading", "cashflow", "spending", "assets", "retirement", "statements"];
     if (!valid.includes(viewName)) return;
+    if (viewName !== "overview" && typeof nwChart !== "undefined" && nwChart && typeof nwChart.closeAccountPopover === "function") {
+      nwChart.closeAccountPopover();
+    }
     if (APP.activeView === viewName && APP.viewRenderKeys[viewName]) return;
     APP.activeView = viewName;
     document.querySelectorAll(".view-tab").forEach((btn) => {
@@ -11640,6 +12110,10 @@
       spendingCategoryRules: APP.spendCategoryRules || [],
       holdingClassOverrides: APP.holdingClassOverrides || {},
       extQuoteAutoSyncMinutes: Number.isFinite(Number(APP.extQuoteAutoSyncMinutes)) ? Number(APP.extQuoteAutoSyncMinutes) : 5,
+      nwPeriodMode: APP.nwPeriodMode || "GLOBAL",
+      nwDateStart: APP.nwDateStart || "",
+      nwDateEnd: APP.nwDateEnd || "",
+      nwAccountIds: Array.isArray(APP.nwAccountIds) ? APP.nwAccountIds.slice() : null,
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);
@@ -17430,9 +17904,242 @@
       };
     }
 
+    function computeCustomNetWorthSeries(idx, opts) {
+      const { allAccounts, accountById } = idx;
+      const o = opts || {};
+      const isCustomAccounts = Array.isArray(o.accountIds);
+      let selectedAccounts;
+      if (isCustomAccounts) {
+        const want = new Set(o.accountIds);
+        selectedAccounts = allAccounts.filter((a) => want.has(a.id));
+      } else {
+        const sc = o.fallbackScope || { kind: "all", value: "all" };
+        if (sc.kind === "institution") {
+          const target = normalizeInstitutionName(sc.value, "Other");
+          selectedAccounts = allAccounts.filter((a) => a.institution === target);
+        } else if (sc.kind === "bucket") {
+          selectedAccounts = allAccounts.filter((a) => a.taxBucket === sc.value);
+        } else if (sc.kind === "account") {
+          const one = accountById[sc.value];
+          selectedAccounts = one ? [one] : [];
+        } else {
+          selectedAccounts = allAccounts;
+        }
+      }
+
+      const mode = String(o.periodMode || "GLOBAL").toUpperCase();
+      const isCustomPeriod = mode !== "GLOBAL";
+      const allDates = idx.allBalEvents || [];
+      const globalMinDate = allDates.length ? allDates[0].date : "";
+      const globalMaxDate = allDates.length ? allDates[allDates.length - 1].date : "";
+
+      if (!selectedAccounts.length) {
+        return {
+          series: [],
+          accounts: [],
+          allAccounts,
+          minDate: globalMinDate,
+          maxDate: globalMaxDate,
+          activeStart: o.startDate || globalMinDate,
+          activeEnd: o.endDate || globalMaxDate,
+          periodDelta: 0,
+          periodPct: 0,
+          periodDays: 0,
+          periodCagr: null,
+          currentTotal: 0,
+          isCustomAccounts,
+          isCustomPeriod,
+          periodMode: mode,
+        };
+      }
+
+      const selectedIds = new Set(selectedAccounts.map((a) => a.id));
+      const currentTotal = +selectedAccounts.reduce((s, a) => s + (a.currentValue || 0), 0).toFixed(2);
+
+      // Merge monthly cash flow for selected accounts
+      const cfByMonth = new Map();
+      for (let i = 0; i < selectedAccounts.length; i++) {
+        const am = idx.monthlyCfByAcct.get(selectedAccounts[i].id);
+        if (!am) continue;
+        for (const [ym, m] of am.entries()) {
+          let dst = cfByMonth.get(ym);
+          if (!dst) {
+            dst = { contributions: 0, withdrawals: 0 };
+            cfByMonth.set(ym, dst);
+          }
+          dst.contributions += m.contributions;
+          dst.withdrawals += m.withdrawals;
+        }
+      }
+
+      // Build unified balance events for selected accounts
+      const balAcctIds = new Set();
+      const filteredEvents = [];
+      for (let i = 0; i < allDates.length; i++) {
+        const ev = allDates[i];
+        const flat = ev.flat;
+        let matched = null;
+        for (let k = 0; k < flat.length; k += 2) {
+          const aid = flat[k];
+          if (selectedIds.has(aid)) {
+            if (!matched) matched = [];
+            matched.push(aid, flat[k + 1]);
+            balAcctIds.add(aid);
+          }
+        }
+        if (matched) filteredEvents.push({ date: ev.date, flat: matched });
+      }
+
+      const netContribByDate = new Map();
+      for (let i = 0; i < selectedAccounts.length; i++) {
+        const aid = selectedAccounts[i].id;
+        if (balAcctIds.size && !balAcctIds.has(aid)) continue;
+        const ca = idx.contribByAcct.get(aid);
+        if (!ca) continue;
+        for (let j = 0; j < ca.length; j++) {
+          const c = ca[j];
+          netContribByDate.set(c.date, (netContribByDate.get(c.date) || 0) + c.delta);
+        }
+      }
+      const sortedContribs = Array.from(netContribByDate.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+
+      const curBal = {};
+      const fullSeries = new Array(filteredEvents.length);
+      let runningPeak = 0;
+      let cumInvested = null;
+      let contribPtr = 0;
+
+      for (let i = 0; i < filteredEvents.length; i++) {
+        const ev = filteredEvents[i];
+        const d = ev.date;
+        const flat = ev.flat;
+        for (let k = 0; k < flat.length; k += 2) curBal[flat[k]] = flat[k + 1];
+
+        const byAccount = {};
+        const byTax = { taxable: 0, tax_deferred: 0, tax_free: 0, hsa: 0, cash: 0, real_estate: 0, fixed_asset: 0, liability: 0, other: 0 };
+        const byInstitution = {};
+        let total = 0;
+        for (let j = 0; j < selectedAccounts.length; j++) {
+          const a = selectedAccounts[j];
+          const v = curBal[a.id] || 0;
+          if (v !== 0) {
+            byAccount[a.id] = +v.toFixed(2);
+            byTax[a.taxBucket] = +((byTax[a.taxBucket] || 0) + v).toFixed(2);
+            const inst = a.institution || "Other";
+            byInstitution[inst] = +((byInstitution[inst] || 0) + v).toFixed(2);
+            total += v;
+          } else {
+            byAccount[a.id] = 0;
+          }
+        }
+        total = +total.toFixed(2);
+        if (total > runningPeak) runningPeak = total;
+        const drawdownPct = runningPeak > 0 ? +(((total - runningPeak) / runningPeak) * 100).toFixed(2) : 0;
+
+        if (cumInvested === null) {
+          cumInvested = total;
+          while (contribPtr < sortedContribs.length && sortedContribs[contribPtr][0] <= d) contribPtr++;
+        } else {
+          let deltaContrib = 0;
+          while (contribPtr < sortedContribs.length && sortedContribs[contribPtr][0] <= d) {
+            deltaContrib += sortedContribs[contribPtr][1];
+            contribPtr++;
+          }
+          cumInvested = +(cumInvested + deltaContrib).toFixed(2);
+        }
+
+        const ym = d.slice(0, 7);
+        const cf = cfByMonth.get(ym);
+        const netFlow = cf ? +(cf.contributions - cf.withdrawals).toFixed(2) : 0;
+        const prevPt = i > 0 ? fullSeries[i - 1] : null;
+        const dayChange = prevPt ? +(total - prevPt.total).toFixed(2) : null;
+        const dayChangePct = (prevPt && Math.abs(prevPt.total) > 0.005)
+          ? +((dayChange / Math.abs(prevPt.total)) * 100).toFixed(2)
+          : (prevPt ? 0 : null);
+
+        fullSeries[i] = {
+          date: d,
+          total,
+          dayChange,
+          dayChangePct,
+          prevDate: prevPt ? prevPt.date : null,
+          investedCapital: cumInvested,
+          marketGain: +(total - cumInvested).toFixed(2),
+          drawdownPct,
+          netFlow,
+          byAccount,
+          byTax,
+          byInstitution,
+        };
+      }
+
+      const minDate = fullSeries.length ? fullSeries[0].date : globalMinDate;
+      const maxDate = fullSeries.length ? fullSeries[fullSeries.length - 1].date : globalMaxDate;
+      let series;
+      let effStart = "";
+      let effEnd = "";
+      if (mode === "CUSTOM") {
+        effStart = (o.startDate && /^\d{4}-\d{2}-\d{2}$/.test(o.startDate)) ? o.startDate : minDate;
+        effEnd = (o.endDate && /^\d{4}-\d{2}-\d{2}$/.test(o.endDate)) ? o.endDate : maxDate;
+        if (effStart && effEnd && effStart > effEnd) {
+          const tmp = effStart;
+          effStart = effEnd;
+          effEnd = tmp;
+        }
+        series = fullSeries.filter((p) => (!effStart || p.date >= effStart) && (!effEnd || p.date <= effEnd));
+      } else {
+        const effTf = mode === "GLOBAL" ? (o.fallbackTimeframe || "ALL") : mode;
+        const cutoff = cutoffDateForTimeframe(maxDate || todayIso(), effTf);
+        series = cutoff ? fullSeries.filter((p) => p.date >= cutoff) : fullSeries;
+        if (series.length < 2 && fullSeries.length >= 2) {
+          series = fullSeries.slice(-2);
+        }
+        effStart = series.length ? series[0].date : minDate;
+        effEnd = series.length ? series[series.length - 1].date : maxDate;
+      }
+
+      let winPeak = 0;
+      series = series.map((pt) => {
+        if (pt.total > winPeak) winPeak = pt.total;
+        return Object.assign({}, pt, {
+          winDrawdownPct: winPeak > 0 ? +(((pt.total - winPeak) / winPeak) * 100).toFixed(2) : 0,
+        });
+      });
+
+      const periodStartVal = series.length ? series[0].total : currentTotal;
+      const periodEndVal = series.length ? series[series.length - 1].total : currentTotal;
+      const periodDelta = +(periodEndVal - periodStartVal).toFixed(2);
+      const periodPct = Math.abs(periodStartVal) > 0.005 ? +((periodDelta / Math.abs(periodStartVal)) * 100).toFixed(2) : 0;
+      const periodDays = series.length >= 2
+        ? Math.max(1, (isoToMs(series[series.length - 1].date) - isoToMs(series[0].date)) / 86400000)
+        : 0;
+      const periodCagr = (periodStartVal > 0 && periodEndVal > 0 && periodDays >= 180)
+        ? +((Math.pow(periodEndVal / periodStartVal, 365.25 / periodDays) - 1) * 100).toFixed(2)
+        : null;
+
+      return {
+        series,
+        accounts: selectedAccounts,
+        allAccounts,
+        minDate,
+        maxDate,
+        activeStart: series.length ? series[0].date : effStart,
+        activeEnd: series.length ? series[series.length - 1].date : effEnd,
+        periodDelta,
+        periodPct,
+        periodDays,
+        periodCagr,
+        currentTotal,
+        isCustomAccounts,
+        isCustomPeriod,
+        periodMode: mode,
+      };
+    }
+
     return {
       buildVaultIndex,
       computeAnalyticsWithIndex,
+      computeCustomNetWorthSeries,
       classifySpendRole,
       txOverrideKey,
       merchantSimilarityKey,
@@ -17486,6 +18193,7 @@
   const AnalyticsEngine = (() => {
     const MAX_CACHE = 24;
     const cache = new Map(); // cacheKey -> derived
+    const nwCache = new Map(); // custom NW trajectory cacheKey -> result
     let mainIndexSeq = -1;
     let mainIndex = null;
 
@@ -17531,6 +18239,7 @@
 
     function clearCacheForNewVault() {
       cache.clear();
+      nwCache.clear();
       mainIndex = null;
       mainIndexSeq = -1;
       if (warmTimer) {
@@ -17771,6 +18480,27 @@
       }, 220);
     }
 
+    function computeNetWorthSeries(vault, vaultSeq, opts) {
+      const o = opts || {};
+      const acctKey = Array.isArray(o.accountIds) ? o.accountIds.slice().sort().join(",") : "*";
+      const sc = o.fallbackScope || { kind: "all", value: "all" };
+      const k = `${vaultSeq}|${acctKey}|${o.periodMode || "GLOBAL"}|${o.startDate || ""}|${o.endDate || ""}|${sc.kind}:${sc.value}|${o.fallbackTimeframe || "ALL"}`;
+      if (nwCache.has(k)) {
+        const hit = nwCache.get(k);
+        nwCache.delete(k);
+        nwCache.set(k, hit);
+        return hit;
+      }
+      const idx = getMainIndex(vault, vaultSeq);
+      const res = MAIN_KERNEL.computeCustomNetWorthSeries(idx, o);
+      if (nwCache.size >= 24) {
+        const oldest = nwCache.keys().next().value;
+        if (oldest !== undefined) nwCache.delete(oldest);
+      }
+      nwCache.set(k, res);
+      return res;
+    }
+
     return {
       makeKey,
       getCached: (vaultSeq, scope, timeframe) => cacheGet(makeKey(vaultSeq, scope, timeframe)),
@@ -17778,6 +18508,7 @@
       syncVaultToWorker,
       computeSync,
       computeAsync,
+      computeNetWorthSeries,
       scheduleBackgroundWarm,
       getStats: () => Object.assign({}, stats, { cacheSize: cache.size }),
     };
@@ -19721,9 +20452,17 @@
     }
     const modeTxt = modeParts.join(" • ");
 
-    const scopeLabel = (APP.scope && APP.scope.label) ? nwTr(APP.scope.label) : nwTr("All Accounts");
+    let scopeLabel = (APP.scope && APP.scope.label) ? nwTr(APP.scope.label) : nwTr("All Accounts");
+    let tfLabel = (spec.showTimeframe && APP.timeframe) ? APP.timeframe : "";
+    if (chartKey === "networth" && typeof nwChart !== "undefined" && nwChart && typeof nwChart.getActiveData === "function") {
+      const nwd = nwChart.getActiveData();
+      if (nwd) {
+        if (nwd.isCustomAccounts && nwd.scopeLabel) scopeLabel = nwTr(nwd.scopeLabel);
+        if (nwd.isCustomPeriod && nwd.periodLabel) tfLabel = nwTr(nwd.periodLabel);
+      }
+    }
     const metaParts = [scopeLabel];
-    if (spec.showTimeframe && APP.timeframe) metaParts.push(APP.timeframe);
+    if (tfLabel) metaParts.push(tfLabel);
     const asOfDate = (APP.derived && APP.derived.kpis && APP.derived.kpis.asOf && APP.derived.kpis.asOf !== "--")
       ? APP.derived.kpis.asOf
       : todayIso();
@@ -19982,6 +20721,7 @@
 
     init() {
       this.dc = new DualCanvas("nw-stage", "nw-canvas-base", "nw-canvas-overlay", () => this.draw());
+      this.initFilterControls();
       const ov = this.dc.overlay;
       if (!ov) return;
 
@@ -20077,13 +20817,549 @@
       return fmtMoney(val, { compact: true });
     },
 
+    getActiveData() {
+      const d = APP.derived;
+      if (!d) {
+        return {
+          series: [],
+          accounts: [],
+          allAccounts: [],
+          minDate: "",
+          maxDate: "",
+          activeStart: "",
+          activeEnd: "",
+          periodDelta: 0,
+          periodPct: 0,
+          periodDays: 0,
+          periodCagr: null,
+          currentTotal: 0,
+          isCustomAccounts: false,
+          isCustomPeriod: false,
+          periodMode: APP.nwPeriodMode || "GLOBAL",
+          scopeLabel: "All Accounts",
+          periodLabel: APP.timeframe || "ALL",
+        };
+      }
+      const periodMode = String(APP.nwPeriodMode || "GLOBAL").toUpperCase();
+      const isCustomPeriod = periodMode !== "GLOBAL";
+      const isCustomAccounts = Array.isArray(APP.nwAccountIds);
+
+      let res;
+      if (!isCustomPeriod && !isCustomAccounts) {
+        const full = d.fullSeries || d.series || [];
+        const series = d.series || [];
+        const accounts = d.scopedAccounts || [];
+        const minDate = full.length ? full[0].date : "";
+        const maxDate = full.length ? full[full.length - 1].date : "";
+        const periodDays = series.length >= 2
+          ? Math.max(1, (isoToMs(series[series.length - 1].date) - isoToMs(series[0].date)) / 86400000)
+          : 0;
+        res = {
+          series,
+          accounts,
+          allAccounts: d.allAccounts || [],
+          minDate,
+          maxDate,
+          activeStart: series.length ? series[0].date : minDate,
+          activeEnd: series.length ? series[series.length - 1].date : maxDate,
+          periodDelta: (d.kpis && d.kpis.periodDelta) || 0,
+          periodPct: (d.kpis && d.kpis.periodPct) || 0,
+          periodDays,
+          periodCagr: (d.kpis && d.kpis.periodCagr) || null,
+          currentTotal: (d.kpis && d.kpis.totalNetWorth) || 0,
+          isCustomAccounts: false,
+          isCustomPeriod: false,
+          periodMode: "GLOBAL",
+        };
+      } else {
+        res = AnalyticsEngine.computeNetWorthSeries(APP.vault, APP.vaultSeq, {
+          accountIds: APP.nwAccountIds,
+          periodMode,
+          startDate: APP.nwDateStart || "",
+          endDate: APP.nwDateEnd || "",
+          fallbackScope: APP.scope,
+          fallbackTimeframe: APP.timeframe || "ALL",
+        });
+      }
+
+      let scopeLabel;
+      if (!res.isCustomAccounts) {
+        scopeLabel = (APP.scope && APP.scope.label) || "All Accounts";
+      } else if (!res.accounts.length) {
+        scopeLabel = "0 Selected Accounts";
+      } else if (res.accounts.length === 1) {
+        scopeLabel = res.accounts[0].name;
+      } else if (res.accounts.length === res.allAccounts.length) {
+        scopeLabel = "All Accounts";
+      } else {
+        scopeLabel = `${res.accounts.length} Selected Accounts`;
+      }
+
+      const periodLabel = res.periodMode === "CUSTOM"
+        ? `${res.activeStart || APP.nwDateStart || "--"} → ${res.activeEnd || APP.nwDateEnd || "--"}`
+        : (res.periodMode === "GLOBAL" ? (APP.timeframe || "ALL") : res.periodMode);
+
+      return Object.assign({}, res, { scopeLabel, periodLabel });
+    },
+
+    getDebugState() {
+      const nwd = this.getActiveData();
+      const s = nwd.series || [];
+      return {
+        periodMode: nwd.periodMode,
+        isCustomPeriod: nwd.isCustomPeriod,
+        isCustomAccounts: nwd.isCustomAccounts,
+        startDate: APP.nwDateStart || "",
+        endDate: APP.nwDateEnd || "",
+        activeStart: nwd.activeStart,
+        activeEnd: nwd.activeEnd,
+        selectedAccountIds: Array.isArray(APP.nwAccountIds) ? APP.nwAccountIds.slice() : null,
+        activeAccountIds: (nwd.accounts || []).map((a) => a.id),
+        activeAccountNames: (nwd.accounts || []).map((a) => a.name),
+        pointsCount: s.length,
+        firstPoint: s.length ? { date: s[0].date, total: s[0].total } : null,
+        lastPoint: s.length ? { date: s[s.length - 1].date, total: s[s.length - 1].total } : null,
+        periodDelta: nwd.periodDelta,
+        periodPct: nwd.periodPct,
+        scopeLabel: nwd.scopeLabel,
+        periodLabel: nwd.periodLabel,
+      };
+    },
+
+    _commitFilterChange({ closePopover = false } = {}) {
+      this.dragStartIdx = -1;
+      this.dragEndIdx = -1;
+      this.hoverIdx = -1;
+      this.lastDrawKey = "";
+      APP.nwFilterVersion = (APP.nwFilterVersion || 0) + 1;
+      if (closePopover) this.closeAccountPopover();
+      scheduleSettingsSave();
+      this.draw();
+    },
+
+    resetFilters() {
+      APP.nwPeriodMode = "GLOBAL";
+      APP.nwDateStart = "";
+      APP.nwDateEnd = "";
+      APP.nwAccountIds = null;
+      this._commitFilterChange({ closePopover: true });
+    },
+
+    closeAccountPopover() {
+      const pop = document.getElementById("nw-acct-pop");
+      const btn = document.getElementById("nw-acct-picker-btn");
+      if (pop && !pop.hidden) pop.hidden = true;
+      if (btn) btn.setAttribute("aria-expanded", "false");
+    },
+
+    positionAccountPopover() {
+      const pop = document.getElementById("nw-acct-pop");
+      const btn = document.getElementById("nw-acct-picker-btn");
+      if (!pop || !btn || pop.hidden) return;
+      const br = btn.getBoundingClientRect();
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+      const popW = Math.min(390, vw - 20);
+      pop.style.width = `${popW}px`;
+      let left = br.left;
+      if (left + popW > vw - 10) left = Math.max(10, vw - popW - 10);
+      if (left < 10) left = 10;
+      pop.style.left = `${Math.round(left)}px`;
+
+      const spaceBelow = vh - br.bottom - 14;
+      const spaceAbove = br.top - 14;
+      if (spaceBelow < 240 && spaceAbove > spaceBelow) {
+        const maxH = Math.min(520, Math.max(180, spaceAbove));
+        pop.style.maxHeight = `${Math.round(maxH)}px`;
+        pop.style.top = "auto";
+        pop.style.bottom = `${Math.round(vh - br.top + 6)}px`;
+      } else {
+        const maxH = Math.min(520, Math.max(180, spaceBelow));
+        pop.style.maxHeight = `${Math.round(maxH)}px`;
+        pop.style.bottom = "auto";
+        pop.style.top = `${Math.round(br.bottom + 6)}px`;
+      }
+    },
+
+    _getCurrentSelectedIdSet(nwd) {
+      const all = (nwd && nwd.allAccounts) || (APP.derived && APP.derived.allAccounts) || [];
+      const validIds = new Set(all.map((a) => a.id));
+      if (Array.isArray(APP.nwAccountIds)) {
+        const out = new Set();
+        for (const id of APP.nwAccountIds) {
+          if (validIds.has(id)) out.add(id);
+        }
+        return out;
+      }
+      return new Set(((nwd && nwd.accounts) || []).map((a) => a.id));
+    },
+
+    _applyAccountSelectionSet(nextSet, allAccounts) {
+      const all = allAccounts || (APP.derived && APP.derived.allAccounts) || [];
+      const allSelected = all.length > 0 && nextSet.size === all.length;
+      if (allSelected && (!APP.scope || APP.scope.kind === "all")) {
+        APP.nwAccountIds = null;
+      } else {
+        // Preserve canonical allAccounts order for clean tooltips & stacked areas
+        APP.nwAccountIds = all.filter((a) => nextSet.has(a.id)).map((a) => a.id);
+      }
+      this._commitFilterChange();
+    },
+
+    renderAccountComboPopover() {
+      const pop = document.getElementById("nw-acct-pop");
+      const listEl = document.getElementById("nw-acct-list");
+      const chipsEl = document.getElementById("nw-acct-bucket-chips");
+      const footEl = document.getElementById("nw-acct-foot-sum");
+      const searchIn = document.getElementById("nw-acct-search");
+      if (!pop || !listEl || !APP.derived) return;
+
+      const nwd = this.getActiveData();
+      const allAccounts = nwd.allAccounts || [];
+      const selSet = this._getCurrentSelectedIdSet(nwd);
+      const q = String((searchIn && searchIn.value) || "").trim().toLowerCase();
+
+      // 1. Tax Bucket quick toggle chips
+      if (chipsEl) {
+        clearEl(chipsEl);
+        const byBucket = new Map();
+        for (const a of allAccounts) {
+          const bk = a.taxBucket || "other";
+          if (!byBucket.has(bk)) byBucket.set(bk, []);
+          byBucket.get(bk).push(a);
+        }
+        const bucketOrder = Object.keys(TAX_BUCKET_META).filter((bk) => byBucket.has(bk));
+        for (const bk of bucketOrder) {
+          const accts = byBucket.get(bk);
+          const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
+          const cntSel = accts.filter((a) => selSet.has(a.id)).length;
+          const isAll = cntSel === accts.length;
+          const isPart = cntSel > 0 && cntSel < accts.length;
+          chipsEl.appendChild(el("button", {
+            type: "button",
+            class: `nw-bucket-chip${isAll ? " active" : (isPart ? " partial" : "")}`,
+            dataset: { bucket: bk },
+            text: nwTr(meta.short),
+            onClick: () => {
+              const next = new Set(selSet);
+              if (isAll) {
+                for (const a of accts) next.delete(a.id);
+              } else {
+                for (const a of accts) next.add(a.id);
+              }
+              this._applyAccountSelectionSet(next, allAccounts);
+            },
+          }));
+        }
+      }
+
+      // 2. Institution-grouped multi-select checklist (preserve scroll position across toggles)
+      const prevScrollTop = listEl.scrollTop;
+      clearEl(listEl);
+      const byInst = new Map();
+      for (const a of allAccounts) {
+        const inst = a.institution || "Other";
+        if (!byInst.has(inst)) byInst.set(inst, []);
+        byInst.get(inst).push(a);
+      }
+      const instOrder = Array.from(byInst.entries()).sort((a, b) => {
+        const sa = a[1].reduce((s, x) => s + Math.abs(x.currentValue || 0), 0);
+        const sb = b[1].reduce((s, x) => s + Math.abs(x.currentValue || 0), 0);
+        return sb - sa;
+      });
+
+      let shownCount = 0;
+      for (const [instName, instAccts] of instOrder) {
+        const filtered = q
+          ? instAccts.filter((a) => `${a.name} ${a.maskedNumber || ""} ${a.type || ""} ${instName}`.toLowerCase().includes(q))
+          : instAccts;
+        if (!filtered.length) continue;
+        shownCount += filtered.length;
+
+        const grp = el("div", { class: "nw-acct-inst-grp" });
+        const instSelCnt = instAccts.filter((a) => selSet.has(a.id)).length;
+        const instVal = instAccts.reduce((s, a) => s + (selSet.has(a.id) ? (a.currentValue || 0) : 0), 0);
+        const instChk = el("input", {
+          type: "checkbox",
+          checked: instSelCnt === instAccts.length && instAccts.length > 0,
+        });
+        instChk.indeterminate = instSelCnt > 0 && instSelCnt < instAccts.length;
+        instChk.addEventListener("change", () => {
+          const next = new Set(selSet);
+          if (instChk.checked) {
+            for (const a of instAccts) next.add(a.id);
+          } else {
+            for (const a of instAccts) next.delete(a.id);
+          }
+          this._applyAccountSelectionSet(next, allAccounts);
+        });
+
+        const hdr = el("label", { class: "nw-acct-inst-hdr" }, [
+          el("span", { class: "nw-acct-inst-hdr-l" }, [
+            instChk,
+            el("span", { class: "acct-btn-dot", style: { background: institutionColor(instName) } }),
+            el("span", { text: instName, "data-no-i18n": true }),
+          ]),
+          el("span", { class: "nw-acct-inst-meta", text: `${instSelCnt}/${instAccts.length} • ${fmtMoney(instVal, { compact: true })}` }),
+        ]);
+        grp.appendChild(hdr);
+
+        for (const a of filtered) {
+          const rowChk = el("input", {
+            type: "checkbox",
+            checked: selSet.has(a.id),
+            dataset: { acctId: a.id },
+          });
+          rowChk.addEventListener("change", () => {
+            const next = new Set(selSet);
+            if (rowChk.checked) next.add(a.id);
+            else next.delete(a.id);
+            this._applyAccountSelectionSet(next, allAccounts);
+          });
+          const subParts = [nwTr(a.type || "Account")];
+          if (a.maskedNumber) subParts.push(a.maskedNumber);
+          if (a.activityOnly) subParts.push(nwTr("Activity only"));
+          grp.appendChild(el("label", { class: "nw-acct-row" }, [
+            el("span", { class: "nw-acct-row-l" }, [
+              rowChk,
+              el("span", { class: "lg-swatch", style: { background: a.color } }),
+              el("span", { class: "nw-acct-row-info" }, [
+                el("span", { class: "nw-acct-row-name", text: a.name, title: a.name, "data-no-i18n": true }),
+                el("span", { class: "nw-acct-row-sub", text: subParts.join(" • "), "data-no-i18n": true }),
+              ]),
+            ]),
+            el("span", { class: "nw-acct-row-val", text: fmtMoney(a.currentValue || 0, { compact: true }) }),
+          ]));
+        }
+        listEl.appendChild(grp);
+      }
+
+      if (!shownCount) {
+        listEl.appendChild(el("div", {
+          class: "muted",
+          style: { padding: "14px 8px", textAlign: "center", fontSize: "12px" },
+          text: nwTr("No matching accounts"),
+        }));
+      }
+      listEl.scrollTop = prevScrollTop;
+
+      // 3. Footer live selection summary
+      if (footEl) {
+        const selTotal = allAccounts.reduce((s, a) => s + (selSet.has(a.id) ? (a.currentValue || 0) : 0), 0);
+        footEl.textContent = nwTr(`${selSet.size} selected • ${fmtMoney(selTotal, { compact: true })}`);
+      }
+      const rstBtn = document.getElementById("nw-acct-reset-btn");
+      if (rstBtn) rstBtn.disabled = !Array.isArray(APP.nwAccountIds);
+    },
+
+    syncFilterControls(nwdOpt) {
+      const nwd = nwdOpt || this.getActiveData();
+      const sel = document.getElementById("nw-period-sel");
+      const sIn = document.getElementById("nw-date-start");
+      const eIn = document.getElementById("nw-date-end");
+      const acctBtn = document.getElementById("nw-acct-picker-btn");
+      const acctLbl = document.getElementById("nw-acct-btn-lbl");
+      const acctDot = document.getElementById("nw-acct-btn-dot");
+      const sumEl = document.getElementById("nw-filter-summary");
+      const rstBtn = document.getElementById("nw-filter-reset-btn");
+
+      if (sel) {
+        const globOpt = sel.querySelector('option[value="GLOBAL"]');
+        if (globOpt) globOpt.textContent = nwTr(`Header (${APP.timeframe || "ALL"})`);
+        const custOpt = sel.querySelector('option[value="CUSTOM"]');
+        if (custOpt) custOpt.textContent = nwTr("Custom Range");
+        sel.value = nwd.periodMode || "GLOBAL";
+        sel.classList.toggle("is-custom", nwd.isCustomPeriod);
+      }
+
+      const activeEl = document.activeElement;
+      if (sIn) {
+        if (nwd.minDate) sIn.min = nwd.minDate;
+        if (nwd.maxDate) sIn.max = nwd.maxDate;
+        const targetStart = nwd.periodMode === "CUSTOM" ? (APP.nwDateStart || nwd.activeStart || "") : (nwd.activeStart || "");
+        if (activeEl !== sIn && sIn.value !== targetStart) sIn.value = targetStart;
+        sIn.classList.toggle("is-custom", nwd.periodMode === "CUSTOM");
+      }
+      if (eIn) {
+        if (nwd.minDate) eIn.min = nwd.minDate;
+        if (nwd.maxDate) eIn.max = nwd.maxDate;
+        const targetEnd = nwd.periodMode === "CUSTOM" ? (APP.nwDateEnd || nwd.activeEnd || "") : (nwd.activeEnd || "");
+        if (activeEl !== eIn && eIn.value !== targetEnd) eIn.value = targetEnd;
+        eIn.classList.toggle("is-custom", nwd.periodMode === "CUSTOM");
+      }
+
+      if (acctLbl && acctBtn) {
+        const allCnt = (nwd.allAccounts || []).length;
+        const actAccts = nwd.accounts || [];
+        let btnTxt;
+        if (!nwd.isCustomAccounts) {
+          btnTxt = (!APP.scope || APP.scope.kind === "all")
+            ? nwTr(`Accounts: All (${allCnt})`)
+            : nwTr(`Accounts: ${APP.scope.label}`);
+        } else if (actAccts.length === 1) {
+          btnTxt = nwTr(`Accounts: ${actAccts[0].name}`);
+        } else if (actAccts.length === 2) {
+          btnTxt = nwTr(`Accounts: ${actAccts[0].name} +1`);
+        } else {
+          btnTxt = nwTr(`Accounts: ${actAccts.length} / ${allCnt}`);
+        }
+        acctLbl.textContent = btnTxt;
+        acctBtn.classList.toggle("is-custom", nwd.isCustomAccounts);
+        if (acctDot) {
+          acctDot.style.background = nwd.isCustomAccounts
+            ? (actAccts.length === 1 ? actAccts[0].color : "#089981")
+            : "#0284c7";
+        }
+      }
+
+      if (sumEl) {
+        if (nwd.series && nwd.series.length >= 2) {
+          const delta = nwd.periodDelta || 0;
+          sumEl.hidden = false;
+          sumEl.className = `nw-filter-summary mono ${delta > 0.005 ? "pos" : (delta < -0.005 ? "neg" : "")}`;
+          sumEl.textContent = `${fmtMoney(delta, { signed: true, compact: true })} (${fmtPct(nwd.periodPct || 0, { decimals: 1 })})`;
+          sumEl.title = `${fmtShortDate(nwd.activeStart)} → ${fmtShortDate(nwd.activeEnd)}: ${fmtMoney(delta, { signed: true })}`;
+        } else {
+          sumEl.hidden = true;
+        }
+      }
+
+      if (rstBtn) {
+        rstBtn.hidden = !(nwd.isCustomPeriod || nwd.isCustomAccounts);
+        rstBtn.textContent = nwTr("Reset");
+      }
+
+      const pop = document.getElementById("nw-acct-pop");
+      if (pop && !pop.hidden) {
+        this.renderAccountComboPopover();
+      }
+    },
+
+    initFilterControls() {
+      if (this._filtersBound) return;
+      this._filtersBound = true;
+
+      const sel = document.getElementById("nw-period-sel");
+      const sIn = document.getElementById("nw-date-start");
+      const eIn = document.getElementById("nw-date-end");
+      const acctBtn = document.getElementById("nw-acct-picker-btn");
+      const pop = document.getElementById("nw-acct-pop");
+      const searchIn = document.getElementById("nw-acct-search");
+      const allBtn = document.getElementById("nw-acct-all-btn");
+      const noneBtn = document.getElementById("nw-acct-none-btn");
+      const popResetBtn = document.getElementById("nw-acct-reset-btn");
+      const doneBtn = document.getElementById("nw-acct-done-btn");
+      const rstBtn = document.getElementById("nw-filter-reset-btn");
+      const emptyRstBtn = document.getElementById("nw-empty-reset-btn");
+
+      if (sel) {
+        sel.addEventListener("change", () => {
+          const val = String(sel.value || "GLOBAL").toUpperCase();
+          if (val === "CUSTOM") {
+            const cur = this.getActiveData();
+            APP.nwPeriodMode = "CUSTOM";
+            if (!APP.nwDateStart) APP.nwDateStart = cur.activeStart || cur.minDate || "";
+            if (!APP.nwDateEnd) APP.nwDateEnd = cur.activeEnd || cur.maxDate || "";
+          } else {
+            APP.nwPeriodMode = val;
+            if (val === "GLOBAL") {
+              APP.nwDateStart = "";
+              APP.nwDateEnd = "";
+            }
+          }
+          this._commitFilterChange();
+        });
+      }
+
+      const onDateInput = () => {
+        const sv = sIn ? String(sIn.value || "").trim() : "";
+        const ev = eIn ? String(eIn.value || "").trim() : "";
+        if (!sv && !ev) return;
+        const cur = this.getActiveData();
+        let nextS = sv || cur.minDate || "";
+        let nextE = ev || cur.maxDate || "";
+        if (nextS && nextE && nextS > nextE) {
+          const tmp = nextS;
+          nextS = nextE;
+          nextE = tmp;
+          if (sIn) sIn.value = nextS;
+          if (eIn) eIn.value = nextE;
+        }
+        APP.nwPeriodMode = "CUSTOM";
+        APP.nwDateStart = nextS;
+        APP.nwDateEnd = nextE;
+        this._commitFilterChange();
+      };
+      if (sIn) sIn.addEventListener("change", onDateInput);
+      if (eIn) eIn.addEventListener("change", onDateInput);
+
+      if (acctBtn && pop) {
+        acctBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const opening = pop.hidden;
+          pop.hidden = !opening;
+          acctBtn.setAttribute("aria-expanded", String(opening));
+          if (opening) {
+            this.renderAccountComboPopover();
+            this.positionAccountPopover();
+            if (searchIn) {
+              searchIn.value = "";
+              if (!APP.androidMode && (window.innerWidth || 1280) > 768) searchIn.focus();
+            }
+          }
+        });
+        pop.addEventListener("click", (e) => e.stopPropagation());
+        document.addEventListener("click", () => this.closeAccountPopover());
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape" && !pop.hidden) this.closeAccountPopover();
+        });
+        window.addEventListener("resize", () => {
+          if (!pop.hidden) this.positionAccountPopover();
+        });
+      }
+
+      if (searchIn) {
+        searchIn.addEventListener("input", () => this.renderAccountComboPopover());
+      }
+      if (allBtn) {
+        allBtn.addEventListener("click", () => {
+          const all = (APP.derived && APP.derived.allAccounts) || [];
+          this._applyAccountSelectionSet(new Set(all.map((a) => a.id)), all);
+        });
+      }
+      if (noneBtn) {
+        noneBtn.addEventListener("click", () => {
+          const all = (APP.derived && APP.derived.allAccounts) || [];
+          this._applyAccountSelectionSet(new Set(), all);
+        });
+      }
+      if (popResetBtn) {
+        popResetBtn.addEventListener("click", () => {
+          APP.nwAccountIds = null;
+          this._commitFilterChange();
+        });
+      }
+      if (doneBtn) {
+        doneBtn.addEventListener("click", () => this.closeAccountPopover());
+      }
+      if (rstBtn) {
+        rstBtn.addEventListener("click", () => this.resetFilters());
+      }
+      if (emptyRstBtn) {
+        emptyRstBtn.addEventListener("click", () => this.resetFilters());
+      }
+    },
+
     draw() {
       if (!this.dc || APP.activeView !== "overview") return;
       this.dc.resize();
       const emptyEl = document.getElementById("nw-empty");
       const d = APP.derived;
-      const series = (d && d.series) || [];
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.nwMode}|${APP.nwScale}|${APP.showDrawdown ? 1 : 0}|${APP.showCashflow ? 1 : 0}`;
+      const nwd = this.getActiveData();
+      this.syncFilterControls(nwd);
+      const series = (nwd && nwd.series) || [];
+      const activeAccounts = (nwd && nwd.accounts) || [];
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.nwFilterVersion || 0}|${APP.privacyMode ? 1 : 0}|${APP.lang || "en"}|${APP.nwMode}|${APP.nwScale}|${APP.showDrawdown ? 1 : 0}|${APP.showCashflow ? 1 : 0}|${APP.nwPeriodMode}|${APP.nwDateStart}|${APP.nwDateEnd}`;
       if (drawKey === this.lastDrawKey && series.length) return;
       if (!series.length) {
         this.lastDrawKey = "";
@@ -20094,13 +21370,26 @@
           emptyEl.hidden = false;
           const titleEl = emptyEl.querySelector(".empty-title");
           const descEl = emptyEl.querySelector(".empty-desc");
+          const rstBtn = document.getElementById("nw-empty-reset-btn");
+          const syncBtn = document.getElementById("empty-sync-btn");
+          const demoBtn = document.getElementById("empty-demo-btn");
+          const isCustomEmpty = Boolean(nwd.isCustomAccounts || nwd.isCustomPeriod);
+          if (rstBtn) { rstBtn.hidden = !isCustomEmpty; rstBtn.textContent = nwTr("Reset Chart Filters"); }
+          if (syncBtn) syncBtn.hidden = isCustomEmpty;
+          if (demoBtn) demoBtn.hidden = isCustomEmpty;
           const txCnt = (d && (typeof d.txCount === "number" ? d.txCount : (d.transactions && d.transactions.length))) || 0;
-          if (txCnt > 0) {
-            if (titleEl) titleEl.textContent = `No Balance History for ${APP.scope.label}`;
+          if (nwd.isCustomAccounts && activeAccounts.length === 0) {
+            if (titleEl) titleEl.textContent = nwTr("No accounts selected for Net Worth Trajectory");
+            if (descEl) descEl.textContent = nwTr("Select one or more accounts from the Accounts menu above to chart their combined balance trajectory.");
+          } else if (nwd.isCustomPeriod) {
+            if (titleEl) titleEl.textContent = nwTr("No Balance History in Selected Period");
+            if (descEl) descEl.textContent = nwTr(`No balance snapshots exist between ${APP.nwDateStart || nwd.minDate || "--"} and ${APP.nwDateEnd || nwd.maxDate || "--"} for the selected accounts.`);
+          } else if (txCnt > 0) {
+            if (titleEl) titleEl.textContent = `No Balance History for ${nwd.scopeLabel}`;
             if (descEl) descEl.textContent = `${txCnt.toLocaleString("en-US")} activity transaction(s) are loaded from Empower/Activity CSV. Open Cash Flow or Trading & Orders to inspect them, or import an Empower Net Worth / Balances CSV to chart balance history.`;
           } else {
-            if (titleEl) titleEl.textContent = "Connect Your Accounts & Exports";
-            if (descEl) descEl.textContent = "Sync Fidelity, Charles Schwab, Citi, and Bank of America via SnapTrade OAuth, drop CSV/PDF statements, or load the sample portfolio to explore immediately.";
+            if (titleEl) titleEl.textContent = nwTr("Connect Your Accounts & Exports");
+            if (descEl) descEl.textContent = nwTr("Sync Fidelity, Charles Schwab, Citi, and Bank of America via SnapTrade OAuth, drop CSV/PDF statements, or load the sample portfolio to explore immediately.");
           }
         }
         this.updateLegend(-1);
@@ -20177,7 +21466,7 @@
         W, H, padL, axisR, plotW, mainTop, mainBot, mainH,
         showDd, ddTop, ddBot, ddH,
         showCf, cfTop, cfBot, cfH,
-        yMin, yMax, baseVal, series, valToY,
+        yMin, yMax, baseVal, series, accounts: activeAccounts, valToY,
       };
 
       // 1. Grid lines (batched)
@@ -20209,10 +21498,21 @@
       }
 
       // Vertical date grid & X-axis labels
-      const xStep = Math.max(1, Math.ceil(series.length / Math.max(3, Math.floor(plotW / 105))));
+      const initStep = Math.max(1, Math.ceil(series.length / Math.max(3, Math.floor(plotW / 105))));
+      const initTicks = [];
+      for (let i = 0; i < series.length; i += initStep) initTicks.push(i);
+      const initMonths = new Set(initTicks.map((ti) => series[ti].date.slice(0, 7)));
+      const useShortDayLbl = (nwd.periodDays > 0 && nwd.periodDays <= 65)
+        || series.length <= 20
+        || (initTicks.length > 1 && initMonths.size < initTicks.length);
+      const xStep = useShortDayLbl
+        ? Math.max(1, Math.ceil(series.length / Math.max(3, Math.floor(plotW / 122))))
+        : initStep;
+      const tickIdxs = [];
+      for (let i = 0; i < series.length; i += xStep) tickIdxs.push(i);
       ctx.beginPath();
-      for (let i = 0; i < series.length; i += xStep) {
-        const x = Math.round(this._idxToX(i)) + 0.5;
+      for (let k = 0; k < tickIdxs.length; k++) {
+        const x = Math.round(this._idxToX(tickIdxs[k])) + 0.5;
         ctx.moveTo(x, mainTop);
         ctx.lineTo(x, showCf ? cfBot : (showDd ? ddBot : mainBot));
       }
@@ -20223,10 +21523,12 @@
       ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.textBaseline = "top";
       const xLblY = (showCf ? cfBot : (showDd ? ddBot : mainBot)) + 6;
-      for (let i = 0; i < series.length; i += xStep) {
+      for (let k = 0; k < tickIdxs.length; k++) {
+        const i = tickIdxs[k];
         const x = this._idxToX(i);
         ctx.textAlign = x < padL + 26 ? "left" : (x > padL + plotW - 26 ? "right" : "center");
-        ctx.fillText(fmtMonthLabel(series[i].date.slice(0, 7)), x, xLblY);
+        const xTxt = useShortDayLbl ? fmtShortDate(series[i].date) : fmtMonthLabel(series[i].date.slice(0, 7));
+        ctx.fillText(xTxt, x, xLblY);
       }
       ctx.restore();
 
@@ -20241,9 +21543,9 @@
         // Stacked Area Chart
         let stacks;
         if (mode === "accounts") {
-          stacks = d.scopedAccounts.map((a) => ({ key: a.id, color: a.color, get: (pt) => pt.byAccount[a.id] || 0 }));
+          stacks = activeAccounts.map((a) => ({ key: a.id, color: a.color, get: (pt) => pt.byAccount[a.id] || 0 }));
         } else if (mode === "institution") {
-          const instNames = Array.from(new Set(d.scopedAccounts.map((a) => a.institution || "Other")))
+          const instNames = Array.from(new Set(activeAccounts.map((a) => a.institution || "Other")))
             .filter((nm) => series.some((pt) => ((pt.byInstitution && pt.byInstitution[nm]) || 0) > 0.5))
             .sort((a, b) => ((series[series.length - 1].byInstitution?.[b] || 0) - (series[series.length - 1].byInstitution?.[a] || 0)));
           stacks = instNames.map((nm) => ({ key: nm, color: institutionColor(nm), get: (pt) => (pt.byInstitution && pt.byInstitution[nm]) || 0 }));
@@ -20580,7 +21882,7 @@
           if (Math.abs(v) > 1) rows.push({ k: nm, v: fmtMoney(v), color: institutionColor(nm) });
         }
       } else if (APP.nwMode === "accounts") {
-        for (const a of (APP.derived.scopedAccounts || []).slice(0, 6)) {
+        for (const a of (g.accounts || []).slice(0, 6)) {
           rows.push({ k: a.name, v: fmtMoney(pt.byAccount[a.id] || 0), color: a.color });
         }
       } else if (APP.nwMode === "tax") {
@@ -20602,10 +21904,16 @@
       const bar = document.getElementById("nw-legend-bar");
       if (!bar) return;
       clearEl(bar);
-      const d = APP.derived;
-      const series = (d && d.series) || [];
+      const nwd = this.getActiveData();
+      const series = (nwd && nwd.series) || [];
+      const activeAccounts = (nwd && nwd.accounts) || [];
       if (!series.length) {
-        bar.appendChild(el("span", { class: "muted", text: "No historical balance data yet — sync connected accounts via SnapTrade or import CSV/PDF statements." }));
+        const msg = nwd.isCustomAccounts && !activeAccounts.length
+          ? nwTr("No accounts selected for Net Worth Trajectory")
+          : (nwd.isCustomPeriod
+              ? nwTr("No Balance History in Selected Period")
+              : nwTr("No historical balance data yet — sync connected accounts via SnapTrade or import CSV/PDF statements."));
+        bar.appendChild(el("span", { class: "muted", text: msg }));
         return;
       }
       const pt = (idx >= 0 && idx < series.length) ? series[idx] : series[series.length - 1];
@@ -20614,18 +21922,18 @@
       ]));
       bar.appendChild(el("span", { class: "lg-item" }, [
         el("span", { class: "lg-swatch", style: { background: CANVAS_COLORS.accent } }),
-        el("span", { class: "lg-k", text: "Net Worth" }),
+        el("span", { class: "lg-k", text: nwTr("Net Worth") }),
         el("span", { class: "lg-v", text: fmtMoney(pt.total) }),
       ]));
       if (APP.nwMode === "capital") {
         bar.appendChild(el("span", { class: "lg-item" }, [
           el("span", { class: "lg-swatch", style: { background: "#475569" } }),
-          el("span", { class: "lg-k", text: "Invested" }),
+          el("span", { class: "lg-k", text: nwTr("Invested") }),
           el("span", { class: "lg-v", text: fmtMoney(pt.investedCapital) }),
         ]));
         bar.appendChild(el("span", { class: "lg-item" }, [
           el("span", { class: "lg-swatch", style: { background: CANVAS_COLORS.up } }),
-          el("span", { class: "lg-k", text: "Market Gain" }),
+          el("span", { class: "lg-k", text: nwTr("Market Gain") }),
           el("span", { class: `lg-v ${pt.marketGain >= 0 ? "pos" : "neg"}`, text: fmtMoney(pt.marketGain, { signed: true }) }),
         ]));
       } else if (APP.nwMode === "institution") {
@@ -20639,7 +21947,7 @@
           }
         }
       } else if (APP.nwMode === "accounts") {
-        for (const a of (d.scopedAccounts || []).slice(0, 6)) {
+        for (const a of activeAccounts.slice(0, 6)) {
           bar.appendChild(el("span", { class: "lg-item" }, [
             el("span", { class: "lg-swatch", style: { background: a.color } }),
             el("span", { class: "lg-k", text: a.name }),
@@ -20652,7 +21960,7 @@
           if (v > 1) {
             bar.appendChild(el("span", { class: "lg-item" }, [
               el("span", { class: "lg-swatch", style: { background: meta.color } }),
-              el("span", { class: "lg-k", text: meta.short }),
+              el("span", { class: "lg-k", text: nwTr(meta.short) }),
               el("span", { class: "lg-v", text: fmtMoney(v, { compact: true }) }),
             ]));
           }
@@ -20661,12 +21969,12 @@
         if (pt.dayChange !== null && pt.dayChange !== undefined) {
           const dcCls = pt.dayChange > 0 ? "pos" : (pt.dayChange < 0 ? "neg" : "");
           bar.appendChild(el("span", { class: "lg-item" }, [
-            el("span", { class: "lg-k", text: "Daily Change" }),
+            el("span", { class: "lg-k", text: nwTr("Daily Change") }),
             el("span", { class: `lg-v ${dcCls}`, text: `${fmtMoney(pt.dayChange, { signed: true })} (${fmtPct(pt.dayChangePct)})` }),
           ]));
         }
         bar.appendChild(el("span", { class: "lg-item" }, [
-          el("span", { class: "lg-k", text: "Drawdown" }),
+          el("span", { class: "lg-k", text: nwTr("Drawdown") }),
           el("span", { class: `lg-v ${pt.winDrawdownPct < 0 ? "neg" : ""}`, text: fmtPct(pt.winDrawdownPct, { signed: true }) }),
         ]));
       }
@@ -33735,6 +35043,18 @@
       APP.nwScale = s.chartScale;
       document.querySelectorAll("#nw-scale-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.scale === APP.nwScale));
     }
+    const validNwModes = new Set(["GLOBAL", "1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y", "ALL", "CUSTOM"]);
+    APP.nwPeriodMode = (typeof s.nwPeriodMode === "string" && validNwModes.has(s.nwPeriodMode.toUpperCase()))
+      ? s.nwPeriodMode.toUpperCase()
+      : "GLOBAL";
+    APP.nwDateStart = (typeof s.nwDateStart === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.nwDateStart)) ? s.nwDateStart : "";
+    APP.nwDateEnd = (typeof s.nwDateEnd === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.nwDateEnd)) ? s.nwDateEnd : "";
+    if (Array.isArray(s.nwAccountIds)) {
+      APP.nwAccountIds = Array.from(new Set(s.nwAccountIds.map((x) => String(x || "").trim()).filter(Boolean)));
+    } else {
+      APP.nwAccountIds = null;
+    }
+    APP.nwFilterVersion = 1;
     if (s.flowMode) {
       APP.flowMode = s.flowMode;
       document.querySelectorAll("#flow-mode-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.flow === APP.flowMode));
@@ -33914,6 +35234,7 @@
         return res ? { filename: res.filename, width: res.width, height: res.height } : null;
       },
       getTreemapState: () => treemapChart.getDebugState(),
+      getNwTrajectoryState: () => nwChart.getDebugState(),
       mobileBack: () => (typeof window.__mnwHandleBack === "function" ? window.__mnwHandleBack() : false),
     };
 

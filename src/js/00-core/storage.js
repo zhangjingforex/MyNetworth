@@ -58,6 +58,10 @@
       spendingCategoryRules: APP.spendCategoryRules || [],
       holdingClassOverrides: APP.holdingClassOverrides || {},
       extQuoteAutoSyncMinutes: Number.isFinite(Number(APP.extQuoteAutoSyncMinutes)) ? Number(APP.extQuoteAutoSyncMinutes) : 5,
+      nwPeriodMode: APP.nwPeriodMode || "GLOBAL",
+      nwDateStart: APP.nwDateStart || "",
+      nwDateEnd: APP.nwDateEnd || "",
+      nwAccountIds: Array.isArray(APP.nwAccountIds) ? APP.nwAccountIds.slice() : null,
     });
     if (!APP.serverMode) {
       saveLocalStorageVault(APP.vault);

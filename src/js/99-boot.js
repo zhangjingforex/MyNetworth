@@ -233,6 +233,18 @@
       APP.nwScale = s.chartScale;
       document.querySelectorAll("#nw-scale-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.scale === APP.nwScale));
     }
+    const validNwModes = new Set(["GLOBAL", "1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y", "ALL", "CUSTOM"]);
+    APP.nwPeriodMode = (typeof s.nwPeriodMode === "string" && validNwModes.has(s.nwPeriodMode.toUpperCase()))
+      ? s.nwPeriodMode.toUpperCase()
+      : "GLOBAL";
+    APP.nwDateStart = (typeof s.nwDateStart === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.nwDateStart)) ? s.nwDateStart : "";
+    APP.nwDateEnd = (typeof s.nwDateEnd === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.nwDateEnd)) ? s.nwDateEnd : "";
+    if (Array.isArray(s.nwAccountIds)) {
+      APP.nwAccountIds = Array.from(new Set(s.nwAccountIds.map((x) => String(x || "").trim()).filter(Boolean)));
+    } else {
+      APP.nwAccountIds = null;
+    }
+    APP.nwFilterVersion = 1;
     if (s.flowMode) {
       APP.flowMode = s.flowMode;
       document.querySelectorAll("#flow-mode-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.flow === APP.flowMode));
@@ -412,6 +424,7 @@
         return res ? { filename: res.filename, width: res.width, height: res.height } : null;
       },
       getTreemapState: () => treemapChart.getDebugState(),
+      getNwTrajectoryState: () => nwChart.getDebugState(),
       mobileBack: () => (typeof window.__mnwHandleBack === "function" ? window.__mnwHandleBack() : false),
     };
 
