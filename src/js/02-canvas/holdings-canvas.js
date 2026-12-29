@@ -333,35 +333,79 @@
           ctx.rect(r.x + 4, r.y + 4, r.w - 8, r.h - 8);
           ctx.clip();
 
-          ctx.fillStyle = "#ffffff";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
           const cx = r.x + r.w / 2;
-          const cy = r.y + r.h / 2;
+          let cy = r.y + r.h / 2;
           const availW = r.w - 12;
           const symSize = r.w > 115 && r.h > 70 ? 15 : (r.w > 66 ? 12 : 10.5);
-          ctx.font = `700 ${symSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
 
-          const metricTxt = APP.tmMetric === "dayGainPct"
+          // Upper-left portfolio weight badge (rendered whenever tile has non-overlapping room)
+          const wtNum = Number.isFinite(r.weight) ? r.weight : 0;
+          const wtTxt = `${(wtNum > 0 && wtNum < 0.1) ? wtNum.toFixed(2) : wtNum.toFixed(1)}%`;
+          const wtFontSize = (r.w >= 120 && r.h >= 80) ? 10.5 : 9.5;
+          ctx.font = `700 ${wtFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          const wtTxtW = ctx.measureText(wtTxt).width;
+          const wtPillX = r.x + 5.5;
+          const wtPillY = r.y + 5.5;
+          const wtPillW = Math.ceil(wtTxtW) + 8;
+          const wtPillH = wtFontSize + 5;
+
+          const baseMetricTxt = APP.tmMetric === "dayGainPct"
             ? fmtPct(r.dayGainPct, { decimals: 1 })
             : (APP.tmMetric === "extChangePct"
                 ? (r.hasExtQuote ? `${r.extSession === "pre" ? "PM" : "AH"} ${fmtPct(r.extChangePct, { decimals: 1 })}` : "--")
-                : (APP.tmMetric === "assetClass" ? `${r.weight.toFixed(1)}%` : fmtPct(r.totalGainPct, { decimals: 1 })));
-          const fullSub = `${fmtMoney(r.value, { compact: true })} • ${metricTxt}`;
+                : fmtPct(r.totalGainPct, { decimals: 1 }));
+          const compactValTxt = fmtMoney(r.value, { compact: true });
+          const fullSub = `${compactValTxt} • ${baseMetricTxt}`;
+
+          ctx.font = `700 ${symSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          const symW = ctx.measureText(r.symbol).width;
           ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
           const fullSubW = ctx.measureText(fullSub).width;
-          const shortSubW = ctx.measureText(metricTxt).width;
+          const shortSubW = ctx.measureText(baseMetricTxt).width;
 
-          if (r.h >= 52 && fullSubW <= availW) {
+          const subMode = (r.h >= 52 && fullSubW <= availW)
+            ? "full"
+            : ((r.h >= 46 && shortSubW <= availW) ? "short" : "sym");
+          const centerH = subMode === "sym" ? symSize : (symSize + 19);
+          const centerW = subMode === "full"
+            ? Math.max(symW, fullSubW)
+            : (subMode === "short" ? Math.max(symW, shortSubW) : symW);
+
+          const fitsVert = (r.h >= wtPillH + centerH + 15) && (r.w >= wtPillW + 12);
+          const fitsHoriz = (r.h >= Math.max(wtPillH + 10, centerH + 8)) && (wtPillX + wtPillW + 6 <= cx - centerW / 2);
+          const showWeightBadge = fitsVert || fitsHoriz;
+
+          if (showWeightBadge) {
+            drawRoundRect(ctx, wtPillX, wtPillY, wtPillW, wtPillH, 3);
+            ctx.fillStyle = "rgba(15, 23, 42, 0.24)";
+            ctx.fill();
+            ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+            ctx.font = `700 ${wtFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText(wtTxt, wtPillX + 4, wtPillY + wtPillH / 2 + 0.5);
+            if (!fitsHoriz) {
+              const belowTop = wtPillY + wtPillH + 2;
+              cy = Math.max(cy, belowTop + (r.y + r.h - 4 - belowTop) / 2);
+            }
+          }
+
+          ctx.fillStyle = "#ffffff";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          const displayMetric = (!showWeightBadge && APP.tmMetric === "assetClass") ? wtTxt : baseMetricTxt;
+          const displayFullSub = `${compactValTxt} • ${displayMetric}`;
+
+          if (subMode === "full") {
             ctx.font = `700 ${symSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
             ctx.fillText(r.symbol, cx, cy - 10);
             ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-            ctx.fillText(fullSub, cx, cy + 9);
-          } else if (r.h >= 46 && shortSubW <= availW) {
+            ctx.fillText(displayFullSub, cx, cy + 9);
+          } else if (subMode === "short") {
             ctx.font = `700 ${symSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
             ctx.fillText(r.symbol, cx, cy - 9);
             ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-            ctx.fillText(metricTxt, cx, cy + 8);
+            ctx.fillText(displayMetric, cx, cy + 8);
           } else {
             ctx.font = `700 ${symSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
             ctx.fillText(r.symbol, cx, cy);

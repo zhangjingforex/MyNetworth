@@ -453,6 +453,22 @@ def main() -> int:
     rows_cnt = cdp.eval("document.querySelectorAll('#holdings-tbody tr').length")
     assert tm_px > 500, f"Treemap canvas blank ({tm_px})"
     assert rows_cnt >= 20, f"Expected >=20 position rows, got {rows_cnt}"
+    # Verify upper-left corner of largest Holdings Map tile renders the portfolio weight badge (contrasting pill + white digits)
+    ul_badge = cdp.eval("""(() => {
+      const c = document.getElementById('tm-canvas-base');
+      const ctx = c.getContext('2d');
+      const dpr = window.devicePixelRatio || 1;
+      const sx = Math.round(11 * dpr), sy = Math.round(11 * dpr);
+      const sw = Math.round(46 * dpr), sh = Math.round(18 * dpr);
+      const img = ctx.getImageData(sx, sy, sw, sh).data;
+      let bright = 0, total = 0;
+      for (let i = 0; i < img.length; i += 4) {
+        total++;
+        if (img[i] > 215 && img[i + 1] > 215 && img[i + 2] > 215) bright++;
+      }
+      return { bright, total };
+    })()""")
+    assert ul_badge["bright"] >= 18, f"Expected upper-left portfolio weight text in Holdings Map tile: {ul_badge}"
     sample_h = cdp.eval("window.__MYNETWORTH__.getState().sampleHoldings")
     assert sample_h and all(h.get("openTime") and h.get("openPrice", 0) > 0 for h in sample_h), f"Missing openTime/openPrice on holdings: {sample_h}"
     # Verify Today's Profit vs yesterday's close differs from vs-cost % on holdings with non-zero unrealized gain!
