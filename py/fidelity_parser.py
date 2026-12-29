@@ -3001,20 +3001,43 @@ def _should_preserve_csv_override(
   if gap_days > 4:
     return False
 
+  cur_csv_sig = str(cur.get("positionsSig") or "")
   old_snap_sig = str(cur.get("csvOverrideSnapSig") or "")
   new_snap_sig = str(incoming_acct.get("positionsSig") or "")
   changed_holdings = bool(cur.get("csvOverrideChangedHoldings"))
+  stale_sigs = {
+      str(s)
+      for s in ([old_snap_sig] + list(cur.get("csvOverrideStaleSigs") or []))
+      if s
+  }
 
-  # Also check whether delayed SnapTrade still returns the exact stale pre-CSV cash/value
-  # (protects all-cash accounts receiving intraday transfers where positionsSig == "ALL_CASH").
+  # Determine whether delayed SnapTrade is still returning a stale pre-CSV snapshot:
+  # 1. When the CSV changed actual security share holdings (`cur_csv_sig not in stale_sigs`,
+  #    e.g. selling YINN/ETHT/SOXX and buying TSLZ/ETHD), intraday/post-close market price
+  #    fluctuations on those stale shares (and minor cash sweep ticks) MUST NOT break
+  #    protection: as long as SnapTrade still reports the exact pre-trade share signature,
+  #    Fidelity's overnight batch has definitely not settled today's trades yet.
+  # 2. When share quantities did NOT change (`cur_csv_sig in stale_sigs`), compare cashValue
+  #    (and currentValue ONLY for ALL_CASH accounts whose value doesn't move with stock quotes).
   old_snap_val = cur.get("csvOverrideSnapValue")
   old_snap_cash = cur.get("csvOverrideSnapCash")
   inc_val = float(incoming_acct.get("currentValue") or 0.0)
   inc_cash = float(incoming_acct.get("cashValue") or 0.0)
-  still_stale_sig = bool(old_snap_sig) and new_snap_sig == old_snap_sig
+  still_stale_sig = bool(stale_sigs) and (new_snap_sig in stale_sigs)
   still_stale_cash = (old_snap_cash is None) or (abs(inc_cash - float(old_snap_cash)) <= 1.0)
   still_stale_val = (old_snap_val is None) or (abs(inc_val - float(old_snap_val)) <= 1.0)
-  snap_unchanged = still_stale_sig and still_stale_cash and still_stale_val
+
+  sig_changed = bool(cur_csv_sig and stale_sigs and cur_csv_sig not in stale_sigs)
+  if sig_changed:
+    snap_unchanged = still_stale_sig
+  elif old_snap_sig == "ALL_CASH":
+    snap_unchanged = still_stale_sig and still_stale_cash and still_stale_val
+  elif stale_sigs:
+    # Equity/ETF account with identical share counts (e.g. cash-only deposit/withdrawal):
+    # ignore equity market price moves (`inc_val`), gate on share signature + cash balance.
+    snap_unchanged = still_stale_sig and still_stale_cash
+  else:
+    snap_unchanged = (new_snap_sig == old_snap_sig) and still_stale_cash and still_stale_val
 
   # Rule A: Same calendar day — keep fresher CSV whenever delayed brokerage is still returning
   # the exact pre-CSV stale snapshot (holdings OR cash/pending transfer), or hasn't synced newer.
@@ -3309,20 +3332,32 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
         if new_asof >= cur_asof:
           if kind == "positions_csv":
             new_csv_sig = str(csv_sig_overrides.get(aid) or acct.get("positionsSig") or "")
+            new_csv_date = str(new_asof or snap_date_top)[:10]
             if cur.get("positionsSource") != "positions_csv":
               prev_sig = str(cur.get("positionsSig") or compute_holdings_signature(existing_pos_by_aid.get(aid, [])))
               cur["csvOverrideSnapSig"] = prev_sig
+              cur["csvOverrideStaleSigs"] = [prev_sig] if prev_sig else []
               cur["csvOverrideSnapCash"] = round(float(cur.get("cashValue") or 0.0), 2)
               cur["csvOverrideSnapValue"] = round(float(cur.get("currentValue") or 0.0), 2)
             else:
               prev_sig = str(cur.get("csvOverrideSnapSig") or "")
+              prev_csv_date = str(cur.get("csvOverrideDate") or cur.get("asOf") or "")[:10]
+              prev_cur_sig = str(cur.get("positionsSig") or "")
+              stale_list = [
+                  str(s) for s in ([prev_sig] + list(cur.get("csvOverrideStaleSigs") or []))
+                  if s and str(s) != new_csv_sig
+              ]
+              if prev_csv_date and new_csv_date > prev_csv_date and prev_cur_sig and prev_cur_sig != new_csv_sig:
+                if prev_cur_sig not in stale_list:
+                  stale_list.append(prev_cur_sig)
+              cur["csvOverrideStaleSigs"] = list(dict.fromkeys(stale_list))
             prev_snap_cash = float(cur.get("csvOverrideSnapCash") if cur.get("csvOverrideSnapCash") is not None else (cur.get("cashValue") or 0.0))
             prev_snap_val = float(cur.get("csvOverrideSnapValue") if cur.get("csvOverrideSnapValue") is not None else (cur.get("currentValue") or 0.0))
             cash_changed = abs(float(acct.get("cashValue") or 0.0) - prev_snap_cash) > 1.0
             val_changed = new_csv_sig == "ALL_CASH" and abs(float(acct.get("currentValue") or 0.0) - prev_snap_val) > 1.0
             csv_at = str(acct.get("positionsUpdatedAt") or _now_iso())
             cur["csvOverrideAt"] = csv_at
-            cur["csvOverrideDate"] = str(new_asof or snap_date_top)[:10]
+            cur["csvOverrideDate"] = new_csv_date
             cur["csvOverrideChangedHoldings"] = bool(new_csv_sig != prev_sig or cash_changed or val_changed)
             cur["positionsSource"] = "positions_csv"
             cur["positionsUpdatedAt"] = csv_at
@@ -3332,7 +3367,7 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
             cur["positionsSource"] = "snaptrade_api"
             if "positionsSig" in acct:
               cur["positionsSig"] = acct["positionsSig"]
-            for ck in ("csvOverrideSnapSig", "csvOverrideSnapCash", "csvOverrideSnapValue", "csvOverrideAt", "csvOverrideDate", "csvOverrideChangedHoldings"):
+            for ck in ("csvOverrideSnapSig", "csvOverrideStaleSigs", "csvOverrideSnapCash", "csvOverrideSnapValue", "csvOverrideAt", "csvOverrideDate", "csvOverrideChangedHoldings"):
               cur.pop(ck, None)
           for k in ("currentValue", "cashValue", "investedValue", "costBasis", "dayGain", "dayGainSource", "dayPrevDate", "totalGain", "asOf", "snapTradeId", "valuationSource"):
             if k in acct:

@@ -5481,6 +5481,160 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
     deduplicate_cross_provider_accounts(v)
     self.assertEqual(v["settings"]["nwAccountIds"], ["2106422374", "OTHER_ID"])
 
+  def test_fidelity_csv_override_survives_post_close_price_move_and_newer_broker_sync(self) -> None:
+    """Delayed Fidelity SnapTrade sync after market close (newer brokerSyncedAt + moved equity
+    market prices on stale YINN/ETHT/SOXX shares) must NEVER clobber fresher intraday Positions
+    CSV holdings (TSLZ/ETHD/PENDING), while smoothly transitioning once Akoya settles overnight."""
+    from py.fidelity_parser import merge_parsed_into_vault, parse_positions_csv
+    from py.state_schema import compute_holdings_signature, empty_vault
+
+    today_s = "2026-12-29"
+    next_s = "2026-12-30"
+    stale_pos = [
+        {"accountId": "1140838769", "accountName": "JING IRA", "symbol": "YINN", "quantity": 2634.0, "lastPrice": 19.40, "currentValue": 51099.60, "isCoreCash": False, "asOf": today_s},
+        {"accountId": "1140838769", "accountName": "JING IRA", "symbol": "ETHT", "quantity": 8977.0, "lastPrice": 5.70, "currentValue": 51168.90, "isCoreCash": False, "asOf": today_s},
+        {"accountId": "1140838769", "accountName": "JING IRA", "symbol": "SOXX", "quantity": 7906.0, "lastPrice": 141.50, "currentValue": 1118699.00, "isCoreCash": False, "asOf": today_s},
+        {"accountId": "1140838769", "accountName": "JING IRA", "symbol": "CASH", "quantity": 56.04, "lastPrice": 1.0, "currentValue": 56.04, "isCoreCash": True, "asOf": today_s},
+    ]
+    stale_sig = compute_holdings_signature(stale_pos)
+
+    v = empty_vault()
+    v["accounts"] = {
+        "1140838769": {
+            "id": "1140838769", "number": "226231659", "name": "JING IRA", "institution": "Fidelity",
+            "institutionFreshness": "delayed", "brokerSyncedAt": "2026-12-29T16:07:19Z",
+            "positionsSource": "snaptrade_api", "positionsSig": stale_sig,
+            "type": "Traditional IRA", "taxBucket": "tax_deferred", "snapTradeId": "st-ira",
+            "currentValue": 1221023.54, "cashValue": 56.04, "investedValue": 1220967.50, "asOf": today_s,
+        },
+        "680852027": {
+            "id": "680852027", "number": "263132458", "name": "JING HSA", "institution": "Fidelity",
+            "institutionFreshness": "delayed", "brokerSyncedAt": "2026-12-29T16:07:19Z",
+            "positionsSource": "snaptrade_api", "positionsSig": compute_holdings_signature([
+                {"symbol": "VOO", "quantity": 100.0, "isCoreCash": False},
+            ]),
+            "type": "HSA", "taxBucket": "hsa", "snapTradeId": "st-hsa",
+            "currentValue": 50500.0, "cashValue": 500.0, "investedValue": 50000.0, "asOf": today_s,
+        },
+    }
+    v["positions"] = list(stale_pos) + [
+        {"accountId": "680852027", "accountName": "JING HSA", "symbol": "VOO", "quantity": 100.0, "lastPrice": 500.0, "currentValue": 50000.0, "isCoreCash": False, "asOf": today_s},
+        {"accountId": "680852027", "accountName": "JING HSA", "symbol": "FDRXX", "quantity": 500.0, "lastPrice": 1.0, "currentValue": 500.0, "isCoreCash": True, "asOf": today_s},
+    ]
+    v["balanceHistory"] = [
+        {"date": "2026-12-28", "accountId": "1140838769", "balance": 1200000.0, "source": "snaptrade_api"},
+        {"date": today_s, "accountId": "1140838769", "balance": 1221023.54, "source": "snaptrade_api"},
+        {"date": "2026-12-28", "accountId": "680852027", "balance": 50500.0, "source": "snaptrade_api"},
+    ]
+
+    # 1. User uploads intraday Fidelity Positions CSV at 16:32Z:
+    #    - JING IRA rotated YINN/ETHT/SOXX -> TSLZ/ETHD + $1.10M Pending Activity
+    #    - JING HSA kept identical VOO shares, received +$5,000 cash deposit (cash-only change on equity acct)
+    csv_txt = """Account number,Account name,Symbol,Description,Quantity,Last price,Last price change,Current value,Today's gain/loss dollar,Today's gain/loss percent,Total gain/loss dollar,Total gain/loss percent,Percent of account,Cost basis total,Average cost basis,Type
+226231659,JING IRA,CORE**,FDIC-INSURED DEPOSIT SWEEP,,,,$56.04,,,,,0.00%,,,Cash,
+226231659,JING IRA,TSLZ,T-REX 2X INVERSE,7137.767,$8.3074,+$0.0274,$59296.28,+$196.28,+0.33%,+$196.28,+0.33%,4.87%,$59100.00,$8.28,Cash,
+226231659,JING IRA,ETHD,PROSHARES ULTRASHORT ETHER,1161.055,$50.89,+$0.91,$59086.08,-$128.09,-0.22%,-$128.09,-0.22%,4.85%,$59214.17,$51.00,Cash,
+226231659,JING IRA,Pending activity,,,,,$1099943.99,,,,,,,,,
+263132458,JING HSA,VOO,VANGUARD S&P 500,100,$505.00,+$5.00,$50500.00,+$500.00,+1.00%,+$5500.00,+12.22%,90.18%,$45000.00,$450.00,Cash,
+263132458,JING HSA,FDRXX**,FIDELITY CASH RESERVES,,,,$5500.00,,,,,9.82%,,,Cash,
+
+"Date downloaded Dec-29-2026 11:32 a.m ET"
+"""
+    parsed_csv = parse_positions_csv(csv_txt, "Portfolio_Positions_Dec-29-2026.csv")
+    merge_parsed_into_vault(v, parsed_csv)
+    v["accounts"]["1140838769"]["csvOverrideAt"] = "2026-12-29T16:32:42Z"
+    v["accounts"]["680852027"]["csvOverrideAt"] = "2026-12-29T16:32:42Z"
+    self.assertEqual(v["accounts"]["1140838769"]["positionsSource"], "positions_csv")
+    self.assertTrue(v["accounts"]["1140838769"]["csvOverrideChangedHoldings"])
+    self.assertTrue(v["accounts"]["680852027"]["csvOverrideChangedHoldings"])
+
+    # 2. Post-close SnapTrade sync at 21:06Z: brokerSyncedAt is NEWER (19:34Z > 16:32Z) AND
+    #    market prices of stale YINN/ETHT/SOXX dropped by -$14,000 ($1,221,023 -> $1,207,041),
+    #    and VOO moved +$800 ($50,500 -> $51,300) while stale cash is still $500.
+    #    BOTH accounts MUST keep their fresher CSV holdings!
+    post_close_stale = {
+        "kind": "snaptrade_api",
+        "filename": "SnapTrade Sync (2026-12-29)",
+        "asOf": today_s,
+        "accounts": {
+            "1140838769": {
+                "id": "1140838769", "name": "JING IRA", "institution": "Fidelity",
+                "institutionFreshness": "delayed", "brokerSyncedAt": "2026-12-29T19:34:20Z",
+                "positionsSource": "snaptrade_api", "positionsSig": stale_sig,
+                "type": "Traditional IRA", "taxBucket": "tax_deferred", "snapTradeId": "st-ira",
+                "currentValue": 1207041.38, "cashValue": 58.12, "investedValue": 1206983.26, "asOf": today_s,
+            },
+            "680852027": {
+                "id": "680852027", "name": "JING HSA", "institution": "Fidelity",
+                "institutionFreshness": "delayed", "brokerSyncedAt": "2026-12-29T19:34:21Z",
+                "positionsSource": "snaptrade_api", "positionsSig": v["accounts"]["680852027"]["csvOverrideSnapSig"],
+                "type": "HSA", "taxBucket": "hsa", "snapTradeId": "st-hsa",
+                "currentValue": 51300.0, "cashValue": 500.0, "investedValue": 50800.0, "asOf": today_s,
+            },
+        },
+        "positions": [
+            {"accountId": "1140838769", "accountName": "JING IRA", "symbol": "YINN", "quantity": 2634.0, "lastPrice": 19.11, "currentValue": 50335.74, "isCoreCash": False, "asOf": today_s},
+            {"accountId": "1140838769", "accountName": "JING IRA", "symbol": "ETHT", "quantity": 8977.0, "lastPrice": 5.575, "currentValue": 50046.78, "isCoreCash": False, "asOf": today_s},
+            {"accountId": "1140838769", "accountName": "JING IRA", "symbol": "SOXX", "quantity": 7906.0, "lastPrice": 139.97, "currentValue": 1106602.82, "isCoreCash": False, "asOf": today_s},
+            {"accountId": "1140838769", "accountName": "JING IRA", "symbol": "CASH", "quantity": 58.12, "lastPrice": 1.0, "currentValue": 58.12, "isCoreCash": True, "asOf": today_s},
+            {"accountId": "680852027", "accountName": "JING HSA", "symbol": "VOO", "quantity": 100.0, "lastPrice": 508.0, "currentValue": 50800.0, "isCoreCash": False, "asOf": today_s},
+            {"accountId": "680852027", "accountName": "JING HSA", "symbol": "FDRXX", "quantity": 500.0, "lastPrice": 1.0, "currentValue": 500.0, "isCoreCash": True, "asOf": today_s},
+        ],
+        "balanceHistory": [
+            {"date": today_s, "accountId": "1140838769", "balance": 1207041.38, "cash": 58.12, "invested": 1206983.26, "source": "snaptrade_api"},
+            {"date": today_s, "accountId": "680852027", "balance": 51300.0, "cash": 500.0, "invested": 50800.0, "source": "snaptrade_api"},
+        ],
+    }
+    sum_post = merge_parsed_into_vault(v, post_close_stale)
+    self.assertIn("1140838769", sum_post["preservedCsvAccounts"])
+    self.assertIn("680852027", sum_post["preservedCsvAccounts"])
+    ira_syms = {p["symbol"] for p in v["positions"] if p["accountId"] == "1140838769" and not p["isCoreCash"]}
+    self.assertEqual(ira_syms, {"TSLZ", "ETHD"})
+    self.assertAlmostEqual(v["accounts"]["1140838769"]["currentValue"], 1218382.39, places=2)
+    self.assertAlmostEqual(v["accounts"]["680852027"]["cashValue"], 5500.0, places=2)
+
+    # 3. Next morning (Dec 30): Akoya settles overnight and returns TSLZ/ETHD on JING IRA and
+    #    $5,500 cash on JING HSA -> both smoothly resume snaptrade_api!
+    settled_ira_pos = [
+        {"accountId": "1140838769", "accountName": "JING IRA", "symbol": "TSLZ", "quantity": 7137.767, "lastPrice": 8.40, "currentValue": 59957.24, "isCoreCash": False, "asOf": next_s},
+        {"accountId": "1140838769", "accountName": "JING IRA", "symbol": "ETHD", "quantity": 1161.055, "lastPrice": 51.20, "currentValue": 59446.02, "isCoreCash": False, "asOf": next_s},
+        {"accountId": "1140838769", "accountName": "JING IRA", "symbol": "CASH", "quantity": 1100000.03, "lastPrice": 1.0, "currentValue": 1100000.03, "isCoreCash": True, "asOf": next_s},
+    ]
+    settled_sync = {
+        "kind": "snaptrade_api",
+        "filename": f"SnapTrade Sync ({next_s})",
+        "asOf": next_s,
+        "accounts": {
+            "1140838769": {
+                "id": "1140838769", "name": "JING IRA", "institution": "Fidelity",
+                "institutionFreshness": "delayed", "brokerSyncedAt": "2026-12-30T08:00:00Z",
+                "positionsSource": "snaptrade_api", "positionsSig": compute_holdings_signature(settled_ira_pos),
+                "type": "Traditional IRA", "taxBucket": "tax_deferred", "snapTradeId": "st-ira",
+                "currentValue": 1219403.29, "cashValue": 1100000.03, "investedValue": 119403.26, "asOf": next_s,
+            },
+            "680852027": {
+                "id": "680852027", "name": "JING HSA", "institution": "Fidelity",
+                "institutionFreshness": "delayed", "brokerSyncedAt": "2026-12-30T08:00:00Z",
+                "positionsSource": "snaptrade_api", "positionsSig": v["accounts"]["680852027"]["csvOverrideSnapSig"],
+                "type": "HSA", "taxBucket": "hsa", "snapTradeId": "st-hsa",
+                "currentValue": 56500.0, "cashValue": 5500.0, "investedValue": 51000.0, "asOf": next_s,
+            },
+        },
+        "positions": settled_ira_pos + [
+            {"accountId": "680852027", "accountName": "JING HSA", "symbol": "VOO", "quantity": 100.0, "lastPrice": 510.0, "currentValue": 51000.0, "isCoreCash": False, "asOf": next_s},
+            {"accountId": "680852027", "accountName": "JING HSA", "symbol": "FDRXX", "quantity": 5500.0, "lastPrice": 1.0, "currentValue": 5500.0, "isCoreCash": True, "asOf": next_s},
+        ],
+        "balanceHistory": [
+            {"date": next_s, "accountId": "1140838769", "balance": 1219403.29, "cash": 1100000.03, "invested": 119403.26, "source": "snaptrade_api"},
+            {"date": next_s, "accountId": "680852027", "balance": 56500.0, "cash": 5500.0, "invested": 51000.0, "source": "snaptrade_api"},
+        ],
+    }
+    sum_settled = merge_parsed_into_vault(v, settled_sync)
+    self.assertEqual(sum_settled["preservedCsvAccounts"], [])
+    self.assertEqual(v["accounts"]["1140838769"]["positionsSource"], "snaptrade_api")
+    self.assertEqual(v["accounts"]["680852027"]["positionsSource"], "snaptrade_api")
+    self.assertNotIn("csvOverrideStaleSigs", v["accounts"]["1140838769"])
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)
