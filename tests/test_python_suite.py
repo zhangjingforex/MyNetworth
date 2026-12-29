@@ -5252,6 +5252,132 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
     self.assertEqual(len(v3["accounts"]), 1)
     self.assertAlmostEqual(sum(float(a["currentValue"]) for a in v3["accounts"].values()), 536656.86, places=2)
 
+  def test_cd_position_zero_profit_like_cash_across_snaptrade_csv_and_repair(self) -> None:
+    """Brokered CDs (e.g. 69355NPP4 — PNC BANK, NTNL AS 4.8%27CD FDIC INS DUE 12/31/27US) must
+    report 0% / $0.00 unrealized & day profit just like cash across SnapTrade sync, Positions CSV,
+    and retroactive VaultStore self-healing, with zero false positives on regular stocks/ETFs."""
+    from py.fidelity_parser import parse_positions_csv
+    from py.server import VaultStore
+    from py.snaptrade_client import fetch_and_normalize_snaptrade, repair_snaptrade_vault_anomalies
+    from py.state_schema import empty_vault, is_cd_position
+
+    # 1. Classifier precision (true positives + zero false positives)
+    self.assertTrue(is_cd_position("69355NPP4", "PNC BANK, NTNL AS 4.8%27CD FDIC INS DUE 12/31/27US", "other"))
+    self.assertTrue(is_cd_position("46661FJ34", "JPMORGAN CHASE BK CD 4.65% 09/15/26", "bond"))
+    self.assertTrue(is_cd_position("CUSTOMCD", "CERTIFICATE OF DEPOSIT 5.0%", "other"))
+    self.assertFalse(is_cd_position("MCD", "MCDONALDS CORP", "stock"))
+    self.assertFalse(is_cd_position("CDNS", "CADENCE DESIGN SYSTEMS INC", "stock"))
+    self.assertFalse(is_cd_position("BCD", "ABRDN BLOOMBERG ALL COMMODITY ETF", "etf"))
+    self.assertFalse(is_cd_position("CORE", "FDIC-INSURED DEPOSIT SWEEP", "cash"))
+
+    # 2. SnapTrade live sync normalizes par-quoted CD (avgCost=$1 vs $100 par) to 0% / $0.00 profit
+    class _FakeCdClient:
+      def list_authorizations(self, _u, _s):
+        return [{"id": "auth-schwab", "brokerage": {"display_name": "Charles Schwab"}}]
+
+      def list_accounts(self, _u, _s):
+        return [{
+            "id": "st-schwab-401k",
+            "brokerage_authorization": "auth-schwab",
+            "institution_name": "Charles Schwab",
+            "name": "401K",
+            "number": "8CD81D92",
+            "type": "401(k)",
+            "status": "open",
+        }]
+
+      def get_account_balances(self, _aid, _u, _s):
+        return {"cash": 0.0, "net_value": 558337.50}
+
+      def get_account_positions(self, _aid, _u, _s):
+        return [
+            {
+                "symbol": {"symbol": {"symbol": "69355NPP4", "description": "PNC BANK, NTNL AS 4.8%27CD FDIC INS DUE 12/31/27US", "type": {"code": "other"}}},
+                "units": 5000.0,
+                "price": 99.9428,
+                "average_purchase_price": 1.0,
+                "cash_equivalent": False,
+            },
+            {
+                "symbol": {"symbol": {"symbol": "TSLZ", "description": "T-REX 2X Inverse Tesla", "type": {"code": "etf"}}},
+                "units": 7057.12,
+                "price": 8.307,
+                "average_purchase_price": 8.2895,
+                "cash_equivalent": False,
+            },
+        ]
+
+      def get_account_transactions(self, _aid, _u, _s, **_kw):
+        return []
+
+      def get_account_orders(self, _aid, _u, _s, **_kw):
+        return []
+
+      def get_account_balance_history(self, _aid, _u, _s, **_kw):
+        return []
+
+    parsed_st = fetch_and_normalize_snaptrade(_FakeCdClient(), enrich_quotes=False)
+    cd_p = next(p for p in parsed_st["positions"] if p["symbol"] == "69355NPP4")
+    self.assertAlmostEqual(cd_p["currentValue"], 499714.0, places=2)
+    self.assertAlmostEqual(cd_p["costBasis"], 499714.0, places=2)
+    self.assertAlmostEqual(cd_p["totalGain"], 0.0, places=2)
+    self.assertAlmostEqual(cd_p["totalGainPct"], 0.0, places=2)
+    self.assertAlmostEqual(cd_p["dayGain"], 0.0, places=2)
+    acct_st = next(iter(parsed_st["accounts"].values()))
+    # Parent account totalGain reflects ONLY TSLZ (~$123.50), NOT bogus +$494,714 CD gain!
+    self.assertLess(abs(acct_st["totalGain"] - 123.50), 1.0)
+
+    # 3. Fidelity Positions CSV also normalizes brokered CD to 0% profit
+    csv_cd = """Account Number,Account Name,Symbol,Description,Quantity,Last Price,Last Price Change,Current Value,Today's Gain/Loss Dollar,Today's Gain/Loss Percent,Total Gain/Loss Dollar,Total Gain/Loss Percent,Percent Of Account,Cost Basis Total,Average Cost Basis,Type
+1140838769,JING IRA,69355NPP4,PNC BANK NTNL AS 4.8%27CD FDIC INS DUE 12/31/27US,5000,$99.94,-$0.05,"$499,714.00",-$250.00,-0.05%,"+$494,714.00",+9894.28%,100.00%,"$5,000.00",$1.00,Cash
+
+"Date downloaded Dec-29-2026"
+"""
+    parsed_csv = parse_positions_csv(csv_cd, "Portfolio_Positions_Dec-29-2026.csv")
+    csv_cd_p = parsed_csv["positions"][0]
+    self.assertAlmostEqual(csv_cd_p["totalGain"], 0.0, places=2)
+    self.assertAlmostEqual(csv_cd_p["totalGainPct"], 0.0, places=2)
+    self.assertAlmostEqual(csv_cd_p["dayGain"], 0.0, places=2)
+    self.assertAlmostEqual(csv_cd_p["costBasis"], 499714.0, places=2)
+
+    # 4. Retroactive VaultStore self-heal repairs existing bogus +$494,714 CD & parent account totals idempotently
+    v = empty_vault()
+    v["accounts"]["SCHWAB_401K"] = {
+        "id": "SCHWAB_401K", "name": "401K", "institution": "Charles Schwab", "type": "401(k)",
+        "taxBucket": "tax_deferred", "currentValue": 558337.50, "cashValue": 499714.0,
+        "investedValue": 58623.50, "costBasis": 63500.0, "totalGain": 494837.50, "dayGain": 0.0,
+        "asOf": "2026-12-29",
+    }
+    v["positions"] = [
+        {
+            "accountId": "SCHWAB_401K", "accountName": "401K", "symbol": "69355NPP4",
+            "description": "PNC BANK, NTNL AS 4.8%27CD FDIC INS DUE 12/31/27US",
+            "quantity": 5000.0, "lastPrice": 99.9428, "currentValue": 499714.0,
+            "costBasis": 5000.0, "avgCost": 1.0, "totalGain": 494714.0, "totalGainPct": 9894.28,
+            "dayGain": 0.0, "dayGainPct": 0.0, "assetClass": "Cash & Core", "isCoreCash": False, "asOf": "2026-12-29",
+        },
+        {
+            "accountId": "SCHWAB_401K", "accountName": "401K", "symbol": "TSLZ",
+            "description": "T-REX 2X Inverse Tesla", "quantity": 7057.12, "lastPrice": 8.307,
+            "currentValue": 58623.50, "costBasis": 58500.0, "avgCost": 8.2895,
+            "totalGain": 123.50, "totalGainPct": 0.21, "dayGain": 0.0, "dayGainPct": 0.0,
+            "assetClass": "US Index & ETFs", "isCoreCash": False, "asOf": "2026-12-29",
+        },
+    ]
+    with tempfile.TemporaryDirectory() as td:
+      vp = Path(td) / "vault.json"
+      vp.write_text(json.dumps(v), encoding="utf-8")
+      store = VaultStore(vp)
+      _, healed = store.snapshot()
+      h_cd = next(p for p in healed["positions"] if p["symbol"] == "69355NPP4")
+      self.assertAlmostEqual(h_cd["totalGain"], 0.0, places=2)
+      self.assertAlmostEqual(h_cd["totalGainPct"], 0.0, places=2)
+      self.assertAlmostEqual(h_cd["costBasis"], 499714.0, places=2)
+      self.assertAlmostEqual(healed["accounts"]["SCHWAB_401K"]["totalGain"], 123.50, places=2)
+      self.assertAlmostEqual(healed["accounts"]["SCHWAB_401K"]["costBasis"], 558214.0, places=2)
+      rep2 = repair_snaptrade_vault_anomalies(healed)
+      self.assertEqual(rep2["bankingFixed"], 0)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

@@ -56,6 +56,7 @@ from py.state_schema import (
     classify_account_type,
     classify_asset_class,
     compute_holdings_signature,
+    is_cd_position,
 )
 
 DEFAULT_SNAPTRADE_BASE_URL = "https://api.snaptrade.com"
@@ -1520,6 +1521,45 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
       a["taxBucket"] = "liability"
       banking_fixed += 1
 
+  # 4a. Normalize brokered CD positions (e.g. 69355NPP4) to 0% / $0.00 unrealized & day profit
+  #     just like cash, fixing SnapTrade par-unit cost-basis quirks (avgCost=$1 vs $100 par).
+  cd_pos_fixed = 0
+  cd_aids_touched: set[str] = set()
+  for p in positions:
+    if not isinstance(p, dict):
+      continue
+    if not is_cd_position(str(p.get("symbol") or ""), str(p.get("description") or ""), str(p.get("holdingType") or "")):
+      continue
+    cur_v = round(float(p.get("currentValue") or 0.0), 2)
+    last_px = float(p.get("lastPrice") or 0.0)
+    target_avg = round(last_px if last_px > 0.0 else 1.0, 4)
+    if (
+        abs(float(p.get("totalGain") or 0.0)) >= 0.005
+        or abs(float(p.get("totalGainPct") or 0.0)) >= 0.005
+        or abs(float(p.get("dayGain") or 0.0)) >= 0.005
+        or abs(float(p.get("dayGainPct") or 0.0)) >= 0.005
+        or abs(float(p.get("costBasis") or 0.0) - cur_v) > 0.01
+    ):
+      p["costBasis"] = cur_v
+      p["avgCost"] = target_avg
+      p["totalGain"] = 0.0
+      p["totalGainPct"] = 0.0
+      p["dayGain"] = 0.0
+      p["dayGainPct"] = 0.0
+      cd_pos_fixed += 1
+      if p.get("accountId"):
+        cd_aids_touched.add(str(p["accountId"]))
+  if cd_aids_touched:
+    for aid in cd_aids_touched:
+      a_obj = accts.get(aid)
+      if not isinstance(a_obj, dict):
+        continue
+      a_pos = [p for p in positions if isinstance(p, dict) and str(p.get("accountId") or "") == aid]
+      if a_pos:
+        a_obj["costBasis"] = round(sum(float(p.get("costBasis") or 0.0) for p in a_pos), 2)
+        a_obj["totalGain"] = round(sum(float(p.get("totalGain") or 0.0) for p in a_pos), 2)
+    banking_fixed += cd_pos_fixed
+
   # 4b. Reconcile ex-div/legacy prevClose against prior-day snapshots before stale-price check
   prev_fixed = reconcile_prev_close_with_snapshots(
       positions,
@@ -1740,8 +1780,9 @@ def fetch_and_normalize_snaptrade(
       cur_val = round(units * price * mult, 2)
       is_cash_equiv = bool(rp.get("cash_equivalent"))
       is_core = is_cash_equiv or inst_kind == "cash" or (sym in MONEY_MARKET_SYMBOLS)
+      is_cd = is_cd_position(sym, desc, inst_kind)
 
-      if is_core:
+      if is_core or is_cd:
         cost_basis = cur_val
         tot_gl = 0.0
         tot_pct = 0.0
@@ -1867,7 +1908,8 @@ def fetch_and_normalize_snaptrade(
       trimmed_positions: list[dict[str, Any]] = []
       for p in acct_positions:
         cur_v = float(p.get("currentValue") or 0.0)
-        if remaining_trim > 0.005 and (p.get("isCoreCash") or p.get("assetClass") == "Cash & Core") and cur_v > 0.0:
+        is_cd_p = is_cd_position(str(p.get("symbol") or ""), str(p.get("description") or ""), str(p.get("holdingType") or ""))
+        if remaining_trim > 0.005 and not is_cd_p and (p.get("isCoreCash") or p.get("assetClass") == "Cash & Core") and cur_v > 0.0:
           take = min(cur_v, remaining_trim)
           new_v = round(cur_v - take, 2)
           remaining_trim = round(remaining_trim - take, 2)

@@ -2835,7 +2835,47 @@ def main() -> int:
         assert auto_res and "$14,600.00" in auto_res["estNw"] and "+$600.00" in auto_res["estProf"], auto_res
         assert not any("Portfolio_Positions_Old.csv" in t for t in auto_res["toasts"]), auto_res
 
-        # 25e. Verify Simplified Chinese translation & mobile 412x915 zero horizontal overflow
+        # 25e. Verify CD position (69355NPP4) displays 0.00% / $0.00 profit in Holdings table & Unrealized KPI
+        cdp.eval("""(async () => {
+          const r = await fetch('/api/vault');
+          const d = await r.json();
+          const v = d.vault;
+          v.positions.push({
+            accountId: 'FID_EQ', accountName: 'Individual Brokerage', symbol: '69355NPP4',
+            description: 'PNC BANK, NTNL AS 4.8%27CD FDIC INS DUE 12/31/27US',
+            quantity: 5000, lastPrice: 99.9428, currentValue: 499714.0,
+            costBasis: 5000.0, avgCost: 1.0, totalGain: 494714.0, totalGainPct: 9894.28,
+            dayGain: 0.0, dayGainPct: 0.0, assetClass: 'Cash & Core', isCoreCash: false, asOf: '2026-12-28',
+          });
+          v.accounts.FID_EQ.currentValue = 513714.0;
+          v.accounts.FID_EQ.costBasis = 15000.0;
+          v.accounts.FID_EQ.totalGain = 498714.0;
+          await fetch('/api/vault', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ replaceFull: true, vault: v }),
+          });
+        })()""")
+        wait_ms(350)
+        cdp.call("Page.reload")
+        wait_ms(700)
+        cdp.eval("window.__MYNETWORTH__.setView('holdings')")
+        wait_ms(260)
+        cd_ui = cdp.eval("""(() => {
+          const rows = Array.from(document.querySelectorAll('#holdings-tbody tr'));
+          const cdRow = rows.find(r => r.textContent.includes('69355NPP4'));
+          const cells = cdRow ? Array.from(cdRow.querySelectorAll('td')).map(td => td.textContent.trim()) : [];
+          return {
+            found: Boolean(cdRow),
+            cells,
+            unrealizedTxt: document.getElementById('kpi-unrealized')?.textContent || '',
+          };
+        })()""")
+        assert cd_ui["found"] and "$0.00" in cd_ui["cells"] and "0.00%" in cd_ui["cells"], cd_ui
+        assert "9,894" not in " ".join(cd_ui["cells"]) and "+$4,000.00" in cd_ui["unrealizedTxt"], cd_ui
+
+        cdp.eval("window.__MYNETWORTH__.setView('overview')")
+        wait_ms(200)
+        # 25f. Verify Simplified Chinese translation & mobile 412x915 zero horizontal overflow
         cdp.eval("window.__MYNETWORTH__.setLang('zh')")
         wait_ms(180)
         zh_eq = cdp.eval("""(() => ({

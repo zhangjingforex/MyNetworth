@@ -2038,6 +2038,18 @@
         if (sym.length >= 8 && /\d/.test(sym) && /^[A-Z0-9]{8,12}$/.test(sym)) return false;
         return /^[A-Z][A-Z0-9.\-]{0,11}$/.test(sym);
       };
+      const isCdPositionClient = (sym, desc, holdingType) => {
+        const s = String(sym || "").replace(/\*+$/, "").trim().toUpperCase();
+        const d = String(desc || "").toUpperCase();
+        const ht = String(holdingType || "").trim().toUpperCase();
+        if (ht === "CD" || ht === "CERTIFICATE OF DEPOSIT") return true;
+        if (d.includes("CERTIFICATE OF DEPOSIT") || d.includes("BROKERED CD")) return true;
+        if (s.length >= 8 && /\d/.test(s) && /^[A-Z0-9]{8,12}$/.test(s)) {
+          if (/(?:\b|\d{2})CD\b/.test(d)) return true;
+          if ((d.includes("FDIC INS") || d.includes("FDIC-INS") || d.includes("FDIC INSURED")) && !d.includes("DEPOSIT SWEEP")) return true;
+        }
+        return false;
+      };
       for (let i = 0; i < scopedAccounts.length; i++) {
         const acctObj = scopedAccounts[i];
         const list = idx.positionsByAcct.get(acctObj.id);
@@ -2046,6 +2058,22 @@
         for (let j = 0; j < list.length; j++) {
           const p = Object.assign({}, list[j]);
           const symUp = String(p.symbol || "").trim().toUpperCase();
+          const isCdPos = isCdPositionClient(symUp, p.description, p.holdingType);
+          const isCashLike = Boolean(p.isCoreCash || isCdPos);
+          if (isCdPos) {
+            const oldTg = Number(p.totalGain || 0);
+            const oldCb = Number(p.costBasis || 0);
+            const curValNum = +(Number(p.currentValue || 0)).toFixed(2);
+            if (Math.abs(oldTg) >= 0.005) totalUnrealized = +(totalUnrealized - oldTg).toFixed(2);
+            if (Math.abs(oldCb - curValNum) > 0.01) totalCostBasis = +(totalCostBasis + (curValNum - oldCb)).toFixed(2);
+            p.isCd = true;
+            p.costBasis = curValNum;
+            p.avgCost = p.lastPrice > 0 ? +Number(p.lastPrice).toFixed(4) : 1.0;
+            p.totalGain = 0;
+            p.totalGainPct = 0;
+            p.dayGain = 0;
+            p.dayGainPct = 0;
+          }
           const hcRes = resolveHoldingAssetClass(p, holdingClassOverrides);
           p.defaultAssetClass = hcRes.defaultAssetClass;
           p.assetClassOverrideSource = hcRes.overrideSource;
@@ -2065,15 +2093,15 @@
 
           const om = idx.openMetaByKey ? idx.openMetaByKey.get(`${p.accountId}|${symUp}`) : null;
           p.openTime = (om && om.openTime) || p.openTime || null;
-          const fallbackPx = p.isCoreCash ? (p.lastPrice || 1.0) : (p.avgCost > 0 ? p.avgCost : (p.lastPrice || 0));
-          p.openPrice = (om && om.openPrice > 0) ? om.openPrice : (p.openPrice > 0 ? p.openPrice : fallbackPx);
+          const fallbackPx = isCashLike ? (p.lastPrice || 1.0) : (p.avgCost > 0 ? p.avgCost : (p.lastPrice || 0));
+          p.openPrice = isCashLike ? fallbackPx : ((om && om.openPrice > 0) ? om.openPrice : (p.openPrice > 0 ? p.openPrice : fallbackPx));
 
           // Resolve accurate unadjusted yesterday close price (guards against Yahoo ex-div
           // sub-penny adjustments & stale 2-day-old prevClose before server restart)
           const curPxClose = (p.marketQuotePrice > 0) ? Number(p.marketQuotePrice) : Number(p.lastPrice || 0);
           let effPrevClose = (p.prevClose > 0) ? Number(p.prevClose) : 0;
           const isPreOpenNewDay = Boolean(
-            !p.isCoreCash
+            !isCashLike
             && p.dayGainSource === "market_quote"
             && p.quoteTradeDate
             && acctObj.asOf
@@ -2084,7 +2112,7 @@
           );
           if (isPreOpenNewDay) {
             effPrevClose = curPxClose;
-          } else if (!p.isCoreCash && p.dayGainSource !== "broker" && symUp) {
+          } else if (!isCashLike && p.dayGainSource !== "broker" && symUp) {
             const refDate = p.quoteTradeDate || p.asOf || "";
             const snapPx = refDate ? lookupSnapPrevClose(symUp, refDate) : 0;
             if (snapPx > 0) {
@@ -2118,7 +2146,7 @@
 
           let todayOpenQty = 0;
           let todayOpenAvgPx = 0;
-          if (!p.isCoreCash && p.quantity > 1e-8) {
+          if (!isCashLike && p.quantity > 1e-8) {
             const openLots = (om && Array.isArray(om.openLots)) ? om.openLots : [];
             if (openLots.length) {
               let afterQty = 0;
@@ -2161,7 +2189,7 @@
           const hasTodayOpen = todayOpenQty > 1e-8 && todayOpenAvgPx > 0;
           const hasOvernightPrev = overnightQty > 1e-6 && effPrevClose > 0;
 
-          if (!p.isCoreCash && p.dayGainSource !== "broker" && p.quantity > 1e-8 && curPxClose > 0 && (hasTodayOpen || hasOvernightPrev)) {
+          if (!isCashLike && p.dayGainSource !== "broker" && p.quantity > 1e-8 && curPxClose > 0 && (hasTodayOpen || hasOvernightPrev)) {
             const ovBase = overnightQty > 1e-6 ? (overnightQty * (effPrevClose > 0 ? effPrevClose : curPxClose)) : 0;
             const ovPnl = hasOvernightPrev ? (overnightQty * (curPxClose - effPrevClose)) : 0;
             const tdBase = hasTodayOpen ? (todayOpenQty * todayOpenAvgPx) : 0;
@@ -2205,7 +2233,7 @@
             p.dayGainPct = +(((p.dayGain || 0) / p.dayBasisValue) * 100).toFixed(2);
           }
 
-          if (acctIncludedInDay && !p.isCoreCash) {
+          if (acctIncludedInDay && !isCashLike) {
             totalHoldingsDayGain += (p.dayGainClose || 0);
             totalHoldingsAcctDayGain += (p.dayGain || 0);
           }

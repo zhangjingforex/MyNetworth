@@ -31,6 +31,7 @@ from py.state_schema import (
     classify_asset_class,
     compute_holdings_signature,
     empty_vault,
+    is_cd_position,
 )
 
 MONTH_MAP = {
@@ -419,6 +420,7 @@ def parse_positions_csv(text: str, filename: str = "") -> dict[str, Any]:
     avg_cost = parse_number(_cell(row, i_avg_cost))
     pos_type = _cell(row, i_type) or "Cash"
 
+    is_cd = is_cd_position(clean_sym, desc, pos_type)
     if cur_val is None:
       cur_val = (qty or 0.0) * (last_px or 1.0)
     if is_core_cash:
@@ -430,6 +432,13 @@ def parse_positions_csv(text: str, filename: str = "") -> dict[str, Any]:
         cost_basis = cur_val
       if tot_gl is None:
         tot_gl = 0.0
+    elif is_cd:
+      cost_basis = cur_val
+      avg_cost = last_px if (last_px is not None and last_px > 0.0) else 1.0
+      tot_gl = 0.0
+      tot_pct = 0.0
+      day_gl = 0.0
+      day_pct = 0.0
     else:
       if cost_basis is None and tot_gl is not None:
         cost_basis = cur_val - tot_gl
