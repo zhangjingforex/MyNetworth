@@ -1566,6 +1566,47 @@
       const monthlyMap = new Map();
       const symbolMap = new Map();
       const taxBucketMap = new Map();
+      const accountMap = new Map();
+
+      const ensureAcctBucket = (aid, fallbackName = "") => {
+        if (!aid) return null;
+        let ab = accountMap.get(aid);
+        if (!ab) {
+          const aObj = accountById && accountById[aid];
+          const bk = (aObj && aObj.taxBucket) || "other";
+          const bkMeta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
+          ab = {
+            accountId: aid,
+            accountName: (aObj && aObj.name) || fallbackName || aid,
+            institution: (aObj && aObj.institution) || "",
+            maskedNumber: (aObj && aObj.maskedNumber) || "",
+            type: (aObj && aObj.type) || "",
+            taxBucket: bk,
+            color: (aObj && aObj.color) || bkMeta.color,
+            currentValue: Number((aObj && aObj.currentValue) || 0),
+            pnl: 0,
+            trades: 0,
+            wins: 0,
+            losses: 0,
+            grossWin: 0,
+            grossLoss: 0,
+            fees: 0,
+            symPnl: new Map(),
+          };
+          accountMap.set(aid, ab);
+        }
+        return ab;
+      };
+
+      // Seed all scoped non-fixed-asset accounts so drilling into a tax bucket lists EVERY
+      // account belonging to that tax bucket (even accounts with 0 closed trades in the period).
+      if (accountById && scopedIds) {
+        for (const aid of scopedIds) {
+          const aObj = accountById[aid];
+          if (!aObj || String(aid).startsWith("FA_")) continue;
+          ensureAcctBucket(aid, aObj.name || aid);
+        }
+      }
 
       for (let i = 0; i < roundTrips.length; i++) {
         const rt = roundTrips[i];
@@ -1612,6 +1653,16 @@
         else { tb.losses += 1; tb.grossLoss += Math.abs(rt.pnl); }
         if (rt.symbol) tb.symPnl.set(rt.symbol, +((tb.symPnl.get(rt.symbol) || 0) + rt.pnl).toFixed(2));
         if (rt.accountId) tb.acctIds.add(rt.accountId);
+
+        const ab = ensureAcctBucket(rt.accountId, rt.accountName);
+        if (ab) {
+          ab.pnl = +(ab.pnl + rt.pnl).toFixed(2);
+          ab.trades += 1;
+          ab.fees = +(ab.fees + (rt.fees || 0)).toFixed(2);
+          if (rt.pnl >= 0) { ab.wins += 1; ab.grossWin += rt.pnl; }
+          else { ab.losses += 1; ab.grossLoss += Math.abs(rt.pnl); }
+          if (rt.symbol) ab.symPnl.set(rt.symbol, +((ab.symPnl.get(rt.symbol) || 0) + rt.pnl).toFixed(2));
+        }
       }
 
       const monthlyPnl = Array.from(monthlyMap.entries())
@@ -1648,8 +1699,47 @@
         })
         .sort((a, b) => b.pnl - a.pnl || a.short.localeCompare(b.short));
 
+      const byAccount = Array.from(accountMap.values())
+        .map((ab) => {
+          let topSymbol = "", topPnl = -Infinity;
+          let worstSymbol = "", worstPnl = Infinity;
+          for (const [sym, p] of ab.symPnl.entries()) {
+            if (p > topPnl) { topPnl = p; topSymbol = sym; }
+            if (p < worstPnl) { worstPnl = p; worstSymbol = sym; }
+          }
+          return {
+            accountId: ab.accountId,
+            accountName: ab.accountName,
+            institution: ab.institution,
+            maskedNumber: ab.maskedNumber,
+            type: ab.type,
+            taxBucket: ab.taxBucket,
+            color: ab.color,
+            currentValue: ab.currentValue,
+            pnl: +ab.pnl.toFixed(2),
+            trades: ab.trades,
+            wins: ab.wins,
+            losses: ab.losses,
+            winRate: ab.trades ? (ab.wins / ab.trades) * 100 : 0,
+            profitFactor: ab.grossLoss > 0 ? ab.grossWin / ab.grossLoss : (ab.grossWin > 0 ? Infinity : 0),
+            fees: +ab.fees.toFixed(2),
+            tickerCount: ab.symPnl.size,
+            topSymbol: topPnl > 0 ? topSymbol : "",
+            topPnl: topPnl > 0 ? +topPnl.toFixed(2) : 0,
+            worstSymbol: worstPnl < 0 ? worstSymbol : "",
+            worstPnl: worstPnl < 0 ? +worstPnl.toFixed(2) : 0,
+          };
+        })
+        .sort((a, b) => {
+          if (Math.abs(b.pnl - a.pnl) > 0.005) return b.pnl - a.pnl;
+          if (b.trades !== a.trades) return b.trades - a.trades;
+          if (Math.abs(b.currentValue - a.currentValue) > 0.01) return b.currentValue - a.currentValue;
+          return String(a.accountName || "").localeCompare(String(b.accountName || ""));
+        });
+
       if (aggregatedPerformance && typeof aggregatedPerformance === "object") {
         aggregatedPerformance.byTaxBucket = byTaxBucket;
+        aggregatedPerformance.byAccount = byAccount;
       }
 
       const totalTrades = roundTrips.length;
@@ -1667,6 +1757,7 @@
         monthlyPnl,
         bySymbol,
         byTaxBucket,
+        byAccount,
         totalRealizedPnl: +cum.toFixed(2),
         totalTrades,
         wins,

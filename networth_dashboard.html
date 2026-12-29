@@ -10383,10 +10383,16 @@
     "Monthly P&L": "月度盈亏",
     "By Tax Bucket": "按税务分类",
     "Realized P&L by Tax Bucket": "按税务分类已实现盈亏",
+    "← All Tax Buckets": "← 全部税务分类",
     "Tickers / Accts": "标的 / 账户",
+    "Tickers": "标的数",
     "Top Ticker": "最佳标的",
     "Worst Ticker": "最差标的",
+    "0 trades": "0 笔交易",
     "Click to filter by bucket": "点击按该税务分类筛选",
+    "Click to view accounts in bucket": "点击查看该税务分类下所有账户",
+    "Click to isolate account": "点击聚焦该单个账户",
+    "Click again to return to bucket": "再次点击返回该税务分类",
     "Click again to clear filter": "再次点击清除筛选",
     "Scroll to view all ↕": "上下滚动查看全部 ↕",
     "By Ticker": "按标的",
@@ -11249,6 +11255,7 @@
     [/^All (\d+) traded tickers$/, "共 $1 个交易标的"],
     [/^(\d+) trades • (\d+)% win$/, "$1 笔 • 胜率 $2%"],
     [/^(\d+) tickers • (\d+) accts$/, "$1 个标的 • $2 个账户"],
+    [/^(\d+) accounts?$/, "$1 个账户"],
     [/^Extended-hours auto-sync every (.+) • Next: (.+)$/, (_, freq, nxt) => `盘前/盘后每 ${nwTr(freq)} 自动同步 • 下次：${nxt}`],
     [/^Extended-hours auto-sync every (.+)$/, (_, freq) => `盘前/盘后每 ${nwTr(freq)} 自动同步`],
     [/^Extended-hours quote auto-sync set to every (\d+) hours?$/, "盘前/盘后行情自动同步已设为每 $1 小时"],
@@ -16680,6 +16687,47 @@
       const monthlyMap = new Map();
       const symbolMap = new Map();
       const taxBucketMap = new Map();
+      const accountMap = new Map();
+
+      const ensureAcctBucket = (aid, fallbackName = "") => {
+        if (!aid) return null;
+        let ab = accountMap.get(aid);
+        if (!ab) {
+          const aObj = accountById && accountById[aid];
+          const bk = (aObj && aObj.taxBucket) || "other";
+          const bkMeta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
+          ab = {
+            accountId: aid,
+            accountName: (aObj && aObj.name) || fallbackName || aid,
+            institution: (aObj && aObj.institution) || "",
+            maskedNumber: (aObj && aObj.maskedNumber) || "",
+            type: (aObj && aObj.type) || "",
+            taxBucket: bk,
+            color: (aObj && aObj.color) || bkMeta.color,
+            currentValue: Number((aObj && aObj.currentValue) || 0),
+            pnl: 0,
+            trades: 0,
+            wins: 0,
+            losses: 0,
+            grossWin: 0,
+            grossLoss: 0,
+            fees: 0,
+            symPnl: new Map(),
+          };
+          accountMap.set(aid, ab);
+        }
+        return ab;
+      };
+
+      // Seed all scoped non-fixed-asset accounts so drilling into a tax bucket lists EVERY
+      // account belonging to that tax bucket (even accounts with 0 closed trades in the period).
+      if (accountById && scopedIds) {
+        for (const aid of scopedIds) {
+          const aObj = accountById[aid];
+          if (!aObj || String(aid).startsWith("FA_")) continue;
+          ensureAcctBucket(aid, aObj.name || aid);
+        }
+      }
 
       for (let i = 0; i < roundTrips.length; i++) {
         const rt = roundTrips[i];
@@ -16726,6 +16774,16 @@
         else { tb.losses += 1; tb.grossLoss += Math.abs(rt.pnl); }
         if (rt.symbol) tb.symPnl.set(rt.symbol, +((tb.symPnl.get(rt.symbol) || 0) + rt.pnl).toFixed(2));
         if (rt.accountId) tb.acctIds.add(rt.accountId);
+
+        const ab = ensureAcctBucket(rt.accountId, rt.accountName);
+        if (ab) {
+          ab.pnl = +(ab.pnl + rt.pnl).toFixed(2);
+          ab.trades += 1;
+          ab.fees = +(ab.fees + (rt.fees || 0)).toFixed(2);
+          if (rt.pnl >= 0) { ab.wins += 1; ab.grossWin += rt.pnl; }
+          else { ab.losses += 1; ab.grossLoss += Math.abs(rt.pnl); }
+          if (rt.symbol) ab.symPnl.set(rt.symbol, +((ab.symPnl.get(rt.symbol) || 0) + rt.pnl).toFixed(2));
+        }
       }
 
       const monthlyPnl = Array.from(monthlyMap.entries())
@@ -16762,8 +16820,47 @@
         })
         .sort((a, b) => b.pnl - a.pnl || a.short.localeCompare(b.short));
 
+      const byAccount = Array.from(accountMap.values())
+        .map((ab) => {
+          let topSymbol = "", topPnl = -Infinity;
+          let worstSymbol = "", worstPnl = Infinity;
+          for (const [sym, p] of ab.symPnl.entries()) {
+            if (p > topPnl) { topPnl = p; topSymbol = sym; }
+            if (p < worstPnl) { worstPnl = p; worstSymbol = sym; }
+          }
+          return {
+            accountId: ab.accountId,
+            accountName: ab.accountName,
+            institution: ab.institution,
+            maskedNumber: ab.maskedNumber,
+            type: ab.type,
+            taxBucket: ab.taxBucket,
+            color: ab.color,
+            currentValue: ab.currentValue,
+            pnl: +ab.pnl.toFixed(2),
+            trades: ab.trades,
+            wins: ab.wins,
+            losses: ab.losses,
+            winRate: ab.trades ? (ab.wins / ab.trades) * 100 : 0,
+            profitFactor: ab.grossLoss > 0 ? ab.grossWin / ab.grossLoss : (ab.grossWin > 0 ? Infinity : 0),
+            fees: +ab.fees.toFixed(2),
+            tickerCount: ab.symPnl.size,
+            topSymbol: topPnl > 0 ? topSymbol : "",
+            topPnl: topPnl > 0 ? +topPnl.toFixed(2) : 0,
+            worstSymbol: worstPnl < 0 ? worstSymbol : "",
+            worstPnl: worstPnl < 0 ? +worstPnl.toFixed(2) : 0,
+          };
+        })
+        .sort((a, b) => {
+          if (Math.abs(b.pnl - a.pnl) > 0.005) return b.pnl - a.pnl;
+          if (b.trades !== a.trades) return b.trades - a.trades;
+          if (Math.abs(b.currentValue - a.currentValue) > 0.01) return b.currentValue - a.currentValue;
+          return String(a.accountName || "").localeCompare(String(b.accountName || ""));
+        });
+
       if (aggregatedPerformance && typeof aggregatedPerformance === "object") {
         aggregatedPerformance.byTaxBucket = byTaxBucket;
+        aggregatedPerformance.byAccount = byAccount;
       }
 
       const totalTrades = roundTrips.length;
@@ -16781,6 +16878,7 @@
         monthlyPnl,
         bySymbol,
         byTaxBucket,
+        byAccount,
         totalRealizedPnl: +cum.toFixed(2),
         totalTrades,
         wins,
@@ -23918,6 +24016,7 @@
     geom: null,
     lastDrawKey: "",
     hoverIdx: -1,
+    hoverBackBtn: false,
     mx: 0,
     my: 0,
 
@@ -23931,36 +24030,74 @@
         const rect = ov.getBoundingClientRect();
         this.mx = e.clientX - rect.left;
         this.my = e.clientY - rect.top;
-        if (this.geom.kind === "by_symbol" || this.geom.kind === "by_tax_bucket") {
+        const bb = this.geom.backBtn;
+        this.hoverBackBtn = Boolean(bb && this.mx >= bb.x && this.mx <= bb.x + bb.w && this.my >= bb.y && this.my <= bb.y + bb.h);
+        if (this.hoverBackBtn) {
+          this.hoverIdx = -1;
+        } else if (this.geom.kind === "by_symbol" || this.geom.kind === "by_tax_bucket" || this.geom.kind === "by_tax_accounts") {
           const idx = this.geom.bars.findIndex((b) => this.my >= b.y && this.my <= b.y + b.h);
           this.hoverIdx = idx;
         } else if (this.geom.items.length) {
           const frac = Math.max(0, Math.min(1, (this.mx - this.geom.padL) / Math.max(1, this.geom.plotW)));
           this.hoverIdx = Math.min(this.geom.items.length - 1, Math.round(frac * (this.geom.items.length - 1)));
         }
+        ov.style.cursor = (this.hoverBackBtn || ((this.geom.kind === "by_tax_bucket" || this.geom.kind === "by_tax_accounts") && this.hoverIdx >= 0)) ? "pointer" : "";
         this.drawOverlay();
       });
 
-      ov.addEventListener("click", () => {
-        if (!this.geom || this.geom.kind !== "by_tax_bucket" || this.hoverIdx < 0) return;
-        const b = this.geom.bars[this.hoverIdx];
-        if (!b || !b.item || !b.item.bucket) return;
-        const bk = b.item.bucket;
-        if (APP.scope && APP.scope.kind === "bucket" && APP.scope.value === bk) {
+      ov.addEventListener("click", (e) => {
+        if (!this.geom) return;
+        if (typeof e.clientX === "number" && typeof e.clientY === "number" && (e.clientX || e.clientY)) {
+          const rect = ov.getBoundingClientRect();
+          this.mx = e.clientX - rect.left;
+          this.my = e.clientY - rect.top;
+          const bb = this.geom.backBtn;
+          this.hoverBackBtn = Boolean(bb && this.mx >= bb.x && this.mx <= bb.x + bb.w && this.my >= bb.y && this.my <= bb.y + bb.h);
+          if (!this.hoverBackBtn && (this.geom.kind === "by_tax_bucket" || this.geom.kind === "by_tax_accounts")) {
+            this.hoverIdx = this.geom.bars.findIndex((b) => this.my >= b.y && this.my <= b.y + b.h);
+          }
+        }
+        if (this.hoverBackBtn && this.geom.backBtn) {
+          this.hoverIdx = -1;
+          this.hoverBackBtn = false;
           setScope("all", "all", "All Accounts");
-        } else {
-          setScope("bucket", bk, b.item.short || bk);
+          return;
+        }
+        if (this.geom.kind === "by_tax_bucket" && this.hoverIdx >= 0) {
+          const b = this.geom.bars[this.hoverIdx];
+          if (!b || !b.item || !b.item.bucket) return;
+          const bk = b.item.bucket;
+          if (APP.scope && APP.scope.kind === "bucket" && APP.scope.value === bk) {
+            setScope("all", "all", "All Accounts");
+          } else {
+            setScope("bucket", bk, b.item.short || bk);
+          }
+          return;
+        }
+        if (this.geom.kind === "by_tax_accounts" && this.hoverIdx >= 0) {
+          const b = this.geom.bars[this.hoverIdx];
+          if (!b || !b.item || !b.item.accountId) return;
+          const aid = b.item.accountId;
+          if (APP.scope && APP.scope.kind === "account" && APP.scope.value === aid) {
+            const bk = b.item.taxBucket || "other";
+            const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
+            setScope("bucket", bk, meta.short);
+          } else {
+            setScope("account", aid, b.item.accountName || aid);
+          }
         }
       });
 
       ov.addEventListener("mouseleave", () => {
         this.hoverIdx = -1;
+        this.hoverBackBtn = false;
+        ov.style.cursor = "";
         this.drawOverlay();
       });
 
       if (this.dc.stage) {
         this.dc.stage.addEventListener("scroll", () => {
-          if (this.geom && (this.geom.kind === "by_symbol" || this.geom.kind === "by_tax_bucket") && this.hoverIdx >= 0) {
+          if (this.geom && (this.geom.kind === "by_symbol" || this.geom.kind === "by_tax_bucket" || this.geom.kind === "by_tax_accounts") && this.hoverIdx >= 0) {
             this.drawOverlay();
           }
         }, { passive: true });
@@ -23972,13 +24109,25 @@
       const st = this.dc && this.dc.stage;
       const symBars = (g && g.kind === "by_symbol" && Array.isArray(g.bars)) ? g.bars : [];
       const bkBars = (g && g.kind === "by_tax_bucket" && Array.isArray(g.bars)) ? g.bars : [];
+      const acctBars = (g && g.kind === "by_tax_accounts" && Array.isArray(g.bars)) ? g.bars : [];
       return {
         mode: APP.trChartMode || "equity",
         kind: g ? g.kind : null,
+        drillLevel: g && g.kind === "by_tax_accounts" ? "accounts" : (g && g.kind === "by_tax_bucket" ? "buckets" : null),
+        hasBackBtn: Boolean(g && g.backBtn),
+        backBtn: g && g.backBtn ? Object.assign({}, g.backBtn) : null,
         renderedTickers: symBars.length,
         symbols: symBars.map((b) => b.item.symbol),
         renderedBuckets: bkBars.length,
         buckets: bkBars.map((b) => ({ bucket: b.item.bucket, short: b.item.short, pnl: b.item.pnl, trades: b.item.trades })),
+        renderedAccounts: acctBars.length,
+        accounts: acctBars.map((b) => ({
+          accountId: b.item.accountId,
+          displayName: fmtAccountName(b.item.accountId, b.item.accountName),
+          taxBucket: b.item.taxBucket,
+          pnl: b.item.pnl,
+          trades: b.item.trades,
+        })),
         canvasW: this.dc ? this.dc.w : 0,
         canvasH: this.dc ? this.dc.h : 0,
         viewportH: st ? Math.floor(st.clientHeight) : 0,
@@ -23995,21 +24144,30 @@
       const byTaxItems = (tr && Array.isArray(tr.byTaxBucket) && tr.byTaxBucket.length)
         ? tr.byTaxBucket
         : ((rawTr && Array.isArray(rawTr.byTaxBucket)) ? rawTr.byTaxBucket : []);
-      const hasTrades = Boolean((tr && tr.totalTrades) || (APP.trChartMode === "by_tax_bucket" && byTaxItems.length > 0));
+      const byAcctItems = (tr && Array.isArray(tr.byAccount) && tr.byAccount.length)
+        ? tr.byAccount
+        : ((rawTr && Array.isArray(rawTr.byAccount)) ? rawTr.byAccount : []);
+      const isTaxDrill = Boolean(
+        APP.trChartMode === "by_tax_bucket"
+        && APP.scope
+        && (APP.scope.kind === "bucket" || APP.scope.kind === "account")
+        && byAcctItems.length > 0
+      );
+      const isByTax = APP.trChartMode === "by_tax_bucket" && !isTaxDrill && byTaxItems.length > 0;
+      const hasTrades = Boolean((tr && tr.totalTrades) || isByTax || isTaxDrill);
       const isBySym = APP.trChartMode === "by_symbol" && hasTrades && Array.isArray(tr.bySymbol) && tr.bySymbol.length > 0;
-      const isByTax = APP.trChartMode === "by_tax_bucket" && byTaxItems.length > 0;
 
       let vpH = 0;
-      if ((isBySym || isByTax) && stage) {
+      if ((isBySym || isByTax || isTaxDrill) && stage) {
         const wasScroll = stage.classList.contains("by-symbol-scroll");
         if (!wasScroll) stage.classList.add("by-symbol-scroll");
         const vpW = Math.max(0, Math.floor(stage.clientWidth));
         vpH = Math.max(0, Math.floor(stage.clientHeight));
         if (vpW < 10 || vpH < 10) return;
-        const count = isByTax ? byTaxItems.length : tr.bySymbol.length;
-        const padT = 26;
+        const count = isTaxDrill ? byAcctItems.length : (isByTax ? byTaxItems.length : tr.bySymbol.length);
+        const padT = isTaxDrill ? 32 : 26;
         const padB = 14;
-        const idealRowH = isByTax
+        const idealRowH = (isByTax || isTaxDrill)
           ? Math.max(40, Math.min(54, Math.floor((vpH - padT - padB) / Math.max(1, count))))
           : (count <= 10
               ? Math.max(24, Math.min(34, Math.floor((vpH - padT - padB) / Math.max(1, count))))
@@ -24032,9 +24190,11 @@
       if (!this.dc.w || !this.dc.h) return;
       const isDark = CANVAS_COLORS.bg === "#0f172a" || document.documentElement.dataset.theme === "dark";
       const scopeKey = `${(APP.scope && APP.scope.kind) || "all"}|${(APP.scope && APP.scope.value) || ""}`;
-      const drawKey = `${this.dc.w}|${this.dc.h}|${vpH}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.lang || "en"}|${isDark ? 1 : 0}|${APP.trChartMode}|${useAggPerf ? 1 : 0}|${scopeKey}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${vpH}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.lang || "en"}|${isDark ? 1 : 0}|${APP.trChartMode}|${useAggPerf ? 1 : 0}|${scopeKey}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
+      this.hoverIdx = -1;
+      this.hoverBackBtn = false;
       this.dc.clearBase();
       this.dc.clearOverlay();
 
@@ -24053,6 +24213,8 @@
 
       if (APP.trChartMode === "by_symbol") {
         this._drawBySymbol(ctx, W, H, tr.bySymbol, vpH);
+      } else if (isTaxDrill) {
+        this._drawByTaxAccounts(ctx, W, H, byAcctItems, vpH);
       } else if (APP.trChartMode === "by_tax_bucket") {
         this._drawByTaxBucket(ctx, W, H, byTaxItems, vpH);
       } else if (APP.trChartMode === "monthly") {
@@ -24461,14 +24623,190 @@
       this.geom = { kind: "by_tax_bucket", bars };
     },
 
+    _drawByTaxAccounts(ctx, W, H, items, vpH = H) {
+      const show = Array.isArray(items) ? items : [];
+      if (!show.length) {
+        this.geom = { kind: "by_tax_accounts", bars: [], backBtn: null };
+        return;
+      }
+      const isDark = CANVAS_COLORS.bg === "#0f172a" || document.documentElement.dataset.theme === "dark";
+      const textCol = CANVAS_COLORS.text || (isDark ? "#f1f5f9" : "#0f172a");
+      const mutedCol = CANVAS_COLORS.muted || "#64748b";
+      const zebraFill = isDark ? "rgba(148, 163, 184, 0.06)" : "rgba(15, 23, 42, 0.024)";
+      const axisCol = isDark ? "#334155" : "#cbd5e1";
+
+      const totalPnl = show.reduce((s, a) => s + Number(a.pnl || 0), 0);
+      const compact = W < 540;
+      const lblColW = compact ? 136 : 214;
+      const valPad = compact ? 64 : 90;
+      const padL = lblColW + valPad;
+      const padR = valPad + 12;
+      const padT = 32;
+      const padB = 14;
+      const plotW = Math.max(60, W - padL - padR);
+      const plotH = Math.max(60, H - padT - padB);
+      const maxAbs = Math.max(1, ...show.map((a) => Math.abs(a.pnl || 0)));
+      const zeroX = padL + plotW / 2;
+      const halfBarMax = Math.max(20, plotW * 0.48);
+      const rowH = plotH / Math.max(1, show.length);
+      const barH = Math.max(14, Math.min(24, rowH * 0.48));
+
+      ctx.save();
+      // Clickable "← All Tax Buckets" back pill in header strip
+      const backTxt = nwTr("← All Tax Buckets");
+      ctx.font = `700 10.5px ${CANVAS_SANS_FONT}`;
+      const backW = Math.ceil(ctx.measureText(backTxt).width) + 16;
+      const backBtn = { x: 10, y: 5, w: backW, h: 20 };
+      drawRoundRect(ctx, backBtn.x, backBtn.y, backBtn.w, backBtn.h, 999);
+      ctx.fillStyle = isDark ? "rgba(56, 189, 248, 0.16)" : "rgba(2, 132, 199, 0.10)";
+      ctx.fill();
+      ctx.strokeStyle = isDark ? "rgba(56, 189, 248, 0.40)" : "rgba(2, 132, 199, 0.32)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = CANVAS_COLORS.accent || "#0284c7";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(backTxt, backBtn.x + 8, backBtn.y + backBtn.h / 2 + 0.5);
+
+      // Active bucket context label next to back button
+      const scopeBk = (APP.scope && APP.scope.kind === "bucket")
+        ? APP.scope.value
+        : (show[0] && show[0].taxBucket) || "other";
+      const bkMeta = TAX_BUCKET_META[scopeBk] || TAX_BUCKET_META.other;
+      const hdrTxt = `${nwTr(bkMeta.short)} • ${nwTr(show.length === 1 ? "1 account" : `${show.length} accounts`)}`;
+      const hdrX = backBtn.x + backBtn.w + 10;
+      const maxHdrW = Math.max(40, zeroX - hdrX - 24);
+      if (maxHdrW > 50) {
+        ctx.fillStyle = mutedCol;
+        ctx.font = `600 10.5px ${CANVAS_SANS_FONT}`;
+        const clipHdr = typeof _clipCanvasText === "function" ? _clipCanvasText(ctx, hdrTxt, maxHdrW) : hdrTxt;
+        ctx.fillText(clipHdr, hdrX, 15.5);
+      }
+
+      ctx.fillStyle = mutedCol;
+      ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(isPrivacyOn() ? "$••••" : "$0", zeroX, 15.5);
+
+      if (W >= 360) {
+        ctx.fillStyle = totalPnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
+        ctx.font = `700 10.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+        ctx.textAlign = "right";
+        ctx.fillText(`${nwTr("Total")}: ${fmtMoney(totalPnl, { compact: true, signed: true })}`, W - 12, 15.5);
+      }
+
+      ctx.strokeStyle = isDark ? "#1e293b" : "#e2e8f0";
+      ctx.beginPath();
+      ctx.moveTo(0, padT - 2.5);
+      ctx.lineTo(W, padT - 2.5);
+      ctx.stroke();
+
+      for (let i = 0; i < show.length; i++) {
+        if (i % 2 === 1) {
+          ctx.fillStyle = zebraFill;
+          ctx.fillRect(0, padT + rowH * i, W, rowH);
+        }
+      }
+
+      // Shared $0 center axis
+      ctx.strokeStyle = axisCol;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(zeroX) + 0.5, padT);
+      ctx.lineTo(Math.round(zeroX) + 0.5, padT + plotH);
+      ctx.stroke();
+
+      const bars = [];
+      for (let i = 0; i < show.length; i++) {
+        const a = show[i];
+        const rowTop = padT + rowH * i;
+        const cy = rowTop + rowH * 0.5;
+        const pnl = Number(a.pnl || 0);
+        const hasPnl = Math.abs(pnl) > 0.005;
+        const bw = hasPnl ? Math.max(3, (Math.abs(pnl) / maxAbs) * halfBarMax) : 3;
+        const bx = pnl >= 0 ? zeroX : zeroX - bw;
+        const by = cy - barH / 2;
+
+        if (APP.scope && APP.scope.kind === "account" && APP.scope.value === a.accountId) {
+          ctx.fillStyle = isDark ? "rgba(56, 189, 248, 0.12)" : "rgba(2, 132, 199, 0.08)";
+          ctx.fillRect(0, rowTop, W, rowH);
+        }
+
+        // Diverging bar (green gain, red loss, neutral slate tick for $0 / 0-trade accounts)
+        ctx.fillStyle = hasPnl ? (pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down) : (isDark ? "#475569" : "#94a3b8");
+        drawRoundRect(ctx, bx, by, bw, barH, 4);
+        ctx.fill();
+
+        // Account swatch dot + fmtAccountName (respects Hide Account Names & Privacy Mode!)
+        const dotX = 16;
+        const txtX = 28;
+        const hasSub = rowH >= 36;
+        ctx.beginPath();
+        ctx.arc(dotX, hasSub ? cy - 6 : cy, 4.2, 0, Math.PI * 2);
+        ctx.fillStyle = a.color || bkMeta.color;
+        ctx.fill();
+
+        const dispName = fmtAccountName(a.accountId, a.accountName);
+        ctx.fillStyle = textCol;
+        ctx.font = `700 11.5px ${CANVAS_SANS_FONT}`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        const clipName = typeof _clipCanvasText === "function" ? _clipCanvasText(ctx, dispName, lblColW - txtX - 6) : dispName;
+        ctx.fillText(clipName, txtX, hasSub ? cy - 6 : cy);
+
+        if (hasSub) {
+          const instShort = a.institution ? institutionShort(a.institution) : "";
+          const dispNum = fmtAccountNumber(a.maskedNumber);
+          const metaParts = [];
+          if (instShort) metaParts.push(instShort);
+          if (dispNum) metaParts.push(dispNum);
+          if (a.trades > 0) {
+            metaParts.push(nwTr(`${a.trades} trades • ${Math.round(Number(a.winRate || 0))}% win`));
+          } else {
+            metaParts.push(nwTr("0 trades"));
+          }
+          const subTxt = metaParts.join(" • ");
+          ctx.fillStyle = mutedCol;
+          ctx.font = `600 10px ${CANVAS_SANS_FONT}`;
+          const clipSub = typeof _clipCanvasText === "function" ? _clipCanvasText(ctx, subTxt, lblColW - txtX - 6) : subTxt;
+          ctx.fillText(clipSub, txtX, cy + 9);
+        }
+
+        // Value label
+        ctx.fillStyle = hasPnl ? (pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down) : mutedCol;
+        ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.textAlign = pnl >= 0 ? "left" : "right";
+        const valTxt = hasPnl ? fmtMoney(pnl, { compact: true, signed: true }) : fmtMoney(0, { compact: true });
+        ctx.fillText(valTxt, pnl >= 0 ? bx + bw + 7 : bx - 7, cy);
+
+        bars.push({ item: a, y: rowTop, h: rowH });
+      }
+      ctx.restore();
+
+      this.geom = { kind: "by_tax_accounts", bars, backBtn };
+    },
+
     drawOverlay() {
       if (!this.dc) return;
       this.dc.clearOverlay();
       const g = this.geom;
-      if (!g || this.hoverIdx < 0) return;
+      if (!g) return;
       const ctx = this.dc.octx;
 
-      if (g.kind === "by_symbol" || g.kind === "by_tax_bucket") {
+      if (this.hoverBackBtn && g.backBtn) {
+        const bb = g.backBtn;
+        ctx.save();
+        drawRoundRect(ctx, bb.x, bb.y, bb.w, bb.h, 999);
+        ctx.fillStyle = "rgba(2, 132, 199, 0.16)";
+        ctx.fill();
+        ctx.strokeStyle = CANVAS_COLORS.accent || "#0284c7";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
+        return;
+      }
+      if (this.hoverIdx < 0) return;
+
+      if (g.kind === "by_symbol" || g.kind === "by_tax_bucket" || g.kind === "by_tax_accounts") {
         const b = g.bars[this.hoverIdx];
         if (!b) return;
         ctx.save();
@@ -24480,7 +24818,34 @@
         ctx.translate(0, visTop);
         const s = b.item;
         const tipY = Math.max(4, Math.min(visH - 4, this.my - visTop));
-        if (g.kind === "by_tax_bucket") {
+        if (g.kind === "by_tax_accounts") {
+          const dispName = fmtAccountName(s.accountId, s.accountName);
+          const dispNum = fmtAccountNumber(s.maskedNumber);
+          const pfTxt = s.trades > 0 ? (Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : "∞") : "--";
+          const rows = [];
+          if (s.institution || dispNum) {
+            rows.push({ k: "Institution", v: [s.institution ? institutionShort(s.institution) : "", dispNum].filter(Boolean).join(" • ") });
+          }
+          rows.push({ k: "Realized P&L", v: fmtMoney(s.pnl, { signed: Math.abs(s.pnl) > 0.005 }), vColor: s.pnl > 0.005 ? CANVAS_COLORS.up : (s.pnl < -0.005 ? CANVAS_COLORS.down : undefined), color: s.color });
+          rows.push({ k: "Closed Trades", v: s.trades > 0 ? `${s.trades} (${s.wins}W/${s.losses}L)` : "0" });
+          if (s.trades > 0) {
+            rows.push({ k: "Win Rate", v: `${Number(s.winRate || 0).toFixed(0)}%` });
+            rows.push({ k: "Profit Factor", v: pfTxt });
+            rows.push({ k: "Tickers", v: String(s.tickerCount) });
+          }
+          if (s.topSymbol) {
+            rows.push({ k: "Top Ticker", v: `${s.topSymbol} (${fmtMoney(s.topPnl, { compact: true, signed: true })})`, vColor: CANVAS_COLORS.up });
+          }
+          if (s.worstSymbol && s.worstSymbol !== s.topSymbol) {
+            rows.push({ k: "Worst Ticker", v: `${s.worstSymbol} (${fmtMoney(s.worstPnl, { compact: true, signed: true })})`, vColor: CANVAS_COLORS.down });
+          }
+          if (s.fees > 0.005) {
+            rows.push({ k: "Fees", v: fmtMoney(s.fees) });
+          }
+          const isAcctAct = APP.scope && APP.scope.kind === "account" && APP.scope.value === s.accountId;
+          rows.push({ k: "Action", v: nwTr(isAcctAct ? "Click again to return to bucket" : "Click to isolate account") });
+          drawCanvasTooltip(ctx, this.mx, tipY, this.dc.w, visH, dispName, rows);
+        } else if (g.kind === "by_tax_bucket") {
           const pfTxt = Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : "∞";
           const rows = [
             { k: "Realized P&L", v: fmtMoney(s.pnl, { signed: true }), vColor: s.pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down, color: s.color },
@@ -24498,8 +24863,7 @@
           if (s.fees > 0.005) {
             rows.push({ k: "Fees", v: fmtMoney(s.fees) });
           }
-          const isAct = APP.scope && APP.scope.kind === "bucket" && APP.scope.value === s.bucket;
-          rows.push({ k: "Action", v: nwTr(isAct ? "Click again to clear filter" : "Click to filter by bucket") });
+          rows.push({ k: "Action", v: nwTr("Click to view accounts in bucket") });
           drawCanvasTooltip(ctx, this.mx, tipY, this.dc.w, visH, nwTr(s.label || s.short || s.bucket), rows);
         } else {
           drawCanvasTooltip(ctx, this.mx, tipY, this.dc.w, visH, s.symbol, [
