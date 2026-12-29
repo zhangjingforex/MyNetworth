@@ -650,7 +650,7 @@
       this.syncFilterControls(nwd);
       const series = (nwd && nwd.series) || [];
       const activeAccounts = (nwd && nwd.accounts) || [];
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.nwFilterVersion || 0}|${APP.privacyMode ? 1 : 0}|${APP.lang || "en"}|${APP.nwMode}|${APP.nwScale}|${APP.showDrawdown ? 1 : 0}|${APP.showCashflow ? 1 : 0}|${APP.nwPeriodMode}|${APP.nwDateStart}|${APP.nwDateEnd}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.nwFilterVersion || 0}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.lang || "en"}|${APP.nwMode}|${APP.nwScale}|${APP.showDrawdown ? 1 : 0}|${APP.showCashflow ? 1 : 0}|${APP.nwPeriodMode}|${APP.nwDateStart}|${APP.nwDateEnd}`;
       if (drawKey === this.lastDrawKey && series.length) return;
       if (!series.length) {
         this.lastDrawKey = "";

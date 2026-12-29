@@ -111,7 +111,7 @@
       if (!this.dc || APP.activeView !== "flow") return;
       this.dc.resize();
       if (!this.dc.w || !this.dc.h) return;
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.flowMode}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.flowMode}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       this.dc.clearBase();

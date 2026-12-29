@@ -190,6 +190,11 @@
     return Boolean(window.__NW_PRIVACY_ON__);
   }
 
+  function isAccountNameHidden() {
+    if (window.__NW_PRIVACY_ON__) return true;
+    return window.__NW_HIDE_ACCT_NAMES__ !== false;
+  }
+
   function fmtMoney(val, { signed = false, decimals = 2, compact = false } = {}) {
     if (isPrivacyOn()) {
       if (signed && Number.isFinite(val)) return val >= 0 ? "+$••••" : "-$••••";
@@ -340,9 +345,9 @@
     const acct = _resolvePrivacyAccount(acctOrId, rawName);
     const targetId = acct && acct.id ? String(acct.id) : (typeof acctOrId === "string" ? acctOrId : "");
     const isFixedAsset = Boolean((acct && acct.kind) || targetId.startsWith("FA_"));
-    // Fixed Assets (Houses/Cars) keep their user label in normal mode and mask in Privacy Mode;
-    // Financial accounts ALWAYS replace raw account names with Account Type + masked dots (like masked account numbers).
-    if (isFixedAsset && !isPrivacyOn()) {
+    // Fixed Assets (Houses/Cars) mask only in Privacy Mode;
+    // Financial accounts mask when either the Hide Account Names switch OR Privacy Mode is ON.
+    if (isFixedAsset ? !isPrivacyOn() : !isAccountNameHidden()) {
       return (acct && acct.name) ? String(acct.name) : rawName;
     }
     const trimmed = rawName.trim();

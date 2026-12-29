@@ -377,6 +377,7 @@ def empty_vault() -> dict[str, object]:
       "aiTradingReports": [],
       "settings": {
           "privacyMode": False,
+          "hideAccountNames": True,
           "theme": "system",
           "language": "en",
           "defaultTimeframe": "ALL",

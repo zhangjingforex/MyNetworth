@@ -519,7 +519,8 @@
     color: var(--text);
   }
   .icon-btn.active,
-  .icon-btn[aria-pressed="true"].privacy-on {
+  .icon-btn[aria-pressed="true"].privacy-on,
+  .icon-btn[aria-pressed="true"].mask-on {
     background: var(--accent-soft);
     border-color: var(--accent-border);
     color: var(--accent-hover);
@@ -5920,6 +5921,7 @@
     /* Hide desktop-only header controls on mobile */
     .view-tabs,
     .tf-group,
+    #mask-acct-btn,
     #theme-btn,
     #rail-toggle-btn,
     .statusbar {
@@ -7081,6 +7083,10 @@
       color: #ffffff;
     }
 
+    .m-quick-pill.m-quick-span-2 {
+      grid-column: 1 / -1;
+    }
+
     .m-quick-pill.m-quick-accent .m-quick-v {
       color: #e0f2fe;
     }
@@ -7322,6 +7328,15 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
           <circle cx="12" cy="12" r="3"/>
+        </svg>
+      </button>
+
+      <button type="button" class="icon-btn mask-on" id="mask-acct-btn" aria-pressed="true" title="Account names hidden — click to show real names (Shortcut: N)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="14" rx="2"/>
+          <circle cx="9" cy="11" r="2"/>
+          <path d="M6.5 16c.6-1.4 1.6-2 2.5-2s1.9.6 2.5 2"/>
+          <path d="M14.5 10.5h3.5M14.5 14h2.5"/>
         </svg>
       </button>
 
@@ -8979,6 +8994,10 @@
             <span class="m-quick-k">Privacy</span>
             <span class="m-quick-v" id="m-quick-privacy-val">OFF</span>
           </button>
+          <button type="button" class="m-quick-pill active" id="m-quick-mask-acct">
+            <span class="m-quick-k">Account Names</span>
+            <span class="m-quick-v" id="m-quick-mask-acct-val">Hidden</span>
+          </button>
           <button type="button" class="m-quick-pill" id="m-quick-theme">
             <span class="m-quick-k">Theme</span>
             <span class="m-quick-v" id="m-quick-theme-val">System</span>
@@ -8987,7 +9006,7 @@
             <span class="m-quick-k" id="m-quick-lang-k">Language</span>
             <span class="m-quick-v" id="m-quick-lang-val">EN / 中文</span>
           </button>
-          <button type="button" class="m-quick-pill m-quick-accent" id="m-quick-sync">
+          <button type="button" class="m-quick-pill m-quick-accent m-quick-span-2" id="m-quick-sync">
             <span class="m-quick-k">Sync &amp; Import</span>
             <span class="m-quick-v">API / CSV</span>
           </button>
@@ -10875,6 +10894,13 @@
     "Monthly Statements & Balance Reconciliation (Shortcut: 6)": "月度对账单与余额核对（快捷键：6）",
     "Toggle Privacy Mode — masks dollar amounts (Shortcut: P)": "切换隐私模式 — 隐藏具体金额（快捷键：P）",
     "Toggle Privacy Mode — masks amounts, account names & numbers (Shortcut: P)": "切换隐私模式 — 隐藏金额、账户名称与账号（快捷键：P）",
+    "Account names hidden — click to show real names (Shortcut: N)": "账户名称已隐藏 — 点击显示真实账户名（快捷键：N）",
+    "Account names visible — click to hide as Account Type (Shortcut: N)": "当前显示真实账户名 — 点击隐藏为账户类型（快捷键：N）",
+    "Account names hidden (Account Type ••••)": "已隐藏账户名称（显示为账户类型 ••••）",
+    "Showing real account names": "已显示真实账户名称",
+    "Account Names": "账户名称",
+    "Hidden": "已隐藏",
+    "Visible": "显示",
     "Statement text preview hidden in Privacy Mode.": "隐私模式下已隐藏对账单原始文本预览。",
     "Switch Theme (System / Light / Dark)": "切换主题（跟随系统 / 浅色 / 深色）",
     "Toggle Accounts Side Rail": "展开 / 收起右侧账户栏",
@@ -11561,6 +11587,11 @@
     return Boolean(window.__NW_PRIVACY_ON__);
   }
 
+  function isAccountNameHidden() {
+    if (window.__NW_PRIVACY_ON__) return true;
+    return window.__NW_HIDE_ACCT_NAMES__ !== false;
+  }
+
   function fmtMoney(val, { signed = false, decimals = 2, compact = false } = {}) {
     if (isPrivacyOn()) {
       if (signed && Number.isFinite(val)) return val >= 0 ? "+$••••" : "-$••••";
@@ -11711,9 +11742,9 @@
     const acct = _resolvePrivacyAccount(acctOrId, rawName);
     const targetId = acct && acct.id ? String(acct.id) : (typeof acctOrId === "string" ? acctOrId : "");
     const isFixedAsset = Boolean((acct && acct.kind) || targetId.startsWith("FA_"));
-    // Fixed Assets (Houses/Cars) keep their user label in normal mode and mask in Privacy Mode;
-    // Financial accounts ALWAYS replace raw account names with Account Type + masked dots (like masked account numbers).
-    if (isFixedAsset && !isPrivacyOn()) {
+    // Fixed Assets (Houses/Cars) mask only in Privacy Mode;
+    // Financial accounts mask when either the Hide Account Names switch OR Privacy Mode is ON.
+    if (isFixedAsset ? !isPrivacyOn() : !isAccountNameHidden()) {
       return (acct && acct.name) ? String(acct.name) : rawName;
     }
     const trimmed = rawName.trim();
@@ -11833,6 +11864,7 @@
       imports: [],
       settings: {
         privacyMode: false,
+        hideAccountNames: true,
         theme: "system",
         language: "en",
         defaultTimeframe: "ALL",
@@ -11944,6 +11976,7 @@
     spendSearch: "",
     spendLimit: 150,
     privacyMode: false,
+    hideAccountNames: true,
     theme: "system",       // system | light | dark
     lang: "en",            // en | zh
     railVisible: true,
@@ -11995,6 +12028,19 @@
     if (btn) {
       btn.setAttribute("aria-pressed", String(APP.privacyMode));
       btn.classList.toggle("privacy-on", APP.privacyMode);
+    }
+  }
+
+  function applyHideAccountNames(on) {
+    APP.hideAccountNames = Boolean(on);
+    window.__NW_HIDE_ACCT_NAMES__ = APP.hideAccountNames;
+    const btn = document.getElementById("mask-acct-btn");
+    if (btn) {
+      btn.setAttribute("aria-pressed", String(APP.hideAccountNames));
+      btn.classList.toggle("mask-on", APP.hideAccountNames);
+      btn.title = nwTr(APP.hideAccountNames
+        ? "Account names hidden — click to show real names (Shortcut: N)"
+        : "Account names visible — click to hide as Account Type (Shortcut: N)");
     }
   }
 
@@ -12185,6 +12231,7 @@
   function persistVault({ replaceFull = false, settingsOnly = false } = {}) {
     APP.vault.settings = Object.assign({}, APP.vault.settings, {
       privacyMode: APP.privacyMode,
+      hideAccountNames: APP.hideAccountNames,
       theme: APP.theme,
       language: APP.lang || "en",
       defaultTimeframe: APP.timeframe,
@@ -21453,7 +21500,7 @@
       this.syncFilterControls(nwd);
       const series = (nwd && nwd.series) || [];
       const activeAccounts = (nwd && nwd.accounts) || [];
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.nwFilterVersion || 0}|${APP.privacyMode ? 1 : 0}|${APP.lang || "en"}|${APP.nwMode}|${APP.nwScale}|${APP.showDrawdown ? 1 : 0}|${APP.showCashflow ? 1 : 0}|${APP.nwPeriodMode}|${APP.nwDateStart}|${APP.nwDateEnd}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.nwFilterVersion || 0}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.lang || "en"}|${APP.nwMode}|${APP.nwScale}|${APP.showDrawdown ? 1 : 0}|${APP.showCashflow ? 1 : 0}|${APP.nwPeriodMode}|${APP.nwDateStart}|${APP.nwDateEnd}`;
       if (drawKey === this.lastDrawKey && series.length) return;
       if (!series.length) {
         this.lastDrawKey = "";
@@ -22189,7 +22236,7 @@
       if (!this.dc || APP.activeView !== "flow") return;
       this.dc.resize();
       if (!this.dc.w || !this.dc.h) return;
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.flowMode}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.flowMode}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       this.dc.clearBase();
@@ -22721,7 +22768,7 @@
       if (!this.dc || APP.activeView !== "overview") return;
       this.dc.resize();
       if (!this.dc.w || !this.dc.h) return;
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.allocDim}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.allocDim}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       this.dc.clearBase();
@@ -23603,7 +23650,7 @@
       if (!this.dc.w || !this.dc.h) return;
       const scopeKey = `${(APP.scope && APP.scope.kind) || "all"}|${(APP.scope && APP.scope.value) || ""}|${APP.tmAggregate ? 1 : 0}`;
       const isDark = this._isDarkTheme();
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.tmMetric}|${scopeKey}|${isDark ? 1 : 0}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.tmMetric}|${scopeKey}|${isDark ? 1 : 0}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       if (this._lastScopeKey && this._lastScopeKey !== scopeKey) {
@@ -26409,6 +26456,17 @@
       });
     }
 
+    // Independent Hide Account Names toggle
+    const maskAcctBtn = document.getElementById("mask-acct-btn");
+    if (maskAcctBtn) {
+      maskAcctBtn.addEventListener("click", () => {
+        applyHideAccountNames(!APP.hideAccountNames);
+        scheduleSettingsSave();
+        notify("mask-acct");
+        showToast(APP.hideAccountNames ? "Account names hidden (Account Type ••••)" : "Showing real account names", "info", 1800);
+      });
+    }
+
     // Theme toggle (system -> light -> dark)
     const themeBtn = document.getElementById("theme-btn");
     if (themeBtn) {
@@ -27210,7 +27268,7 @@
     // Build signature of rail content (excluding active selection) so clicking an account
     // toggles `.active` in-place without destroying DOM nodes or resetting scroll position!
     const grpMode = APP.railGroupBy || "tax";
-    const railSig = `${APP.privacyMode ? 1 : 0}|${APP.hideActivityOnlyRail ? 1 : 0}|${grpMode}|${APP.lang || "en"}|` + accts.map((a) => `${a.id}:${a.name}:${a.institution}:${a.taxBucket}:${a.activityOnly ? 1 : 0}:${a.clearedAt || ""}:${a.txCount || 0}:${a.currentValue}:${a.dayGain}:${(APP.derived.perAcctSpark[a.id] || []).length}`).join(";");
+    const railSig = `${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.hideActivityOnlyRail ? 1 : 0}|${grpMode}|${APP.lang || "en"}|` + accts.map((a) => `${a.id}:${a.name}:${a.institution}:${a.taxBucket}:${a.activityOnly ? 1 : 0}:${a.clearedAt || ""}:${a.txCount || 0}:${a.currentValue}:${a.dayGain}:${(APP.derived.perAcctSpark[a.id] || []).length}`).join(";");
     const existingCards = listEl.querySelectorAll(".rail-acct-card");
     const visibleCount = APP.hideActivityOnlyRail ? accts.filter((a) => !a.activityOnly).length : accts.length;
 
@@ -34725,6 +34783,11 @@
     if (privPill) privPill.classList.toggle("active", Boolean(APP.privacyMode));
     if (privVal) privVal.textContent = nwTr(APP.privacyMode ? "ON" : "OFF");
 
+    const maskPill = document.getElementById("m-quick-mask-acct");
+    const maskVal = document.getElementById("m-quick-mask-acct-val");
+    if (maskPill) maskPill.classList.toggle("active", Boolean(APP.hideAccountNames));
+    if (maskVal) maskVal.textContent = nwTr(APP.hideAccountNames ? "Hidden" : "Visible");
+
     const themeVal = document.getElementById("m-quick-theme-val");
     if (themeVal) {
       const t = APP.theme || "system";
@@ -34893,6 +34956,18 @@
       });
     }
 
+    const qMaskAcct = document.getElementById("m-quick-mask-acct");
+    if (qMaskAcct) {
+      qMaskAcct.addEventListener("click", () => {
+        androidHapticTick();
+        applyHideAccountNames(!APP.hideAccountNames);
+        scheduleSettingsSave();
+        notify("mask-acct");
+        syncMobileMoreSheetState();
+        showToast(nwTr(APP.hideAccountNames ? "Account names hidden (Account Type ••••)" : "Showing real account names"), "info", 1800);
+      });
+    }
+
     const qTheme = document.getElementById("m-quick-theme");
     if (qTheme) {
       qTheme.addEventListener("click", () => {
@@ -34979,7 +35054,7 @@
   }
 
   function currentViewRenderKey() {
-    return `${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.lang || "en"}`;
+    return `${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.lang || "en"}`;
   }
 
   function ensureActiveViewRendered(force = false) {
@@ -35054,10 +35129,13 @@
     renderAccountsRail();
     ensureActiveViewRendered(true);
     if (typeof syncMobileChrome === "function") syncMobileChrome();
-    if ((reason === "lang" || reason === "privacy") && typeof renderSyncModalState === "function") {
+    if ((reason === "lang" || reason === "privacy" || reason === "mask-acct") && typeof renderSyncModalState === "function") {
       renderSyncModalState();
     }
-    if (reason === "privacy" || reason === "lang") {
+    if (reason === "privacy" || reason === "mask-acct" || reason === "lang") {
+      if (reason === "lang" && typeof applyHideAccountNames === "function") {
+        applyHideAccountNames(APP.hideAccountNames);
+      }
       const acctPop = document.getElementById("acct-pop");
       if (acctPop && !acctPop.hidden && typeof renderAccountPicker === "function") {
         renderAccountPicker();
@@ -35093,6 +35171,10 @@
         applyPrivacy(!APP.privacyMode);
         scheduleSettingsSave();
         notify("privacy");
+      } else if (e.key === "n" || e.key === "N") {
+        applyHideAccountNames(!APP.hideAccountNames);
+        scheduleSettingsSave();
+        notify("mask-acct");
       } else if (e.key === "i" || e.key === "I") {
         openModal("sync-modal");
       }
@@ -35175,6 +35257,7 @@
     const s = APP.vault.settings || {};
     applyTheme(s.theme || "system");
     applyPrivacy(Boolean(s.privacyMode));
+    applyHideAccountNames(s.hideAccountNames !== undefined ? Boolean(s.hideAccountNames) : true);
     const initLang = (s.language === "zh" || s.language === "en") ? s.language : readSavedLang();
     applyLang(initLang, { silent: true });
     if (s.defaultTimeframe) {
@@ -35310,6 +35393,7 @@
         scope: APP.scope,
         timeframe: APP.timeframe,
         privacyMode: APP.privacyMode,
+        hideAccountNames: APP.hideAccountNames,
         isDemo: APP.vault.isDemo,
         accountCount: Object.keys(APP.vault.accounts || {}).length,
         positionCount: (APP.vault.positions || []).length,

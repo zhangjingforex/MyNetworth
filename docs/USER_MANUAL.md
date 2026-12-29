@@ -369,8 +369,8 @@ MyNetWorth Android adapts the full desktop engine to touch-first mobile ergonomi
 ### Header & Panel Tools
 - **Account Scope Picker (`All Accounts`):** Filter the entire app to a single institution, tax bucket, or individual account.
 - **Bilingual Toggle (`中文` / `EN`):** Instantly switches all UI labels, Canvas charts, Holdings flip cards, mobile navigation, and AI trading analysis between English and 简体中文.
-- **Always-Masked Account Names & Numbers:** Financial account names are always displayed by generic Account Type + masked dots (e.g., `Roth IRA ••••`, `Traditional IRA #1 ••••`, `HSA ••••`) alongside masked account numbers (`•••9104`), keeping personal names hidden everywhere on the UI even when Privacy Mode is OFF.
-- **Privacy Mode (`P`):** Additionally masks all dollar amounts (`$••••`), share quantities (`•••`), last-4 account digits (`••••`), and fixed-asset names/street addresses across both DOM tables/modals and HTML5 Canvas charts/PNG snapshots while keeping percentages and chart geometry intact.
+- **Hide Account Names Switch (`N` / ID-badge icon in top bar, or More → Quick Controls on Android):** Independently toggles whether financial account names display as generic **`Account Type ••••`** (default ON — e.g., `Roth IRA ••••`, `Traditional IRA #1 ••••`, `HSA ••••`) or reveal your **real account names** whenever you need to check which specific account is which. Persists across reloads.
+- **Privacy Mode (`P` / 👁 icon):** Master privacy shield that masks all dollar amounts (`$••••`), share quantities (`•••`), account names (even if the Hide Account Names switch is off), last-4 account digits (`••••`), and fixed-asset names/street addresses across both DOM tables/modals and HTML5 Canvas charts/PNG snapshots while keeping percentages and chart geometry intact.
 - **Theme Switcher:** Cycles `System / Light / Dark`.
 - **Window Resizing (`─` Minimize / `⤢` Maximize):** Available on panels across Overview, Holdings, Trading, Cash Flow, Spending, Retirement, and Fixed Assets to collapse a panel to its title bar or expand it to fill the workspace.
 - **PNG Chart Snapshots (`📷` button):** Available on all **11 charts & diagrams** — exports a crisp, high-resolution PNG snapshot (with title, scope, period metadata, and Privacy Mode respected) directly to your Downloads folder.
@@ -398,7 +398,8 @@ Need to wipe and re-pull just one broken or stale account without touching any o
 | `1` – `5` | Switch to **Overview**, **Flow**, **Holdings**, **Trading**, **Cash Flow** |
 | `6` – `9` | Switch to **Statements** (`6`), **Spending** (`7`), **Retirement** (`8`), **Assets** (`9`) |
 | `I` | Open **Sync & Import Accounts** modal |
-| `P` | Toggle **Privacy Mode** (mask all `$` amounts) |
+| `P` | Toggle **Privacy Mode** (mask all `$` amounts, quantities, account names & numbers) |
+| `N` | Toggle **Hide Account Names** (switch between `Account Type ••••` and real account names) |
 | `Esc` | Close open modals, popovers, or flipped Holdings tiles |
 
 ---

@@ -91,6 +91,7 @@
     /* Hide desktop-only header controls on mobile */
     .view-tabs,
     .tf-group,
+    #mask-acct-btn,
     #theme-btn,
     #rail-toggle-btn,
     .statusbar {
@@ -1250,6 +1251,10 @@
       border-color: var(--accent);
       background: var(--accent);
       color: #ffffff;
+    }
+
+    .m-quick-pill.m-quick-span-2 {
+      grid-column: 1 / -1;
     }
 
     .m-quick-pill.m-quick-accent .m-quick-v {

@@ -58,7 +58,7 @@
       if (!this.dc || APP.activeView !== "overview") return;
       this.dc.resize();
       if (!this.dc.w || !this.dc.h) return;
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.allocDim}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.allocDim}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       this.dc.clearBase();
@@ -940,7 +940,7 @@
       if (!this.dc.w || !this.dc.h) return;
       const scopeKey = `${(APP.scope && APP.scope.kind) || "all"}|${(APP.scope && APP.scope.value) || ""}|${APP.tmAggregate ? 1 : 0}`;
       const isDark = this._isDarkTheme();
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.tmMetric}|${scopeKey}|${isDark ? 1 : 0}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.tmMetric}|${scopeKey}|${isDark ? 1 : 0}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       if (this._lastScopeKey && this._lastScopeKey !== scopeKey) {

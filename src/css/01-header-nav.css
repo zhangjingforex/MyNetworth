@@ -314,7 +314,8 @@
     color: var(--text);
   }
   .icon-btn.active,
-  .icon-btn[aria-pressed="true"].privacy-on {
+  .icon-btn[aria-pressed="true"].privacy-on,
+  .icon-btn[aria-pressed="true"].mask-on {
     background: var(--accent-soft);
     border-color: var(--accent-border);
     color: var(--accent-hover);

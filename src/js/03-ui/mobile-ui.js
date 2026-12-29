@@ -120,6 +120,11 @@
     if (privPill) privPill.classList.toggle("active", Boolean(APP.privacyMode));
     if (privVal) privVal.textContent = nwTr(APP.privacyMode ? "ON" : "OFF");
 
+    const maskPill = document.getElementById("m-quick-mask-acct");
+    const maskVal = document.getElementById("m-quick-mask-acct-val");
+    if (maskPill) maskPill.classList.toggle("active", Boolean(APP.hideAccountNames));
+    if (maskVal) maskVal.textContent = nwTr(APP.hideAccountNames ? "Hidden" : "Visible");
+
     const themeVal = document.getElementById("m-quick-theme-val");
     if (themeVal) {
       const t = APP.theme || "system";
@@ -285,6 +290,18 @@
         scheduleSettingsSave();
         notify("privacy");
         syncMobileMoreSheetState();
+      });
+    }
+
+    const qMaskAcct = document.getElementById("m-quick-mask-acct");
+    if (qMaskAcct) {
+      qMaskAcct.addEventListener("click", () => {
+        androidHapticTick();
+        applyHideAccountNames(!APP.hideAccountNames);
+        scheduleSettingsSave();
+        notify("mask-acct");
+        syncMobileMoreSheetState();
+        showToast(nwTr(APP.hideAccountNames ? "Account names hidden (Account Type ••••)" : "Showing real account names"), "info", 1800);
       });
     }
 

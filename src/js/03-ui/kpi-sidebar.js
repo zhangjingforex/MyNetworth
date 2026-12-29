@@ -448,7 +448,7 @@
     // Build signature of rail content (excluding active selection) so clicking an account
     // toggles `.active` in-place without destroying DOM nodes or resetting scroll position!
     const grpMode = APP.railGroupBy || "tax";
-    const railSig = `${APP.privacyMode ? 1 : 0}|${APP.hideActivityOnlyRail ? 1 : 0}|${grpMode}|${APP.lang || "en"}|` + accts.map((a) => `${a.id}:${a.name}:${a.institution}:${a.taxBucket}:${a.activityOnly ? 1 : 0}:${a.clearedAt || ""}:${a.txCount || 0}:${a.currentValue}:${a.dayGain}:${(APP.derived.perAcctSpark[a.id] || []).length}`).join(";");
+    const railSig = `${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.hideActivityOnlyRail ? 1 : 0}|${grpMode}|${APP.lang || "en"}|` + accts.map((a) => `${a.id}:${a.name}:${a.institution}:${a.taxBucket}:${a.activityOnly ? 1 : 0}:${a.clearedAt || ""}:${a.txCount || 0}:${a.currentValue}:${a.dayGain}:${(APP.derived.perAcctSpark[a.id] || []).length}`).join(";");
     const existingCards = listEl.querySelectorAll(".rail-acct-card");
     const visibleCount = APP.hideActivityOnlyRail ? accts.filter((a) => !a.activityOnly).length : accts.length;
 

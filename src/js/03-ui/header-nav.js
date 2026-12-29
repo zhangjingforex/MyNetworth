@@ -239,6 +239,17 @@
       });
     }
 
+    // Independent Hide Account Names toggle
+    const maskAcctBtn = document.getElementById("mask-acct-btn");
+    if (maskAcctBtn) {
+      maskAcctBtn.addEventListener("click", () => {
+        applyHideAccountNames(!APP.hideAccountNames);
+        scheduleSettingsSave();
+        notify("mask-acct");
+        showToast(APP.hideAccountNames ? "Account names hidden (Account Type ••••)" : "Showing real account names", "info", 1800);
+      });
+    }
+
     // Theme toggle (system -> light -> dark)
     const themeBtn = document.getElementById("theme-btn");
     if (themeBtn) {

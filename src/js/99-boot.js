@@ -33,7 +33,7 @@
   }
 
   function currentViewRenderKey() {
-    return `${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.lang || "en"}`;
+    return `${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.lang || "en"}`;
   }
 
   function ensureActiveViewRendered(force = false) {
@@ -108,10 +108,13 @@
     renderAccountsRail();
     ensureActiveViewRendered(true);
     if (typeof syncMobileChrome === "function") syncMobileChrome();
-    if ((reason === "lang" || reason === "privacy") && typeof renderSyncModalState === "function") {
+    if ((reason === "lang" || reason === "privacy" || reason === "mask-acct") && typeof renderSyncModalState === "function") {
       renderSyncModalState();
     }
-    if (reason === "privacy" || reason === "lang") {
+    if (reason === "privacy" || reason === "mask-acct" || reason === "lang") {
+      if (reason === "lang" && typeof applyHideAccountNames === "function") {
+        applyHideAccountNames(APP.hideAccountNames);
+      }
       const acctPop = document.getElementById("acct-pop");
       if (acctPop && !acctPop.hidden && typeof renderAccountPicker === "function") {
         renderAccountPicker();
@@ -147,6 +150,10 @@
         applyPrivacy(!APP.privacyMode);
         scheduleSettingsSave();
         notify("privacy");
+      } else if (e.key === "n" || e.key === "N") {
+        applyHideAccountNames(!APP.hideAccountNames);
+        scheduleSettingsSave();
+        notify("mask-acct");
       } else if (e.key === "i" || e.key === "I") {
         openModal("sync-modal");
       }
@@ -229,6 +236,7 @@
     const s = APP.vault.settings || {};
     applyTheme(s.theme || "system");
     applyPrivacy(Boolean(s.privacyMode));
+    applyHideAccountNames(s.hideAccountNames !== undefined ? Boolean(s.hideAccountNames) : true);
     const initLang = (s.language === "zh" || s.language === "en") ? s.language : readSavedLang();
     applyLang(initLang, { silent: true });
     if (s.defaultTimeframe) {
@@ -364,6 +372,7 @@
         scope: APP.scope,
         timeframe: APP.timeframe,
         privacyMode: APP.privacyMode,
+        hideAccountNames: APP.hideAccountNames,
         isDemo: APP.vault.isDemo,
         accountCount: Object.keys(APP.vault.accounts || {}).length,
         positionCount: (APP.vault.positions || []).length,

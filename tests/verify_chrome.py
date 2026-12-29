@@ -817,11 +817,40 @@ def main() -> int:
     assert all("••••" in nm for nm in priv_acct_check["railNames"]), f"Expected Account Type + •••• in rail: {priv_acct_check['railNames']}"
     assert "••••" in priv_acct_check["railTxt"], priv_acct_check["railTxt"]
 
-    # Toggle Privacy Mode OFF -> account names STAY masked as Account Type + •••• while last-4 digits & dollar values return!
+    # Toggle Privacy Mode OFF -> account names STAY masked (hideAccountNames defaults ON) while last-4 digits & dollar values return!
     cdp.eval("document.getElementById('privacy-btn').click()")
     wait_ms(150)
     rail_restored = cdp.eval("document.getElementById('rail-accounts-list')?.textContent || ''")
     assert "Individual - TOD" not in rail_restored and "••••" in rail_restored and "9104" in rail_restored, f"Unexpected rail after privacy OFF: {rail_restored[:220]!r}"
+
+    # Test independent Hide Account Names toggle (#mask-acct-btn): turning OFF reveals real account names while Privacy Mode stays OFF!
+    cdp.eval("document.getElementById('mask-acct-btn').click()")
+    wait_ms(150)
+    unmasked_check = cdp.eval("""(() => ({
+      hideAccountNames: window.__MYNETWORTH__.getState().hideAccountNames,
+      railTxt: document.getElementById('rail-accounts-list')?.textContent || '',
+      btnPressed: document.getElementById('mask-acct-btn')?.getAttribute('aria-pressed'),
+    }))()""")
+    assert unmasked_check["hideAccountNames"] is False and unmasked_check["btnPressed"] == "false", unmasked_check
+    assert "Individual - TOD" in unmasked_check["railTxt"] and "Employer 401(k)" in unmasked_check["railTxt"], unmasked_check
+
+    # Turning Privacy Mode ON while hideAccountNames is OFF STILL masks account names (master shield),
+    # and turning Privacy Mode back OFF preserves hideAccountNames=false (real names return)!
+    cdp.eval("document.getElementById('privacy-btn').click()")
+    wait_ms(150)
+    assert "Individual - TOD" not in cdp.eval("document.getElementById('rail-accounts-list')?.textContent || ''")
+    cdp.eval("document.getElementById('privacy-btn').click()")
+    wait_ms(150)
+    assert "Individual - TOD" in cdp.eval("document.getElementById('rail-accounts-list')?.textContent || ''")
+
+    # Toggle #mask-acct-btn back ON (default hidden state)
+    cdp.eval("document.getElementById('mask-acct-btn').click()")
+    wait_ms(150)
+    remasked_check = cdp.eval("""(() => ({
+      hideAccountNames: window.__MYNETWORTH__.getState().hideAccountNames,
+      railTxt: document.getElementById('rail-accounts-list')?.textContent || '',
+    }))()""")
+    assert remasked_check["hideAccountNames"] is True and "Individual - TOD" not in remasked_check["railTxt"], remasked_check
 
     cdp.eval("document.getElementById('open-sync-btn').click()")
     wait_ms(150)

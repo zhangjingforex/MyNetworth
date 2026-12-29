@@ -16,6 +16,7 @@
       imports: [],
       settings: {
         privacyMode: false,
+        hideAccountNames: true,
         theme: "system",
         language: "en",
         defaultTimeframe: "ALL",
@@ -127,6 +128,7 @@
     spendSearch: "",
     spendLimit: 150,
     privacyMode: false,
+    hideAccountNames: true,
     theme: "system",       // system | light | dark
     lang: "en",            // en | zh
     railVisible: true,
@@ -178,6 +180,19 @@
     if (btn) {
       btn.setAttribute("aria-pressed", String(APP.privacyMode));
       btn.classList.toggle("privacy-on", APP.privacyMode);
+    }
+  }
+
+  function applyHideAccountNames(on) {
+    APP.hideAccountNames = Boolean(on);
+    window.__NW_HIDE_ACCT_NAMES__ = APP.hideAccountNames;
+    const btn = document.getElementById("mask-acct-btn");
+    if (btn) {
+      btn.setAttribute("aria-pressed", String(APP.hideAccountNames));
+      btn.classList.toggle("mask-on", APP.hideAccountNames);
+      btn.title = nwTr(APP.hideAccountNames
+        ? "Account names hidden — click to show real names (Shortcut: N)"
+        : "Account names visible — click to hide as Account Type (Shortcut: N)");
     }
   }
 

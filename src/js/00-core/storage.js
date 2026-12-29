@@ -41,6 +41,7 @@
   function persistVault({ replaceFull = false, settingsOnly = false } = {}) {
     APP.vault.settings = Object.assign({}, APP.vault.settings, {
       privacyMode: APP.privacyMode,
+      hideAccountNames: APP.hideAccountNames,
       theme: APP.theme,
       language: APP.lang || "en",
       defaultTimeframe: APP.timeframe,
