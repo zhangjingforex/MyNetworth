@@ -473,20 +473,63 @@ def main() -> int:
     assert sample_h and all(h.get("openTime") and h.get("openPrice", 0) > 0 for h in sample_h), f"Missing openTime/openPrice on holdings: {sample_h}"
     # Verify Today's Profit vs yesterday's close differs from vs-cost % on holdings with non-zero unrealized gain!
     assert any(abs(h["dayGainClosePct"] - h["dayGainPct"]) > 0.05 for h in sample_h), f"Expected dayGainClosePct (vs prev close) to differ from dayGainPct (vs cost): {sample_h}"
-    tmbox = cdp.eval("(() => { const r = document.getElementById('tm-canvas-overlay').getBoundingClientRect(); return {x: r.left + r.width*0.25, y: r.top + r.height*0.35}; })()")
+    tmbox = cdp.eval("(() => { const r = document.getElementById('tm-canvas-overlay').getBoundingClientRect(); return {x: r.left + r.width*0.10, y: r.top + r.height*0.40, smallX: r.left + r.width*0.92, smallY: r.top + r.height*0.90}; })()")
+    def count_overlay_opaque_px():
+      return cdp.eval("""(() => {
+        const c = document.getElementById('tm-canvas-overlay');
+        const ctx = c.getContext('2d');
+        const d = ctx.getImageData(0, 0, c.width, c.height).data;
+        let n = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i] > 20) n++;
+        return n;
+      })()""")
+    # 4a. Hovering a tile must NOT render a popup box (only thin border outline, zero flipped tiles)
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": tmbox["x"], "y": tmbox["y"]})
+    wait_ms(100)
+    hover_only = cdp.eval("window.__MYNETWORTH__.getTreemapState()")
+    hover_px = count_overlay_opaque_px()
+    assert hover_only["flippedKeys"] == [] and hover_px < 12000, (hover_only, hover_px)
+    # 4b. Clicking a large tile flips its area in-place to show full symbol details across all 3 color modes!
+    cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": tmbox["x"], "y": tmbox["y"], "button": "left", "clickCount": 1})
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": tmbox["x"], "y": tmbox["y"], "button": "left", "clickCount": 1})
+    wait_ms(320)
     tm_ov_modes = {}
     for m_key in ("totalGainPct", "dayGainPct", "assetClass"):
       cdp.eval(f"document.querySelector('#tm-color-group [data-metric=\"{m_key}\"]').click()")
       wait_ms(100)
-      cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": tmbox["x"], "y": tmbox["y"]})
-      wait_ms(80)
-      tm_ov_modes[m_key] = count_non_white_pixels(cdp, "tm-canvas-overlay")
-      assert tm_ov_modes[m_key] > 200, f"Treemap hover popup blank in mode {m_key}: {tm_ov_modes[m_key]}"
+      tm_st = cdp.eval("window.__MYNETWORTH__.getTreemapState()")
+      assert len(tm_st["flippedKeys"]) == 1, f"Expected flipped tile in mode {m_key}: {tm_st}"
+      det = tm_st["flippedDetails"][tm_st["flippedKeys"][0]]
+      assert det["box"]["expanded"] is False, f"Large FXAIX tile should flip strictly in-place: {det}"
+      row_keys = [row["k"] for row in det["rows"]]
+      for req_k in ("Market Value", "Portfolio Weight", "Open Time", "Open Price", "Total P&L", "Today's Profit", "Asset Class"):
+        assert req_k in row_keys, f"Flipped detail card missing '{req_k}': {row_keys}"
+      tm_ov_modes[m_key] = count_overlay_opaque_px()
+      assert tm_ov_modes[m_key] > hover_px * 4, f"Flipped tile detail card opaque area too small in mode {m_key}: {tm_ov_modes[m_key]} vs hover {hover_px}"
     cdp.eval("document.querySelector('#tm-color-group [data-metric=\"totalGainPct\"]').click()")
+    wait_ms(100)
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "04_holdings_flipped.png")
+    # 4c. Clicking the flipped tile again flips it smoothly back to the front!
+    cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": tmbox["x"], "y": tmbox["y"], "button": "left", "clickCount": 1})
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": tmbox["x"], "y": tmbox["y"], "button": "left", "clickCount": 1})
+    wait_ms(320)
+    assert cdp.eval("window.__MYNETWORTH__.getTreemapState().flippedKeys") == [], "Second click should flip tile back"
+    # 4d. Clicking a tiny tile expands its flipped back face so all details remain legible, and Escape closes it!
+    cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": tmbox["smallX"], "y": tmbox["smallY"], "button": "left", "clickCount": 1})
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": tmbox["smallX"], "y": tmbox["smallY"], "button": "left", "clickCount": 1})
+    wait_ms(320)
+    sm_st = cdp.eval("window.__MYNETWORTH__.getTreemapState()")
+    assert len(sm_st["flippedKeys"]) == 1 and sm_st["flippedDetails"][sm_st["flippedKeys"][0]]["box"]["expanded"] is True, sm_st
+    if args.screenshots_dir:
+      cdp.screenshot(args.screenshots_dir / "04_holdings_small_flipped.png")
+    cdp.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+    wait_ms(320)
+    assert cdp.eval("window.__MYNETWORTH__.getTreemapState().flippedKeys") == [], "Escape should flip all tiles back"
     cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 5, "y": 5})
     if args.screenshots_dir:
       cdp.screenshot(args.screenshots_dir / "04_holdings.png")
-    print(f"[PASS] 4. Holdings Treemap & Ledger OK (tm_px={tm_px}, rows={rows_cnt}, hover_ov={tm_ov_modes})")
+    print(f"[PASS] 4. Holdings Treemap Click-to-Flip Details & Ledger OK (tm_px={tm_px}, rows={rows_cnt}, hover_border={hover_px}, flip_ov={tm_ov_modes})")
 
     # === 5. Trading & Orders View ===
     cdp.eval("window.__MYNETWORTH__.setView('trading')")
@@ -1798,12 +1841,14 @@ def main() -> int:
         # NVDA mixed (100 overnight vs $135 + 50 today vs $140) -> +$800 (+3.90% vs $20,500)
         assert by_s["NVDA"]["dayBasisMode"] == "blended" and abs(by_s["NVDA"]["dayGainClose"] - 800.0) < 0.01, by_s["NVDA"]
         assert abs(by_s["NVDA"]["dayGainClosePct"] - 3.90) < 0.02, by_s["NVDA"]
-        # Hover Holdings treemap to verify popup draws cleanly for today-opened position
+        # Click Holdings treemap tile to flip and verify detail card draws cleanly for today-opened position
         tm_box = cdp.eval("(() => { const r = document.getElementById('tm-canvas-overlay').getBoundingClientRect(); return {x: r.left + r.width*0.25, y: r.top + r.height*0.35}; })()")
-        cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": tm_box["x"], "y": tm_box["y"]})
-        wait_ms(140)
-        assert count_non_white_pixels(cdp, "tm-canvas-overlay") > 400
-        print("[PASS] 20. Holdings Popup Today's Profit Uses Newer of Prev Close vs Open Price E2E OK (ETHD=+$650 open, TSLZ=+$55 AH-open, VOO=+$500 prevClose, NVDA=+$800 mixed)")
+        cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": tm_box["x"], "y": tm_box["y"], "button": "left", "clickCount": 1})
+        cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": tm_box["x"], "y": tm_box["y"], "button": "left", "clickCount": 1})
+        wait_ms(320)
+        tm_flip20 = cdp.eval("window.__MYNETWORTH__.getTreemapState()")
+        assert len(tm_flip20["flippedKeys"]) == 1 and count_non_white_pixels(cdp, "tm-canvas-overlay") > 400, tm_flip20
+        print("[PASS] 20. Holdings Flip Card Today's Profit Uses Newer of Prev Close vs Open Price E2E OK (ETHD=+$650 open, TSLZ=+$55 AH-open, VOO=+$500 prevClose, NVDA=+$800 mixed)")
       finally:
         srv_ext.shutdown()
         srv_ext.server_close()

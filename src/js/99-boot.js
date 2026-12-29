@@ -411,6 +411,7 @@
         const res = saveChartSnapshot(chartKey);
         return res ? { filename: res.filename, width: res.width, height: res.height } : null;
       },
+      getTreemapState: () => treemapChart.getDebugState(),
       mobileBack: () => (typeof window.__mnwHandleBack === "function" ? window.__mnwHandleBack() : false),
     };
 
