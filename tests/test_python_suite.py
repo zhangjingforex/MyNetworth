@@ -3188,6 +3188,83 @@ class WatcherBuilderServerTests(unittest.TestCase):
     })
     assert cnbc_reg is not None
     self.assertNotIn("extSession", cnbc_reg)
+    self.assertTrue(cnbc_reg.get("extClear"))
+
+    # 6b. Post-8PM ET / Weekend CNBC reset: CNBC sets curmktstatus='REG_MKT' with date-only last_time
+    #     and POST_MKT_PREV holding the 7:59 PM ET after-hours print -> MUST keep after-hours estimate
+    #     when US regular market is closed, and MUST still reject when US regular market is open!
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    _et = ZoneInfo("America/New_York")
+    cnbc_post8pm_payload = {
+        "code": "0",
+        "symbol": "NVDA",
+        "curmktstatus": "REG_MKT",
+        "last": "141.85",
+        "change": "+0.02",
+        "previous_day_closing": "141.85",
+        "last_time": "2026-12-28",
+        "ExtendedMktQuote": {
+            "type": "POST_MKT_PREV",
+            "last": "141.81",
+            "change": "-0.04",
+            "change_pct": "-0.03%",
+            "last_time": "2026-12-28T19:59:58.232-0500",
+        },
+    }
+    ts_after_8pm = dt.datetime(2026, 12, 28, 20, 55, tzinfo=_et).timestamp()
+    cnbc_after_8pm = _parse_cnbc_extended_quote(cnbc_post8pm_payload, now_ts=ts_after_8pm)
+    assert cnbc_after_8pm is not None
+    self.assertEqual(cnbc_after_8pm["extSession"], "post")
+    self.assertAlmostEqual(cnbc_after_8pm["extPrice"], 141.81, places=4)
+    self.assertAlmostEqual(cnbc_after_8pm["extBasePrice"], 141.85, places=4)
+    self.assertAlmostEqual(cnbc_after_8pm["prevClose"], 141.83, places=4)  # recovered from rolled-over prevClose!
+    self.assertEqual(cnbc_after_8pm["extNextTradeDate"], "2026-12-29")
+
+    ts_next_open = dt.datetime(2026, 12, 29, 10, 0, tzinfo=_et).timestamp()
+    cnbc_at_open = _parse_cnbc_extended_quote(cnbc_post8pm_payload, now_ts=ts_next_open)
+    assert cnbc_at_open is not None
+    self.assertNotIn("extSession", cnbc_at_open)
+    self.assertTrue(cnbc_at_open.get("extClear"))
+
+    # 6c. Transient CNBC timeout (no extSession & no extClear on same tradeDate) preserves existing ext*
+    #     while extOnly=True updates ext* without corrupting regular-session prevClose/dayGain!
+    pos_guard = [{
+        "accountId": "ST1", "symbol": "NVDA", "quantity": 100.0, "lastPrice": 141.85,
+        "currentValue": 14185.0, "costBasis": 10000.0, "prevClose": 141.83,
+        "dayGain": 2.0, "dayGainPct": 0.02, "dayGainSource": "market_quote",
+        "marketQuotePrice": 141.85, "quoteTradeDate": "2026-12-28", "isCoreCash": False,
+        "asOf": "2026-12-28",
+        "extPrice": 141.81, "extBasePrice": 141.85, "extGain": -4.0, "extSession": "post",
+        "extDate": "2026-12-28", "extNextTradeDate": "2026-12-29", "extSource": "cnbc",
+    }]
+    # extOnly update with rolled-over prevClose=141.85 updates extPrice ($142.50) WITHOUT zeroing dayGain ($2.0)!
+    enrich_positions_with_quotes(
+        pos_guard,
+        fetcher=lambda _s: {
+            "NVDA": {
+                "symbol": "NVDA", "price": 141.85, "prevClose": 141.85, "tradeDate": "2026-12-28",
+                "extOnly": True, "extPrice": 142.50, "extBasePrice": 141.85, "extSession": "post",
+                "extDate": "2026-12-28", "extNextTradeDate": "2026-12-29", "extSource": "cnbc",
+            }
+        },
+        force=True,
+    )
+    self.assertAlmostEqual(pos_guard[0]["extPrice"], 142.50, places=2)
+    self.assertAlmostEqual(pos_guard[0]["extGain"], 65.0, places=2)
+    self.assertAlmostEqual(pos_guard[0]["prevClose"], 141.83, places=2)
+    self.assertAlmostEqual(pos_guard[0]["dayGain"], 2.0, places=2)
+    # Same-date quote missing CNBC ext fields (transient timeout during extended hours) preserves ext*!
+    from unittest import mock as _mock
+    with _mock.patch("py.market_quotes.is_us_regular_market_open", return_value=False):
+      enrich_positions_with_quotes(
+          pos_guard,
+          fetcher=lambda _s: {
+              "NVDA": {"symbol": "NVDA", "price": 141.85, "prevClose": 141.83, "tradeDate": "2026-12-28"}
+          },
+          force=True,
+      )
+    self.assertAlmostEqual(pos_guard[0]["extPrice"], 142.50, places=2)
 
     # 7. Anti-bad-tick sanity guard rejects 4x extended print
     cnbc_bad = _parse_cnbc_extended_quote({

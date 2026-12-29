@@ -229,11 +229,19 @@ def _parse_cnbc_timestamp(raw: Any) -> dt.datetime | None:
     return None
 
 
-def _parse_cnbc_extended_quote(fq: dict[str, Any]) -> dict[str, Any] | None:
+def _parse_cnbc_extended_quote(
+    fq: dict[str, Any],
+    *,
+    now_ts: float | None = None,
+) -> dict[str, Any] | None:
   """Parse a CNBC FormattedQuote entry into regular + extended-hours (PRE_MKT / POST_MKT) fields.
 
   Returns a dict containing regular close info and (when outside active regular market hours
   and CNBC reports a valid fresher ExtendedMktQuote) extended-hours fields with extSource='cnbc'.
+  Note: After the 8:00 PM ET after-hours session closes (and on weekends), CNBC resets
+  `curmktstatus` back to `REG_MKT` with a date-only `last_time` and moves the final after-hours
+  print into `ExtendedMktQuote` (`type: POST_MKT_PREV`). We therefore check both `last_time`
+  intraday timestamps and the US Eastern regular-hours clock before rejecting `REG_MKT`.
   """
   if not isinstance(fq, dict):
     return None
@@ -248,9 +256,22 @@ def _parse_cnbc_extended_quote(fq: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
   prev_close = _parse_cnbc_num(fq.get("previous_day_closing"))
+  reg_chg = _parse_cnbc_num(fq.get("change"))
+  # Overnight after 8 PM ET, CNBC rolls previous_day_closing forward to match today's close
+  # while keeping `change` as today's regular move — recover the true prior close if needed.
+  if (
+      prev_close is not None
+      and abs(prev_close - reg_px) <= 1e-6
+      and reg_chg is not None
+      and abs(reg_chg) > 1e-6
+      and (reg_px - reg_chg) > 0.0
+  ):
+    prev_close = reg_px - reg_chg
+
   status = str(fq.get("curmktstatus") or "").strip().upper()
   raw_reg_time = str(fq.get("last_time") or "").strip()
   reg_date = raw_reg_time[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", raw_reg_time) else ""
+  reg_dt = _parse_cnbc_timestamp(raw_reg_time) if "T" in raw_reg_time else None
 
   out: dict[str, Any] = {
       "regPrice": round(reg_px, 4),
@@ -259,9 +280,17 @@ def _parse_cnbc_extended_quote(fq: dict[str, Any]) -> dict[str, Any] | None:
       "marketStatus": status,
   }
 
-  # During active regular trading hours, do NOT treat pre/post history as next-day estimate
+  # During active regular trading hours, do NOT treat pre/post history as next-day estimate.
+  # After 8 PM ET / weekends, CNBC also sets curmktstatus='REG_MKT' with a date-only last_time
+  # while keeping today's 7:59 PM ET after-hours close in ExtendedMktQuote (POST_MKT_PREV).
   if status in ("REG_MKT", "REGULAR", "OPEN", "INTRADAY"):
-    return out
+    is_intraday_reg = (
+        reg_dt is not None
+        and (9 * 60 + 30) <= (reg_dt.hour * 60 + reg_dt.minute) < (16 * 60)
+    )
+    if is_intraday_reg or is_us_regular_market_open(now_ts):
+      out["extClear"] = True
+      return out
 
   eq = fq.get("ExtendedMktQuote")
   if not isinstance(eq, dict):
@@ -779,6 +808,8 @@ def fetch_market_quotes(
       for k in _cnbc_ext_fields:
         if k in cq:
           val[k] = cq[k]
+    elif val is not None and cq.get("extClear"):
+      val["extClear"] = True
     fetched[sym] = (val, cacheable)
 
   done_ts = time.monotonic()
@@ -830,9 +861,10 @@ def fetch_extended_market_quotes(
       base_val = dict(cached[1])
       for k in _cnbc_ext_fields:
         base_val.pop(k, None)
-    elif cq and cq.get("regPrice") and cq.get("prevClose"):
+      base_val.pop("extClear", None)
+    elif cq and cq.get("regPrice"):
       rp = float(cq["regPrice"])
-      pc = float(cq["prevClose"])
+      pc = float(cq.get("prevClose") or rp)
       chg = round(rp - pc, 4)
       base_val = {
           "symbol": sym,
@@ -848,15 +880,22 @@ def fetch_extended_market_quotes(
       yahoo_fallback.append(sym)
       continue
 
+    base_val["extOnly"] = True
     if cq and cq.get("extSession") and cq.get("extPrice"):
       for k in _cnbc_ext_fields:
         if k in cq:
           base_val[k] = cq[k]
+    elif cq and cq.get("extClear"):
+      base_val["extClear"] = True
     out[sym] = base_val
 
   if yahoo_fallback:
     fb = fetch_market_quotes(yahoo_fallback, force_refresh=True, timeout=min(timeout, 5.0))
-    out.update(fb)
+    for sym, val in fb.items():
+      if isinstance(val, dict):
+        v_copy = dict(val)
+        v_copy["extOnly"] = True
+        out[sym] = v_copy
 
   done_ts = time.monotonic()
   with _CACHE_LOCK:
@@ -1075,10 +1114,28 @@ def enrich_positions_with_quotes(
         p["extSource"] = ext_src
         pos_touched = True
     elif any(k in p for k in _EXT_KEYS):
-      # Regular market session is now active (no newer pre/post quote): clear stale ext* fields
-      for k in _EXT_KEYS:
-        p.pop(k, None)
-      pos_touched = True
+      # Only clear existing extended quotes when regular market is genuinely active or regular
+      # trades for the target next trading day have started — never wipe on a transient CNBC timeout.
+      q_td = str(q.get("tradeDate") or "")[:10]
+      p_ext_d = str(p.get("extDate") or "")[:10]
+      p_ext_next = str(p.get("extNextTradeDate") or "")[:10]
+      should_clear = (
+          bool(q.get("extClear"))
+          or is_us_regular_market_open()
+          or (bool(q_td) and bool(p_ext_next) and q_td >= p_ext_next)
+          or (bool(q_td) and bool(p_ext_d) and q_td > p_ext_d)
+      )
+      if should_clear:
+        for k in _EXT_KEYS:
+          p.pop(k, None)
+        pos_touched = True
+
+    # Periodic extended-hours auto-sync only updates ext* fields and never mutates regular-hours
+    # prevClose/dayGain/lastPrice (protecting against overnight previous_day_closing rollovers).
+    if q.get("extOnly"):
+      if pos_touched:
+        updated += 1
+      continue
 
     # 2. Preserve broker-reported CSV/demo regular dayGain untouched inside enrich_positions_with_quotes,
     #    while attaching same-day live marketQuotePrice so reconcile_stale_position_prices can mark
