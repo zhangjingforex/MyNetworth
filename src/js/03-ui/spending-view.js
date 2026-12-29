@@ -1174,7 +1174,7 @@
       if (typeFilter === "income" && cls.role !== "income") continue;
       if (catFilter && cls.category !== catFilter) continue;
       if (q) {
-        const hay = `${cls.merchant} ${cls.category} ${tx.action || ""} ${tx.accountName || ""} ${(acct && acct.institution) || ""}`.toLowerCase();
+        const hay = `${cls.merchant} ${cls.category} ${tx.action || ""} ${fmtAccountName(tx.accountId, tx.accountName || "")} ${(acct && acct.institution) || ""}`.toLowerCase();
         if (!hay.includes(q)) continue;
       }
       totalMatches++;

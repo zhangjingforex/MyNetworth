@@ -294,19 +294,24 @@
     return `•••${s.slice(-4)}`;
   }
 
-  function _resolvePrivacyAccount(acctOrId) {
-    if (!acctOrId) return null;
+  function _resolvePrivacyAccount(acctOrId, fallbackName = "") {
     const byId = (typeof APP !== "undefined" && APP && APP.derived && APP.derived.accountById) || null;
     const vaultAccts = (typeof APP !== "undefined" && APP && APP.vault && APP.vault.accounts) || null;
-    if (typeof acctOrId === "object") {
+    if (acctOrId && typeof acctOrId === "object") {
       const id = acctOrId.id || acctOrId.accountId || "";
       if (id && byId && byId[id]) return byId[id];
       if (id && vaultAccts && vaultAccts[id]) return vaultAccts[id];
       if (acctOrId.id || acctOrId.type || acctOrId.taxBucket || acctOrId.kind) return acctOrId;
+    } else if (acctOrId) {
+      const idStr = String(acctOrId);
+      if (byId && byId[idStr]) return byId[idStr];
+      if (vaultAccts && vaultAccts[idStr]) return vaultAccts[idStr];
     }
-    const idStr = String(acctOrId);
-    if (byId && byId[idStr]) return byId[idStr];
-    if (vaultAccts && vaultAccts[idStr]) return vaultAccts[idStr];
+    const nameStr = String(fallbackName || "").trim();
+    if (nameStr && typeof APP !== "undefined" && APP && APP.derived && Array.isArray(APP.derived.allAccounts)) {
+      const hit = APP.derived.allAccounts.find((a) => a && String(a.name || "").trim() === nameStr);
+      if (hit) return hit;
+    }
     return null;
   }
 
@@ -322,8 +327,8 @@
       typ = TAX_BUCKET_META[acct.taxBucket].short;
     }
     if (!typ && fallbackName && typeof classifyAccountType === "function") {
-      const [cType] = classifyAccountType(fallbackName, "");
-      typ = cType || "";
+      const cls = classifyAccountType(fallbackName, "");
+      typ = (cls && typeof cls === "object" ? cls.type : (Array.isArray(cls) ? cls[0] : "")) || "";
     }
     return typ || "Account";
   }
@@ -332,18 +337,20 @@
     const rawName = (acctOrId && typeof acctOrId === "object")
       ? String(acctOrId.name || acctOrId.accountName || fallbackName || acctOrId.id || "")
       : String(fallbackName || (typeof acctOrId === "string" ? acctOrId : "") || "");
-    if (!isPrivacyOn()) {
-      const acct = _resolvePrivacyAccount(acctOrId);
+    const acct = _resolvePrivacyAccount(acctOrId, rawName);
+    const targetId = acct && acct.id ? String(acct.id) : (typeof acctOrId === "string" ? acctOrId : "");
+    const isFixedAsset = Boolean((acct && acct.kind) || targetId.startsWith("FA_"));
+    // Fixed Assets (Houses/Cars) keep their user label in normal mode and mask in Privacy Mode;
+    // Financial accounts ALWAYS replace raw account names with Account Type + masked dots (like masked account numbers).
+    if (isFixedAsset && !isPrivacyOn()) {
       return (acct && acct.name) ? String(acct.name) : rawName;
     }
     const trimmed = rawName.trim();
     if (!trimmed || /^all accounts$/i.test(trimmed) || /^\d+\s+accounts?$/i.test(trimmed)) {
       return trimmed ? nwTr(trimmed) : "";
     }
-    const acct = _resolvePrivacyAccount(acctOrId);
     const baseType = _privacyAccountTypeLabel(acct, rawName, fallbackType);
     const trType = nwTr(baseType);
-    const targetId = acct && acct.id ? String(acct.id) : (typeof acctOrId === "string" ? acctOrId : "");
     if (targetId && typeof APP !== "undefined" && APP) {
       const pool = (acct && acct.kind && APP.vault && Array.isArray(APP.vault.fixedAssets))
         ? APP.vault.fixedAssets

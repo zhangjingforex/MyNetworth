@@ -307,6 +307,7 @@
     "Vehicles": "车辆",
 
     // Account Types
+    "Brokerage": "券商账户",
     "Individual Brokerage": "个人券商账户",
     "Joint Brokerage": "联名券商账户",
     "Trust Brokerage": "信托券商账户",
@@ -323,6 +324,8 @@
     "Checking": "支票账户",
     "Savings": "储蓄账户",
     "Crypto": "加密账户",
+    "Vehicle": "车辆",
+    "Fixed Asset": "固定资产",
 
     // Trading & Orders View
     "Realized P&L & Trading Performance": "已实现盈亏与交易表现",

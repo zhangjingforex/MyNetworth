@@ -373,7 +373,7 @@
       const rows = APP.trSearch
         ? tr.roundTrips.filter((rt) => {
             const inst = (acctMap[rt.accountId] && acctMap[rt.accountId].institution) || "";
-            return `${rt.symbol} ${rt.description} ${rt.accountName} ${inst} ${rt.side}`.toLowerCase().includes(APP.trSearch);
+            return `${rt.symbol} ${rt.description} ${fmtAccountName(rt.accountId, rt.accountName)} ${inst} ${rt.side}`.toLowerCase().includes(APP.trSearch);
           })
         : tr.roundTrips;
       trCurrentTotal = rows.length;
@@ -555,7 +555,7 @@
       const orders = (APP.vault.orders || []).filter((o) => {
         if (!scopedIds.has(o.accountId)) return false;
         const inst = (acctMap[o.accountId] && acctMap[o.accountId].institution) || "";
-        if (APP.trSearch && !`${o.symbol} ${o.description} ${o.accountName} ${inst} ${o.action} ${o.status}`.toLowerCase().includes(APP.trSearch)) return false;
+        if (APP.trSearch && !`${o.symbol} ${o.description} ${fmtAccountName(o.accountId, o.accountName)} ${inst} ${o.action} ${o.status}`.toLowerCase().includes(APP.trSearch)) return false;
         return true;
       });
       trCurrentTotal = orders.length;
@@ -673,7 +673,7 @@
         if (q) {
           if (tx._sk === undefined) {
             const inst = (acctMap[tx.accountId] && acctMap[tx.accountId].institution) || "";
-            tx._sk = `${tx.symbol || ""} ${tx.action || ""} ${tx.description || ""} ${tx.accountName || ""} ${inst} ${tx.category || ""} ${tx.empowerCategory || ""} ${tx.tags || ""}`.toLowerCase();
+            tx._sk = `${tx.symbol || ""} ${tx.action || ""} ${tx.description || ""} ${fmtAccountName(tx.accountId, tx.accountName)} ${inst} ${tx.category || ""} ${tx.empowerCategory || ""} ${tx.tags || ""}`.toLowerCase();
           }
           if (!tx._sk.includes(q)) continue;
         }

@@ -10323,6 +10323,7 @@
     "Vehicles": "车辆",
 
     // Account Types
+    "Brokerage": "券商账户",
     "Individual Brokerage": "个人券商账户",
     "Joint Brokerage": "联名券商账户",
     "Trust Brokerage": "信托券商账户",
@@ -10339,6 +10340,8 @@
     "Checking": "支票账户",
     "Savings": "储蓄账户",
     "Crypto": "加密账户",
+    "Vehicle": "车辆",
+    "Fixed Asset": "固定资产",
 
     // Trading & Orders View
     "Realized P&L & Trading Performance": "已实现盈亏与交易表现",
@@ -11662,19 +11665,24 @@
     return `•••${s.slice(-4)}`;
   }
 
-  function _resolvePrivacyAccount(acctOrId) {
-    if (!acctOrId) return null;
+  function _resolvePrivacyAccount(acctOrId, fallbackName = "") {
     const byId = (typeof APP !== "undefined" && APP && APP.derived && APP.derived.accountById) || null;
     const vaultAccts = (typeof APP !== "undefined" && APP && APP.vault && APP.vault.accounts) || null;
-    if (typeof acctOrId === "object") {
+    if (acctOrId && typeof acctOrId === "object") {
       const id = acctOrId.id || acctOrId.accountId || "";
       if (id && byId && byId[id]) return byId[id];
       if (id && vaultAccts && vaultAccts[id]) return vaultAccts[id];
       if (acctOrId.id || acctOrId.type || acctOrId.taxBucket || acctOrId.kind) return acctOrId;
+    } else if (acctOrId) {
+      const idStr = String(acctOrId);
+      if (byId && byId[idStr]) return byId[idStr];
+      if (vaultAccts && vaultAccts[idStr]) return vaultAccts[idStr];
     }
-    const idStr = String(acctOrId);
-    if (byId && byId[idStr]) return byId[idStr];
-    if (vaultAccts && vaultAccts[idStr]) return vaultAccts[idStr];
+    const nameStr = String(fallbackName || "").trim();
+    if (nameStr && typeof APP !== "undefined" && APP && APP.derived && Array.isArray(APP.derived.allAccounts)) {
+      const hit = APP.derived.allAccounts.find((a) => a && String(a.name || "").trim() === nameStr);
+      if (hit) return hit;
+    }
     return null;
   }
 
@@ -11690,8 +11698,8 @@
       typ = TAX_BUCKET_META[acct.taxBucket].short;
     }
     if (!typ && fallbackName && typeof classifyAccountType === "function") {
-      const [cType] = classifyAccountType(fallbackName, "");
-      typ = cType || "";
+      const cls = classifyAccountType(fallbackName, "");
+      typ = (cls && typeof cls === "object" ? cls.type : (Array.isArray(cls) ? cls[0] : "")) || "";
     }
     return typ || "Account";
   }
@@ -11700,18 +11708,20 @@
     const rawName = (acctOrId && typeof acctOrId === "object")
       ? String(acctOrId.name || acctOrId.accountName || fallbackName || acctOrId.id || "")
       : String(fallbackName || (typeof acctOrId === "string" ? acctOrId : "") || "");
-    if (!isPrivacyOn()) {
-      const acct = _resolvePrivacyAccount(acctOrId);
+    const acct = _resolvePrivacyAccount(acctOrId, rawName);
+    const targetId = acct && acct.id ? String(acct.id) : (typeof acctOrId === "string" ? acctOrId : "");
+    const isFixedAsset = Boolean((acct && acct.kind) || targetId.startsWith("FA_"));
+    // Fixed Assets (Houses/Cars) keep their user label in normal mode and mask in Privacy Mode;
+    // Financial accounts ALWAYS replace raw account names with Account Type + masked dots (like masked account numbers).
+    if (isFixedAsset && !isPrivacyOn()) {
       return (acct && acct.name) ? String(acct.name) : rawName;
     }
     const trimmed = rawName.trim();
     if (!trimmed || /^all accounts$/i.test(trimmed) || /^\d+\s+accounts?$/i.test(trimmed)) {
       return trimmed ? nwTr(trimmed) : "";
     }
-    const acct = _resolvePrivacyAccount(acctOrId);
     const baseType = _privacyAccountTypeLabel(acct, rawName, fallbackType);
     const trType = nwTr(baseType);
-    const targetId = acct && acct.id ? String(acct.id) : (typeof acctOrId === "string" ? acctOrId : "");
     if (targetId && typeof APP !== "undefined" && APP) {
       const pool = (acct && acct.kind && APP.vault && Array.isArray(APP.vault.fixedAssets))
         ? APP.vault.fixedAssets
@@ -27991,7 +28001,7 @@
     const filtered = rawList.filter((p) => {
       if (APP.holdingsClass && p.assetClass !== APP.holdingsClass) return false;
       const inst = (acctMap[p.accountId] && acctMap[p.accountId].institution) || "";
-      if (q && !`${p.symbol} ${p.description} ${p.accountName} ${inst} ${p.assetClass}`.toLowerCase().includes(q)) return false;
+      if (q && !`${p.symbol} ${p.description} ${fmtAccountName(p.accountId, p.accountName)} ${inst} ${p.assetClass}`.toLowerCase().includes(q)) return false;
       return true;
     });
 
@@ -28492,7 +28502,7 @@
       const rows = APP.trSearch
         ? tr.roundTrips.filter((rt) => {
             const inst = (acctMap[rt.accountId] && acctMap[rt.accountId].institution) || "";
-            return `${rt.symbol} ${rt.description} ${rt.accountName} ${inst} ${rt.side}`.toLowerCase().includes(APP.trSearch);
+            return `${rt.symbol} ${rt.description} ${fmtAccountName(rt.accountId, rt.accountName)} ${inst} ${rt.side}`.toLowerCase().includes(APP.trSearch);
           })
         : tr.roundTrips;
       trCurrentTotal = rows.length;
@@ -28674,7 +28684,7 @@
       const orders = (APP.vault.orders || []).filter((o) => {
         if (!scopedIds.has(o.accountId)) return false;
         const inst = (acctMap[o.accountId] && acctMap[o.accountId].institution) || "";
-        if (APP.trSearch && !`${o.symbol} ${o.description} ${o.accountName} ${inst} ${o.action} ${o.status}`.toLowerCase().includes(APP.trSearch)) return false;
+        if (APP.trSearch && !`${o.symbol} ${o.description} ${fmtAccountName(o.accountId, o.accountName)} ${inst} ${o.action} ${o.status}`.toLowerCase().includes(APP.trSearch)) return false;
         return true;
       });
       trCurrentTotal = orders.length;
@@ -28792,7 +28802,7 @@
         if (q) {
           if (tx._sk === undefined) {
             const inst = (acctMap[tx.accountId] && acctMap[tx.accountId].institution) || "";
-            tx._sk = `${tx.symbol || ""} ${tx.action || ""} ${tx.description || ""} ${tx.accountName || ""} ${inst} ${tx.category || ""} ${tx.empowerCategory || ""} ${tx.tags || ""}`.toLowerCase();
+            tx._sk = `${tx.symbol || ""} ${tx.action || ""} ${tx.description || ""} ${fmtAccountName(tx.accountId, tx.accountName)} ${inst} ${tx.category || ""} ${tx.empowerCategory || ""} ${tx.tags || ""}`.toLowerCase();
           }
           if (!tx._sk.includes(q)) continue;
         }
@@ -31937,7 +31947,7 @@
       if (typeFilter === "income" && cls.role !== "income") continue;
       if (catFilter && cls.category !== catFilter) continue;
       if (q) {
-        const hay = `${cls.merchant} ${cls.category} ${tx.action || ""} ${tx.accountName || ""} ${(acct && acct.institution) || ""}`.toLowerCase();
+        const hay = `${cls.merchant} ${cls.category} ${tx.action || ""} ${fmtAccountName(tx.accountId, tx.accountName || "")} ${(acct && acct.institution) || ""}`.toLowerCase();
         if (!hay.includes(q)) continue;
       }
       totalMatches++;

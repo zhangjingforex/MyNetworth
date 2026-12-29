@@ -748,14 +748,25 @@ def main() -> int:
       cdp.screenshot(args.screenshots_dir / "07_statements.png")
     print(f"[PASS] 6. Cash Flow & Statements OK (cf_px={cf_px}, stmts={st_cnt})")
 
-    # === 7. Privacy Mode (Dollars, Quantities, Account Names & Account Numbers) & Sync Modal ===
+    # === 7. Always-Masked Account Names + Privacy Mode (Dollars, Quantities & Last-4 Digits) & Sync Modal ===
     cdp.eval("window.__MYNETWORTH__.setView('overview')")
     wait_ms(150)
-    # Scope to first account first so we also verify scoped header/pill masking in Privacy Mode
+    # Even with Privacy Mode OFF, real account names MUST already be replaced by Account Type + •••• (like masked account numbers)!
     cdp.eval("document.querySelector('.rail-acct-card').click()")
     wait_ms(120)
-    scoped_before = cdp.eval("document.getElementById('acct-btn-label').textContent")
-    assert "Individual - TOD" in scoped_before, f"Expected raw scoped account name before privacy: {scoped_before!r}"
+    normal_check = cdp.eval("""(() => ({
+      hdrLbl: document.getElementById('acct-btn-label')?.textContent || '',
+      railTxt: document.getElementById('rail-accounts-list')?.textContent || '',
+      railNames: Array.from(document.querySelectorAll('#rail-accounts-list .rail-acct-name')).map((el) => el.textContent || ''),
+    }))()""")
+    for leak_name in ["Individual - TOD", "Employer 401(k)", "Health Savings Account"]:
+      assert leak_name not in normal_check["hdrLbl"], f"Raw account name leaked in header with privacy OFF: {normal_check['hdrLbl']!r}"
+      assert leak_name not in normal_check["railTxt"], f"Raw account name leaked in rail with privacy OFF: {normal_check['railTxt'][:220]!r}"
+    assert "••••" in normal_check["hdrLbl"], f"Expected masked account type label in header even with privacy OFF: {normal_check['hdrLbl']!r}"
+    assert all("••••" in nm for nm in normal_check["railNames"]), f"Expected Account Type + •••• in rail even with privacy OFF: {normal_check['railNames']}"
+    assert "9104" in normal_check["railTxt"], f"Expected masked last-4 account number visible when privacy OFF: {normal_check['railTxt'][:200]!r}"
+
+    # Toggle Privacy Mode ON -> ALSO masks dollar amounts, quantities, and last-4 digits!
     cdp.eval("document.getElementById('privacy-btn').click()")
     wait_ms(180)
     nw_masked = cdp.eval("document.getElementById('kpi-networth').textContent")
@@ -806,11 +817,11 @@ def main() -> int:
     assert all("••••" in nm for nm in priv_acct_check["railNames"]), f"Expected Account Type + •••• in rail: {priv_acct_check['railNames']}"
     assert "••••" in priv_acct_check["railTxt"], priv_acct_check["railTxt"]
 
-    # Toggle Privacy Mode OFF and verify real account names & last-4 numbers return cleanly
+    # Toggle Privacy Mode OFF -> account names STAY masked as Account Type + •••• while last-4 digits & dollar values return!
     cdp.eval("document.getElementById('privacy-btn').click()")
     wait_ms(150)
     rail_restored = cdp.eval("document.getElementById('rail-accounts-list')?.textContent || ''")
-    assert "Individual - TOD" in rail_restored and "9104" in rail_restored, f"Failed to restore account names/numbers after privacy OFF: {rail_restored[:200]!r}"
+    assert "Individual - TOD" not in rail_restored and "••••" in rail_restored and "9104" in rail_restored, f"Unexpected rail after privacy OFF: {rail_restored[:220]!r}"
 
     cdp.eval("document.getElementById('open-sync-btn').click()")
     wait_ms(150)
@@ -1276,7 +1287,7 @@ def main() -> int:
         cdp.eval("document.querySelector('.rail-acct-card[data-acct-id=\"Z88888888\"] .rail-acct-clear-btn').click()")
         wait_ms(120)
         confirm_title = cdp.eval("document.getElementById('confirm-title')?.textContent || ''")
-        assert "Individual - TOD" in confirm_title, f"Expected single-account confirm modal, got {confirm_title!r}"
+        assert "Brokerage ••••" in confirm_title and "Individual - TOD" not in confirm_title, f"Expected masked single-account confirm modal, got {confirm_title!r}"
         cdp.eval("document.getElementById('confirm-ok').click()")
         wait_ms(350)
         after_clr = cdp.eval("""(() => ({

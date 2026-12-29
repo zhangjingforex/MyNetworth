@@ -550,7 +550,7 @@
     const filtered = rawList.filter((p) => {
       if (APP.holdingsClass && p.assetClass !== APP.holdingsClass) return false;
       const inst = (acctMap[p.accountId] && acctMap[p.accountId].institution) || "";
-      if (q && !`${p.symbol} ${p.description} ${p.accountName} ${inst} ${p.assetClass}`.toLowerCase().includes(q)) return false;
+      if (q && !`${p.symbol} ${p.description} ${fmtAccountName(p.accountId, p.accountName)} ${inst} ${p.assetClass}`.toLowerCase().includes(q)) return false;
       return true;
     });
 
