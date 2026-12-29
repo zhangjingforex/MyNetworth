@@ -3352,6 +3352,109 @@ def main() -> int:
         srv_bt.shutdown()
         srv_bt.server_close()
 
+    # === 29. Trading "By Tax Bucket" Realized P&L Breakdown (Taxable / Tax-Deferred / Tax-Free / HSA) ===
+    with tempfile.TemporaryDirectory(prefix="nw_bytax_") as td_tb:
+      tdp_tb = Path(td_tb)
+      v_tb = {
+          "version": 1, "isDemo": False,
+          "accounts": {
+              "A_TAX": {"id": "A_TAX", "name": "Individual", "institution": "Fidelity", "type": "Individual Brokerage", "taxBucket": "taxable", "currentValue": 50000.0, "cashValue": 50000.0, "investedValue": 0.0, "asOf": "2026-06-15"},
+              "A_IRA": {"id": "A_IRA", "name": "Trad IRA", "institution": "Fidelity", "type": "Traditional IRA", "taxBucket": "tax_deferred", "currentValue": 200000.0, "cashValue": 200000.0, "investedValue": 0.0, "asOf": "2026-06-15"},
+              "A_ROTH": {"id": "A_ROTH", "name": "Roth IRA", "institution": "Fidelity", "type": "Roth IRA", "taxBucket": "tax_free", "currentValue": 80000.0, "cashValue": 80000.0, "investedValue": 0.0, "asOf": "2026-06-15"},
+              "A_HSA": {"id": "A_HSA", "name": "HSA", "institution": "Fidelity", "type": "HSA", "taxBucket": "hsa", "currentValue": 30000.0, "cashValue": 30000.0, "investedValue": 0.0, "asOf": "2026-06-15"},
+          },
+          "positions": [
+              {"accountId": "A_TAX", "accountName": "Individual", "symbol": "SPAXX", "description": "Cash", "quantity": 50000.0, "lastPrice": 1.0, "currentValue": 50000.0, "isCoreCash": True, "asOf": "2026-06-15"},
+              {"accountId": "A_IRA", "accountName": "Trad IRA", "symbol": "SPAXX", "description": "Cash", "quantity": 200000.0, "lastPrice": 1.0, "currentValue": 200000.0, "isCoreCash": True, "asOf": "2026-06-15"},
+              {"accountId": "A_ROTH", "accountName": "Roth IRA", "symbol": "SPAXX", "description": "Cash", "quantity": 80000.0, "lastPrice": 1.0, "currentValue": 80000.0, "isCoreCash": True, "asOf": "2026-06-15"},
+              {"accountId": "A_HSA", "accountName": "HSA", "symbol": "SPAXX", "description": "Cash", "quantity": 30000.0, "lastPrice": 1.0, "currentValue": 30000.0, "isCoreCash": True, "asOf": "2026-06-15"},
+          ],
+          "transactions": [
+              # Tax-Deferred: +$12,000
+              {"id": "tb1", "date": "2026-06-01", "accountId": "A_IRA", "accountName": "Trad IRA", "category": "trade_buy", "action": "YOU BOUGHT", "symbol": "SOXX", "description": "SOXX", "quantity": 1000.0, "price": 100.0, "amount": -100000.0, "commission": 0.0, "fees": 0.0},
+              {"id": "tb2", "date": "2026-06-10", "accountId": "A_IRA", "accountName": "Trad IRA", "category": "trade_sell", "action": "YOU SOLD", "symbol": "SOXX", "description": "SOXX", "quantity": 1000.0, "price": 112.0, "amount": 112000.0, "commission": 0.0, "fees": 0.0},
+              # Tax-Free (Roth): +$4,500
+              {"id": "tb3", "date": "2026-06-01", "accountId": "A_ROTH", "accountName": "Roth IRA", "category": "trade_buy", "action": "YOU BOUGHT", "symbol": "NVDA", "description": "NVDA", "quantity": 500.0, "price": 120.0, "amount": -60000.0, "commission": 0.0, "fees": 0.0},
+              {"id": "tb4", "date": "2026-06-11", "accountId": "A_ROTH", "accountName": "Roth IRA", "category": "trade_sell", "action": "YOU SOLD", "symbol": "NVDA", "description": "NVDA", "quantity": 500.0, "price": 129.0, "amount": 64500.0, "commission": 0.0, "fees": 0.0},
+              # HSA: +$1,500
+              {"id": "tb5", "date": "2026-06-02", "accountId": "A_HSA", "accountName": "HSA", "category": "trade_buy", "action": "YOU BOUGHT", "symbol": "VOO", "description": "VOO", "quantity": 50.0, "price": 500.0, "amount": -25000.0, "commission": 0.0, "fees": 0.0},
+              {"id": "tb6", "date": "2026-06-12", "accountId": "A_HSA", "accountName": "HSA", "category": "trade_sell", "action": "YOU SOLD", "symbol": "VOO", "description": "VOO", "quantity": 50.0, "price": 530.0, "amount": 26500.0, "commission": 0.0, "fees": 0.0},
+              # Taxable: -$2,000
+              {"id": "tb7", "date": "2026-06-03", "accountId": "A_TAX", "accountName": "Individual", "category": "trade_buy", "action": "YOU BOUGHT", "symbol": "COIN", "description": "COIN", "quantity": 200.0, "price": 200.0, "amount": -40000.0, "commission": 0.0, "fees": 0.0},
+              {"id": "tb8", "date": "2026-06-13", "accountId": "A_TAX", "accountName": "Individual", "category": "trade_sell", "action": "YOU SOLD", "symbol": "COIN", "description": "COIN", "quantity": 200.0, "price": 190.0, "amount": 38000.0, "commission": 0.0, "fees": 0.0},
+          ],
+          "orders": [],
+          "balanceHistory": [{"date": "2026-06-15", "accountId": "A_IRA", "balance": 200000.0, "source": "positions_csv"}],
+          "statements": [], "fixedAssets": [], "settings": {},
+      }
+      (tdp_tb / "vault.json").write_text(json.dumps(v_tb), encoding="utf-8")
+      srv_tb = create_server(
+          host="127.0.0.1", port=0, html_path=html_path,
+          vault_path=tdp_tb / "vault.json", imports_dir=tdp_tb / "imp", archive_dir=tdp_tb / "arch",
+          snaptrade_config_path=tdp_tb / "st.json", plaid_config_path=tdp_tb / "pl.json",
+          ai_config_path=tdp_tb / "ai.json", quote_fetcher=None,
+      )
+      threading.Thread(target=srv_tb.serve_forever, daemon=True).start()
+      tb_url = f"http://127.0.0.1:{srv_tb.server_address[1]}/"
+      try:
+        cdp.call("Page.navigate", {"url": tb_url})
+        wait_ms(800)
+        cdp.eval("window.__MYNETWORTH__.setView('trading')")
+        wait_ms(220)
+        cdp.eval("document.querySelector('#tr-chart-mode .seg-btn[data-mode=\"by_tax_bucket\"]').click()")
+        wait_ms(240)
+        tb_st = cdp.eval("window.__MYNETWORTH__.getTradingChartState()")
+        assert tb_st["mode"] == "by_tax_bucket" and tb_st["kind"] == "by_tax_bucket" and tb_st["renderedBuckets"] == 4, tb_st
+        by_bk = {b["bucket"]: b["pnl"] for b in tb_st["buckets"]}
+        assert by_bk == {"tax_deferred": 12000.0, "tax_free": 4500.0, "hsa": 1500.0, "taxable": -2000.0}, by_bk
+        assert [b["bucket"] for b in tb_st["buckets"]] == ["tax_deferred", "tax_free", "hsa", "taxable"], tb_st["buckets"]
+        tot_real = cdp.eval("window.__MYNETWORTH__.getState().realizedPnl")
+        assert abs(sum(by_bk.values()) - tot_real) < 0.01, (by_bk, tot_real)
+        # Hover first row (tax_deferred) -> rich tooltip renders; click -> scopes to tax_deferred; click again -> clears!
+        hov_px = cdp.eval("""(() => {
+          const ov = document.getElementById('tr-canvas-overlay');
+          const r = ov.getBoundingClientRect();
+          ov.dispatchEvent(new MouseEvent('mousemove', { clientX: r.left + r.width * 0.5, clientY: r.top + 48, bubbles: true }));
+          const ctx = ov.getContext('2d');
+          const d = ctx.getImageData(0, 0, ov.width, ov.height).data;
+          let opaque = 0;
+          for (let i = 3; i < d.length; i += 16) if (d[i] > 20) opaque++;
+          return opaque;
+        })()""")
+        assert hov_px > 200, f"Expected By Tax Bucket tooltip overlay pixels, got {hov_px}"
+        cdp.eval("document.getElementById('tr-canvas-overlay').dispatchEvent(new MouseEvent('click', { bubbles: true }))")
+        wait_ms(220)
+        scoped_bk = cdp.eval("({ scope: document.getElementById('acct-btn-label')?.textContent, realized: window.__MYNETWORTH__.getState().realizedPnl, chart: window.__MYNETWORTH__.getTradingChartState() })")
+        assert scoped_bk["realized"] == 12000.0 and scoped_bk["chart"]["renderedBuckets"] == 1, scoped_bk
+        # Click again clears back to All Accounts (4 buckets restored)
+        cdp.eval("""(() => {
+          const ov = document.getElementById('tr-canvas-overlay');
+          const r = ov.getBoundingClientRect();
+          ov.dispatchEvent(new MouseEvent('mousemove', { clientX: r.left + r.width * 0.5, clientY: r.top + 60, bubbles: true }));
+          ov.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        })()""")
+        wait_ms(220)
+        assert cdp.eval("window.__MYNETWORTH__.getTradingChartState().renderedBuckets") == 4
+        # Aggregated Trades tab + Chinese + PNG Snapshot + Mobile 0px overflow
+        cdp.eval("document.querySelector('#tr-ledger-tabs .seg-btn[data-tab=\"aggregated\"]').click()")
+        wait_ms(200)
+        assert cdp.eval("window.__MYNETWORTH__.getTradingChartState().renderedBuckets") == 4
+        cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+        wait_ms(160)
+        assert "按税务分类" in cdp.eval("document.querySelector('#tr-chart-mode .seg-btn[data-mode=\"by_tax_bucket\"]').textContent")
+        tb_snap = cdp.eval("window.__MYNETWORTH__.renderChartSnapshot('trading')")
+        assert tb_snap["width"] > 400 and tb_snap["dataUrl"].startswith("data:image/png;base64,"), tb_snap
+        cdp.call("Emulation.setDeviceMetricsOverride", {"width": 412, "height": 915, "deviceScaleFactor": 2, "mobile": True})
+        wait_ms(200)
+        tb_ovf = cdp.eval("Math.max(0, document.documentElement.scrollWidth - window.innerWidth)")
+        assert tb_ovf == 0, f"Mobile horizontal overflow on Trading By Tax Bucket: {tb_ovf}px"
+        cdp.call("Emulation.clearDeviceMetricsOverride", {})
+        cdp.eval("window.__MYNETWORTH__.setLang('en')")
+        print(f"[PASS] 29. Trading By-Tax-Bucket P&L Chart, Click-to-Filter, ZH, Snapshot & Mobile OK (buckets={by_bk}, mobileOverflow=0px)")
+      finally:
+        srv_tb.shutdown()
+        srv_tb.server_close()
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

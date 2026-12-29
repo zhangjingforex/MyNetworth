@@ -948,7 +948,7 @@
       return /^[A-Z0-9]{9}$/.test(symUp) && /\d/.test(symUp) && /[A-Z]/.test(symUp) && px >= 0.5 && px <= 1.5;
     }
 
-    function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff, orders = null, totalNetWorth = 0, aggScopeIds = null) {
+    function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff, orders = null, totalNetWorth = 0, aggScopeIds = null, accountById = null) {
       const queues = new Map();
       const roundTrips = [];
       let totalFees = 0;
@@ -1413,10 +1413,12 @@
             const cost = proceeds > 0 ? Math.max(0, proceeds - pnl) : 0;
             const entryPx = cost > 0 ? cost / eqty : 0;
             const exitPx = proceeds > 0 ? proceeds / eqty : 0;
+            const rtAcct = accountById && accountById[tx.accountId];
             roundTrips.push({
               id: `${tx.id}_${roundTrips.length}`,
               accountId: tx.accountId,
               accountName: tx.accountName,
+              taxBucket: (rtAcct && rtAcct.taxBucket) || "other",
               symbol: symUp || "401K",
               description: tx.description || tx.action || symUp || "Fund Exchange",
               side: "LONG",
@@ -1489,10 +1491,12 @@
             const pnl = (lot.px - px) * take * mult - (lot.feePerUnit + feePerUnit) * take;
             const cost = lot.px * take * mult;
             if (inWindow) {
+              const rtAcct = accountById && accountById[tx.accountId];
               roundTrips.push({
                 id: `${tx.id}_${roundTrips.length}`,
                 accountId: tx.accountId,
                 accountName: tx.accountName,
+                taxBucket: (rtAcct && rtAcct.taxBucket) || "other",
                 symbol: symUp,
                 description: tx.description || symUp,
                 side: "SHORT",
@@ -1521,10 +1525,12 @@
             const pnl = (px - lot.px) * take * mult - (lot.feePerUnit + feePerUnit) * take;
             const cost = lot.px * take * mult;
             if (inWindow) {
+              const rtAcct = accountById && accountById[tx.accountId];
               roundTrips.push({
                 id: `${tx.id}_${roundTrips.length}`,
                 accountId: tx.accountId,
                 accountName: tx.accountName,
+                taxBucket: (rtAcct && rtAcct.taxBucket) || "other",
                 symbol: symUp,
                 description: tx.description || symUp,
                 side: "LONG",
@@ -1559,6 +1565,7 @@
       const equityCurve = new Array(roundTrips.length);
       const monthlyMap = new Map();
       const symbolMap = new Map();
+      const taxBucketMap = new Map();
 
       for (let i = 0; i < roundTrips.length; i++) {
         const rt = roundTrips[i];
@@ -1576,12 +1583,74 @@
         sp.pnl = +(sp.pnl + rt.pnl).toFixed(2);
         sp.trades += 1;
         if (rt.pnl >= 0) sp.wins += 1;
+
+        const bk = rt.taxBucket || ((accountById && accountById[rt.accountId] && accountById[rt.accountId].taxBucket) || "other");
+        let tb = taxBucketMap.get(bk);
+        if (!tb) {
+          const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
+          tb = {
+            bucket: bk,
+            label: meta.label,
+            short: meta.short,
+            color: meta.color,
+            pnl: 0,
+            trades: 0,
+            wins: 0,
+            losses: 0,
+            grossWin: 0,
+            grossLoss: 0,
+            fees: 0,
+            symPnl: new Map(),
+            acctIds: new Set(),
+          };
+          taxBucketMap.set(bk, tb);
+        }
+        tb.pnl = +(tb.pnl + rt.pnl).toFixed(2);
+        tb.trades += 1;
+        tb.fees = +(tb.fees + (rt.fees || 0)).toFixed(2);
+        if (rt.pnl >= 0) { tb.wins += 1; tb.grossWin += rt.pnl; }
+        else { tb.losses += 1; tb.grossLoss += Math.abs(rt.pnl); }
+        if (rt.symbol) tb.symPnl.set(rt.symbol, +((tb.symPnl.get(rt.symbol) || 0) + rt.pnl).toFixed(2));
+        if (rt.accountId) tb.acctIds.add(rt.accountId);
       }
 
       const monthlyPnl = Array.from(monthlyMap.entries())
         .sort((a, b) => a[0].localeCompare(b[0]))
         .map(([month, pnl]) => ({ month, pnl }));
       const bySymbol = Array.from(symbolMap.values()).sort((a, b) => b.pnl - a.pnl);
+      const byTaxBucket = Array.from(taxBucketMap.values())
+        .map((tb) => {
+          let topSymbol = "", topPnl = -Infinity;
+          let worstSymbol = "", worstPnl = Infinity;
+          for (const [sym, p] of tb.symPnl.entries()) {
+            if (p > topPnl) { topPnl = p; topSymbol = sym; }
+            if (p < worstPnl) { worstPnl = p; worstSymbol = sym; }
+          }
+          return {
+            bucket: tb.bucket,
+            label: tb.label,
+            short: tb.short,
+            color: tb.color,
+            pnl: +tb.pnl.toFixed(2),
+            trades: tb.trades,
+            wins: tb.wins,
+            losses: tb.losses,
+            winRate: tb.trades ? (tb.wins / tb.trades) * 100 : 0,
+            profitFactor: tb.grossLoss > 0 ? tb.grossWin / tb.grossLoss : (tb.grossWin > 0 ? Infinity : 0),
+            fees: +tb.fees.toFixed(2),
+            tickerCount: tb.symPnl.size,
+            accountCount: tb.acctIds.size,
+            topSymbol: topPnl > 0 ? topSymbol : "",
+            topPnl: topPnl > 0 ? +topPnl.toFixed(2) : 0,
+            worstSymbol: worstPnl < 0 ? worstSymbol : "",
+            worstPnl: worstPnl < 0 ? +worstPnl.toFixed(2) : 0,
+          };
+        })
+        .sort((a, b) => b.pnl - a.pnl || a.short.localeCompare(b.short));
+
+      if (aggregatedPerformance && typeof aggregatedPerformance === "object") {
+        aggregatedPerformance.byTaxBucket = byTaxBucket;
+      }
 
       const totalTrades = roundTrips.length;
       const winRate = totalTrades ? (wins / totalTrades) * 100 : 0;
@@ -1597,6 +1666,7 @@
         equityCurve,
         monthlyPnl,
         bySymbol,
+        byTaxBucket,
         totalRealizedPnl: +cum.toFixed(2),
         totalTrades,
         wins,
@@ -2659,7 +2729,7 @@
       const tfMonthlyCf = cutoff ? monthlyCashFlowAll.filter((m) => `${m.month}-31` >= cutoff) : monthlyCashFlowAll;
       const aggScopeIds = sc.kind === "bucket" ? new Set(allAccounts.map((a) => a.id)) : scopedIds;
       const trading = computeFifoTradingFromIndices(
-        txs, idx.tradeIndices, scopedIds, cutoff, (vault && vault.orders) || [], totalNetWorth, aggScopeIds
+        txs, idx.tradeIndices, scopedIds, cutoff, (vault && vault.orders) || [], totalNetWorth, aggScopeIds, accountById
       );
       const spendCatCfg = makeSpendCategoryConfig(vault && vault.settings);
       const spendingIncome = computeSpendingIncome(txs, txIndices, accountById, scopedAccounts, spendCatCfg);
