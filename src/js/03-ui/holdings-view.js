@@ -369,6 +369,7 @@
     if (chkTmAgg) {
       chkTmAgg.addEventListener("change", () => {
         APP.tmAggregate = chkTmAgg.checked;
+        treemapChart.resetFlips();
         treemapChart.draw();
       });
     }

@@ -510,26 +510,58 @@ def main() -> int:
     wait_ms(100)
     if args.screenshots_dir:
       cdp.screenshot(args.screenshots_dir / "04_holdings_flipped.png")
-    # 4c. Clicking the flipped tile again flips it smoothly back to the front!
-    cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": tmbox["x"], "y": tmbox["y"], "button": "left", "clickCount": 1})
-    cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": tmbox["x"], "y": tmbox["y"], "button": "left", "clickCount": 1})
-    wait_ms(320)
-    assert cdp.eval("window.__MYNETWORTH__.getTreemapState().flippedKeys") == [], "Second click should flip tile back"
-    # 4d. Clicking a tiny tile expands its flipped back face so all details remain legible, and Escape closes it!
+    # 4c. Clicking a second tile flips ONLY that second tile strictly inside its own rect without altering the first tile!
     cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": tmbox["smallX"], "y": tmbox["smallY"], "button": "left", "clickCount": 1})
     cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": tmbox["smallX"], "y": tmbox["smallY"], "button": "left", "clickCount": 1})
     wait_ms(320)
-    sm_st = cdp.eval("window.__MYNETWORTH__.getTreemapState()")
-    assert len(sm_st["flippedKeys"]) == 1 and sm_st["flippedDetails"][sm_st["flippedKeys"][0]]["box"]["expanded"] is True, sm_st
+    two_st = cdp.eval("window.__MYNETWORTH__.getTreemapState()")
+    assert len(two_st["flippedKeys"]) == 2, f"Expected exactly 2 independently flipped tiles, got: {two_st}"
+    for fk, fdet in two_st["flippedDetails"].items():
+      assert fdet["box"]["expanded"] is False, f"Tile {fk} must never spill outside its own area: {fdet}"
+      r0, b0 = fdet["rect"], fdet["box"]
+      assert b0["x"] >= r0["x"] and b0["y"] >= r0["y"] and (b0["x"] + b0["w"]) <= (r0["x"] + r0["w"] + 0.01) and (b0["y"] + b0["h"]) <= (r0["y"] + r0["h"] + 0.01), (fk, r0, b0)
     if args.screenshots_dir:
       cdp.screenshot(args.screenshots_dir / "04_holdings_small_flipped.png")
+    # 4d. Clicking the first flipped tile again flips ONLY the first tile back (leaving the second untouched)!
+    first_key = two_st["flippedKeys"][0]
+    second_key = two_st["flippedKeys"][1]
+    cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": tmbox["x"], "y": tmbox["y"], "button": "left", "clickCount": 1})
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": tmbox["x"], "y": tmbox["y"], "button": "left", "clickCount": 1})
+    wait_ms(320)
+    after_unflip = cdp.eval("window.__MYNETWORTH__.getTreemapState()")
+    assert after_unflip["flippedKeys"] == [second_key], f"Unflipping {first_key} should keep only {second_key} flipped: {after_unflip}"
+    # Move cursor off canvas so no hover ring is drawn, then verify ZERO overlay pixels bleed outside the remaining flipped tile!
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 2, "y": 2})
+    wait_ms(60)
+    bleed_px = cdp.eval("""(() => {
+      const st = window.__MYNETWORTH__.getTreemapState();
+      const k = st.flippedKeys[0];
+      const r = st.flippedDetails[k].rect;
+      const c = document.getElementById('tm-canvas-overlay');
+      const ctx = c.getContext('2d');
+      const dpr = window.devicePixelRatio || 1;
+      const d = ctx.getImageData(0, 0, c.width, c.height).data;
+      const x0 = Math.floor(r.x * dpr) - 1, y0 = Math.floor(r.y * dpr) - 1;
+      const x1 = Math.ceil((r.x + r.w) * dpr) + 1, y1 = Math.ceil((r.y + r.h) * dpr) + 1;
+      let outside = 0;
+      for (let py = 0; py < c.height; py++) {
+        for (let px = 0; px < c.width; px++) {
+          if (px >= x0 && px <= x1 && py >= y0 && py <= y1) continue;
+          const a = d[(py * c.width + px) * 4 + 3];
+          if (a > 20) outside++;
+        }
+      }
+      return outside;
+    })()""")
+    assert bleed_px == 0, f"Flipped tile leaked {bleed_px} pixels outside its own area!"
+    # 4e. Escape flips all remaining flipped tiles back cleanly
     cdp.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
     wait_ms(320)
     assert cdp.eval("window.__MYNETWORTH__.getTreemapState().flippedKeys") == [], "Escape should flip all tiles back"
     cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 5, "y": 5})
     if args.screenshots_dir:
       cdp.screenshot(args.screenshots_dir / "04_holdings.png")
-    print(f"[PASS] 4. Holdings Treemap Click-to-Flip Details & Ledger OK (tm_px={tm_px}, rows={rows_cnt}, hover_border={hover_px}, flip_ov={tm_ov_modes})")
+    print(f"[PASS] 4. Holdings Treemap Click-to-Flip Details & Ledger OK (tm_px={tm_px}, rows={rows_cnt}, hover_border={hover_px}, flip_ov={tm_ov_modes}, bleed_px={bleed_px})")
 
     # === 5. Trading & Orders View ===
     cdp.eval("window.__MYNETWORTH__.setView('trading')")

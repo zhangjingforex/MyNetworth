@@ -155,6 +155,11 @@
         window.MyNetWorthAndroid.setSystemBarTheme(APP.theme);
       }
     } catch (_) {}
+    try {
+      if (typeof treemapChart !== "undefined" && treemapChart && APP.activeView === "holdings") {
+        treemapChart.drawOverlay();
+      }
+    } catch (_) {}
   }
 
   function applyPrivacy(on) {

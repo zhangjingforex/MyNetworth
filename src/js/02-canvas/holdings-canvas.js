@@ -241,13 +241,49 @@
     hoveredIdx: -1,
     mx: 0,
     my: 0,
-    flipStates: new Map(), // tileKey -> { target: 0|1, progress: 0..1, startMs, fromVal }
+    flipStates: new Map(), // unique tileKey -> { target: 0|1, progress: 0..1, startMs, fromVal }
     _flipRaf: 0,
     _escBound: false,
+    _lastScopeKey: "",
+
+    _isDarkTheme() {
+      if (CANVAS_COLORS.bg === "#0f172a") return true;
+      const dt = document.documentElement.dataset.theme;
+      if (dt === "dark") return true;
+      if (dt === "light") return false;
+      return Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    },
 
     _tileKey(r) {
       if (!r) return "";
-      return APP.tmAggregate ? String(r.symbol || "") : `${r.accountId || r.accountName || ""}|${r.symbol || ""}`;
+      if (r._tileKey) return r._tileKey;
+      return APP.tmAggregate
+        ? `agg|${String(r.symbol || "")}`
+        : `pos|${String(r.accountId || r.accountName || "")}|${String(r.symbol || "")}`;
+    },
+
+    resetFlips() {
+      if (this._flipRaf) {
+        cancelAnimationFrame(this._flipRaf);
+        this._flipRaf = 0;
+      }
+      if (this.flipStates.size) {
+        this.flipStates.clear();
+        this.drawOverlay();
+      }
+    },
+
+    _hitTestRect(cx, cy) {
+      if (!this.rects.length) return -1;
+      for (let i = 0; i < this.rects.length; i++) {
+        const r = this.rects[i];
+        if (cx >= r.x && cx < r.x + r.w && cy >= r.y && cy < r.y + r.h) return i;
+      }
+      for (let i = 0; i < this.rects.length; i++) {
+        const r = this.rects[i];
+        if (cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h) return i;
+      }
+      return -1;
     },
 
     _tileBgColor(r) {
@@ -258,31 +294,42 @@
       return returnColor(APP.tmMetric === "dayGainPct" ? r.dayGainPct : r.totalGainPct);
     },
 
-    _buildTileDetailRows(r) {
-      const fmtOpenTime = (raw) => {
-        if (!raw) return "--";
-        const s = String(raw).trim();
-        if (!s) return "--";
-        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return fmtShortDate(s);
-        const m = /T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(s);
-        if (m) {
-          const hh = Number(m[1]), mm = Number(m[2]), ss = Number(m[3] || 0);
-          if (mm === 0 && ss === 0 && (hh === 0 || hh === 4 || hh === 5)) {
-            return fmtShortDate(s.slice(0, 10));
+    _fmtTileOpenTime(raw, short = false) {
+      if (!raw) return "--";
+      const s = String(raw).trim();
+      if (!s) return "--";
+      if (short) {
+        const dStr = s.slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dStr)) {
+          const dt = new Date(`${dStr}T12:00:00Z`);
+          if (!Number.isNaN(dt.getTime())) {
+            const mo = dt.toLocaleString("en-US", { month: "short", timeZone: "UTC" });
+            return `${mo} ${dt.getUTCDate()}`;
           }
         }
-        return fmtLocalDateTime(s);
-      };
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return fmtShortDate(s);
+      const m = /T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(s);
+      if (m) {
+        const hh = Number(m[1]), mm = Number(m[2]), ss = Number(m[3] || 0);
+        if (mm === 0 && ss === 0 && (hh === 0 || hh === 4 || hh === 5)) {
+          return fmtShortDate(s.slice(0, 10));
+        }
+      }
+      return fmtLocalDateTime(s);
+    },
 
-      const fmtExactPx = (px) => {
-        if (!Number.isFinite(px) || px <= 0) return "--";
-        const s = Number(px).toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
-        const parts = s.split(".");
-        const whole = Number(parts[0]).toLocaleString("en-US");
-        const frac = (parts[1] || "").padEnd(2, "0");
-        return `$${whole}.${frac}`;
-      };
+    _fmtTilePx(px, compact = false) {
+      if (!Number.isFinite(px) || px <= 0) return "--";
+      const dec = compact ? 2 : 4;
+      const s = Number(px).toFixed(dec).replace(/0+$/, "").replace(/\.$/, "");
+      const parts = s.split(".");
+      const whole = Number(parts[0]).toLocaleString("en-US");
+      const frac = (parts[1] || "").padEnd(2, "0");
+      return `$${whole}.${frac}`;
+    },
 
+    _buildTileDetailRows(r) {
       const basisLabel = r.dayBasisMode === "open"
         ? "Today's Basis (Open)"
         : (r.dayBasisMode === "blended" ? "Today's Basis (Mixed)" : "Prev Close");
@@ -290,16 +337,16 @@
       const tipRows = [
         { k: "Market Value", v: fmtMoney(r.value) },
         { k: "Portfolio Weight", v: `${(r.weight || 0).toFixed(2)}%` },
-        { k: "Open Time", v: fmtOpenTime(r.openTime) },
-        { k: "Open Price", v: r.openPrice > 0 ? fmtExactPx(r.openPrice) : "--" },
+        { k: "Open Time", v: this._fmtTileOpenTime(r.openTime, false) },
+        { k: "Open Price", v: r.openPrice > 0 ? this._fmtTilePx(r.openPrice, false) : "--" },
         { k: "Total P&L", v: `${fmtMoney(r.totalGain, { signed: true })} (${fmtPct(r.totalGainPct)})`, vColor: r.totalGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
-        { k: basisLabel, v: basisPx > 0 ? (r.curPrice > 0 ? `${fmtExactPx(basisPx)} → ${fmtExactPx(r.curPrice)}` : fmtExactPx(basisPx)) : "--" },
+        { k: basisLabel, v: basisPx > 0 ? (r.curPrice > 0 ? `${this._fmtTilePx(basisPx, false)} → ${this._fmtTilePx(r.curPrice, false)}` : this._fmtTilePx(basisPx, false)) : "--" },
         { k: "Today's Profit", v: `${fmtMoney(r.dayGainClose, { signed: true })} (${fmtPct(r.dayGainClosePct)})`, vColor: r.dayGainClose >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
       ];
       if (r.hasExtQuote) {
         const extLbl = r.extSession === "pre" ? "Pre-Market" : "After-Hours";
         tipRows.push(
-          { k: extLbl, v: `${fmtExactPx(r.extBasePrice || r.curPrice)} → ${fmtExactPx(r.extPrice)} (${fmtPct(r.extChangePct)})`, vColor: r.extChangePct >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
+          { k: extLbl, v: `${this._fmtTilePx(r.extBasePrice || r.curPrice, false)} → ${this._fmtTilePx(r.extPrice, false)} (${fmtPct(r.extChangePct)})`, vColor: r.extChangePct >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
           { k: "Est. Next-Day P&L", v: fmtMoney(r.extGain, { signed: true }), vColor: r.extGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down }
         );
       }
@@ -307,22 +354,71 @@
       return tipRows;
     },
 
-    _computeBackCardBox(r, rowsCount) {
-      const cw = this.dc ? this.dc.w : 600;
-      const ch = this.dc ? this.dc.h : 340;
-      const pad = 6;
-      const minW = 248;
-      const minH = 30 + rowsCount * 16 + 10;
-      const rawW = Math.max(0, r.w - 3);
-      const rawH = Math.max(0, r.h - 3);
-      if (rawW >= minW && rawH >= minH) {
-        return { x: r.x + 1.5, y: r.y + 1.5, w: rawW, h: rawH, expanded: false };
+    _buildCompactTileRows(r, ultraCompact = false) {
+      const basisShort = r.dayBasisMode === "prev_close" ? "Prev" : "Basis";
+      const basisPx = r.dayBasisMode === "prev_close" ? r.prevClose : (r.dayBasisPrice || r.openPrice || r.prevClose);
+      const valStr = ultraCompact ? fmtMoney(r.value, { compact: true }) : fmtMoney(r.value, { compact: r.value >= 1e6 });
+      const totAmt = fmtMoney(r.totalGain, { signed: true, compact: true });
+      const totPct = fmtPct(r.totalGainPct, { decimals: 1 });
+      const dayAmt = fmtMoney(r.dayGainClose, { signed: true, compact: true });
+      const dayPct = fmtPct(r.dayGainClosePct, { decimals: 1 });
+      const rows = [
+        { k: ultraCompact ? "Val" : "Value", v: valStr, vAlt: fmtMoney(r.value, { compact: true }) },
+        { k: ultraCompact ? "Wt" : "Weight", v: `${(r.weight || 0).toFixed(2)}%` },
+        { k: "Open", v: this._fmtTileOpenTime(r.openTime, ultraCompact) },
+        { k: ultraCompact ? "Open Px" : "Open Price", v: r.openPrice > 0 ? this._fmtTilePx(r.openPrice, ultraCompact) : "--" },
+        {
+          k: ultraCompact ? "Tot" : "Total",
+          v: `${totAmt} (${totPct})`,
+          vAlt: `${totAmt} ${totPct}`,
+          vTiny: totAmt,
+          vColor: r.totalGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down,
+        },
+        {
+          k: basisShort,
+          v: basisPx > 0
+            ? (r.curPrice > 0 ? `${this._fmtTilePx(basisPx, true)}→${this._fmtTilePx(r.curPrice, true)}` : this._fmtTilePx(basisPx, true))
+            : "--",
+          vAlt: basisPx > 0 ? this._fmtTilePx(basisPx, true) : "--",
+        },
+        {
+          k: ultraCompact ? "Day" : "Today",
+          v: `${dayAmt} (${dayPct})`,
+          vAlt: `${dayAmt} ${dayPct}`,
+          vTiny: dayAmt,
+          vColor: r.dayGainClose >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down,
+        },
+      ];
+      if (r.hasExtQuote) {
+        const extShort = r.extSession === "pre" ? "PM" : "AH";
+        rows.push(
+          {
+            k: extShort,
+            v: `${this._fmtTilePx(r.extPrice, true)} (${fmtPct(r.extChangePct, { decimals: 1 })})`,
+            vAlt: fmtPct(r.extChangePct, { decimals: 1 }),
+            vColor: r.extChangePct >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down,
+          },
+          {
+            k: "Next-Day",
+            v: fmtMoney(r.extGain, { signed: true, compact: true }),
+            vColor: r.extGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down,
+          }
+        );
       }
-      const ew = Math.min(Math.max(180, cw - pad * 2), Math.max(rawW, minW));
-      const eh = Math.min(Math.max(140, ch - pad * 2), Math.max(rawH, minH));
-      const ex = Math.max(pad, Math.min(cw - pad - ew, r.x + r.w / 2 - ew / 2));
-      const ey = Math.max(pad, Math.min(ch - pad - eh, r.y + r.h / 2 - eh / 2));
-      return { x: ex, y: ey, w: ew, h: eh, expanded: true };
+      rows.push({ k: "Class", v: r.assetClass, color: assetClassColor(r.assetClass) });
+      return rows;
+    },
+
+    _computeBackCardBox(r) {
+      // Strictly keep every flipped detail card bounded inside its own symbol tile area
+      // so flipping one symbol NEVER spills onto, covers, or visually flips neighboring symbols.
+      return {
+        x: r.x + 1.5,
+        y: r.y + 1.5,
+        w: Math.max(0, r.w - 3),
+        h: Math.max(0, r.h - 3),
+        expanded: false,
+      };
     },
 
     _drawTileFront(ctx, r) {
@@ -419,107 +515,293 @@
     },
 
     _drawTileBack(ctx, r, box, rows) {
+      if (box.w < 4 || box.h < 4) return;
       const accent = this._tileBgColor(r);
-      const isDark = CANVAS_COLORS.bg === "#0f172a" || document.documentElement.dataset.theme === "dark";
+      const isDark = this._isDarkTheme();
       const cardBg = isDark ? "#0f172a" : "#ffffff";
       const headBg = isDark ? "#1e293b" : "#f8fafc";
       const zebraBg = isDark ? "rgba(255, 255, 255, 0.035)" : "rgba(15, 23, 42, 0.028)";
       const borderCol = isDark ? "#334155" : "#cbd5e1";
       const textCol = isDark ? "#f8fafc" : "#0f172a";
       const mutedCol = isDark ? "#94a3b8" : "#475569";
+      const radius = box.w >= 64 && box.h >= 36 ? 5 : 3;
 
       ctx.save();
-      if (box.expanded) {
-        ctx.shadowColor = isDark ? "rgba(0, 0, 0, 0.55)" : "rgba(15, 23, 42, 0.28)";
-        ctx.shadowBlur = 18;
-        ctx.shadowOffsetY = 6;
-      }
-      drawRoundRect(ctx, box.x, box.y, box.w, box.h, box.expanded ? 7 : 5);
+      drawRoundRect(ctx, box.x, box.y, box.w, box.h, radius);
       ctx.fillStyle = cardBg;
       ctx.fill();
-      ctx.shadowColor = "transparent";
       ctx.clip();
 
-      // Colored top accent bar tying flipped detail card to its tile's return/class color
-      const accentH = 3;
-      const headerH = 26;
-      ctx.fillStyle = headBg;
-      ctx.fillRect(box.x, box.y, box.w, accentH + headerH);
+      const accentH = box.h >= 72 ? 3 : 2;
       ctx.fillStyle = accent;
       ctx.fillRect(box.x, box.y, box.w, accentH);
 
-      ctx.strokeStyle = borderCol;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(box.x, box.y + accentH + headerH + 0.5);
-      ctx.lineTo(box.x + box.w, box.y + accentH + headerH + 0.5);
-      ctx.stroke();
-
-      // Header: Symbol — Account Name (left) + Flip-back indicator ↺ (right)
-      const padX = Math.min(12, Math.max(8, Math.round(box.w * 0.035)));
-      const headMidY = box.y + accentH + headerH / 2 + 0.5;
-      ctx.font = `700 12px ${CANVAS_SANS_FONT}`;
-      ctx.fillStyle = mutedCol;
-      ctx.textAlign = "right";
-      ctx.textBaseline = "middle";
-      ctx.fillText("↺", box.x + box.w - padX, headMidY);
-
-      const maxTitleW = Math.max(60, box.w - padX * 2 - 18);
-      const rawTitle = r.accountName ? `${r.symbol} — ${r.accountName}` : String(r.symbol || "");
-      ctx.font = `700 12px ${CANVAS_SANS_FONT}`;
-      ctx.fillStyle = textCol;
-      ctx.textAlign = "left";
-      ctx.fillText(_clipCanvasText(ctx, rawTitle, maxTitleW), box.x + padX, headMidY);
-
-      // Detail rows (exact same fields as the former popup window)
-      const bodyTop = box.y + accentH + headerH + 4;
-      const bodyH = Math.max(20, box.h - (accentH + headerH) - 8);
-      const n = Math.max(1, rows.length);
-      const lineH = Math.min(22, Math.max(13.5, bodyH / n));
-      const fontSz = lineH >= 17.5 ? 11.5 : (lineH >= 15 ? 10.5 : 9.8);
-      const startY = bodyTop + Math.max(0, (bodyH - lineH * n) / 2);
-
-      for (let i = 0; i < rows.length; i++) {
-        const row = rows[i];
-        const ry = startY + i * lineH;
-        const midY = ry + lineH / 2 + 0.5;
-        if (i % 2 === 1) {
-          ctx.fillStyle = zebraBg;
-          ctx.fillRect(box.x + 2, ry, box.w - 4, lineH);
+      // Helper to pick best fitting value variant for narrow cells
+      const pickBestVal = (row, maxW, font) => {
+        ctx.font = font;
+        const cands = [row.v, row.vAlt, row.vTiny].filter((x) => x !== undefined && x !== null);
+        for (let ci = 0; ci < cands.length; ci++) {
+          const txt = nwTr(String(cands[ci]));
+          if (ctx.measureText(txt).width <= maxW) return txt;
         }
-        const kTxt = nwTr(String(row.k || ""));
-        const vTxt = nwTr(String(row.v || ""));
+        return _clipCanvasText(ctx, nwTr(String(cands[cands.length - 1] || "")), maxW);
+      };
 
-        ctx.font = `700 ${fontSz}px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
-        const maxValW = Math.max(64, (box.w - padX * 2) * 0.62);
-        const clippedV = _clipCanvasText(ctx, vTxt, maxValW);
-        const valW = ctx.measureText(clippedV).width;
+      const drawHeader = (headerH, padX, titleFontSz, includeAcct) => {
+        ctx.fillStyle = headBg;
+        ctx.fillRect(box.x, box.y + accentH, box.w, headerH);
+        ctx.strokeStyle = borderCol;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(box.x, box.y + accentH + headerH + 0.5);
+        ctx.lineTo(box.x + box.w, box.y + accentH + headerH + 0.5);
+        ctx.stroke();
 
-        ctx.fillStyle = row.vColor || textCol;
-        ctx.textAlign = "right";
-        ctx.textBaseline = "middle";
-        ctx.fillText(clippedV, box.x + box.w - padX, midY);
-
-        let lx = box.x + padX;
-        if (row.color) {
-          ctx.fillStyle = row.color;
-          ctx.fillRect(lx, midY - 3.5, 7, 7);
-          lx += 11;
+        const headMidY = box.y + accentH + headerH / 2 + 0.5;
+        const showIcon = box.w >= 48;
+        if (showIcon) {
+          ctx.font = `700 ${titleFontSz}px ${CANVAS_SANS_FONT}`;
+          ctx.fillStyle = mutedCol;
+          ctx.textAlign = "right";
+          ctx.textBaseline = "middle";
+          ctx.fillText("↺", box.x + box.w - padX, headMidY);
         }
-        const maxKeyW = Math.max(36, (box.x + box.w - padX - valW - 8) - lx);
-        ctx.font = `600 ${fontSz}px ${CANVAS_SANS_FONT}`;
-        ctx.fillStyle = mutedCol;
+
+        const iconReserve = showIcon ? Math.max(12, titleFontSz + 4) : 0;
+        const maxTitleW = Math.max(16, box.w - padX * 2 - iconReserve);
+        const rawTitle = (includeAcct && r.accountName) ? `${r.symbol} — ${r.accountName}` : String(r.symbol || "");
+        ctx.font = `700 ${titleFontSz}px ${CANVAS_SANS_FONT}`;
+        ctx.fillStyle = textCol;
         ctx.textAlign = "left";
-        ctx.fillText(_clipCanvasText(ctx, kTxt, maxKeyW), lx, midY);
+        ctx.textBaseline = "middle";
+        ctx.fillText(_clipCanvasText(ctx, rawTitle, maxTitleW), box.x + padX, headMidY);
+      };
+
+      // Choose adaptive in-place layout tier strictly fitting inside (box.w, box.h)
+      const isFull = box.w >= 210 && box.h >= 128;
+      const isCompactList = !isFull && box.w >= 84 && box.h >= 106;
+      const estListLineH = isCompactList ? ((box.h - 27) / Math.max(1, rows.length)) : 0;
+      const useCompactGrid = (!isFull && !isCompactList && box.w >= 104 && box.h >= 48)
+        || (isCompactList && estListLineH < 11.0 && box.w >= 128);
+
+      if (isFull || (isCompactList && !useCompactGrid)) {
+        const compact = !isFull;
+        const ultraCompact = compact && box.w < 122;
+        const listRows = compact ? this._buildCompactTileRows(r, ultraCompact) : rows;
+        const headerH = isFull ? (box.h >= 156 ? 25 : 21) : (box.h >= 140 ? 21 : 18);
+        const padX = isFull
+          ? Math.min(12, Math.max(8, Math.round(box.w * 0.035)))
+          : (box.w >= 128 ? 7 : 5);
+        const titleSz = isFull ? 12 : (box.w >= 122 ? 11 : 10);
+        drawHeader(headerH, padX, titleSz, isFull || box.w >= 148);
+
+        const bodyPad = isFull ? 4 : 3;
+        const bodyTop = box.y + accentH + headerH + bodyPad;
+        const bodyH = Math.max(12, box.h - (accentH + headerH) - bodyPad * 2);
+        const n = Math.max(1, listRows.length);
+        const lineH = Math.min(22, Math.max(10.8, bodyH / n));
+        const fontSz = isFull
+          ? (lineH >= 17.5 ? 11.5 : (lineH >= 14.5 ? 10.5 : 9.6))
+          : (lineH >= 15.5 ? (box.w >= 122 ? 9.8 : 9.0) : (box.w >= 122 ? 9.0 : 8.5));
+        const startY = bodyTop + Math.max(0, (bodyH - lineH * n) / 2);
+        const valFont = `700 ${fontSz}px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+        const keyFont = `600 ${fontSz}px ${CANVAS_SANS_FONT}`;
+        const innerW = Math.max(24, box.w - padX * 2);
+
+        for (let i = 0; i < listRows.length; i++) {
+          const row = listRows[i];
+          const ry = startY + i * lineH;
+          if (ry + lineH > box.y + box.h - 1) break;
+          const midY = ry + lineH / 2 + 0.5;
+          if (i % 2 === 1) {
+            ctx.fillStyle = zebraBg;
+            ctx.fillRect(box.x + 1.5, ry, Math.max(0, box.w - 3), lineH);
+          }
+
+          const kTxt = nwTr(String(row.k || ""));
+          ctx.font = keyFont;
+          const keyNeedW = Math.min(innerW * (compact ? 0.36 : 0.42), ctx.measureText(kTxt).width + (row.color ? 10 : 0));
+          const gapW = compact ? 4 : 8;
+          const maxValW = Math.max(28, innerW - keyNeedW - gapW);
+          const clippedV = pickBestVal(row, maxValW, valFont);
+          ctx.font = valFont;
+          const valW = ctx.measureText(clippedV).width;
+
+          ctx.fillStyle = row.vColor || textCol;
+          ctx.textAlign = "right";
+          ctx.textBaseline = "middle";
+          ctx.fillText(clippedV, box.x + box.w - padX, midY);
+
+          let lx = box.x + padX;
+          if (row.color) {
+            const sw = fontSz >= 10 ? 7 : 6;
+            ctx.fillStyle = row.color;
+            ctx.fillRect(lx, midY - sw / 2, sw, sw);
+            lx += sw + 3;
+          }
+          const maxKeyW = Math.max(12, (box.x + box.w - padX - valW - gapW) - lx);
+          ctx.font = keyFont;
+          ctx.fillStyle = mutedCol;
+          ctx.textAlign = "left";
+          ctx.fillText(_clipCanvasText(ctx, kTxt, maxKeyW), lx, midY);
+        }
+      } else if (useCompactGrid) {
+        const compactRows = this._buildCompactTileRows(r, true);
+        const headerH = box.h >= 78 ? 19 : 16;
+        const padX = 5;
+        drawHeader(headerH, padX, box.h >= 78 ? 10.5 : 9.5, box.w >= 150 || (!APP.tmAggregate && box.w >= 104));
+
+        const bodyTop = box.y + accentH + headerH + 2;
+        const bodyH = Math.max(12, box.h - (accentH + headerH) - 4);
+        const cols = box.w >= 230 ? 3 : 2;
+        const maxRows = Math.max(2, Math.floor(bodyH / 12));
+        const maxCells = cols * maxRows;
+
+        // Reorder priority when fewer cells than total rows fit so essential metrics always show
+        let gridRows = compactRows;
+        if (compactRows.length > maxCells) {
+          const prioKeys = ["Val", "Wt", "Tot", "Day", "Open Px", "Class", "Open", "Prev", "Basis", "PM", "AH", "Next-Day"];
+          const ordered = [];
+          for (const pk of prioKeys) {
+            const hit = compactRows.find((cr) => cr.k === pk && !ordered.includes(cr));
+            if (hit) ordered.push(hit);
+          }
+          for (const cr of compactRows) {
+            if (!ordered.includes(cr)) ordered.push(cr);
+          }
+          gridRows = ordered.slice(0, maxCells);
+        }
+
+        const numRows = Math.max(1, Math.ceil(gridRows.length / cols));
+        const cellW = (box.w - padX * 2) / cols;
+        const cellH = Math.min(20, bodyH / numRows);
+        const fontSz = cellH >= 15.5 && cellW >= 80 ? 9.0 : (cellW < 58 ? 8.0 : 8.3);
+        const startY = bodyTop + Math.max(0, (bodyH - cellH * numRows) / 2);
+        const valFont = `700 ${fontSz}px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+        const keyFont = `600 ${fontSz}px ${CANVAS_SANS_FONT}`;
+
+        // Subtle column divider(s)
+        ctx.strokeStyle = isDark ? "rgba(148, 163, 184, 0.16)" : "rgba(15, 23, 42, 0.08)";
+        ctx.lineWidth = 1;
+        for (let c = 1; c < cols; c++) {
+          const dx = Math.round(box.x + padX + c * cellW) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(dx, bodyTop);
+          ctx.lineTo(dx, box.y + box.h - 2);
+          ctx.stroke();
+        }
+
+        for (let idx = 0; idx < gridRows.length; idx++) {
+          const row = gridRows[idx];
+          const ri = Math.floor(idx / cols);
+          const ci = idx % cols;
+          const cx0 = box.x + padX + ci * cellW + (ci > 0 ? 4 : 0);
+          const cx1 = box.x + padX + (ci + 1) * cellW - (ci < cols - 1 ? 4 : 0);
+          const cwCell = Math.max(20, cx1 - cx0);
+          const ry = startY + ri * cellH;
+          const midY = ry + cellH / 2 + 0.5;
+          if (ri % 2 === 1 && ci === 0) {
+            ctx.fillStyle = zebraBg;
+            ctx.fillRect(box.x + 1.5, ry, Math.max(0, box.w - 3), cellH);
+          }
+
+          if (row.color) {
+            // Color-swatch asset class cell: swatch + class name cleanly across cell
+            const sw = 5.5;
+            ctx.fillStyle = row.color;
+            ctx.fillRect(cx0, midY - sw / 2, sw, sw);
+            ctx.font = keyFont;
+            ctx.fillStyle = textCol;
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText(_clipCanvasText(ctx, nwTr(String(row.v || "")), cwCell - sw - 3), cx0 + sw + 3, midY);
+          } else {
+            const rawK = (cwCell < 64 && row.k === "Open Px") ? "Px" : String(row.k || "");
+            const kTxt = nwTr(rawK);
+            ctx.font = keyFont;
+            const kw = Math.min(cwCell * 0.32, ctx.measureText(kTxt).width);
+            const maxVW = Math.max(22, cwCell - kw - 2);
+            const vTxt = pickBestVal(row, maxVW, valFont);
+            ctx.font = valFont;
+            const vw = ctx.measureText(vTxt).width;
+            ctx.fillStyle = row.vColor || textCol;
+            ctx.textAlign = "right";
+            ctx.textBaseline = "middle";
+            ctx.fillText(vTxt, cx1, midY);
+
+            ctx.font = keyFont;
+            ctx.fillStyle = mutedCol;
+            ctx.textAlign = "left";
+            ctx.fillText(_clipCanvasText(ctx, kTxt, Math.max(8, cwCell - vw - 2)), cx0, midY);
+          }
+        }
+      } else {
+        // Tier 4: Mini strictly-in-place back card for small/sliver tiles (ZERO neighbor spillover)
+        const padX = Math.min(5, Math.max(3, Math.floor(box.w * 0.08)));
+        const innerW = Math.max(8, box.w - padX * 2);
+        if (box.w >= 46 && box.h >= 62) {
+          const headerH = 16;
+          drawHeader(headerH, padX, 9.2, false);
+          const bodyTop = box.y + accentH + headerH + 2;
+          const bodyH = Math.max(10, box.h - (accentH + headerH) - 4);
+          const miniLines = [
+            { t: fmtMoney(r.value, { compact: true }), col: textCol },
+            { t: `${(r.weight || 0).toFixed(2)}%`, col: mutedCol },
+            { t: fmtMoney(r.totalGain, { signed: true, compact: true }), col: r.totalGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
+            { t: `${nwTr("Day")} ${fmtMoney(r.dayGainClose, { signed: true, compact: true })}`, col: r.dayGainClose >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
+            { t: nwTr(r.assetClass || ""), col: mutedCol },
+          ];
+          const maxL = Math.min(miniLines.length, Math.max(1, Math.floor(bodyH / 11.5)));
+          const lh = Math.min(15, bodyH / maxL);
+          const sy = bodyTop + Math.max(0, (bodyH - lh * maxL) / 2);
+          ctx.font = `700 8.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          for (let i = 0; i < maxL; i++) {
+            ctx.fillStyle = miniLines[i].col;
+            ctx.fillText(_clipCanvasText(ctx, miniLines[i].t, innerW), box.x + box.w / 2, sy + i * lh + lh / 2);
+          }
+        } else if (box.w >= 58 && box.h >= 24) {
+          const cy = box.y + accentH + (box.h - accentH) / 2;
+          const topY = box.h >= 34 ? (cy - 6) : cy;
+          ctx.font = `700 8.8px ${CANVAS_SANS_FONT}`;
+          ctx.fillStyle = textCol;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(_clipCanvasText(ctx, String(r.symbol || ""), innerW * 0.48), box.x + padX, topY);
+          ctx.font = `700 8.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+          ctx.fillStyle = mutedCol;
+          ctx.textAlign = "right";
+          ctx.fillText(_clipCanvasText(ctx, `${fmtMoney(r.value, { compact: true })} ↺`, innerW * 0.52), box.x + box.w - padX, topY);
+          if (box.h >= 34) {
+            const sub = `${fmtPct(r.totalGainPct, { decimals: 1 })} • ${fmtMoney(r.dayGainClose, { signed: true, compact: true })}`;
+            ctx.fillStyle = r.totalGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
+            ctx.textAlign = "center";
+            ctx.fillText(_clipCanvasText(ctx, sub, innerW), box.x + box.w / 2, cy + 6.5);
+          }
+        } else if (box.w >= 26 && box.h >= 18) {
+          const cy = box.y + accentH + (box.h - accentH) / 2;
+          ctx.font = `700 8.2px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+          ctx.fillStyle = textCol;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          if (box.h >= 32) {
+            ctx.fillText(_clipCanvasText(ctx, String(r.symbol || ""), innerW), box.x + box.w / 2, cy - 5.5);
+            ctx.fillStyle = r.totalGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
+            ctx.fillText(_clipCanvasText(ctx, fmtMoney(r.value, { compact: true }), innerW), box.x + box.w / 2, cy + 5.5);
+          } else {
+            ctx.fillText(_clipCanvasText(ctx, String(r.symbol || ""), innerW), box.x + box.w / 2, cy);
+          }
+        }
       }
 
       ctx.restore();
 
-      // Crisp outer frame
+      // Crisp outer frame strictly inside the tile's own rectangle
       ctx.save();
-      drawRoundRect(ctx, box.x + 0.5, box.y + 0.5, Math.max(0, box.w - 1), Math.max(0, box.h - 1), box.expanded ? 7 : 5);
+      drawRoundRect(ctx, box.x + 0.5, box.y + 0.5, Math.max(0, box.w - 1), Math.max(0, box.h - 1), radius);
       ctx.strokeStyle = accent;
-      ctx.lineWidth = box.expanded ? 1.8 : 1.4;
+      ctx.lineWidth = 1.4;
       ctx.stroke();
       ctx.restore();
     },
@@ -589,7 +871,8 @@
           flippedDetails[k] = {
             symbol: r.symbol,
             accountName: r.accountName,
-            box: this._computeBackCardBox(r, rows.length),
+            rect: { x: r.x, y: r.y, w: r.w, h: r.h },
+            box: this._computeBackCardBox(r),
             rows: rows.map((row) => ({ k: row.k, v: row.v })),
           };
         }
@@ -612,7 +895,7 @@
         this.mx = e.clientX - rect.left;
         this.my = e.clientY - rect.top;
         const prevHover = this.hoveredIdx;
-        this.hoveredIdx = this.rects.findIndex((r) => this.mx >= r.x && this.mx <= r.x + r.w && this.my >= r.y && this.my <= r.y + r.h);
+        this.hoveredIdx = this._hitTestRect(this.mx, this.my);
         ov.style.cursor = this.hoveredIdx >= 0 ? "pointer" : "default";
         if (this.hoveredIdx !== prevHover) {
           this.drawOverlay();
@@ -631,39 +914,11 @@
         const cx = e.clientX - rect.left;
         const cy = e.clientY - rect.top;
 
-        // 1. Check top-most expanded flipped cards first so clicking inside an expanded card flips it back
-        const expandedEntries = [];
-        for (const r of this.rects) {
-          const k = this._tileKey(r);
-          const st = this.flipStates.get(k);
-          if (st && st.target === 1) {
-            const rows = this._buildTileDetailRows(r);
-            const box = this._computeBackCardBox(r, rows.length);
-            if (box.expanded) expandedEntries.push({ k, r, box });
-          }
-        }
-        for (let i = expandedEntries.length - 1; i >= 0; i--) {
-          const ent = expandedEntries[i];
-          if (cx >= ent.box.x && cx <= ent.box.x + ent.box.w && cy >= ent.box.y && cy <= ent.box.y + ent.box.h) {
-            this._toggleTileFlip(ent.k, 0);
-            return;
-          }
-        }
-
-        // 2. Clicking outside an expanded small-tile card closes it cleanly
-        const closedExpanded = new Set();
-        for (const ent of expandedEntries) {
-          this._toggleTileFlip(ent.k, 0);
-          closedExpanded.add(ent.k);
-        }
-
-        // 3. Toggle flip on the clicked tile area (supports multiple in-place flipped tiles side by side)
-        const hitIdx = this.rects.findIndex((r) => cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h);
+        // Strictly toggle ONLY the single clicked tile's own area — never flip or alter any other tile!
+        const hitIdx = this._hitTestRect(cx, cy);
         if (hitIdx >= 0) {
           const key = this._tileKey(this.rects[hitIdx]);
-          if (!closedExpanded.has(key)) {
-            this._toggleTileFlip(key);
-          }
+          this._toggleTileFlip(key);
         }
       });
 
@@ -681,43 +936,63 @@
       if (!this.dc || APP.activeView !== "holdings") return;
       this.dc.resize();
       if (!this.dc.w || !this.dc.h) return;
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.tmMetric}|${APP.tmAggregate ? 1 : 0}`;
+      const scopeKey = `${(APP.scope && APP.scope.kind) || "all"}|${(APP.scope && APP.scope.value) || ""}|${APP.tmAggregate ? 1 : 0}`;
+      const isDark = this._isDarkTheme();
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.tmMetric}|${scopeKey}|${isDark ? 1 : 0}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
+      if (this._lastScopeKey && this._lastScopeKey !== scopeKey) {
+        if (this._flipRaf) {
+          cancelAnimationFrame(this._flipRaf);
+          this._flipRaf = 0;
+        }
+        this.flipStates.clear();
+      }
+      this._lastScopeKey = scopeKey;
       this.dc.clearBase();
       this.dc.clearOverlay();
 
       const d = APP.derived;
       const src = APP.tmAggregate ? ((d && d.aggregatedPositions) || []) : ((d && d.positions) || []);
+      const seenKeyCount = new Map();
       const items = src
         .filter((p) => (p.currentValue || 0) > 0)
-        .map((p) => ({
-          symbol: p.symbol,
-          description: p.description,
-          accountId: p.accountId || "",
-          accountName: p.accountName,
-          assetClass: p.assetClass,
-          value: p.currentValue,
-          totalGain: p.totalGain,
-          totalGainPct: p.totalGainPct,
-          dayGain: p.dayGain,
-          dayGainPct: p.dayGainPct,
-          dayGainClose: p.dayGainClose !== undefined ? p.dayGainClose : p.dayGain,
-          dayGainClosePct: p.dayGainClosePct !== undefined ? p.dayGainClosePct : p.dayGainPct,
-          dayBasisMode: p.dayBasisMode || "prev_close",
-          dayBasisPrice: p.dayBasisPrice || p.prevClose || 0,
-          hasExtQuote: Boolean(p.hasExtQuote),
-          extSession: p.extSession || "",
-          extPrice: p.extPrice || 0,
-          extBasePrice: p.extBasePrice || 0,
-          extChangePct: p.extChangePct || 0,
-          extGain: p.extGain || 0,
-          prevClose: p.prevClose || 0,
-          curPrice: (p.marketQuotePrice > 0) ? p.marketQuotePrice : (p.lastPrice || 0),
-          weight: p.weight,
-          openTime: p.openTime || null,
-          openPrice: p.openPrice || 0,
-        }));
+        .map((p) => {
+          const baseKey = APP.tmAggregate
+            ? `agg|${String(p.symbol || "")}`
+            : `pos|${String(p.accountId || p.accountName || "")}|${String(p.symbol || "")}`;
+          const dupN = (seenKeyCount.get(baseKey) || 0) + 1;
+          seenKeyCount.set(baseKey, dupN);
+          const uniqueKey = dupN === 1 ? baseKey : `${baseKey}#${dupN}`;
+          return {
+            _tileKey: uniqueKey,
+            symbol: p.symbol,
+            description: p.description,
+            accountId: p.accountId || "",
+            accountName: p.accountName,
+            assetClass: p.assetClass,
+            value: p.currentValue,
+            totalGain: p.totalGain,
+            totalGainPct: p.totalGainPct,
+            dayGain: p.dayGain,
+            dayGainPct: p.dayGainPct,
+            dayGainClose: p.dayGainClose !== undefined ? p.dayGainClose : p.dayGain,
+            dayGainClosePct: p.dayGainClosePct !== undefined ? p.dayGainClosePct : p.dayGainPct,
+            dayBasisMode: p.dayBasisMode || "prev_close",
+            dayBasisPrice: p.dayBasisPrice || p.prevClose || 0,
+            hasExtQuote: Boolean(p.hasExtQuote),
+            extSession: p.extSession || "",
+            extPrice: p.extPrice || 0,
+            extBasePrice: p.extBasePrice || 0,
+            extChangePct: p.extChangePct || 0,
+            extGain: p.extGain || 0,
+            prevClose: p.prevClose || 0,
+            curPrice: (p.marketQuotePrice > 0) ? p.marketQuotePrice : (p.lastPrice || 0),
+            weight: p.weight,
+            openTime: p.openTime || null,
+            openPrice: p.openPrice || 0,
+          };
+        });
 
       const ctx = this.dc.bctx;
       if (!items.length) {
@@ -749,7 +1024,7 @@
       if (!this.dc) return;
       this.dc.clearOverlay();
       const ctx = this.dc.octx;
-      const isDark = CANVAS_COLORS.bg === "#0f172a" || document.documentElement.dataset.theme === "dark";
+      const isDark = this._isDarkTheme();
 
       // 1. Subtle hover outline on non-flipped tile (NO popup window on hover!)
       if (this.hoveredIdx >= 0 && this.hoveredIdx < this.rects.length) {
@@ -768,64 +1043,42 @@
 
       if (!this.flipStates.size) return;
 
-      // 2. Partition flipped/animating tiles into in-place vs expanded (draw expanded on top)
-      const inPlace = [];
-      const expanded = [];
+      // 2. Render each flipped/animating tile strictly clipped inside its own tile boundary
       for (const r of this.rects) {
         const k = this._tileKey(r);
         const st = this.flipStates.get(k);
         if (!st || st.progress <= 0.001) continue;
         const rows = this._buildTileDetailRows(r);
-        const box = this._computeBackCardBox(r, rows.length);
-        const item = { r, st, rows, box };
-        if (box.expanded) expanded.push(item);
-        else inPlace.push(item);
-      }
-
-      const drawFlippedItem = ({ r, st, rows, box }) => {
+        const box = this._computeBackCardBox(r);
         const t = Math.max(0, Math.min(1, st.progress));
-        // Mask the static front tile underneath on baseCanvas during flip & while flipped
+
         ctx.save();
+        ctx.beginPath();
+        ctx.rect(r.x + 0.5, r.y + 0.5, Math.max(0, r.w - 1), Math.max(0, r.h - 1));
+        ctx.clip();
+
+        // Mask the static front tile underneath on baseCanvas during flip & while flipped
         ctx.fillStyle = CANVAS_COLORS.bg || "#ffffff";
         ctx.fillRect(r.x + 0.5, r.y + 0.5, Math.max(0, r.w - 1), Math.max(0, r.h - 1));
-        ctx.restore();
 
+        const cx = r.x + r.w / 2;
+        const cy = r.y + r.h / 2;
         if (t < 0.5) {
           // First half of 3D horizontal flip: front tile shrinks horizontally toward center axis
           const sx = Math.max(0.02, 1 - t * 2);
-          const cx = r.x + r.w / 2;
-          const cy = r.y + r.h / 2;
-          ctx.save();
           ctx.translate(cx, cy);
           ctx.scale(sx, 1);
           ctx.translate(-cx, -cy);
           this._drawTileFront(ctx, r);
-          ctx.restore();
         } else {
-          // Second half of 3D horizontal flip: back detail face expands horizontally into place
-          const u = (t - 0.5) * 2; // 0 -> 1
-          const sx = Math.max(0.02, u);
-          const curBox = box.expanded
-            ? {
-                x: (r.x + 1.5) + (box.x - (r.x + 1.5)) * u,
-                y: (r.y + 1.5) + (box.y - (r.y + 1.5)) * u,
-                w: Math.max(0, r.w - 3) + (box.w - Math.max(0, r.w - 3)) * u,
-                h: Math.max(0, r.h - 3) + (box.h - Math.max(0, r.h - 3)) * u,
-                expanded: true,
-              }
-            : box;
-          const cx = curBox.x + curBox.w / 2;
-          const cy = curBox.y + curBox.h / 2;
-          ctx.save();
+          // Second half of 3D horizontal flip: back detail face expands strictly in-place
+          const sx = Math.max(0.02, (t - 0.5) * 2);
           ctx.translate(cx, cy);
           ctx.scale(sx, 1);
           ctx.translate(-cx, -cy);
-          this._drawTileBack(ctx, r, curBox, rows);
-          ctx.restore();
+          this._drawTileBack(ctx, r, box, rows);
         }
-      };
-
-      for (const it of inPlace) drawFlippedItem(it);
-      for (const it of expanded) drawFlippedItem(it);
+        ctx.restore();
+      }
     },
   };
