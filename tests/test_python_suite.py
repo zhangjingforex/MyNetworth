@@ -1453,6 +1453,15 @@ class WatcherBuilderServerTests(unittest.TestCase):
       self.assertEqual(st_mig["autoSyncMarketOpenMinutes"], 60)
       self.assertEqual(st_mig["autoSyncMarketClosedMinutes"], 60)
 
+      # Set Market Open = 5m, Market Closed = 120m (2h)
+      st_open5 = mgr.configure_and_register(auto_sync_market_open_minutes=5, auto_sync_market_closed_minutes=120)
+      self.assertTrue(st_open5["usMarketOpen"])
+      self.assertEqual(st_open5["autoSyncMinutes"], 5)
+      self.assertEqual(st_open5["autoSyncMarketOpenMinutes"], 5)
+      self.assertEqual(st_open5["autoSyncMarketClosedMinutes"], 120)
+      next_dt_open5 = dt.datetime.fromisoformat(st_open5["nextAutoSyncAt"].replace("Z", "+00:00"))
+      self.assertAlmostEqual(next_dt_open5.timestamp() - t_open, 5 * 60, delta=2.0)
+
       # Set Market Open = 15m, Market Closed = 120m (2h)
       st_open = mgr.configure_and_register(auto_sync_market_open_minutes=15, auto_sync_market_closed_minutes=120)
       self.assertTrue(st_open["usMarketOpen"])

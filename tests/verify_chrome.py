@@ -1097,8 +1097,25 @@ def main() -> int:
       try:
         cdp.call("Page.navigate", {"url": f"http://127.0.0.1:{port2}/"})
         wait_ms(500)
-        # Click Sync modal -> click Sync Fidelity Now -> immediately close modal & switch views WHILE syncing!
+        # Click Sync modal -> verify 5-minute Market Open auto-sync option persists -> click Sync Now
         cdp.eval("document.getElementById('open-sync-btn').click()")
+        wait_ms(120)
+        open_opts = cdp.eval("Array.from(document.querySelectorAll('#st-auto-open-interval option')).map(o => o.value)")
+        assert "5" in open_opts, f"Expected 5-minute option in Market Open auto-sync dropdown: {open_opts}"
+        cdp.eval("""(() => {
+          const sel = document.getElementById('st-auto-open-interval');
+          sel.value = '5';
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        })()""")
+        wait_ms(180)
+        st_open5 = cdp.eval("window.__MYNETWORTH__.getState().snaptrade")
+        assert st_open5 and st_open5.get("autoSyncMarketOpenMinutes") == 5, f"Expected autoSyncMarketOpenMinutes=5, got {st_open5}"
+        # Reset back to manual before kicking off test sync so background timer doesn't interfere
+        cdp.eval("""(() => {
+          const sel = document.getElementById('st-auto-open-interval');
+          sel.value = '0';
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        })()""")
         wait_ms(120)
         cdp.eval("document.getElementById('st-sync-now-btn').click()")
         wait_ms(120)
