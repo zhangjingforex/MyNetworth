@@ -3262,6 +3262,96 @@ def main() -> int:
     assert not rst_nw["isCustomPeriod"] and not rst_nw["isCustomAccounts"] and len(rst_nw["activeAccountIds"]) == len(all_ids), rst_nw
     print(f"[PASS] 27. Net Worth Trajectory Custom Period & Account Combination E2E OK (pts={cust_nw['pointsCount']}, {cust_nw['activeStart']}->{cust_nw['activeEnd']}, accts={len(pick_two)}, reloaded=OK, mobileOverflow=0px)")
 
+    # === 28. Trading "By Ticker" Chart Renders ALL Traded Tickers (No 12-Ticker Truncation) ===
+    with tempfile.TemporaryDirectory(prefix="nw_byticker_") as td_bt:
+      tdp_bt = Path(td_bt)
+      txs_30 = []
+      for idx_t in range(30):
+        sym = f"TK{idx_t:02d}"
+        buy_px = 100.0
+        # 18 winners (+$1,800 .. +$100) and 12 losers (-$100 .. -$1,200)
+        sell_px = 100.0 + (18 - idx_t) if idx_t < 18 else 100.0 - (idx_t - 17)
+        txs_30.append({
+            "id": f"bt_b_{idx_t}", "date": "2026-06-01", "accountId": "A_TR", "accountName": "Trading",
+            "category": "trade_buy", "action": "YOU BOUGHT", "symbol": sym, "description": f"Ticker {sym}",
+            "quantity": 100.0, "price": buy_px, "amount": -10000.0, "commission": 0.0, "fees": 0.0,
+        })
+        txs_30.append({
+            "id": f"bt_s_{idx_t}", "date": "2026-06-10", "accountId": "A_TR", "accountName": "Trading",
+            "category": "trade_sell", "action": "YOU SOLD", "symbol": sym, "description": f"Ticker {sym}",
+            "quantity": 100.0, "price": sell_px, "amount": round(100.0 * sell_px, 2), "commission": 0.0, "fees": 0.0,
+        })
+      v_bt = {
+          "version": 1, "isDemo": False,
+          "accounts": {
+              "A_TR": {
+                  "id": "A_TR", "name": "Trading", "institution": "Fidelity", "type": "Individual Brokerage",
+                  "taxBucket": "taxable", "currentValue": 50000.0, "cashValue": 50000.0, "investedValue": 0.0,
+                  "asOf": "2026-06-10",
+              },
+          },
+          "positions": [{"accountId": "A_TR", "accountName": "Trading", "symbol": "SPAXX", "description": "Cash", "quantity": 50000.0, "lastPrice": 1.0, "currentValue": 50000.0, "isCoreCash": True, "asOf": "2026-06-10"}],
+          "transactions": txs_30,
+          "orders": [], "balanceHistory": [{"date": "2026-06-10", "accountId": "A_TR", "balance": 50000.0, "source": "positions_csv"}],
+          "statements": [], "fixedAssets": [], "settings": {},
+      }
+      (tdp_bt / "vault.json").write_text(json.dumps(v_bt), encoding="utf-8")
+      srv_bt = create_server(
+          host="127.0.0.1", port=0, html_path=html_path,
+          vault_path=tdp_bt / "vault.json", imports_dir=tdp_bt / "imp", archive_dir=tdp_bt / "arch",
+          snaptrade_config_path=tdp_bt / "st.json", plaid_config_path=tdp_bt / "pl.json",
+          ai_config_path=tdp_bt / "ai.json", quote_fetcher=None,
+      )
+      threading.Thread(target=srv_bt.serve_forever, daemon=True).start()
+      bt_url = f"http://127.0.0.1:{srv_bt.server_address[1]}/"
+      try:
+        cdp.call("Page.navigate", {"url": bt_url})
+        wait_ms(800)
+        cdp.eval("window.__MYNETWORTH__.setView('trading')")
+        wait_ms(220)
+        cdp.eval("document.querySelector('#tr-chart-mode .seg-btn[data-mode=\"by_symbol\"]').click()")
+        wait_ms(260)
+        bt_fifo = cdp.eval("window.__MYNETWORTH__.getTradingChartState()")
+        assert bt_fifo["mode"] == "by_symbol" and bt_fifo["renderedTickers"] == 30, f"Expected all 30 tickers rendered, got {bt_fifo}"
+        assert bt_fifo["symbols"][0] == "TK00" and bt_fifo["symbols"][-1] == "TK29", f"Expected top winner TK00 and biggest loser TK29, got {bt_fifo['symbols'][:3]} .. {bt_fifo['symbols'][-3:]}"
+        assert bt_fifo["scrollable"] and bt_fifo["canvasH"] > bt_fifo["viewportH"], bt_fifo
+        # Scroll to bottom and hover the 30th ticker (TK29) -> overlay renders cleanly inside visible viewport!
+        ov_px_bot = cdp.eval("""(() => {
+          const st = document.getElementById('trading-stage');
+          const ov = document.getElementById('tr-canvas-overlay');
+          st.scrollTop = st.scrollHeight;
+          const r = ov.getBoundingClientRect();
+          const stR = st.getBoundingClientRect();
+          ov.dispatchEvent(new MouseEvent('mousemove', { clientX: stR.left + stR.width * 0.5, clientY: stR.bottom - 18, bubbles: true }));
+          const ctx = ov.getContext('2d');
+          const d = ctx.getImageData(0, 0, ov.width, ov.height).data;
+          let opaque = 0;
+          for (let i = 3; i < d.length; i += 16) if (d[i] > 20) opaque++;
+          return opaque;
+        })()""")
+        assert ov_px_bot > 150, f"Expected tooltip overlay on scrolled bottom ticker TK29, got {ov_px_bot}"
+        # Aggregated Trades tab also renders all 30 tickers!
+        cdp.eval("document.querySelector('#tr-ledger-tabs .seg-btn[data-tab=\"aggregated\"]').click()")
+        wait_ms(240)
+        bt_agg = cdp.eval("window.__MYNETWORTH__.getTradingChartState()")
+        assert bt_agg["renderedTickers"] == 30 and bt_agg["symbols"][-1] == "TK29", bt_agg
+        # PNG snapshot captures all 30 tickers in a full-height image
+        bt_snap = cdp.eval("window.__MYNETWORTH__.renderChartSnapshot('trading')")
+        assert bt_snap["height"] >= 700 and bt_snap["dataUrl"].startswith("data:image/png;base64,"), bt_snap
+        # Switching back to Cumulative P&L removes scroll mode and restores normal canvas height
+        cdp.eval("document.querySelector('#tr-chart-mode .seg-btn[data-mode=\"equity\"]').click()")
+        wait_ms(200)
+        bt_eq = cdp.eval("""(() => ({
+          st: window.__MYNETWORTH__.getTradingChartState(),
+          hasScrollCls: document.getElementById('trading-stage').classList.contains('by-symbol-scroll'),
+          scrollTop: document.getElementById('trading-stage').scrollTop,
+        }))()""")
+        assert not bt_eq["hasScrollCls"] and bt_eq["scrollTop"] == 0 and bt_eq["st"]["kind"] == "equity", bt_eq
+        print(f"[PASS] 28. Trading By-Ticker All-Symbols Scrollable Chart & Full Snapshot OK (tickers={bt_fifo['renderedTickers']}/30, canvasH={bt_fifo['canvasH']}px, agg={bt_agg['renderedTickers']}/30, snapH={bt_snap['height']}px)")
+      finally:
+        srv_bt.shutdown()
+        srv_bt.server_close()
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

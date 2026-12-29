@@ -16,10 +16,22 @@
       }
       if (this.stage && typeof ResizeObserver !== "undefined") {
         this._resizeRaf = 0;
+        this._lastStageW = 0;
+        this._lastStageH = 0;
         this._ro = new ResizeObserver(() => {
           if (this._resizeRaf) return;
           this._resizeRaf = requestAnimationFrame(() => {
             this._resizeRaf = 0;
+            if (this.stage && this.stage.classList.contains("by-symbol-scroll")) {
+              const sw = Math.max(0, Math.floor(this.stage.clientWidth));
+              const sh = Math.max(0, Math.floor(this.stage.clientHeight));
+              if (sw >= 10 && sh >= 10 && (sw !== this._lastStageW || sh !== this._lastStageH)) {
+                this._lastStageW = sw;
+                this._lastStageH = sh;
+                if (typeof this.onResize === "function") this.onResize();
+              }
+              return;
+            }
             if (this.resize()) {
               if (typeof this.onResize === "function") this.onResize();
             }
@@ -29,26 +41,33 @@
       }
     }
 
-    resize() {
+    resizeTo(nw, nh) {
       if (!this.stage || !this.base || !this.overlay) return false;
-      const rect = this.stage.getBoundingClientRect();
-      const nw = Math.max(0, Math.floor(rect.width));
-      const nh = Math.max(0, Math.floor(rect.height));
+      const w = Math.max(0, Math.floor(nw));
+      const h = Math.max(0, Math.floor(nh));
       const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-      if (nw < 10 || nh < 10) return false;
-      if (nw === this.w && nh === this.h && dpr === this.dpr) return false;
-      this.w = nw;
-      this.h = nh;
+      if (w < 10 || h < 10) return false;
+      if (w === this.w && h === this.h && dpr === this.dpr) return false;
+      this.w = w;
+      this.h = h;
       this.dpr = dpr;
+      this._lastStageW = Math.max(0, Math.floor(this.stage.clientWidth));
+      this._lastStageH = Math.max(0, Math.floor(this.stage.clientHeight));
       for (const c of [this.base, this.overlay]) {
-        c.width = Math.round(nw * dpr);
-        c.height = Math.round(nh * dpr);
-        c.style.width = `${nw}px`;
-        c.style.height = `${nh}px`;
+        c.width = Math.round(w * dpr);
+        c.height = Math.round(h * dpr);
+        c.style.width = `${w}px`;
+        c.style.height = `${h}px`;
       }
       this.bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       this.octx.setTransform(dpr, 0, 0, dpr, 0, 0);
       return true;
+    }
+
+    resize() {
+      if (!this.stage || !this.base || !this.overlay) return false;
+      const rect = this.stage.getBoundingClientRect();
+      return this.resizeTo(rect.width, rect.height);
     }
 
     clearBase() {
@@ -566,12 +585,13 @@
     const cardH = headerH + stripH + contentH + bodyPad * 2 + footerH;
     const totalW = cardW + outerPad * 2;
     const totalH = cardH + outerPad * 2;
+    const effScale = Math.max(1, Math.min(scale, 12000 / Math.max(1, totalH)));
 
     const outCv = document.createElement("canvas");
-    outCv.width = Math.round(totalW * scale);
-    outCv.height = Math.round(totalH * scale);
+    outCv.width = Math.round(totalW * effScale);
+    outCv.height = Math.round(totalH * effScale);
     const ctx = outCv.getContext("2d");
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.setTransform(effScale, 0, 0, effScale, 0, 0);
 
     const isDark = CANVAS_COLORS.bg === "#0f172a" || document.documentElement.dataset.theme === "dark";
     const outerBg = isDark ? "#0b1120" : "#f1f5f9";

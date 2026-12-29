@@ -444,6 +444,7 @@
       },
       getTreemapState: () => treemapChart.getDebugState(),
       getNwTrajectoryState: () => nwChart.getDebugState(),
+      getTradingChartState: () => tradingChart.getDebugState(),
       mobileBack: () => (typeof window.__mnwHandleBack === "function" ? window.__mnwHandleBack() : false),
     };
 

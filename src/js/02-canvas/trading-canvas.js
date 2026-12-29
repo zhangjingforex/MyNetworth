@@ -31,26 +31,82 @@
         this.hoverIdx = -1;
         this.drawOverlay();
       });
+
+      if (this.dc.stage) {
+        this.dc.stage.addEventListener("scroll", () => {
+          if (this.geom && this.geom.kind === "by_symbol" && this.hoverIdx >= 0) {
+            this.drawOverlay();
+          }
+        }, { passive: true });
+      }
+    },
+
+    getDebugState() {
+      const g = this.geom;
+      const st = this.dc && this.dc.stage;
+      const bars = (g && g.kind === "by_symbol" && Array.isArray(g.bars)) ? g.bars : [];
+      return {
+        mode: APP.trChartMode || "equity",
+        kind: g ? g.kind : null,
+        renderedTickers: bars.length,
+        symbols: bars.map((b) => b.item.symbol),
+        canvasW: this.dc ? this.dc.w : 0,
+        canvasH: this.dc ? this.dc.h : 0,
+        viewportH: st ? Math.floor(st.clientHeight) : 0,
+        scrollable: Boolean(st && st.classList.contains("by-symbol-scroll") && this.dc && this.dc.h > st.clientHeight + 2),
+      };
     },
 
     draw() {
       if (!this.dc || APP.activeView !== "trading") return;
-      this.dc.resize();
-      if (!this.dc.w || !this.dc.h) return;
+      const stage = this.dc.stage;
       const useAggPerf = Boolean(APP.trTab === "aggregated" || (APP.trTab === "ai_analysis" && APP.trAiAggregate));
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.trChartMode}|${useAggPerf ? 1 : 0}`;
+      const rawTr = APP.derived && APP.derived.trading;
+      const tr = (useAggPerf && rawTr && rawTr.aggregatedPerformance) ? rawTr.aggregatedPerformance : rawTr;
+      const hasTrades = Boolean(tr && tr.totalTrades);
+      const isBySym = APP.trChartMode === "by_symbol" && hasTrades && Array.isArray(tr.bySymbol) && tr.bySymbol.length > 0;
+
+      let vpH = 0;
+      if (isBySym && stage) {
+        const wasScroll = stage.classList.contains("by-symbol-scroll");
+        if (!wasScroll) stage.classList.add("by-symbol-scroll");
+        const vpW = Math.max(0, Math.floor(stage.clientWidth));
+        vpH = Math.max(0, Math.floor(stage.clientHeight));
+        if (vpW < 10 || vpH < 10) return;
+        const count = tr.bySymbol.length;
+        const padT = 26;
+        const padB = 14;
+        const idealRowH = count <= 10
+          ? Math.max(24, Math.min(34, Math.floor((vpH - padT - padB) / Math.max(1, count))))
+          : 24;
+        const maxCanvasH = 12000;
+        const effRowH = (padT + padB + count * idealRowH > maxCanvasH)
+          ? Math.max(16, Math.floor((maxCanvasH - padT - padB) / Math.max(1, count)))
+          : idealRowH;
+        const contentH = Math.max(vpH, Math.ceil(padT + padB + count * effRowH));
+        this.dc.resizeTo(vpW, contentH);
+      } else {
+        if (stage && stage.classList.contains("by-symbol-scroll")) {
+          stage.classList.remove("by-symbol-scroll");
+          stage.scrollTop = 0;
+        }
+        this.dc.resize();
+        vpH = this.dc.h;
+      }
+
+      if (!this.dc.w || !this.dc.h) return;
+      const isDark = CANVAS_COLORS.bg === "#0f172a" || document.documentElement.dataset.theme === "dark";
+      const drawKey = `${this.dc.w}|${this.dc.h}|${vpH}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.lang || "en"}|${isDark ? 1 : 0}|${APP.trChartMode}|${useAggPerf ? 1 : 0}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       this.dc.clearBase();
       this.dc.clearOverlay();
 
-      const rawTr = APP.derived && APP.derived.trading;
-      const tr = (useAggPerf && rawTr && rawTr.aggregatedPerformance) ? rawTr.aggregatedPerformance : rawTr;
       const ctx = this.dc.bctx;
       const W = this.dc.w;
       const H = this.dc.h;
 
-      if (!tr || !tr.totalTrades) {
+      if (!hasTrades) {
         this.geom = null;
         ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
@@ -60,7 +116,7 @@
       }
 
       if (APP.trChartMode === "by_symbol") {
-        this._drawBySymbol(ctx, W, H, tr.bySymbol);
+        this._drawBySymbol(ctx, W, H, tr.bySymbol, vpH);
       } else if (APP.trChartMode === "monthly") {
         this._drawMonthlyBars(ctx, W, H, tr.monthlyPnl);
       } else {
@@ -235,44 +291,103 @@
       this.geom = { kind: "monthly", padL, axisR, padT, plotW, plotH, items, idxToX, valToY };
     },
 
-    _drawBySymbol(ctx, W, H, items) {
-      const show = items.slice(0, 12);
-      const padL = 74, padR = 88, padT = 12, padB = 14;
-      const plotW = Math.max(80, W - padL - padR);
-      const plotH = Math.max(60, H - padT - padB);
-      const maxAbs = Math.max(100, ...show.map((s) => Math.abs(s.pnl)));
-      const zeroX = padL + plotW / 2;
-      const rowH = plotH / Math.max(1, show.length);
-      const barH = Math.max(8, Math.min(20, rowH * 0.62));
+    _drawBySymbol(ctx, W, H, items, vpH = H) {
+      const show = Array.isArray(items) ? items : [];
+      if (!show.length) {
+        this.geom = { kind: "by_symbol", bars: [] };
+        return;
+      }
+      const isDark = CANVAS_COLORS.bg === "#0f172a" || document.documentElement.dataset.theme === "dark";
+      const textCol = CANVAS_COLORS.text || (isDark ? "#f1f5f9" : "#0f172a");
+      const mutedCol = CANVAS_COLORS.muted || "#64748b";
+      const zebraFill = isDark ? "rgba(148, 163, 184, 0.06)" : "rgba(15, 23, 42, 0.024)";
+      const axisCol = isDark ? "#334155" : "#cbd5e1";
 
       ctx.save();
-      ctx.strokeStyle = "#cbd5e1";
+      ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+      let maxSymW = 48;
+      for (let i = 0; i < show.length; i++) {
+        const w = ctx.measureText(String(show[i].symbol || "")).width;
+        if (w > maxSymW) maxSymW = w;
+      }
+      const symColW = Math.min(104, Math.max(62, Math.ceil(maxSymW) + 14));
+      const valPad = W < 440 ? 64 : 78;
+      const padL = symColW + valPad;
+      const padR = valPad + 12;
+      const padT = 26;
+      const padB = 14;
+      const plotW = Math.max(60, W - padL - padR);
+      const plotH = Math.max(40, H - padT - padB);
+      const maxAbs = Math.max(1, ...show.map((s) => Math.abs(s.pnl || 0)));
+      const zeroX = padL + plotW / 2;
+      const halfBarMax = Math.max(18, plotW * 0.48);
+      const rowH = plotH / Math.max(1, show.length);
+      const barH = Math.max(9, Math.min(18, rowH * 0.62));
+
+      // Header strip showing total traded ticker count & scroll cue
+      ctx.fillStyle = mutedCol;
+      ctx.font = `600 10.5px ${CANVAS_SANS_FONT}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(nwTr(`All ${show.length} traded tickers`), 12, 13);
+
+      ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(isPrivacyOn() ? "$••••" : "$0", zeroX, 13);
+
+      if (H > vpH + 2 && W >= 360) {
+        ctx.font = `600 10.5px ${CANVAS_SANS_FONT}`;
+        ctx.textAlign = "right";
+        ctx.fillText(nwTr("Scroll to view all ↕"), W - 12, 13);
+      }
+
+      ctx.strokeStyle = isDark ? "#1e293b" : "#e2e8f0";
+      ctx.beginPath();
+      ctx.moveTo(0, padT - 2.5);
+      ctx.lineTo(W, padT - 2.5);
+      ctx.stroke();
+
+      // Alternating zebra stripes for easy scanning across all tickers
+      for (let i = 0; i < show.length; i++) {
+        if (i % 2 === 1) {
+          ctx.fillStyle = zebraFill;
+          ctx.fillRect(0, padT + rowH * i, W, rowH);
+        }
+      }
+
+      // Shared $0 center axis
+      ctx.strokeStyle = axisCol;
       ctx.beginPath();
       ctx.moveTo(Math.round(zeroX) + 0.5, padT);
       ctx.lineTo(Math.round(zeroX) + 0.5, padT + plotH);
       ctx.stroke();
 
       const bars = [];
-      show.forEach((s, i) => {
+      for (let i = 0; i < show.length; i++) {
+        const s = show[i];
         const cy = padT + rowH * (i + 0.5);
-        const bw = Math.max(2, (Math.abs(s.pnl) / maxAbs) * (plotW * 0.46));
-        const bx = s.pnl >= 0 ? zeroX : zeroX - bw;
+        const pnl = Number(s.pnl || 0);
+        const bw = Math.abs(pnl) > 1e-6 ? Math.max(2, (Math.abs(pnl) / maxAbs) * halfBarMax) : 2;
+        const bx = pnl >= 0 ? zeroX : zeroX - bw;
         const by = cy - barH / 2;
-        ctx.fillStyle = s.pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
+        ctx.fillStyle = pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
         drawRoundRect(ctx, bx, by, bw, barH, 3);
         ctx.fill();
 
-        ctx.fillStyle = "#0f172a";
+        ctx.fillStyle = textCol;
         ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
-        ctx.fillText(s.symbol, padL - 10, cy);
+        const rawSym = String(s.symbol || "");
+        const clipSym = typeof _clipCanvasText === "function" ? _clipCanvasText(ctx, rawSym, symColW - 14) : rawSym;
+        ctx.fillText(clipSym, symColW - 8, cy);
 
-        ctx.fillStyle = s.pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
-        ctx.textAlign = s.pnl >= 0 ? "left" : "right";
-        ctx.fillText(fmtMoney(s.pnl, { compact: true, signed: true }), s.pnl >= 0 ? bx + bw + 6 : bx - 6, cy);
+        ctx.fillStyle = pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
+        ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.textAlign = pnl >= 0 ? "left" : "right";
+        ctx.fillText(fmtMoney(pnl, { compact: true, signed: true }), pnl >= 0 ? bx + bw + 6 : bx - 6, cy);
         bars.push({ item: s, y: padT + rowH * i, h: rowH });
-      });
+      }
       ctx.restore();
 
       this.geom = { kind: "by_symbol", bars };
@@ -289,15 +404,19 @@
         const b = g.bars[this.hoverIdx];
         if (!b) return;
         ctx.save();
-        ctx.fillStyle = "rgba(2, 132, 199, 0.08)";
+        ctx.fillStyle = "rgba(2, 132, 199, 0.10)";
         ctx.fillRect(0, b.y, this.dc.w, b.h);
-        ctx.restore();
+        const stEl = this.dc.stage;
+        const visTop = stEl ? stEl.scrollTop : 0;
+        const visH = stEl ? Math.max(80, stEl.clientHeight) : this.dc.h;
+        ctx.translate(0, visTop);
         const s = b.item;
-        drawCanvasTooltip(ctx, this.mx, this.my, this.dc.w, this.dc.h, s.symbol, [
+        drawCanvasTooltip(ctx, this.mx, Math.max(4, Math.min(visH - 4, this.my - visTop)), this.dc.w, visH, s.symbol, [
           { k: "Realized P&L", v: fmtMoney(s.pnl, { signed: true }), vColor: s.pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
           { k: "Closed Trades", v: String(s.trades) },
           { k: "Win Rate", v: `${((s.wins / Math.max(1, s.trades)) * 100).toFixed(0)}%` },
         ]);
+        ctx.restore();
         return;
       }
 
