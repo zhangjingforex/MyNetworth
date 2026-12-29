@@ -10383,6 +10383,12 @@
     "Monthly P&L": "月度盈亏",
     "By Tax Bucket": "按税务分类",
     "Realized P&L by Tax Bucket": "按税务分类已实现盈亏",
+    "Realized P&L & Bank Interest by Tax Bucket": "按税务分类已实现盈亏与银行利息",
+    "Total (P&L + Int.)": "合计（盈亏 + 利息）",
+    "Trading P&L": "交易盈亏",
+    "Bank Interest": "银行利息",
+    "Interest Payments": "付息次数",
+    "Int.": "利息",
     "← All Tax Buckets": "← 全部税务分类",
     "Tickers / Accts": "标的 / 账户",
     "Tickers": "标的数",
@@ -11254,6 +11260,9 @@
     [/^Saved snapshot: (.+)$/, "已保存图表快照：$1"],
     [/^All (\d+) traded tickers$/, "共 $1 个交易标的"],
     [/^(\d+) trades • (\d+)% win$/, "$1 笔 • 胜率 $2%"],
+    [/^(\d+) trades$/, "$1 笔交易"],
+    [/^(\d+) interest$/, "$1 笔利息"],
+    [/^(\d+) pmts?$/, "$1 笔"],
     [/^(\d+) tickers • (\d+) accts$/, "$1 个标的 • $2 个账户"],
     [/^(\d+) accounts?$/, "$1 个账户"],
     [/^Extended-hours auto-sync every (.+) • Next: (.+)$/, (_, freq, nxt) => `盘前/盘后每 ${nwTr(freq)} 自动同步 • 下次：${nxt}`],
@@ -15172,6 +15181,26 @@
       return bk === "cash" ? "taxable" : bk;
     }
 
+    function isBankAccount(acct) {
+      if (!acct) return false;
+      const bk = acct.taxBucket || "";
+      if (bk === "liability" || bk === "real_estate" || bk === "fixed_asset") return false;
+      const sk = String(acct.snapKind || "").toLowerCase();
+      if (sk === "deposit") return true;
+      if (bk === "cash") return true;
+      const typ = String(acct.type || "").toLowerCase();
+      return (
+        typ.includes("checking")
+        || typ.includes("saving")
+        || typ.includes("hysa")
+        || typ.includes("certificate of deposit")
+        || /\bcd\b/.test(typ)
+        || typ.includes("cash & banking")
+        || typ.includes("cash management")
+        || typ.includes("bank")
+      );
+    }
+
     function isBankOrCardAcct(acct) {
       if (!acct) return false;
       const bk = acct.taxBucket || "";
@@ -15775,9 +15804,10 @@
       const heldTradeEvents = new Map(); // "aid|SYM" -> Array<{date, cat, qty, px, id}>
       const heldEarliestDate = new Map(); // "aid|SYM" -> earliest non-sweep date
 
-      // 3. Single scan over transactions -> counts, trade index, per-account monthly cash flow, contrib events
+      // 3. Single scan over transactions -> counts, trade index, interest index, per-account monthly cash flow, contrib events
       const txCountByAcct = {};
       const tradeIdxList = [];
+      const interestIdxList = [];
       const monthlyCfByAcct = new Map(); // aid -> Map<ym, cfObj>
       const contribByAcct = new Map(); // aid -> Array<{date, delta}>
 
@@ -15825,6 +15855,16 @@
           )
         ) {
           tradeIdxList.push(i);
+        }
+
+        // Pre-filter positive interest income transactions (used by Trading By Tax Bucket for bank accounts)
+        const empLowIdx = tx.empowerCategory ? String(tx.empowerCategory).trim().toLowerCase() : "";
+        if (
+          !tx.isSweep
+          && Number(tx.amount || 0) > 0
+          && (cat === "interest" || (cat !== "transfer_in" && cat !== "transfer_out" && empLowIdx === "interest"))
+        ) {
+          interestIdxList.push(i);
         }
 
         // Pre-aggregate per-account monthly cash flow
@@ -16072,6 +16112,7 @@
         openMetaByKey,
         allBalEvents,
         tradeIndices: Int32Array.from(tradeIdxList),
+        interestIndices: Int32Array.from(interestIdxList),
         monthlyCfByAcct,
         contribByAcct,
       };
@@ -16084,7 +16125,7 @@
       return /^[A-Z0-9]{9}$/.test(symUp) && /\d/.test(symUp) && /[A-Z]/.test(symUp) && px >= 0.5 && px <= 1.5;
     }
 
-    function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff, orders = null, totalNetWorth = 0, aggScopeIds = null, accountById = null) {
+    function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff, orders = null, totalNetWorth = 0, aggScopeIds = null, accountById = null, interestIndices = null) {
       const queues = new Map();
       const roundTrips = [];
       let totalFees = 0;
@@ -16721,6 +16762,9 @@
             color: (aObj && aObj.color) || bkMeta.color,
             currentValue: Number((aObj && aObj.currentValue) || 0),
             pnl: 0,
+            tradingPnl: 0,
+            bankInterest: 0,
+            interestCount: 0,
             trades: 0,
             wins: 0,
             losses: 0,
@@ -16732,6 +16776,33 @@
           accountMap.set(aid, ab);
         }
         return ab;
+      };
+
+      const ensureTaxBucket = (bk) => {
+        let tb = taxBucketMap.get(bk);
+        if (!tb) {
+          const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
+          tb = {
+            bucket: bk,
+            label: meta.label,
+            short: meta.short,
+            color: meta.color,
+            pnl: 0,
+            tradingPnl: 0,
+            bankInterest: 0,
+            interestCount: 0,
+            trades: 0,
+            wins: 0,
+            losses: 0,
+            grossWin: 0,
+            grossLoss: 0,
+            fees: 0,
+            symPnl: new Map(),
+            acctIds: new Set(),
+          };
+          taxBucketMap.set(bk, tb);
+        }
+        return tb;
       };
 
       // Seed all scoped non-fixed-asset accounts so drilling into a tax bucket lists EVERY
@@ -16763,27 +16834,9 @@
 
         const rawBk = rt.taxBucket || ((accountById && accountById[rt.accountId] && accountById[rt.accountId].taxBucket) || "other");
         const bk = normTradingTaxBucket(rawBk);
-        let tb = taxBucketMap.get(bk);
-        if (!tb) {
-          const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
-          tb = {
-            bucket: bk,
-            label: meta.label,
-            short: meta.short,
-            color: meta.color,
-            pnl: 0,
-            trades: 0,
-            wins: 0,
-            losses: 0,
-            grossWin: 0,
-            grossLoss: 0,
-            fees: 0,
-            symPnl: new Map(),
-            acctIds: new Set(),
-          };
-          taxBucketMap.set(bk, tb);
-        }
-        tb.pnl = +(tb.pnl + rt.pnl).toFixed(2);
+        const tb = ensureTaxBucket(bk);
+        tb.tradingPnl = +(tb.tradingPnl + rt.pnl).toFixed(2);
+        tb.pnl = +(tb.tradingPnl + tb.bankInterest).toFixed(2);
         tb.trades += 1;
         tb.fees = +(tb.fees + (rt.fees || 0)).toFixed(2);
         if (rt.pnl >= 0) { tb.wins += 1; tb.grossWin += rt.pnl; }
@@ -16793,12 +16846,41 @@
 
         const ab = ensureAcctBucket(rt.accountId, rt.accountName);
         if (ab) {
-          ab.pnl = +(ab.pnl + rt.pnl).toFixed(2);
+          ab.tradingPnl = +(ab.tradingPnl + rt.pnl).toFixed(2);
+          ab.pnl = +(ab.tradingPnl + ab.bankInterest).toFixed(2);
           ab.trades += 1;
           ab.fees = +(ab.fees + (rt.fees || 0)).toFixed(2);
           if (rt.pnl >= 0) { ab.wins += 1; ab.grossWin += rt.pnl; }
           else { ab.losses += 1; ab.grossLoss += Math.abs(rt.pnl); }
           if (rt.symbol) ab.symPnl.set(rt.symbol, +((ab.symPnl.get(rt.symbol) || 0) + rt.pnl).toFixed(2));
+        }
+      }
+
+      // Add bank account interest income (BoA, Citi, Chase, CDs, checking/savings, etc.) into By Tax Bucket & per-account drill-down
+      let totalBankInterest = 0;
+      if (interestIndices && interestIndices.length && accountById) {
+        for (let p = 0; p < interestIndices.length; p++) {
+          const tx = txs[interestIndices[p]];
+          if (!tx || !scopedIds.has(tx.accountId)) continue;
+          const td = tx.date || "";
+          if (cutoff && td < cutoff) continue;
+          const aObj = accountById[tx.accountId];
+          if (!isBankAccount(aObj)) continue;
+          const amt = Number(tx.amount || 0);
+          if (!(amt > 0)) continue;
+          totalBankInterest = +(totalBankInterest + amt).toFixed(2);
+          const bk = normTradingTaxBucket(aObj.taxBucket);
+          const tb = ensureTaxBucket(bk);
+          tb.bankInterest = +(tb.bankInterest + amt).toFixed(2);
+          tb.interestCount += 1;
+          tb.pnl = +(tb.tradingPnl + tb.bankInterest).toFixed(2);
+          tb.acctIds.add(tx.accountId);
+          const ab = ensureAcctBucket(tx.accountId, tx.accountName || aObj.name);
+          if (ab) {
+            ab.bankInterest = +(ab.bankInterest + amt).toFixed(2);
+            ab.interestCount += 1;
+            ab.pnl = +(ab.tradingPnl + ab.bankInterest).toFixed(2);
+          }
         }
       }
 
@@ -16819,7 +16901,10 @@
             label: tb.label,
             short: tb.short,
             color: tb.color,
-            pnl: +tb.pnl.toFixed(2),
+            pnl: +(tb.tradingPnl + tb.bankInterest).toFixed(2),
+            tradingPnl: +tb.tradingPnl.toFixed(2),
+            bankInterest: +tb.bankInterest.toFixed(2),
+            interestCount: tb.interestCount,
             trades: tb.trades,
             wins: tb.wins,
             losses: tb.losses,
@@ -16854,7 +16939,10 @@
             tradingTaxBucket: normTradingTaxBucket(ab.taxBucket),
             color: ab.color,
             currentValue: ab.currentValue,
-            pnl: +ab.pnl.toFixed(2),
+            pnl: +(ab.tradingPnl + ab.bankInterest).toFixed(2),
+            tradingPnl: +ab.tradingPnl.toFixed(2),
+            bankInterest: +ab.bankInterest.toFixed(2),
+            interestCount: ab.interestCount,
             trades: ab.trades,
             wins: ab.wins,
             losses: ab.losses,
@@ -16870,7 +16958,9 @@
         })
         .sort((a, b) => {
           if (Math.abs(b.pnl - a.pnl) > 0.005) return b.pnl - a.pnl;
-          if (b.trades !== a.trades) return b.trades - a.trades;
+          const actA = (a.trades || 0) + (a.interestCount || 0);
+          const actB = (b.trades || 0) + (b.interestCount || 0);
+          if (actB !== actA) return actB - actA;
           if (Math.abs(b.currentValue - a.currentValue) > 0.01) return b.currentValue - a.currentValue;
           return String(a.accountName || "").localeCompare(String(b.accountName || ""));
         });
@@ -16878,6 +16968,7 @@
       if (aggregatedPerformance && typeof aggregatedPerformance === "object") {
         aggregatedPerformance.byTaxBucket = byTaxBucket;
         aggregatedPerformance.byAccount = byAccount;
+        aggregatedPerformance.bankInterestTotal = totalBankInterest;
       }
 
       const totalTrades = roundTrips.length;
@@ -16896,6 +16987,7 @@
         bySymbol,
         byTaxBucket,
         byAccount,
+        bankInterestTotal: totalBankInterest,
         totalRealizedPnl: +cum.toFixed(2),
         totalTrades,
         wins,
@@ -17960,7 +18052,7 @@
       const tfMonthlyCf = cutoff ? monthlyCashFlowAll.filter((m) => `${m.month}-31` >= cutoff) : monthlyCashFlowAll;
       const aggScopeIds = (sc.kind === "bucket" || sc.kind === "trading_bucket") ? new Set(allAccounts.map((a) => a.id)) : scopedIds;
       const trading = computeFifoTradingFromIndices(
-        txs, idx.tradeIndices, scopedIds, cutoff, (vault && vault.orders) || [], totalNetWorth, aggScopeIds, accountById
+        txs, idx.tradeIndices, scopedIds, cutoff, (vault && vault.orders) || [], totalNetWorth, aggScopeIds, accountById, idx.interestIndices
       );
       const spendCatCfg = makeSpendCategoryConfig(vault && vault.settings);
       const spendingIncome = computeSpendingIncome(txs, txIndices, accountById, scopedAccounts, spendCatCfg);
@@ -24142,7 +24234,15 @@
         renderedTickers: symBars.length,
         symbols: symBars.map((b) => b.item.symbol),
         renderedBuckets: bkBars.length,
-        buckets: bkBars.map((b) => ({ bucket: b.item.bucket, short: b.item.short, pnl: b.item.pnl, trades: b.item.trades })),
+        buckets: bkBars.map((b) => ({
+          bucket: b.item.bucket,
+          short: b.item.short,
+          pnl: b.item.pnl,
+          tradingPnl: b.item.tradingPnl || 0,
+          bankInterest: b.item.bankInterest || 0,
+          interestCount: b.item.interestCount || 0,
+          trades: b.item.trades,
+        })),
         renderedAccounts: acctBars.length,
         accounts: acctBars.map((b) => ({
           accountId: b.item.accountId,
@@ -24150,6 +24250,9 @@
           taxBucket: b.item.taxBucket,
           tradingTaxBucket: b.item.tradingTaxBucket || (b.item.taxBucket === "cash" ? "taxable" : b.item.taxBucket),
           pnl: b.item.pnl,
+          tradingPnl: b.item.tradingPnl || 0,
+          bankInterest: b.item.bankInterest || 0,
+          interestCount: b.item.interestCount || 0,
           trades: b.item.trades,
         })),
         canvasW: this.dc ? this.dc.w : 0,
@@ -24530,8 +24633,9 @@
       const axisCol = isDark ? "#334155" : "#cbd5e1";
 
       const totalPnl = show.reduce((s, b) => s + Number(b.pnl || 0), 0);
+      const totalBankInt = show.reduce((s, b) => s + Number(b.bankInterest || 0), 0);
       const compact = W < 520;
-      const lblColW = compact ? 116 : 168;
+      const lblColW = compact ? 116 : 186;
       const valPad = compact ? 68 : 92;
       const padL = lblColW + valPad;
       const padR = valPad + 12;
@@ -24551,7 +24655,10 @@
       ctx.font = `600 10.5px ${CANVAS_SANS_FONT}`;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(nwTr("Realized P&L by Tax Bucket"), 12, 13);
+      const hdrTitle = nwTr(totalBankInt > 0.005 ? "Realized P&L & Bank Interest by Tax Bucket" : "Realized P&L by Tax Bucket");
+      const maxHdrW = Math.max(60, zeroX - 36);
+      const clipTitle = typeof _clipCanvasText === "function" ? _clipCanvasText(ctx, hdrTitle, maxHdrW) : hdrTitle;
+      ctx.fillText(clipTitle, 12, 13);
 
       ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.textAlign = "center";
@@ -24627,7 +24734,16 @@
 
         if (hasSub) {
           const wr = Math.round(Number(b.winRate || 0));
-          const subTxt = nwTr(`${b.trades} trades • ${wr}% win`);
+          const bInt = Number(b.bankInterest || 0);
+          const bIntCnt = Number(b.interestCount || 0);
+          let subTxt;
+          if (b.trades > 0 && bInt > 0.005) {
+            subTxt = `${nwTr(`${b.trades} trades • ${wr}% win`)} • ${fmtMoney(bInt, { compact: bInt >= 10, signed: true })} ${nwTr("Int.")}`;
+          } else if (b.trades === 0 && bInt > 0.005) {
+            subTxt = nwTr(`${bIntCnt} interest`);
+          } else {
+            subTxt = nwTr(`${b.trades} trades • ${wr}% win`);
+          }
           ctx.fillStyle = mutedCol;
           ctx.font = `600 10px ${CANVAS_SANS_FONT}`;
           const clipSub = typeof _clipCanvasText === "function" ? _clipCanvasText(ctx, subTxt, lblColW - txtX - 6) : subTxt;
@@ -24783,8 +24899,14 @@
           const metaParts = [];
           if (instShort) metaParts.push(instShort);
           if (dispNum) metaParts.push(dispNum);
-          if (a.trades > 0) {
+          const aInt = Number(a.bankInterest || 0);
+          const aIntCnt = Number(a.interestCount || 0);
+          if (a.trades > 0 && aInt > 0.005) {
+            metaParts.push(`${nwTr(`${a.trades} trades`)} • ${fmtMoney(aInt, { compact: aInt >= 10, signed: true })} ${nwTr("Int.")}`);
+          } else if (a.trades > 0) {
             metaParts.push(nwTr(`${a.trades} trades • ${Math.round(Number(a.winRate || 0))}% win`));
+          } else if (aInt > 0.005) {
+            metaParts.push(nwTr(`${aIntCnt} interest`));
           } else {
             metaParts.push(nwTr("0 trades"));
           }
@@ -24799,7 +24921,7 @@
         ctx.fillStyle = hasPnl ? (pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down) : mutedCol;
         ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textAlign = pnl >= 0 ? "left" : "right";
-        const valTxt = hasPnl ? fmtMoney(pnl, { compact: true, signed: true }) : fmtMoney(0, { compact: true });
+        const valTxt = hasPnl ? fmtMoney(pnl, { compact: Math.abs(pnl) >= 10, signed: true }) : fmtMoney(0, { compact: true });
         ctx.fillText(valTxt, pnl >= 0 ? bx + bw + 7 : bx - 7, cy);
 
         bars.push({ item: a, y: rowTop, h: rowH });
@@ -24846,11 +24968,23 @@
           const dispName = fmtAccountName(s.accountId, s.accountName);
           const dispNum = fmtAccountNumber(s.maskedNumber);
           const pfTxt = s.trades > 0 ? (Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : "∞") : "--";
+          const sInt = Number(s.bankInterest || 0);
+          const sIntCnt = Number(s.interestCount || 0);
+          const sTrPnl = Number(s.tradingPnl !== undefined ? s.tradingPnl : s.pnl);
           const rows = [];
           if (s.institution || dispNum) {
             rows.push({ k: "Institution", v: [s.institution ? institutionShort(s.institution) : "", dispNum].filter(Boolean).join(" • ") });
           }
-          rows.push({ k: "Realized P&L", v: fmtMoney(s.pnl, { signed: Math.abs(s.pnl) > 0.005 }), vColor: s.pnl > 0.005 ? CANVAS_COLORS.up : (s.pnl < -0.005 ? CANVAS_COLORS.down : undefined), color: s.color });
+          if (sInt > 0.005 && s.trades > 0) {
+            rows.push({ k: "Total (P&L + Int.)", v: fmtMoney(s.pnl, { signed: Math.abs(s.pnl) > 0.005 }), vColor: s.pnl > 0.005 ? CANVAS_COLORS.up : (s.pnl < -0.005 ? CANVAS_COLORS.down : undefined), color: s.color });
+            rows.push({ k: "Trading P&L", v: fmtMoney(sTrPnl, { signed: Math.abs(sTrPnl) > 0.005 }), vColor: sTrPnl > 0.005 ? CANVAS_COLORS.up : (sTrPnl < -0.005 ? CANVAS_COLORS.down : undefined) });
+            rows.push({ k: "Bank Interest", v: `${fmtMoney(sInt, { signed: true })} (${nwTr(sIntCnt === 1 ? "1 pmt" : `${sIntCnt} pmts`)})`, vColor: CANVAS_COLORS.up });
+          } else if (sInt > 0.005) {
+            rows.push({ k: "Bank Interest", v: fmtMoney(sInt, { signed: true }), vColor: CANVAS_COLORS.up, color: s.color });
+            rows.push({ k: "Interest Payments", v: String(sIntCnt) });
+          } else {
+            rows.push({ k: "Realized P&L", v: fmtMoney(s.pnl, { signed: Math.abs(s.pnl) > 0.005 }), vColor: s.pnl > 0.005 ? CANVAS_COLORS.up : (s.pnl < -0.005 ? CANVAS_COLORS.down : undefined), color: s.color });
+          }
           rows.push({ k: "Closed Trades", v: s.trades > 0 ? `${s.trades} (${s.wins}W/${s.losses}L)` : "0" });
           if (s.trades > 0) {
             rows.push({ k: "Win Rate", v: `${Number(s.winRate || 0).toFixed(0)}%` });
@@ -24870,14 +25004,26 @@
           rows.push({ k: "Action", v: nwTr(isAcctAct ? "Click again to return to bucket" : "Click to isolate account") });
           drawCanvasTooltip(ctx, this.mx, tipY, this.dc.w, visH, dispName, rows);
         } else if (g.kind === "by_tax_bucket") {
-          const pfTxt = Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : "∞";
-          const rows = [
-            { k: "Realized P&L", v: fmtMoney(s.pnl, { signed: true }), vColor: s.pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down, color: s.color },
-            { k: "Closed Trades", v: `${s.trades} (${s.wins}W/${s.losses}L)` },
-            { k: "Win Rate", v: `${Number(s.winRate || 0).toFixed(0)}%` },
-            { k: "Profit Factor", v: pfTxt },
-            { k: "Tickers / Accts", v: nwTr(`${s.tickerCount} tickers • ${s.accountCount} accts`) },
-          ];
+          const pfTxt = s.trades > 0 ? (Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : "∞") : "--";
+          const sInt = Number(s.bankInterest || 0);
+          const sIntCnt = Number(s.interestCount || 0);
+          const sTrPnl = Number(s.tradingPnl !== undefined ? s.tradingPnl : s.pnl);
+          const rows = [];
+          if (sInt > 0.005) {
+            rows.push({ k: "Total (P&L + Int.)", v: fmtMoney(s.pnl, { signed: true }), vColor: s.pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down, color: s.color });
+            if (s.trades > 0) {
+              rows.push({ k: "Trading P&L", v: fmtMoney(sTrPnl, { signed: true }), vColor: sTrPnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down });
+            }
+            rows.push({ k: "Bank Interest", v: `${fmtMoney(sInt, { signed: true })} (${nwTr(sIntCnt === 1 ? "1 pmt" : `${sIntCnt} pmts`)})`, vColor: CANVAS_COLORS.up });
+          } else {
+            rows.push({ k: "Realized P&L", v: fmtMoney(s.pnl, { signed: true }), vColor: s.pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down, color: s.color });
+          }
+          rows.push({ k: "Closed Trades", v: s.trades > 0 ? `${s.trades} (${s.wins}W/${s.losses}L)` : "0" });
+          if (s.trades > 0) {
+            rows.push({ k: "Win Rate", v: `${Number(s.winRate || 0).toFixed(0)}%` });
+            rows.push({ k: "Profit Factor", v: pfTxt });
+          }
+          rows.push({ k: "Tickers / Accts", v: nwTr(`${s.tickerCount} tickers • ${s.accountCount} accts`) });
           if (s.topSymbol) {
             rows.push({ k: "Top Ticker", v: `${s.topSymbol} (${fmtMoney(s.topPnl, { compact: true, signed: true })})`, vColor: CANVAS_COLORS.up });
           }

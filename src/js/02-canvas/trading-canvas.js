@@ -109,7 +109,15 @@
         renderedTickers: symBars.length,
         symbols: symBars.map((b) => b.item.symbol),
         renderedBuckets: bkBars.length,
-        buckets: bkBars.map((b) => ({ bucket: b.item.bucket, short: b.item.short, pnl: b.item.pnl, trades: b.item.trades })),
+        buckets: bkBars.map((b) => ({
+          bucket: b.item.bucket,
+          short: b.item.short,
+          pnl: b.item.pnl,
+          tradingPnl: b.item.tradingPnl || 0,
+          bankInterest: b.item.bankInterest || 0,
+          interestCount: b.item.interestCount || 0,
+          trades: b.item.trades,
+        })),
         renderedAccounts: acctBars.length,
         accounts: acctBars.map((b) => ({
           accountId: b.item.accountId,
@@ -117,6 +125,9 @@
           taxBucket: b.item.taxBucket,
           tradingTaxBucket: b.item.tradingTaxBucket || (b.item.taxBucket === "cash" ? "taxable" : b.item.taxBucket),
           pnl: b.item.pnl,
+          tradingPnl: b.item.tradingPnl || 0,
+          bankInterest: b.item.bankInterest || 0,
+          interestCount: b.item.interestCount || 0,
           trades: b.item.trades,
         })),
         canvasW: this.dc ? this.dc.w : 0,
@@ -497,8 +508,9 @@
       const axisCol = isDark ? "#334155" : "#cbd5e1";
 
       const totalPnl = show.reduce((s, b) => s + Number(b.pnl || 0), 0);
+      const totalBankInt = show.reduce((s, b) => s + Number(b.bankInterest || 0), 0);
       const compact = W < 520;
-      const lblColW = compact ? 116 : 168;
+      const lblColW = compact ? 116 : 186;
       const valPad = compact ? 68 : 92;
       const padL = lblColW + valPad;
       const padR = valPad + 12;
@@ -518,7 +530,10 @@
       ctx.font = `600 10.5px ${CANVAS_SANS_FONT}`;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(nwTr("Realized P&L by Tax Bucket"), 12, 13);
+      const hdrTitle = nwTr(totalBankInt > 0.005 ? "Realized P&L & Bank Interest by Tax Bucket" : "Realized P&L by Tax Bucket");
+      const maxHdrW = Math.max(60, zeroX - 36);
+      const clipTitle = typeof _clipCanvasText === "function" ? _clipCanvasText(ctx, hdrTitle, maxHdrW) : hdrTitle;
+      ctx.fillText(clipTitle, 12, 13);
 
       ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.textAlign = "center";
@@ -594,7 +609,16 @@
 
         if (hasSub) {
           const wr = Math.round(Number(b.winRate || 0));
-          const subTxt = nwTr(`${b.trades} trades • ${wr}% win`);
+          const bInt = Number(b.bankInterest || 0);
+          const bIntCnt = Number(b.interestCount || 0);
+          let subTxt;
+          if (b.trades > 0 && bInt > 0.005) {
+            subTxt = `${nwTr(`${b.trades} trades • ${wr}% win`)} • ${fmtMoney(bInt, { compact: bInt >= 10, signed: true })} ${nwTr("Int.")}`;
+          } else if (b.trades === 0 && bInt > 0.005) {
+            subTxt = nwTr(`${bIntCnt} interest`);
+          } else {
+            subTxt = nwTr(`${b.trades} trades • ${wr}% win`);
+          }
           ctx.fillStyle = mutedCol;
           ctx.font = `600 10px ${CANVAS_SANS_FONT}`;
           const clipSub = typeof _clipCanvasText === "function" ? _clipCanvasText(ctx, subTxt, lblColW - txtX - 6) : subTxt;
@@ -750,8 +774,14 @@
           const metaParts = [];
           if (instShort) metaParts.push(instShort);
           if (dispNum) metaParts.push(dispNum);
-          if (a.trades > 0) {
+          const aInt = Number(a.bankInterest || 0);
+          const aIntCnt = Number(a.interestCount || 0);
+          if (a.trades > 0 && aInt > 0.005) {
+            metaParts.push(`${nwTr(`${a.trades} trades`)} • ${fmtMoney(aInt, { compact: aInt >= 10, signed: true })} ${nwTr("Int.")}`);
+          } else if (a.trades > 0) {
             metaParts.push(nwTr(`${a.trades} trades • ${Math.round(Number(a.winRate || 0))}% win`));
+          } else if (aInt > 0.005) {
+            metaParts.push(nwTr(`${aIntCnt} interest`));
           } else {
             metaParts.push(nwTr("0 trades"));
           }
@@ -766,7 +796,7 @@
         ctx.fillStyle = hasPnl ? (pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down) : mutedCol;
         ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textAlign = pnl >= 0 ? "left" : "right";
-        const valTxt = hasPnl ? fmtMoney(pnl, { compact: true, signed: true }) : fmtMoney(0, { compact: true });
+        const valTxt = hasPnl ? fmtMoney(pnl, { compact: Math.abs(pnl) >= 10, signed: true }) : fmtMoney(0, { compact: true });
         ctx.fillText(valTxt, pnl >= 0 ? bx + bw + 7 : bx - 7, cy);
 
         bars.push({ item: a, y: rowTop, h: rowH });
@@ -813,11 +843,23 @@
           const dispName = fmtAccountName(s.accountId, s.accountName);
           const dispNum = fmtAccountNumber(s.maskedNumber);
           const pfTxt = s.trades > 0 ? (Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : "∞") : "--";
+          const sInt = Number(s.bankInterest || 0);
+          const sIntCnt = Number(s.interestCount || 0);
+          const sTrPnl = Number(s.tradingPnl !== undefined ? s.tradingPnl : s.pnl);
           const rows = [];
           if (s.institution || dispNum) {
             rows.push({ k: "Institution", v: [s.institution ? institutionShort(s.institution) : "", dispNum].filter(Boolean).join(" • ") });
           }
-          rows.push({ k: "Realized P&L", v: fmtMoney(s.pnl, { signed: Math.abs(s.pnl) > 0.005 }), vColor: s.pnl > 0.005 ? CANVAS_COLORS.up : (s.pnl < -0.005 ? CANVAS_COLORS.down : undefined), color: s.color });
+          if (sInt > 0.005 && s.trades > 0) {
+            rows.push({ k: "Total (P&L + Int.)", v: fmtMoney(s.pnl, { signed: Math.abs(s.pnl) > 0.005 }), vColor: s.pnl > 0.005 ? CANVAS_COLORS.up : (s.pnl < -0.005 ? CANVAS_COLORS.down : undefined), color: s.color });
+            rows.push({ k: "Trading P&L", v: fmtMoney(sTrPnl, { signed: Math.abs(sTrPnl) > 0.005 }), vColor: sTrPnl > 0.005 ? CANVAS_COLORS.up : (sTrPnl < -0.005 ? CANVAS_COLORS.down : undefined) });
+            rows.push({ k: "Bank Interest", v: `${fmtMoney(sInt, { signed: true })} (${nwTr(sIntCnt === 1 ? "1 pmt" : `${sIntCnt} pmts`)})`, vColor: CANVAS_COLORS.up });
+          } else if (sInt > 0.005) {
+            rows.push({ k: "Bank Interest", v: fmtMoney(sInt, { signed: true }), vColor: CANVAS_COLORS.up, color: s.color });
+            rows.push({ k: "Interest Payments", v: String(sIntCnt) });
+          } else {
+            rows.push({ k: "Realized P&L", v: fmtMoney(s.pnl, { signed: Math.abs(s.pnl) > 0.005 }), vColor: s.pnl > 0.005 ? CANVAS_COLORS.up : (s.pnl < -0.005 ? CANVAS_COLORS.down : undefined), color: s.color });
+          }
           rows.push({ k: "Closed Trades", v: s.trades > 0 ? `${s.trades} (${s.wins}W/${s.losses}L)` : "0" });
           if (s.trades > 0) {
             rows.push({ k: "Win Rate", v: `${Number(s.winRate || 0).toFixed(0)}%` });
@@ -837,14 +879,26 @@
           rows.push({ k: "Action", v: nwTr(isAcctAct ? "Click again to return to bucket" : "Click to isolate account") });
           drawCanvasTooltip(ctx, this.mx, tipY, this.dc.w, visH, dispName, rows);
         } else if (g.kind === "by_tax_bucket") {
-          const pfTxt = Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : "∞";
-          const rows = [
-            { k: "Realized P&L", v: fmtMoney(s.pnl, { signed: true }), vColor: s.pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down, color: s.color },
-            { k: "Closed Trades", v: `${s.trades} (${s.wins}W/${s.losses}L)` },
-            { k: "Win Rate", v: `${Number(s.winRate || 0).toFixed(0)}%` },
-            { k: "Profit Factor", v: pfTxt },
-            { k: "Tickers / Accts", v: nwTr(`${s.tickerCount} tickers • ${s.accountCount} accts`) },
-          ];
+          const pfTxt = s.trades > 0 ? (Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : "∞") : "--";
+          const sInt = Number(s.bankInterest || 0);
+          const sIntCnt = Number(s.interestCount || 0);
+          const sTrPnl = Number(s.tradingPnl !== undefined ? s.tradingPnl : s.pnl);
+          const rows = [];
+          if (sInt > 0.005) {
+            rows.push({ k: "Total (P&L + Int.)", v: fmtMoney(s.pnl, { signed: true }), vColor: s.pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down, color: s.color });
+            if (s.trades > 0) {
+              rows.push({ k: "Trading P&L", v: fmtMoney(sTrPnl, { signed: true }), vColor: sTrPnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down });
+            }
+            rows.push({ k: "Bank Interest", v: `${fmtMoney(sInt, { signed: true })} (${nwTr(sIntCnt === 1 ? "1 pmt" : `${sIntCnt} pmts`)})`, vColor: CANVAS_COLORS.up });
+          } else {
+            rows.push({ k: "Realized P&L", v: fmtMoney(s.pnl, { signed: true }), vColor: s.pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down, color: s.color });
+          }
+          rows.push({ k: "Closed Trades", v: s.trades > 0 ? `${s.trades} (${s.wins}W/${s.losses}L)` : "0" });
+          if (s.trades > 0) {
+            rows.push({ k: "Win Rate", v: `${Number(s.winRate || 0).toFixed(0)}%` });
+            rows.push({ k: "Profit Factor", v: pfTxt });
+          }
+          rows.push({ k: "Tickers / Accts", v: nwTr(`${s.tickerCount} tickers • ${s.accountCount} accts`) });
           if (s.topSymbol) {
             rows.push({ k: "Top Ticker", v: `${s.topSymbol} (${fmtMoney(s.topPnl, { compact: true, signed: true })})`, vColor: CANVAS_COLORS.up });
           }

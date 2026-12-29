@@ -51,6 +51,26 @@
       return bk === "cash" ? "taxable" : bk;
     }
 
+    function isBankAccount(acct) {
+      if (!acct) return false;
+      const bk = acct.taxBucket || "";
+      if (bk === "liability" || bk === "real_estate" || bk === "fixed_asset") return false;
+      const sk = String(acct.snapKind || "").toLowerCase();
+      if (sk === "deposit") return true;
+      if (bk === "cash") return true;
+      const typ = String(acct.type || "").toLowerCase();
+      return (
+        typ.includes("checking")
+        || typ.includes("saving")
+        || typ.includes("hysa")
+        || typ.includes("certificate of deposit")
+        || /\bcd\b/.test(typ)
+        || typ.includes("cash & banking")
+        || typ.includes("cash management")
+        || typ.includes("bank")
+      );
+    }
+
     function isBankOrCardAcct(acct) {
       if (!acct) return false;
       const bk = acct.taxBucket || "";
@@ -654,9 +674,10 @@
       const heldTradeEvents = new Map(); // "aid|SYM" -> Array<{date, cat, qty, px, id}>
       const heldEarliestDate = new Map(); // "aid|SYM" -> earliest non-sweep date
 
-      // 3. Single scan over transactions -> counts, trade index, per-account monthly cash flow, contrib events
+      // 3. Single scan over transactions -> counts, trade index, interest index, per-account monthly cash flow, contrib events
       const txCountByAcct = {};
       const tradeIdxList = [];
+      const interestIdxList = [];
       const monthlyCfByAcct = new Map(); // aid -> Map<ym, cfObj>
       const contribByAcct = new Map(); // aid -> Array<{date, delta}>
 
@@ -704,6 +725,16 @@
           )
         ) {
           tradeIdxList.push(i);
+        }
+
+        // Pre-filter positive interest income transactions (used by Trading By Tax Bucket for bank accounts)
+        const empLowIdx = tx.empowerCategory ? String(tx.empowerCategory).trim().toLowerCase() : "";
+        if (
+          !tx.isSweep
+          && Number(tx.amount || 0) > 0
+          && (cat === "interest" || (cat !== "transfer_in" && cat !== "transfer_out" && empLowIdx === "interest"))
+        ) {
+          interestIdxList.push(i);
         }
 
         // Pre-aggregate per-account monthly cash flow
@@ -951,6 +982,7 @@
         openMetaByKey,
         allBalEvents,
         tradeIndices: Int32Array.from(tradeIdxList),
+        interestIndices: Int32Array.from(interestIdxList),
         monthlyCfByAcct,
         contribByAcct,
       };
@@ -963,7 +995,7 @@
       return /^[A-Z0-9]{9}$/.test(symUp) && /\d/.test(symUp) && /[A-Z]/.test(symUp) && px >= 0.5 && px <= 1.5;
     }
 
-    function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff, orders = null, totalNetWorth = 0, aggScopeIds = null, accountById = null) {
+    function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff, orders = null, totalNetWorth = 0, aggScopeIds = null, accountById = null, interestIndices = null) {
       const queues = new Map();
       const roundTrips = [];
       let totalFees = 0;
@@ -1600,6 +1632,9 @@
             color: (aObj && aObj.color) || bkMeta.color,
             currentValue: Number((aObj && aObj.currentValue) || 0),
             pnl: 0,
+            tradingPnl: 0,
+            bankInterest: 0,
+            interestCount: 0,
             trades: 0,
             wins: 0,
             losses: 0,
@@ -1611,6 +1646,33 @@
           accountMap.set(aid, ab);
         }
         return ab;
+      };
+
+      const ensureTaxBucket = (bk) => {
+        let tb = taxBucketMap.get(bk);
+        if (!tb) {
+          const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
+          tb = {
+            bucket: bk,
+            label: meta.label,
+            short: meta.short,
+            color: meta.color,
+            pnl: 0,
+            tradingPnl: 0,
+            bankInterest: 0,
+            interestCount: 0,
+            trades: 0,
+            wins: 0,
+            losses: 0,
+            grossWin: 0,
+            grossLoss: 0,
+            fees: 0,
+            symPnl: new Map(),
+            acctIds: new Set(),
+          };
+          taxBucketMap.set(bk, tb);
+        }
+        return tb;
       };
 
       // Seed all scoped non-fixed-asset accounts so drilling into a tax bucket lists EVERY
@@ -1642,27 +1704,9 @@
 
         const rawBk = rt.taxBucket || ((accountById && accountById[rt.accountId] && accountById[rt.accountId].taxBucket) || "other");
         const bk = normTradingTaxBucket(rawBk);
-        let tb = taxBucketMap.get(bk);
-        if (!tb) {
-          const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
-          tb = {
-            bucket: bk,
-            label: meta.label,
-            short: meta.short,
-            color: meta.color,
-            pnl: 0,
-            trades: 0,
-            wins: 0,
-            losses: 0,
-            grossWin: 0,
-            grossLoss: 0,
-            fees: 0,
-            symPnl: new Map(),
-            acctIds: new Set(),
-          };
-          taxBucketMap.set(bk, tb);
-        }
-        tb.pnl = +(tb.pnl + rt.pnl).toFixed(2);
+        const tb = ensureTaxBucket(bk);
+        tb.tradingPnl = +(tb.tradingPnl + rt.pnl).toFixed(2);
+        tb.pnl = +(tb.tradingPnl + tb.bankInterest).toFixed(2);
         tb.trades += 1;
         tb.fees = +(tb.fees + (rt.fees || 0)).toFixed(2);
         if (rt.pnl >= 0) { tb.wins += 1; tb.grossWin += rt.pnl; }
@@ -1672,12 +1716,41 @@
 
         const ab = ensureAcctBucket(rt.accountId, rt.accountName);
         if (ab) {
-          ab.pnl = +(ab.pnl + rt.pnl).toFixed(2);
+          ab.tradingPnl = +(ab.tradingPnl + rt.pnl).toFixed(2);
+          ab.pnl = +(ab.tradingPnl + ab.bankInterest).toFixed(2);
           ab.trades += 1;
           ab.fees = +(ab.fees + (rt.fees || 0)).toFixed(2);
           if (rt.pnl >= 0) { ab.wins += 1; ab.grossWin += rt.pnl; }
           else { ab.losses += 1; ab.grossLoss += Math.abs(rt.pnl); }
           if (rt.symbol) ab.symPnl.set(rt.symbol, +((ab.symPnl.get(rt.symbol) || 0) + rt.pnl).toFixed(2));
+        }
+      }
+
+      // Add bank account interest income (BoA, Citi, Chase, CDs, checking/savings, etc.) into By Tax Bucket & per-account drill-down
+      let totalBankInterest = 0;
+      if (interestIndices && interestIndices.length && accountById) {
+        for (let p = 0; p < interestIndices.length; p++) {
+          const tx = txs[interestIndices[p]];
+          if (!tx || !scopedIds.has(tx.accountId)) continue;
+          const td = tx.date || "";
+          if (cutoff && td < cutoff) continue;
+          const aObj = accountById[tx.accountId];
+          if (!isBankAccount(aObj)) continue;
+          const amt = Number(tx.amount || 0);
+          if (!(amt > 0)) continue;
+          totalBankInterest = +(totalBankInterest + amt).toFixed(2);
+          const bk = normTradingTaxBucket(aObj.taxBucket);
+          const tb = ensureTaxBucket(bk);
+          tb.bankInterest = +(tb.bankInterest + amt).toFixed(2);
+          tb.interestCount += 1;
+          tb.pnl = +(tb.tradingPnl + tb.bankInterest).toFixed(2);
+          tb.acctIds.add(tx.accountId);
+          const ab = ensureAcctBucket(tx.accountId, tx.accountName || aObj.name);
+          if (ab) {
+            ab.bankInterest = +(ab.bankInterest + amt).toFixed(2);
+            ab.interestCount += 1;
+            ab.pnl = +(ab.tradingPnl + ab.bankInterest).toFixed(2);
+          }
         }
       }
 
@@ -1698,7 +1771,10 @@
             label: tb.label,
             short: tb.short,
             color: tb.color,
-            pnl: +tb.pnl.toFixed(2),
+            pnl: +(tb.tradingPnl + tb.bankInterest).toFixed(2),
+            tradingPnl: +tb.tradingPnl.toFixed(2),
+            bankInterest: +tb.bankInterest.toFixed(2),
+            interestCount: tb.interestCount,
             trades: tb.trades,
             wins: tb.wins,
             losses: tb.losses,
@@ -1733,7 +1809,10 @@
             tradingTaxBucket: normTradingTaxBucket(ab.taxBucket),
             color: ab.color,
             currentValue: ab.currentValue,
-            pnl: +ab.pnl.toFixed(2),
+            pnl: +(ab.tradingPnl + ab.bankInterest).toFixed(2),
+            tradingPnl: +ab.tradingPnl.toFixed(2),
+            bankInterest: +ab.bankInterest.toFixed(2),
+            interestCount: ab.interestCount,
             trades: ab.trades,
             wins: ab.wins,
             losses: ab.losses,
@@ -1749,7 +1828,9 @@
         })
         .sort((a, b) => {
           if (Math.abs(b.pnl - a.pnl) > 0.005) return b.pnl - a.pnl;
-          if (b.trades !== a.trades) return b.trades - a.trades;
+          const actA = (a.trades || 0) + (a.interestCount || 0);
+          const actB = (b.trades || 0) + (b.interestCount || 0);
+          if (actB !== actA) return actB - actA;
           if (Math.abs(b.currentValue - a.currentValue) > 0.01) return b.currentValue - a.currentValue;
           return String(a.accountName || "").localeCompare(String(b.accountName || ""));
         });
@@ -1757,6 +1838,7 @@
       if (aggregatedPerformance && typeof aggregatedPerformance === "object") {
         aggregatedPerformance.byTaxBucket = byTaxBucket;
         aggregatedPerformance.byAccount = byAccount;
+        aggregatedPerformance.bankInterestTotal = totalBankInterest;
       }
 
       const totalTrades = roundTrips.length;
@@ -1775,6 +1857,7 @@
         bySymbol,
         byTaxBucket,
         byAccount,
+        bankInterestTotal: totalBankInterest,
         totalRealizedPnl: +cum.toFixed(2),
         totalTrades,
         wins,
@@ -2839,7 +2922,7 @@
       const tfMonthlyCf = cutoff ? monthlyCashFlowAll.filter((m) => `${m.month}-31` >= cutoff) : monthlyCashFlowAll;
       const aggScopeIds = (sc.kind === "bucket" || sc.kind === "trading_bucket") ? new Set(allAccounts.map((a) => a.id)) : scopedIds;
       const trading = computeFifoTradingFromIndices(
-        txs, idx.tradeIndices, scopedIds, cutoff, (vault && vault.orders) || [], totalNetWorth, aggScopeIds, accountById
+        txs, idx.tradeIndices, scopedIds, cutoff, (vault && vault.orders) || [], totalNetWorth, aggScopeIds, accountById, idx.interestIndices
       );
       const spendCatCfg = makeSpendCategoryConfig(vault && vault.settings);
       const spendingIncome = computeSpendingIncome(txs, txIndices, accountById, scopedAccounts, spendCatCfg);
