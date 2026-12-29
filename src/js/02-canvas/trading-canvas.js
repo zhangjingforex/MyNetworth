@@ -55,10 +55,11 @@
           const b = this.geom.bars[this.hoverIdx];
           if (!b || !b.item || !b.item.bucket) return;
           const bk = b.item.bucket;
-          if (APP.scope && APP.scope.kind === "bucket" && APP.scope.value === bk) {
+          const targetKind = bk === "taxable" ? "trading_bucket" : "bucket";
+          if (APP.scope && (APP.scope.kind === targetKind || APP.scope.kind === "bucket") && APP.scope.value === bk) {
             setScope("all", "all", "All Accounts");
           } else {
-            setScope("bucket", bk, b.item.short || bk);
+            setScope(targetKind, bk, b.item.short || bk);
           }
           return;
         }
@@ -67,9 +68,10 @@
           if (!b || !b.item || !b.item.accountId) return;
           const aid = b.item.accountId;
           if (APP.scope && APP.scope.kind === "account" && APP.scope.value === aid) {
-            const bk = b.item.taxBucket || "other";
+            const rawBk = b.item.taxBucket || "other";
+            const bk = b.item.tradingTaxBucket || (rawBk === "cash" ? "taxable" : rawBk);
             const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
-            setScope("bucket", bk, meta.short);
+            setScope(bk === "taxable" ? "trading_bucket" : "bucket", bk, meta.short);
           } else {
             setScope("account", aid, b.item.accountName || aid);
           }
@@ -113,6 +115,7 @@
           accountId: b.item.accountId,
           displayName: fmtAccountName(b.item.accountId, b.item.accountName),
           taxBucket: b.item.taxBucket,
+          tradingTaxBucket: b.item.tradingTaxBucket || (b.item.taxBucket === "cash" ? "taxable" : b.item.taxBucket),
           pnl: b.item.pnl,
           trades: b.item.trades,
         })),
@@ -138,7 +141,7 @@
       const isTaxDrill = Boolean(
         APP.trChartMode === "by_tax_bucket"
         && APP.scope
-        && (APP.scope.kind === "bucket" || APP.scope.kind === "account")
+        && (APP.scope.kind === "bucket" || APP.scope.kind === "trading_bucket" || APP.scope.kind === "account")
         && byAcctItems.length > 0
       );
       const isByTax = APP.trChartMode === "by_tax_bucket" && !isTaxDrill && byTaxItems.length > 0;
@@ -559,7 +562,7 @@
         const by = cy - barH / 2;
 
         // Highlight active scoped tax bucket subtly
-        if (APP.scope && APP.scope.kind === "bucket" && APP.scope.value === b.bucket) {
+        if (APP.scope && (APP.scope.kind === "bucket" || APP.scope.kind === "trading_bucket") && APP.scope.value === b.bucket) {
           ctx.fillStyle = isDark ? "rgba(56, 189, 248, 0.12)" : "rgba(2, 132, 199, 0.08)";
           ctx.fillRect(0, rowTop, W, rowH);
         }
@@ -657,9 +660,9 @@
       ctx.fillText(backTxt, backBtn.x + 8, backBtn.y + backBtn.h / 2 + 0.5);
 
       // Active bucket context label next to back button
-      const scopeBk = (APP.scope && APP.scope.kind === "bucket")
+      const scopeBk = (APP.scope && (APP.scope.kind === "bucket" || APP.scope.kind === "trading_bucket"))
         ? APP.scope.value
-        : (show[0] && show[0].taxBucket) || "other";
+        : ((show[0] && show[0].tradingTaxBucket) || (show[0] && show[0].taxBucket === "cash" ? "taxable" : show[0] && show[0].taxBucket) || "other");
       const bkMeta = TAX_BUCKET_META[scopeBk] || TAX_BUCKET_META.other;
       const hdrTxt = `${nwTr(bkMeta.short)} • ${nwTr(show.length === 1 ? "1 account" : `${show.length} accounts`)}`;
       const hdrX = backBtn.x + backBtn.w + 10;

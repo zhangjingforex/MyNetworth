@@ -3352,7 +3352,7 @@ def main() -> int:
         srv_bt.shutdown()
         srv_bt.server_close()
 
-    # === 29. Trading "By Tax Bucket" Realized P&L Breakdown + Drill-Down to All Accounts in Bucket ===
+    # === 29. Trading "By Tax Bucket" Realized P&L Breakdown (Cash Combined into Taxable) + Drill-Down ===
     with tempfile.TemporaryDirectory(prefix="nw_bytax_") as td_tb:
       tdp_tb = Path(td_tb)
       v_tb = {
@@ -3360,6 +3360,8 @@ def main() -> int:
           "accounts": {
               "A_TAX1": {"id": "A_TAX1", "name": "Individual A", "institution": "Fidelity", "type": "Individual Brokerage", "taxBucket": "taxable", "maskedNumber": "•••1001", "currentValue": 50000.0, "cashValue": 50000.0, "investedValue": 0.0, "asOf": "2026-06-15"},
               "A_TAX2": {"id": "A_TAX2", "name": "Individual B", "institution": "Charles Schwab", "type": "Individual Brokerage", "taxBucket": "taxable", "maskedNumber": "•••1002", "currentValue": 25000.0, "cashValue": 25000.0, "investedValue": 0.0, "asOf": "2026-06-15"},
+              "A_CMA": {"id": "A_CMA", "name": "Cash Management", "institution": "Fidelity", "type": "Cash Management", "taxBucket": "cash", "maskedNumber": "•••1003", "currentValue": 40000.0, "cashValue": 40000.0, "investedValue": 0.0, "asOf": "2026-06-15"},
+              "A_CHK": {"id": "A_CHK", "name": "Checking", "institution": "Bank of America", "type": "Cash & Banking", "taxBucket": "cash", "maskedNumber": "•••1004", "currentValue": 12000.0, "cashValue": 12000.0, "investedValue": 0.0, "asOf": "2026-06-15"},
               "A_IRA1": {"id": "A_IRA1", "name": "Trad IRA A", "institution": "Fidelity", "type": "Traditional IRA", "taxBucket": "tax_deferred", "maskedNumber": "•••2001", "currentValue": 140000.0, "cashValue": 140000.0, "investedValue": 0.0, "asOf": "2026-06-15"},
               "A_IRA2": {"id": "A_IRA2", "name": "Trad IRA B", "institution": "Fidelity", "type": "Traditional IRA", "taxBucket": "tax_deferred", "maskedNumber": "•••2002", "currentValue": 60000.0, "cashValue": 60000.0, "investedValue": 0.0, "asOf": "2026-06-15"},
               "A_ROTH": {"id": "A_ROTH", "name": "Roth IRA", "institution": "Fidelity", "type": "Roth IRA", "taxBucket": "tax_free", "maskedNumber": "•••3001", "currentValue": 80000.0, "cashValue": 80000.0, "investedValue": 0.0, "asOf": "2026-06-15"},
@@ -3368,6 +3370,8 @@ def main() -> int:
           "positions": [
               {"accountId": "A_TAX1", "accountName": "Individual A", "symbol": "SPAXX", "description": "Cash", "quantity": 50000.0, "lastPrice": 1.0, "currentValue": 50000.0, "isCoreCash": True, "asOf": "2026-06-15"},
               {"accountId": "A_TAX2", "accountName": "Individual B", "symbol": "CASH", "description": "Cash", "quantity": 25000.0, "lastPrice": 1.0, "currentValue": 25000.0, "isCoreCash": True, "asOf": "2026-06-15"},
+              {"accountId": "A_CMA", "accountName": "Cash Management", "symbol": "SPAXX", "description": "Cash", "quantity": 40000.0, "lastPrice": 1.0, "currentValue": 40000.0, "isCoreCash": True, "asOf": "2026-06-15"},
+              {"accountId": "A_CHK", "accountName": "Checking", "symbol": "CASH", "description": "Cash", "quantity": 12000.0, "lastPrice": 1.0, "currentValue": 12000.0, "isCoreCash": True, "asOf": "2026-06-15"},
               {"accountId": "A_IRA1", "accountName": "Trad IRA A", "symbol": "SPAXX", "description": "Cash", "quantity": 140000.0, "lastPrice": 1.0, "currentValue": 140000.0, "isCoreCash": True, "asOf": "2026-06-15"},
               {"accountId": "A_IRA2", "accountName": "Trad IRA B", "symbol": "SPAXX", "description": "Cash", "quantity": 60000.0, "lastPrice": 1.0, "currentValue": 60000.0, "isCoreCash": True, "asOf": "2026-06-15"},
               {"accountId": "A_ROTH", "accountName": "Roth IRA", "symbol": "SPAXX", "description": "Cash", "quantity": 80000.0, "lastPrice": 1.0, "currentValue": 80000.0, "isCoreCash": True, "asOf": "2026-06-15"},
@@ -3385,9 +3389,11 @@ def main() -> int:
               # HSA: +$1,500
               {"id": "tb5", "date": "2026-06-02", "accountId": "A_HSA", "accountName": "HSA", "category": "trade_buy", "action": "YOU BOUGHT", "symbol": "VOO", "description": "VOO", "quantity": 50.0, "price": 500.0, "amount": -25000.0, "commission": 0.0, "fees": 0.0},
               {"id": "tb6", "date": "2026-06-12", "accountId": "A_HSA", "accountName": "HSA", "category": "trade_sell", "action": "YOU SOLD", "symbol": "VOO", "description": "VOO", "quantity": 50.0, "price": 530.0, "amount": 26500.0, "commission": 0.0, "fees": 0.0},
-              # Taxable: A_TAX1 (-$2,000) & A_TAX2 ($0 / 0 closed trades — must still appear in drill-down!)
+              # Taxable + Cash combined: A_TAX1 (-$2,000) + A_CMA (+$1,500, cash) = -$500; plus 0-trade A_TAX2 & A_CHK!
               {"id": "tb7", "date": "2026-06-03", "accountId": "A_TAX1", "accountName": "Individual A", "category": "trade_buy", "action": "YOU BOUGHT", "symbol": "COIN", "description": "COIN", "quantity": 200.0, "price": 200.0, "amount": -40000.0, "commission": 0.0, "fees": 0.0},
               {"id": "tb8", "date": "2026-06-13", "accountId": "A_TAX1", "accountName": "Individual A", "category": "trade_sell", "action": "YOU SOLD", "symbol": "COIN", "description": "COIN", "quantity": 200.0, "price": 190.0, "amount": 38000.0, "commission": 0.0, "fees": 0.0},
+              {"id": "tb9", "date": "2026-06-04", "accountId": "A_CMA", "accountName": "Cash Management", "category": "trade_buy", "action": "YOU BOUGHT", "symbol": "QQQ", "description": "QQQ", "quantity": 100.0, "price": 450.0, "amount": -45000.0, "commission": 0.0, "fees": 0.0},
+              {"id": "tb10", "date": "2026-06-14", "accountId": "A_CMA", "accountName": "Cash Management", "category": "trade_sell", "action": "YOU SOLD", "symbol": "QQQ", "description": "QQQ", "quantity": 100.0, "price": 465.0, "amount": 46500.0, "commission": 0.0, "fees": 0.0},
           ],
           "orders": [],
           "balanceHistory": [{"date": "2026-06-15", "accountId": "A_IRA1", "balance": 140000.0, "source": "positions_csv"}],
@@ -3410,9 +3416,11 @@ def main() -> int:
         cdp.eval("document.querySelector('#tr-chart-mode .seg-btn[data-mode=\"by_tax_bucket\"]').click()")
         wait_ms(240)
         tb_st = cdp.eval("window.__MYNETWORTH__.getTradingChartState()")
+        # Cash trades (A_CMA +$1,500) must be merged into Taxable (-$2,000 + $1,500 = -$500); NO separate "cash" bucket!
         assert tb_st["mode"] == "by_tax_bucket" and tb_st["drillLevel"] == "buckets" and tb_st["renderedBuckets"] == 4, tb_st
         by_bk = {b["bucket"]: b["pnl"] for b in tb_st["buckets"]}
-        assert by_bk == {"tax_deferred": 12000.0, "tax_free": 4500.0, "hsa": 1500.0, "taxable": -2000.0}, by_bk
+        assert "cash" not in by_bk, by_bk
+        assert by_bk == {"tax_deferred": 12000.0, "tax_free": 4500.0, "hsa": 1500.0, "taxable": -500.0}, by_bk
         assert [b["bucket"] for b in tb_st["buckets"]] == ["tax_deferred", "tax_free", "hsa", "taxable"], tb_st["buckets"]
         tot_real = cdp.eval("window.__MYNETWORTH__.getState().realizedPnl")
         assert abs(sum(by_bk.values()) - tot_real) < 0.01, (by_bk, tot_real)
@@ -3448,7 +3456,7 @@ def main() -> int:
         wait_ms(240)
         back_st = cdp.eval("window.__MYNETWORTH__.getTradingChartState()")
         assert back_st["drillLevel"] == "buckets" and back_st["renderedBuckets"] == 4, back_st
-        # Click the 4th bucket (Taxable) -> shows BOTH Taxable accounts (A_TAX1 -$2,000 AND 0-trade A_TAX2 $0)!
+        # Click the 4th bucket (Taxable) -> shows ALL 4 Taxable + Cash accounts (A_CMA +$1,500, A_TAX1 -$2,000, plus 0-trade A_TAX2 & A_CHK)!
         cdp.eval("""(() => {
           const ov = document.getElementById('tr-canvas-overlay');
           const r = ov.getBoundingClientRect();
@@ -3456,14 +3464,33 @@ def main() -> int:
           ov.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         })()""")
         wait_ms(240)
-        drill_tax = cdp.eval("window.__MYNETWORTH__.getTradingChartState()")
-        assert drill_tax["drillLevel"] == "accounts" and drill_tax["renderedAccounts"] == 2, drill_tax
+        drill_tax_full = cdp.eval("({ realized: window.__MYNETWORTH__.getState().realizedPnl, chart: window.__MYNETWORTH__.getTradingChartState() })")
+        assert drill_tax_full["realized"] == -500.0, drill_tax_full
+        drill_tax = drill_tax_full["chart"]
+        assert drill_tax["drillLevel"] == "accounts" and drill_tax["renderedAccounts"] == 4, drill_tax
         tax_map = {a["accountId"]: (a["pnl"], a["trades"]) for a in drill_tax["accounts"]}
-        assert tax_map == {"A_TAX1": (-2000.0, 1), "A_TAX2": (0.0, 0)}, tax_map
-        # Aggregated Trades tab + Chinese + PNG Snapshot + Mobile 0px overflow while drilled into Taxable accounts
+        assert tax_map == {"A_CMA": (1500.0, 1), "A_TAX2": (0.0, 0), "A_CHK": (0.0, 0), "A_TAX1": (-2000.0, 1)}, tax_map
+        # Clicking A_CMA (first row, raw taxBucket=cash) isolates it; clicking it again returns to combined Taxable (all 4 accounts)!
+        cdp.eval("""(() => {
+          const ov = document.getElementById('tr-canvas-overlay');
+          const r = ov.getBoundingClientRect();
+          ov.dispatchEvent(new MouseEvent('click', { clientX: r.left + r.width * 0.5, clientY: r.top + 52, bubbles: true }));
+        })()""")
+        wait_ms(220)
+        iso_cma = cdp.eval("({ realized: window.__MYNETWORTH__.getState().realizedPnl, chart: window.__MYNETWORTH__.getTradingChartState() })")
+        assert iso_cma["realized"] == 1500.0 and iso_cma["chart"]["renderedAccounts"] == 1 and iso_cma["chart"]["accounts"][0]["accountId"] == "A_CMA", iso_cma
+        cdp.eval("""(() => {
+          const ov = document.getElementById('tr-canvas-overlay');
+          const r = ov.getBoundingClientRect();
+          ov.dispatchEvent(new MouseEvent('click', { clientX: r.left + r.width * 0.5, clientY: r.top + 80, bubbles: true }));
+        })()""")
+        wait_ms(220)
+        ret_tax = cdp.eval("({ realized: window.__MYNETWORTH__.getState().realizedPnl, chart: window.__MYNETWORTH__.getTradingChartState() })")
+        assert ret_tax["realized"] == -500.0 and ret_tax["chart"]["renderedAccounts"] == 4, ret_tax
+        # Aggregated Trades tab + Chinese + PNG Snapshot + Mobile 0px overflow while drilled into Taxable+Cash accounts
         cdp.eval("document.querySelector('#tr-ledger-tabs .seg-btn[data-tab=\"aggregated\"]').click()")
         wait_ms(200)
-        assert cdp.eval("window.__MYNETWORTH__.getTradingChartState().renderedAccounts") == 2
+        assert cdp.eval("window.__MYNETWORTH__.getTradingChartState().renderedAccounts") == 4
         cdp.eval("window.__MYNETWORTH__.setLang('zh')")
         wait_ms(160)
         assert "按税务分类" in cdp.eval("document.querySelector('#tr-chart-mode .seg-btn[data-mode=\"by_tax_bucket\"]').textContent")
@@ -3475,7 +3502,7 @@ def main() -> int:
         assert tb_ovf == 0, f"Mobile horizontal overflow on Trading By Tax Bucket: {tb_ovf}px"
         cdp.call("Emulation.clearDeviceMetricsOverride", {})
         cdp.eval("window.__MYNETWORTH__.setLang('en')")
-        print(f"[PASS] 29. Trading By-Tax-Bucket Drill-Down (All Accounts in Bucket), Back Pill, ZH, Snapshot & Mobile OK (ira={ira_map}, taxable={tax_map}, mobileOverflow=0px)")
+        print(f"[PASS] 29. Trading By-Tax-Bucket (Cash->Taxable) Drill-Down, Back Pill, ZH, Snapshot & Mobile OK (ira={ira_map}, taxable={tax_map}, mobileOverflow=0px)")
       finally:
         srv_tb.shutdown()
         srv_tb.server_close()

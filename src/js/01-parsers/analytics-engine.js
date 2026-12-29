@@ -1,4 +1,11 @@
   // --- Core Financial Analytics Engine (Pre-Indexed + LRU Cached + Multi-Threaded Blob Web Worker) ---
+  // In Realized P&L & Trading Performance ("By Tax Bucket"), Cash accounts (e.g. Fidelity CMA / CDs)
+  // are taxed identically to Taxable Brokerage accounts, so combine "cash" into "taxable".
+  function normalizeTradingTaxBucket(rawBucket) {
+    const bk = rawBucket || "other";
+    return bk === "cash" ? "taxable" : bk;
+  }
+
   function filterAccountIds(vault, scope) {
     const allAccts = Object.values((vault && vault.accounts) || {});
     if (!scope || scope.kind === "all") return new Set(allAccts.map((a) => a.id));
@@ -8,6 +15,9 @@
     }
     if (scope.kind === "bucket") {
       return new Set(allAccts.filter((a) => a.taxBucket === scope.value).map((a) => a.id));
+    }
+    if (scope.kind === "trading_bucket") {
+      return new Set(allAccts.filter((a) => normalizeTradingTaxBucket(a.taxBucket) === scope.value).map((a) => a.id));
     }
     if (scope.kind === "account") {
       return new Set(allAccts.filter((a) => a.id === scope.value).map((a) => a.id));
@@ -35,6 +45,11 @@
 
     const SPEND_XFER_RE = /(?:ONLINE\s+TRANSFER|TRANSFER\s+(?:TO|FROM)\s+|TRANSFERRED\s+(?:TO|FROM)\s+(?:VS\s+|TRANSFER\b)|INTERNAL\s+TRANSFER|INTEREST\s+XFR|INTEREST\s+CREDIT\s+TRANSFER|BANK\s+OF\s+AMERICA\s+P2P|AUTOPAY|PAYMENT\s*[-–]?\s*THANK\s+YOU|ONLINE\s+PAYMENT|MOBILE\s+PAYMENT|CARD\s+PAYMENT|CREDIT\s+CARD\s+PAY|DISCOVER\s+E-?P|CHASE\s+CREDIT|AMEX\s+EPAY|CITI\s+CARD.*PAY|BANK\s+OF\s+AMERICA.*CARD|JOURNAL\s+FR|MONEY\s+MARKET\s+TRANSFER|AUTOMATIC\s+PAYMENT|ONLINE\s+BANKING\s+PAYMENT\s+TO\s+CRD|ELECTRONIC\s+FUNDS\s+TRANSFER)/i;
     const PAYROLL_RE = /(?:PAYROLL|DIRECT\s+DEP|DIR\s+DEP|SALARY|PAYCHECK|GUSTO|ADP\s+PAY|WORKDAY|PAY\s+ROLL|\bPAY\b)/i;
+
+    function normTradingTaxBucket(rawBucket) {
+      const bk = rawBucket || "other";
+      return bk === "cash" ? "taxable" : bk;
+    }
 
     function isBankOrCardAcct(acct) {
       if (!acct) return false;
@@ -1625,7 +1640,8 @@
         sp.trades += 1;
         if (rt.pnl >= 0) sp.wins += 1;
 
-        const bk = rt.taxBucket || ((accountById && accountById[rt.accountId] && accountById[rt.accountId].taxBucket) || "other");
+        const rawBk = rt.taxBucket || ((accountById && accountById[rt.accountId] && accountById[rt.accountId].taxBucket) || "other");
+        const bk = normTradingTaxBucket(rawBk);
         let tb = taxBucketMap.get(bk);
         if (!tb) {
           const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
@@ -1714,6 +1730,7 @@
             maskedNumber: ab.maskedNumber,
             type: ab.type,
             taxBucket: ab.taxBucket,
+            tradingTaxBucket: normTradingTaxBucket(ab.taxBucket),
             color: ab.color,
             currentValue: ab.currentValue,
             pnl: +ab.pnl.toFixed(2),
@@ -2042,6 +2059,8 @@
         scopedAccounts = allAccounts.filter((a) => a.institution === target);
       } else if (sc.kind === "bucket") {
         scopedAccounts = allAccounts.filter((a) => a.taxBucket === sc.value);
+      } else if (sc.kind === "trading_bucket") {
+        scopedAccounts = allAccounts.filter((a) => normTradingTaxBucket(a.taxBucket) === sc.value);
       } else if (sc.kind === "account") {
         const one = accountById[sc.value];
         scopedAccounts = one ? [one] : [];
@@ -2818,7 +2837,7 @@
         .map(([name, count]) => ({ name, count }));
 
       const tfMonthlyCf = cutoff ? monthlyCashFlowAll.filter((m) => `${m.month}-31` >= cutoff) : monthlyCashFlowAll;
-      const aggScopeIds = sc.kind === "bucket" ? new Set(allAccounts.map((a) => a.id)) : scopedIds;
+      const aggScopeIds = (sc.kind === "bucket" || sc.kind === "trading_bucket") ? new Set(allAccounts.map((a) => a.id)) : scopedIds;
       const trading = computeFifoTradingFromIndices(
         txs, idx.tradeIndices, scopedIds, cutoff, (vault && vault.orders) || [], totalNetWorth, aggScopeIds, accountById
       );
@@ -3131,6 +3150,8 @@
           selectedAccounts = allAccounts.filter((a) => a.institution === target);
         } else if (sc.kind === "bucket") {
           selectedAccounts = allAccounts.filter((a) => a.taxBucket === sc.value);
+        } else if (sc.kind === "trading_bucket") {
+          selectedAccounts = allAccounts.filter((a) => normTradingTaxBucket(a.taxBucket) === sc.value);
         } else if (sc.kind === "account") {
           const one = accountById[sc.value];
           selectedAccounts = one ? [one] : [];

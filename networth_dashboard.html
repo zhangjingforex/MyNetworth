@@ -15120,6 +15120,13 @@
 
   /* === 01-parsers/analytics-engine.js === */
   // --- Core Financial Analytics Engine (Pre-Indexed + LRU Cached + Multi-Threaded Blob Web Worker) ---
+  // In Realized P&L & Trading Performance ("By Tax Bucket"), Cash accounts (e.g. Fidelity CMA / CDs)
+  // are taxed identically to Taxable Brokerage accounts, so combine "cash" into "taxable".
+  function normalizeTradingTaxBucket(rawBucket) {
+    const bk = rawBucket || "other";
+    return bk === "cash" ? "taxable" : bk;
+  }
+
   function filterAccountIds(vault, scope) {
     const allAccts = Object.values((vault && vault.accounts) || {});
     if (!scope || scope.kind === "all") return new Set(allAccts.map((a) => a.id));
@@ -15129,6 +15136,9 @@
     }
     if (scope.kind === "bucket") {
       return new Set(allAccts.filter((a) => a.taxBucket === scope.value).map((a) => a.id));
+    }
+    if (scope.kind === "trading_bucket") {
+      return new Set(allAccts.filter((a) => normalizeTradingTaxBucket(a.taxBucket) === scope.value).map((a) => a.id));
     }
     if (scope.kind === "account") {
       return new Set(allAccts.filter((a) => a.id === scope.value).map((a) => a.id));
@@ -15156,6 +15166,11 @@
 
     const SPEND_XFER_RE = /(?:ONLINE\s+TRANSFER|TRANSFER\s+(?:TO|FROM)\s+|TRANSFERRED\s+(?:TO|FROM)\s+(?:VS\s+|TRANSFER\b)|INTERNAL\s+TRANSFER|INTEREST\s+XFR|INTEREST\s+CREDIT\s+TRANSFER|BANK\s+OF\s+AMERICA\s+P2P|AUTOPAY|PAYMENT\s*[-–]?\s*THANK\s+YOU|ONLINE\s+PAYMENT|MOBILE\s+PAYMENT|CARD\s+PAYMENT|CREDIT\s+CARD\s+PAY|DISCOVER\s+E-?P|CHASE\s+CREDIT|AMEX\s+EPAY|CITI\s+CARD.*PAY|BANK\s+OF\s+AMERICA.*CARD|JOURNAL\s+FR|MONEY\s+MARKET\s+TRANSFER|AUTOMATIC\s+PAYMENT|ONLINE\s+BANKING\s+PAYMENT\s+TO\s+CRD|ELECTRONIC\s+FUNDS\s+TRANSFER)/i;
     const PAYROLL_RE = /(?:PAYROLL|DIRECT\s+DEP|DIR\s+DEP|SALARY|PAYCHECK|GUSTO|ADP\s+PAY|WORKDAY|PAY\s+ROLL|\bPAY\b)/i;
+
+    function normTradingTaxBucket(rawBucket) {
+      const bk = rawBucket || "other";
+      return bk === "cash" ? "taxable" : bk;
+    }
 
     function isBankOrCardAcct(acct) {
       if (!acct) return false;
@@ -16746,7 +16761,8 @@
         sp.trades += 1;
         if (rt.pnl >= 0) sp.wins += 1;
 
-        const bk = rt.taxBucket || ((accountById && accountById[rt.accountId] && accountById[rt.accountId].taxBucket) || "other");
+        const rawBk = rt.taxBucket || ((accountById && accountById[rt.accountId] && accountById[rt.accountId].taxBucket) || "other");
+        const bk = normTradingTaxBucket(rawBk);
         let tb = taxBucketMap.get(bk);
         if (!tb) {
           const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
@@ -16835,6 +16851,7 @@
             maskedNumber: ab.maskedNumber,
             type: ab.type,
             taxBucket: ab.taxBucket,
+            tradingTaxBucket: normTradingTaxBucket(ab.taxBucket),
             color: ab.color,
             currentValue: ab.currentValue,
             pnl: +ab.pnl.toFixed(2),
@@ -17163,6 +17180,8 @@
         scopedAccounts = allAccounts.filter((a) => a.institution === target);
       } else if (sc.kind === "bucket") {
         scopedAccounts = allAccounts.filter((a) => a.taxBucket === sc.value);
+      } else if (sc.kind === "trading_bucket") {
+        scopedAccounts = allAccounts.filter((a) => normTradingTaxBucket(a.taxBucket) === sc.value);
       } else if (sc.kind === "account") {
         const one = accountById[sc.value];
         scopedAccounts = one ? [one] : [];
@@ -17939,7 +17958,7 @@
         .map(([name, count]) => ({ name, count }));
 
       const tfMonthlyCf = cutoff ? monthlyCashFlowAll.filter((m) => `${m.month}-31` >= cutoff) : monthlyCashFlowAll;
-      const aggScopeIds = sc.kind === "bucket" ? new Set(allAccounts.map((a) => a.id)) : scopedIds;
+      const aggScopeIds = (sc.kind === "bucket" || sc.kind === "trading_bucket") ? new Set(allAccounts.map((a) => a.id)) : scopedIds;
       const trading = computeFifoTradingFromIndices(
         txs, idx.tradeIndices, scopedIds, cutoff, (vault && vault.orders) || [], totalNetWorth, aggScopeIds, accountById
       );
@@ -18252,6 +18271,8 @@
           selectedAccounts = allAccounts.filter((a) => a.institution === target);
         } else if (sc.kind === "bucket") {
           selectedAccounts = allAccounts.filter((a) => a.taxBucket === sc.value);
+        } else if (sc.kind === "trading_bucket") {
+          selectedAccounts = allAccounts.filter((a) => normTradingTaxBucket(a.taxBucket) === sc.value);
         } else if (sc.kind === "account") {
           const one = accountById[sc.value];
           selectedAccounts = one ? [one] : [];
@@ -24067,10 +24088,11 @@
           const b = this.geom.bars[this.hoverIdx];
           if (!b || !b.item || !b.item.bucket) return;
           const bk = b.item.bucket;
-          if (APP.scope && APP.scope.kind === "bucket" && APP.scope.value === bk) {
+          const targetKind = bk === "taxable" ? "trading_bucket" : "bucket";
+          if (APP.scope && (APP.scope.kind === targetKind || APP.scope.kind === "bucket") && APP.scope.value === bk) {
             setScope("all", "all", "All Accounts");
           } else {
-            setScope("bucket", bk, b.item.short || bk);
+            setScope(targetKind, bk, b.item.short || bk);
           }
           return;
         }
@@ -24079,9 +24101,10 @@
           if (!b || !b.item || !b.item.accountId) return;
           const aid = b.item.accountId;
           if (APP.scope && APP.scope.kind === "account" && APP.scope.value === aid) {
-            const bk = b.item.taxBucket || "other";
+            const rawBk = b.item.taxBucket || "other";
+            const bk = b.item.tradingTaxBucket || (rawBk === "cash" ? "taxable" : rawBk);
             const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
-            setScope("bucket", bk, meta.short);
+            setScope(bk === "taxable" ? "trading_bucket" : "bucket", bk, meta.short);
           } else {
             setScope("account", aid, b.item.accountName || aid);
           }
@@ -24125,6 +24148,7 @@
           accountId: b.item.accountId,
           displayName: fmtAccountName(b.item.accountId, b.item.accountName),
           taxBucket: b.item.taxBucket,
+          tradingTaxBucket: b.item.tradingTaxBucket || (b.item.taxBucket === "cash" ? "taxable" : b.item.taxBucket),
           pnl: b.item.pnl,
           trades: b.item.trades,
         })),
@@ -24150,7 +24174,7 @@
       const isTaxDrill = Boolean(
         APP.trChartMode === "by_tax_bucket"
         && APP.scope
-        && (APP.scope.kind === "bucket" || APP.scope.kind === "account")
+        && (APP.scope.kind === "bucket" || APP.scope.kind === "trading_bucket" || APP.scope.kind === "account")
         && byAcctItems.length > 0
       );
       const isByTax = APP.trChartMode === "by_tax_bucket" && !isTaxDrill && byTaxItems.length > 0;
@@ -24571,7 +24595,7 @@
         const by = cy - barH / 2;
 
         // Highlight active scoped tax bucket subtly
-        if (APP.scope && APP.scope.kind === "bucket" && APP.scope.value === b.bucket) {
+        if (APP.scope && (APP.scope.kind === "bucket" || APP.scope.kind === "trading_bucket") && APP.scope.value === b.bucket) {
           ctx.fillStyle = isDark ? "rgba(56, 189, 248, 0.12)" : "rgba(2, 132, 199, 0.08)";
           ctx.fillRect(0, rowTop, W, rowH);
         }
@@ -24669,9 +24693,9 @@
       ctx.fillText(backTxt, backBtn.x + 8, backBtn.y + backBtn.h / 2 + 0.5);
 
       // Active bucket context label next to back button
-      const scopeBk = (APP.scope && APP.scope.kind === "bucket")
+      const scopeBk = (APP.scope && (APP.scope.kind === "bucket" || APP.scope.kind === "trading_bucket"))
         ? APP.scope.value
-        : (show[0] && show[0].taxBucket) || "other";
+        : ((show[0] && show[0].tradingTaxBucket) || (show[0] && show[0].taxBucket === "cash" ? "taxable" : show[0] && show[0].taxBucket) || "other");
       const bkMeta = TAX_BUCKET_META[scopeBk] || TAX_BUCKET_META.other;
       const hdrTxt = `${nwTr(bkMeta.short)} • ${nwTr(show.length === 1 ? "1 account" : `${show.length} accounts`)}`;
       const hdrX = backBtn.x + backBtn.w + 10;
@@ -27466,7 +27490,9 @@
       for (const [bk, val] of bucketEntries) {
         const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
         const cnt = accts.filter((a) => a.taxBucket === bk).length;
-        pickItem("bucket", bk, meta.short, `${cnt} account${cnt === 1 ? "" : "s"}`, val, meta.color, APP.scope.kind === "bucket" && APP.scope.value === bk);
+        const isBkAct = (APP.scope.kind === "bucket" && APP.scope.value === bk)
+          || (APP.scope.kind === "trading_bucket" && (bk === APP.scope.value || (APP.scope.value === "taxable" && bk === "cash")));
+        pickItem("bucket", bk, meta.short, `${cnt} account${cnt === 1 ? "" : "s"}`, val, meta.color, isBkAct);
       }
     }
 
@@ -27497,7 +27523,7 @@
     if (dot) {
       let c = "#0284c7";
       if (APP.scope.kind === "institution") c = institutionColor(APP.scope.value);
-      else if (APP.scope.kind === "bucket") c = (TAX_BUCKET_META[APP.scope.value] || TAX_BUCKET_META.other).color;
+      else if (APP.scope.kind === "bucket" || APP.scope.kind === "trading_bucket") c = (TAX_BUCKET_META[APP.scope.value] || TAX_BUCKET_META.other).color;
       else if (APP.scope.kind === "account" && d.accountById[APP.scope.value]) c = d.accountById[APP.scope.value].color;
       dot.style.background = c;
     }
@@ -28049,13 +28075,19 @@
     const existingCards = listEl.querySelectorAll(".rail-acct-card");
     const visibleCount = APP.hideActivityOnlyRail ? accts.filter((a) => !a.activityOnly).length : accts.length;
 
+    const isRailGroupActive = (kind, val) => (
+      (APP.scope.kind === kind && APP.scope.value === val)
+      || (kind === "bucket" && APP.scope.kind === "trading_bucket"
+        && (val === APP.scope.value || (APP.scope.value === "taxable" && val === "cash")))
+    );
+
     if (railSig === lastRailRenderSig && existingCards.length === visibleCount && accts.length > 0) {
       existingCards.forEach((btn) => {
         const aid = btn.dataset.acctId;
         btn.classList.toggle("active", APP.scope.kind === "account" && APP.scope.value === aid);
       });
       listEl.querySelectorAll(".rail-group-hdr[data-scope-kind]").forEach((hdr) => {
-        hdr.classList.toggle("active", APP.scope.kind === hdr.dataset.scopeKind && APP.scope.value === hdr.dataset.scopeVal);
+        hdr.classList.toggle("active", isRailGroupActive(hdr.dataset.scopeKind, hdr.dataset.scopeVal));
       });
     } else {
       const prevScrollTop = listEl.scrollTop;
@@ -28208,7 +28240,7 @@
             if (!items || !items.length) continue;
             const grpSum = items.reduce((s, a) => s + (a.currentValue || 0), 0);
             const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
-            const isAct = APP.scope.kind === "bucket" && APP.scope.value === bk;
+            const isAct = isRailGroupActive("bucket", bk);
             frag.appendChild(el("div", {
               class: `rail-group-hdr clickable${isAct ? " active" : ""}`,
               dataset: { scopeKind: "bucket", scopeVal: bk },

@@ -299,7 +299,7 @@ Press `4` to open **Trading**:
 
 ![Trading & Realized P&L View](screenshots/07-trading-ai-en.png)
 
-- **Charts:** Cumulative Realized P&L (Long & Short FIFO), Monthly P&L bar chart, scrollable **By Ticker** breakdown (listing all traded tickers), and **By Tax Bucket** breakdown (Taxable, Tax-Deferred, Tax-Free, HSA — click any tax bucket to drill down into all accounts belonging to that tax bucket, with a `← All Tax Buckets` return pill), with Win Rate, Profit Factor, Avg Win/Loss, and Fees.
+- **Charts:** Cumulative Realized P&L (Long & Short FIFO), Monthly P&L bar chart, scrollable **By Ticker** breakdown (listing all traded tickers), and **By Tax Bucket** breakdown (Taxable — including Cash/CMA accounts, Tax-Deferred, Tax-Free, HSA — click any tax bucket to drill down into all accounts belonging to that tax bucket, with a `← All Tax Buckets` return pill), with Win Rate, Profit Factor, Avg Win/Loss, and Fees.
 - **Three Ledger Views:**
   1. **FIFO Round-Trips:** Matched buy/sell lots with Open/Close date, Hold days, Realized P&L, and Return %.
   2. **Aggregated Trades:** Consolidates all same-day, same-symbol, same-action orders across **all account types** (IRA, HSA, Taxable, Roth, etc.) into single logical trades and recalculates trading performance metrics accordingly.

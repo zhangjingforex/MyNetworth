@@ -472,7 +472,9 @@
       for (const [bk, val] of bucketEntries) {
         const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
         const cnt = accts.filter((a) => a.taxBucket === bk).length;
-        pickItem("bucket", bk, meta.short, `${cnt} account${cnt === 1 ? "" : "s"}`, val, meta.color, APP.scope.kind === "bucket" && APP.scope.value === bk);
+        const isBkAct = (APP.scope.kind === "bucket" && APP.scope.value === bk)
+          || (APP.scope.kind === "trading_bucket" && (bk === APP.scope.value || (APP.scope.value === "taxable" && bk === "cash")));
+        pickItem("bucket", bk, meta.short, `${cnt} account${cnt === 1 ? "" : "s"}`, val, meta.color, isBkAct);
       }
     }
 
@@ -503,7 +505,7 @@
     if (dot) {
       let c = "#0284c7";
       if (APP.scope.kind === "institution") c = institutionColor(APP.scope.value);
-      else if (APP.scope.kind === "bucket") c = (TAX_BUCKET_META[APP.scope.value] || TAX_BUCKET_META.other).color;
+      else if (APP.scope.kind === "bucket" || APP.scope.kind === "trading_bucket") c = (TAX_BUCKET_META[APP.scope.value] || TAX_BUCKET_META.other).color;
       else if (APP.scope.kind === "account" && d.accountById[APP.scope.value]) c = d.accountById[APP.scope.value].color;
       dot.style.background = c;
     }

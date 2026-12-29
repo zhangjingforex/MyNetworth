@@ -4082,6 +4082,22 @@ class WatcherBuilderServerTests(unittest.TestCase):
     self.assertGreaterEqual(m["styleAndBehavior"]["revengeTradeSignals"], 1)
     self.assertGreater(m["styleAndBehavior"]["sizeUpAfterLossPct"], 0.0)
     self.assertEqual({b["taxBucket"] for b in m["breakdowns"]["byTaxBucket"]}, {"tax_deferred", "taxable"})
+    # Verify Cash account trades combine into "taxable" in byTaxBucket & trading_bucket scope
+    v_cash_tr = json.loads(json.dumps(v))
+    v_cash_tr["transactions"].extend([
+        {"id": "tx_c1", "date": "2026-12-19", "accountId": "BOA_CHK", "symbol": "SGOV", "description": "SGOV", "category": "trade_buy", "quantity": 100, "price": 100.0, "amount": -10000.0, "fees": 0.0, "commission": 0.0},
+        {"id": "tx_c2", "date": "2026-12-21", "accountId": "BOA_CHK", "symbol": "SGOV", "description": "SGOV", "category": "trade_sell", "quantity": -100, "price": 105.0, "amount": 10500.0, "fees": 0.0, "commission": 0.0},
+    ])
+    m_cash_tr = compute_trading_analysis_metrics(v_cash_tr, preset="1M", today=ref_today)
+    tb_map_cash = {b["taxBucket"]: b["realizedPnl"] for b in m_cash_tr["breakdowns"]["byTaxBucket"]}
+    self.assertNotIn("cash", tb_map_cash)
+    self.assertAlmostEqual(tb_map_cash["taxable"], 9998.0 + 500.0, places=1)
+    m_tb_scoped = compute_trading_analysis_metrics(
+        v_cash_tr, preset="1M", today=ref_today,
+        scope={"kind": "trading_bucket", "value": "taxable", "label": "Taxable"},
+    )
+    self.assertAlmostEqual(m_tb_scoped["performance"]["totalRealizedPnl"], 9998.0 + 500.0, places=1)
+    self.assertEqual(m_tb_scoped["performance"]["closedTrades"], 2)
 
     # 3. Privacy anonymization & Chinese prompt generation
     sys_en, usr_en = build_ai_trading_prompt(m, language="en", anonymize_dollars=True)

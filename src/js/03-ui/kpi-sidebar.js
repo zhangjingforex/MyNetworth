@@ -452,13 +452,19 @@
     const existingCards = listEl.querySelectorAll(".rail-acct-card");
     const visibleCount = APP.hideActivityOnlyRail ? accts.filter((a) => !a.activityOnly).length : accts.length;
 
+    const isRailGroupActive = (kind, val) => (
+      (APP.scope.kind === kind && APP.scope.value === val)
+      || (kind === "bucket" && APP.scope.kind === "trading_bucket"
+        && (val === APP.scope.value || (APP.scope.value === "taxable" && val === "cash")))
+    );
+
     if (railSig === lastRailRenderSig && existingCards.length === visibleCount && accts.length > 0) {
       existingCards.forEach((btn) => {
         const aid = btn.dataset.acctId;
         btn.classList.toggle("active", APP.scope.kind === "account" && APP.scope.value === aid);
       });
       listEl.querySelectorAll(".rail-group-hdr[data-scope-kind]").forEach((hdr) => {
-        hdr.classList.toggle("active", APP.scope.kind === hdr.dataset.scopeKind && APP.scope.value === hdr.dataset.scopeVal);
+        hdr.classList.toggle("active", isRailGroupActive(hdr.dataset.scopeKind, hdr.dataset.scopeVal));
       });
     } else {
       const prevScrollTop = listEl.scrollTop;
@@ -611,7 +617,7 @@
             if (!items || !items.length) continue;
             const grpSum = items.reduce((s, a) => s + (a.currentValue || 0), 0);
             const meta = TAX_BUCKET_META[bk] || TAX_BUCKET_META.other;
-            const isAct = APP.scope.kind === "bucket" && APP.scope.value === bk;
+            const isAct = isRailGroupActive("bucket", bk);
             frag.appendChild(el("div", {
               class: `rail-group-hdr clickable${isAct ? " active" : ""}`,
               dataset: { scopeKind: "bucket", scopeVal: bk },

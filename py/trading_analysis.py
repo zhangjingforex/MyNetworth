@@ -156,6 +156,11 @@ def resolve_analysis_period(
   return (sd.isoformat(), ref.isoformat(), "Last Month (30D)")
 
 
+def _normalize_trading_tax_bucket(raw: Any) -> str:
+  bk = str(raw or "").strip() or "other"
+  return "taxable" if bk == "cash" else bk
+
+
 def _filter_scoped_account_ids(
     accounts: dict[str, dict[str, Any]],
     scope: dict[str, Any] | None,
@@ -178,6 +183,9 @@ def _filter_scoped_account_ids(
     return (matched, lbl or val)
   if kind == "bucket":
     matched = {aid for aid, a in accounts.items() if str(a.get("taxBucket") or "") == val}
+    return (matched, lbl or val)
+  if kind == "trading_bucket":
+    matched = {aid for aid, a in accounts.items() if _normalize_trading_tax_bucket(a.get("taxBucket")) == val}
     return (matched, lbl or val)
   return (all_ids, "All Accounts")
 
@@ -468,7 +476,7 @@ def compute_trading_analysis_metrics(
 
   # In aggregated account-type-agnostic mode, never restrict by tax bucket / account type
   eff_scope = scope
-  if agg_mode and isinstance(scope, dict) and str(scope.get("kind") or "").strip().lower() == "bucket":
+  if agg_mode and isinstance(scope, dict) and str(scope.get("kind") or "").strip().lower() in ("bucket", "trading_bucket"):
     eff_scope = {"kind": "all", "value": "all", "label": "All Accounts"}
   scoped_ids, scope_label = _filter_scoped_account_ids(accounts, eff_scope)
 
@@ -1032,7 +1040,7 @@ def compute_trading_analysis_metrics(
           exit_px = (proceeds / eqty) if proceeds > 0.0 else 0.0
           notional_ex = round(proceeds if proceeds > 0.0 else abs(pnl), 2)
           period_volume += notional_ex
-          tax_bucket_volume[acct_bucket] += notional_ex
+          tax_bucket_volume[_normalize_trading_tax_bucket(acct_bucket)] += notional_ex
           period_fills.append({
               "date": td,
               "accountId": aid,
@@ -1117,7 +1125,7 @@ def compute_trading_analysis_metrics(
       if td >= start_iso:
         period_fees += fees
         period_volume += notional
-        tax_bucket_volume[acct_bucket] += notional
+        tax_bucket_volume[_normalize_trading_tax_bucket(acct_bucket)] += notional
         if lev > 1.0 or is_inv:
           lev_volume += notional
         if is_crypto:
@@ -1350,8 +1358,9 @@ def compute_trading_analysis_metrics(
     if cd in fills_by_day:
       fills_by_day[cd]["pnl"] = round(fills_by_day[cd]["pnl"] + pnl, 2)
 
-    tax_bucket_pnl[rt["taxBucket"]] += pnl
-    tax_bucket_trades[rt["taxBucket"]] += 1
+    rt_tb = _normalize_trading_tax_bucket(rt["taxBucket"])
+    tax_bucket_pnl[rt_tb] += pnl
+    tax_bucket_trades[rt_tb] += 1
 
     is_w = pnl > 0.0
     if prev_was_win is not None:
