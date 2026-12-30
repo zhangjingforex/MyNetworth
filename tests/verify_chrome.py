@@ -559,10 +559,40 @@ def main() -> int:
     cdp.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
     wait_ms(320)
     assert cdp.eval("window.__MYNETWORTH__.getTreemapState().flippedKeys") == [], "Escape should flip all tiles back"
+    # 4f. Double-click a small symbol tile -> maximizes to fill the entire Holdings Map chart area;
+    #     single-click flips the maximized full-canvas detail card; double-click again returns to full map!
+    orig_cnt = cdp.eval("window.__MYNETWORTH__.getTreemapState().rectsCount")
+    assert orig_cnt > 1, orig_cnt
+    cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": tmbox["smallX"], "y": tmbox["smallY"], "button": "left", "clickCount": 1})
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": tmbox["smallX"], "y": tmbox["smallY"], "button": "left", "clickCount": 1})
+    cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": tmbox["smallX"], "y": tmbox["smallY"], "button": "left", "clickCount": 2})
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": tmbox["smallX"], "y": tmbox["smallY"], "button": "left", "clickCount": 2})
+    wait_ms(160)
+    max_st = cdp.eval("window.__MYNETWORTH__.getTreemapState()")
+    assert max_st["maximizedKey"] and max_st["rectsCount"] == 1 and max_st["flippedKeys"] == [], max_st
+    mr = max_st["maximizedRect"]
+    assert mr and abs(mr["w"] - (max_st["canvasW"] - 12)) < 2 and abs(mr["h"] - (max_st["canvasH"] - 12)) < 2, max_st
+    # Single-click maximized tile -> flips full-canvas detail card cleanly
+    cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": tmbox["x"], "y": tmbox["y"], "button": "left", "clickCount": 1})
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": tmbox["x"], "y": tmbox["y"], "button": "left", "clickCount": 1})
+    wait_ms(320)
+    max_flip = cdp.eval("window.__MYNETWORTH__.getTreemapState()")
+    assert max_flip["maximizedKey"] == max_st["maximizedKey"] and max_flip["flippedKeys"] == [max_st["maximizedKey"]], max_flip
+    # Double-click while maximized -> returns back to full Holdings Map with all symbols restored!
+    cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": tmbox["x"], "y": tmbox["y"], "button": "left", "clickCount": 1})
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": tmbox["x"], "y": tmbox["y"], "button": "left", "clickCount": 1})
+    cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": tmbox["x"], "y": tmbox["y"], "button": "left", "clickCount": 2})
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": tmbox["x"], "y": tmbox["y"], "button": "left", "clickCount": 2})
+    wait_ms(160)
+    restored_st = cdp.eval("window.__MYNETWORTH__.getTreemapState()")
+    assert restored_st["maximizedKey"] is None and restored_st["rectsCount"] == orig_cnt, restored_st
+    # Clean up flipped tile before screenshot / next tests
+    cdp.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+    wait_ms(320)
     cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 5, "y": 5})
     if args.screenshots_dir:
       cdp.screenshot(args.screenshots_dir / "04_holdings.png")
-    print(f"[PASS] 4. Holdings Treemap Click-to-Flip Details & Ledger OK (tm_px={tm_px}, rows={rows_cnt}, hover_border={hover_px}, flip_ov={tm_ov_modes}, bleed_px={bleed_px})")
+    print(f"[PASS] 4. Holdings Treemap Click-to-Flip, Double-Click Maximize/Restore & Ledger OK (tm_px={tm_px}, rows={rows_cnt}, hover_border={hover_px}, flip_ov={tm_ov_modes}, bleed_px={bleed_px}, maxSym={mr['symbol']})")
 
     # === 5. Trading & Orders View ===
     cdp.eval("window.__MYNETWORTH__.setView('trading')")

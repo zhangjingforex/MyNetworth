@@ -10377,6 +10377,9 @@
     "Vehicle": "车辆",
     "Fixed Asset": "固定资产",
 
+    "Click to flip details • Double-click to return": "单击翻转详情 • 双击返回全图",
+    "⤡ Double-click to return": "⤡ 双击返回全图",
+    "⤡ Restore": "⤡ 返回",
     // Trading & Orders View
     "Realized P&L & Trading Performance": "已实现盈亏与交易表现",
     "Cumulative P&L": "累计盈亏",
@@ -23282,6 +23285,10 @@
     mx: 0,
     my: 0,
     flipStates: new Map(), // unique tileKey -> { target: 0|1, progress: 0..1, startMs, fromVal }
+    maximizedKey: null,
+    _preClickKey: "",
+    _preClickTarget: 0,
+    _preClickAt: 0,
     _flipRaf: 0,
     _escBound: false,
     _lastScopeKey: "",
@@ -23307,9 +23314,13 @@
         cancelAnimationFrame(this._flipRaf);
         this._flipRaf = 0;
       }
+      const hadMax = Boolean(this.maximizedKey);
+      this.maximizedKey = null;
+      this._preClickKey = "";
+      if (hadMax) this.lastDrawKey = "";
       if (this.flipStates.size) {
         this.flipStates.clear();
-        this.drawOverlay();
+        if (!hadMax) this.drawOverlay();
       }
     },
 
@@ -23476,37 +23487,41 @@
         const cx = r.x + r.w / 2;
         let cy = r.y + r.h / 2;
         const availW = r.w - 12;
-        const symSize = r.w > 115 && r.h > 70 ? 15 : (r.w > 66 ? 12 : 10.5);
+        const isMax = Boolean(r._isMaximized);
+        const symSize = isMax
+          ? Math.min(34, Math.max(18, Math.round(Math.min(r.w, r.h) * 0.085)))
+          : (r.w > 115 && r.h > 70 ? 15 : (r.w > 66 ? 12 : 10.5));
 
         // Upper-left portfolio weight badge (rendered whenever tile has non-overlapping room)
         const wtNum = Number.isFinite(r.weight) ? r.weight : 0;
         const wtTxt = `${(wtNum > 0 && wtNum < 0.1) ? wtNum.toFixed(2) : wtNum.toFixed(1)}%`;
-        const wtFontSize = (r.w >= 120 && r.h >= 80) ? 10.5 : 9.5;
+        const wtFontSize = (isMax && r.w >= 220) ? 11.5 : ((r.w >= 120 && r.h >= 80) ? 10.5 : 9.5);
         ctx.font = `700 ${wtFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
         const wtTxtW = ctx.measureText(wtTxt).width;
-        const wtPillX = r.x + 5.5;
-        const wtPillY = r.y + 5.5;
-        const wtPillW = Math.ceil(wtTxtW) + 8;
-        const wtPillH = wtFontSize + 5;
+        const wtPillX = r.x + (isMax ? 10 : 5.5);
+        const wtPillY = r.y + (isMax ? 10 : 5.5);
+        const wtPillW = Math.ceil(wtTxtW) + (isMax ? 12 : 8);
+        const wtPillH = wtFontSize + (isMax ? 8 : 5);
 
         const baseMetricTxt = APP.tmMetric === "dayGainPct"
           ? fmtPct(r.dayGainPct, { decimals: 1 })
           : (APP.tmMetric === "extChangePct"
               ? (r.hasExtQuote ? `${r.extSession === "pre" ? "PM" : "AH"} ${fmtPct(r.extChangePct, { decimals: 1 })}` : "--")
               : fmtPct(r.totalGainPct, { decimals: 1 }));
-        const compactValTxt = fmtMoney(r.value, { compact: true });
+        const compactValTxt = isMax && r.w >= 260 ? fmtMoney(r.value) : fmtMoney(r.value, { compact: true });
         const fullSub = `${compactValTxt} • ${baseMetricTxt}`;
+        const subFontSize = isMax && r.w >= 240 && r.h >= 120 ? 14 : 10.5;
 
         ctx.font = `700 ${symSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
         const symW = ctx.measureText(r.symbol).width;
-        ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.font = `600 ${subFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
         const fullSubW = ctx.measureText(fullSub).width;
         const shortSubW = ctx.measureText(baseMetricTxt).width;
 
         const subMode = (r.h >= 52 && fullSubW <= availW)
           ? "full"
           : ((r.h >= 46 && shortSubW <= availW) ? "short" : "sym");
-        const centerH = subMode === "sym" ? symSize : (symSize + 19);
+        const centerH = subMode === "sym" ? symSize : (symSize + subFontSize + 9);
         const centerW = subMode === "full"
           ? Math.max(symW, fullSubW)
           : (subMode === "short" ? Math.max(symW, shortSubW) : symW);
@@ -23516,17 +23531,36 @@
         const showWeightBadge = fitsVert || fitsHoriz;
 
         if (showWeightBadge) {
-          drawRoundRect(ctx, wtPillX, wtPillY, wtPillW, wtPillH, 3);
+          drawRoundRect(ctx, wtPillX, wtPillY, wtPillW, wtPillH, isMax ? 5 : 3);
           ctx.fillStyle = "rgba(15, 23, 42, 0.24)";
           ctx.fill();
           ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
           ctx.font = `700 ${wtFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
           ctx.textAlign = "left";
           ctx.textBaseline = "middle";
-          ctx.fillText(wtTxt, wtPillX + 4, wtPillY + wtPillH / 2 + 0.5);
+          ctx.fillText(wtTxt, wtPillX + (isMax ? 6 : 4), wtPillY + wtPillH / 2 + 0.5);
           if (!fitsHoriz) {
             const belowTop = wtPillY + wtPillH + 2;
             cy = Math.max(cy, belowTop + (r.y + r.h - 4 - belowTop) / 2);
+          }
+        }
+
+        // Upper-right return hint pill when maximized
+        if (isMax && r.w >= 140 && r.h >= 64) {
+          const retTxt = nwTr(r.w >= 260 ? "⤡ Double-click to return" : "⤡ Restore");
+          ctx.font = `600 11px ${CANVAS_SANS_FONT}`;
+          const retW = Math.ceil(ctx.measureText(retTxt).width) + 14;
+          const retH = 22;
+          const retX = r.x + r.w - 10 - retW;
+          const retY = r.y + 10;
+          if (retX > wtPillX + wtPillW + 8) {
+            drawRoundRect(ctx, retX, retY, retW, retH, 5);
+            ctx.fillStyle = "rgba(15, 23, 42, 0.24)";
+            ctx.fill();
+            ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText(retTxt, retX + 7, retY + retH / 2 + 0.5);
           }
         }
 
@@ -23537,14 +23571,30 @@
         const displayFullSub = `${compactValTxt} • ${displayMetric}`;
 
         if (subMode === "full") {
+          const symOff = isMax ? Math.round(subFontSize * 0.95) : 10;
+          const subOff = isMax ? Math.round(symSize * 0.55) : 9;
           ctx.font = `700 ${symSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-          ctx.fillText(r.symbol, cx, cy - 10);
-          ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-          ctx.fillText(displayFullSub, cx, cy + 9);
+          ctx.fillText(r.symbol, cx, cy - symOff);
+          ctx.font = `600 ${subFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          ctx.fillText(displayFullSub, cx, cy + subOff);
+          if (isMax && r.h >= 150) {
+            const dispAcct = r.accountName ? fmtAccountName(r.accountId, r.accountName) : "";
+            const descLine = [r.description && r.description !== r.symbol ? r.description : "", dispAcct].filter(Boolean).join(" • ");
+            if (descLine) {
+              ctx.fillStyle = "rgba(255, 255, 255, 0.86)";
+              ctx.font = `500 12px ${CANVAS_SANS_FONT}`;
+              ctx.fillText(_clipCanvasText(ctx, descLine, availW - 24), cx, cy + subOff + 22);
+            }
+          }
+          if (isMax && r.w >= 260 && r.h >= 180) {
+            ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+            ctx.font = `600 11px ${CANVAS_SANS_FONT}`;
+            ctx.fillText(nwTr("Click to flip details • Double-click to return"), cx, r.y + r.h - 18);
+          }
         } else if (subMode === "short") {
           ctx.font = `700 ${symSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
           ctx.fillText(r.symbol, cx, cy - 9);
-          ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.font = `600 ${subFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
           ctx.fillText(displayMetric, cx, cy + 8);
         } else {
           ctx.font = `700 ${symSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
@@ -23599,15 +23649,20 @@
 
         const headMidY = box.y + accentH + headerH / 2 + 0.5;
         const showIcon = box.w >= 48;
+        const isMaxCard = Boolean(r._isMaximized);
+        const rightHint = (isMaxCard && box.w >= 280)
+          ? `${nwTr("⤡ Double-click to return")}  ↺`
+          : "↺";
+        let iconReserve = 0;
         if (showIcon) {
-          ctx.font = `700 ${titleFontSz}px ${CANVAS_SANS_FONT}`;
+          ctx.font = `600 ${isMaxCard && box.w >= 280 ? 11 : titleFontSz}px ${CANVAS_SANS_FONT}`;
           ctx.fillStyle = mutedCol;
           ctx.textAlign = "right";
           ctx.textBaseline = "middle";
-          ctx.fillText("↺", box.x + box.w - padX, headMidY);
+          ctx.fillText(rightHint, box.x + box.w - padX, headMidY);
+          iconReserve = Math.ceil(ctx.measureText(rightHint).width) + 10;
         }
 
-        const iconReserve = showIcon ? Math.max(12, titleFontSz + 4) : 0;
         const maxTitleW = Math.max(16, box.w - padX * 2 - iconReserve);
         const dispAcctName = r.accountName ? fmtAccountName(r.accountId, r.accountName) : "";
         const rawTitle = (includeAcct && dispAcctName) ? `${r.symbol} — ${dispAcctName}` : String(r.symbol || "");
@@ -23626,24 +23681,31 @@
         || (isCompactList && estListLineH < 11.0 && box.w >= 128);
 
       if (isFull || (isCompactList && !useCompactGrid)) {
+        const isMaxFull = Boolean(r._isMaximized && isFull);
         const compact = !isFull;
         const ultraCompact = compact && box.w < 122;
         const listRows = compact ? this._buildCompactTileRows(r, ultraCompact) : rows;
-        const headerH = isFull ? (box.h >= 156 ? 25 : 21) : (box.h >= 140 ? 21 : 18);
-        const padX = isFull
-          ? Math.min(12, Math.max(8, Math.round(box.w * 0.035)))
-          : (box.w >= 128 ? 7 : 5);
-        const titleSz = isFull ? 12 : (box.w >= 122 ? 11 : 10);
+        const headerH = isMaxFull ? 30 : (isFull ? (box.h >= 156 ? 25 : 21) : (box.h >= 140 ? 21 : 18));
+        const padX = isMaxFull
+          ? Math.min(24, Math.max(14, Math.round(box.w * 0.04)))
+          : (isFull
+              ? Math.min(12, Math.max(8, Math.round(box.w * 0.035)))
+              : (box.w >= 128 ? 7 : 5));
+        const titleSz = isMaxFull ? 14 : (isFull ? 12 : (box.w >= 122 ? 11 : 10));
         drawHeader(headerH, padX, titleSz, isFull || box.w >= 148);
 
-        const bodyPad = isFull ? 4 : 3;
+        const bodyPad = isMaxFull ? 8 : (isFull ? 4 : 3);
         const bodyTop = box.y + accentH + headerH + bodyPad;
         const bodyH = Math.max(12, box.h - (accentH + headerH) - bodyPad * 2);
         const n = Math.max(1, listRows.length);
-        const lineH = Math.min(22, Math.max(10.8, bodyH / n));
-        const fontSz = isFull
-          ? (lineH >= 17.5 ? 11.5 : (lineH >= 14.5 ? 10.5 : 9.6))
-          : (lineH >= 15.5 ? (box.w >= 122 ? 9.8 : 9.0) : (box.w >= 122 ? 9.0 : 8.5));
+        const lineH = isMaxFull
+          ? Math.min(30, Math.max(14, bodyH / n))
+          : Math.min(22, Math.max(10.8, bodyH / n));
+        const fontSz = isMaxFull
+          ? (lineH >= 22 ? 13 : (lineH >= 17.5 ? 11.5 : 10.5))
+          : (isFull
+              ? (lineH >= 17.5 ? 11.5 : (lineH >= 14.5 ? 10.5 : 9.6))
+              : (lineH >= 15.5 ? (box.w >= 122 ? 9.8 : 9.0) : (box.w >= 122 ? 9.0 : 8.5)));
         const startY = bodyTop + Math.max(0, (bodyH - lineH * n) / 2);
         const valFont = `700 ${fontSz}px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
         const keyFont = `600 ${fontSz}px ${CANVAS_SANS_FONT}`;
@@ -23921,6 +23983,19 @@
       return {
         rectsCount: this.rects.length,
         hoveredIdx: this.hoveredIdx,
+        maximizedKey: this.maximizedKey || null,
+        maximizedRect: (this.maximizedKey && this.rects.length === 1)
+          ? {
+              key: this._tileKey(this.rects[0]),
+              symbol: this.rects[0].symbol,
+              x: this.rects[0].x,
+              y: this.rects[0].y,
+              w: this.rects[0].w,
+              h: this.rects[0].h,
+            }
+          : null,
+        canvasW: this.dc ? this.dc.w : 0,
+        canvasH: this.dc ? this.dc.h : 0,
         flippedKeys,
         flippedDetails,
       };
@@ -23951,6 +24026,8 @@
       });
 
       ov.addEventListener("click", (e) => {
+        // Ignore the 2nd click of a double-click so dblclick cleanly toggles maximize/restore
+        if (typeof e.detail === "number" && e.detail >= 2) return;
         const rect = ov.getBoundingClientRect();
         const cx = e.clientX - rect.left;
         const cy = e.clientY - rect.top;
@@ -23959,15 +24036,59 @@
         const hitIdx = this._hitTestRect(cx, cy);
         if (hitIdx >= 0) {
           const key = this._tileKey(this.rects[hitIdx]);
+          const prev = this.flipStates.get(key);
+          this._preClickKey = key;
+          this._preClickTarget = prev ? prev.target : 0;
+          this._preClickAt = performance.now();
           this._toggleTileFlip(key);
         }
+      });
+
+      ov.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+        const rect = ov.getBoundingClientRect();
+        const cx = e.clientX - rect.left;
+        const cy = e.clientY - rect.top;
+        const hitIdx = this._hitTestRect(cx, cy);
+        if (hitIdx < 0) return;
+        const key = this._tileKey(this.rects[hitIdx]);
+
+        // Restore the pre-click flip state undone/started by click #1 of the double-click
+        if (this._preClickKey === key && (performance.now() - this._preClickAt) < 700) {
+          if (this._preClickTarget === 0) {
+            this.flipStates.delete(key);
+          } else {
+            this.flipStates.set(key, {
+              target: 1,
+              progress: 1,
+              fromVal: 1,
+              startMs: performance.now(),
+            });
+          }
+        }
+        this._preClickKey = "";
+
+        if (this.maximizedKey === key) {
+          this.maximizedKey = null;
+        } else {
+          this.maximizedKey = key;
+        }
+        this.hoveredIdx = -1;
+        this.lastDrawKey = "";
+        this.draw();
       });
 
       if (!this._escBound) {
         this._escBound = true;
         document.addEventListener("keydown", (e) => {
-          if (e.key === "Escape" && APP.activeView === "holdings" && this.flipStates.size > 0) {
-            this._closeAllFlipped();
+          if (e.key === "Escape" && APP.activeView === "holdings") {
+            if (this.maximizedKey) {
+              this.maximizedKey = null;
+              this.lastDrawKey = "";
+              this.draw();
+            } else if (this.flipStates.size > 0) {
+              this._closeAllFlipped();
+            }
           }
         });
       }
@@ -23979,7 +24100,7 @@
       if (!this.dc.w || !this.dc.h) return;
       const scopeKey = `${(APP.scope && APP.scope.kind) || "all"}|${(APP.scope && APP.scope.value) || ""}|${APP.tmAggregate ? 1 : 0}`;
       const isDark = this._isDarkTheme();
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.tmMetric}|${scopeKey}|${isDark ? 1 : 0}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.tmMetric}|${scopeKey}|${isDark ? 1 : 0}|${this.maximizedKey || ""}|${APP.lang || "en"}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       if (this._lastScopeKey && this._lastScopeKey !== scopeKey) {
@@ -23988,6 +24109,7 @@
           this._flipRaf = 0;
         }
         this.flipStates.clear();
+        this.maximizedKey = null;
       }
       this._lastScopeKey = scopeKey;
       this.dc.clearBase();
@@ -24039,6 +24161,7 @@
       if (!items.length) {
         this.rects = [];
         this.flipStates.clear();
+        this.maximizedKey = null;
         ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
@@ -24047,10 +24170,22 @@
       }
 
       const pad = 6;
-      this.rects = squarifyLayout(items, pad, pad, this.dc.w - pad * 2, this.dc.h - pad * 2);
+      const maxItem = this.maximizedKey ? items.find((it) => it._tileKey === this.maximizedKey) : null;
+      if (maxItem) {
+        this.rects = [Object.assign({}, maxItem, {
+          x: pad,
+          y: pad,
+          w: Math.max(2, this.dc.w - pad * 2),
+          h: Math.max(2, this.dc.h - pad * 2),
+          _isMaximized: true,
+        })];
+      } else {
+        if (this.maximizedKey) this.maximizedKey = null;
+        this.rects = squarifyLayout(items, pad, pad, this.dc.w - pad * 2, this.dc.h - pad * 2);
+      }
 
-      // Prune flip states for tiles no longer present in current scope/mode
-      const liveKeys = new Set(this.rects.map((r) => this._tileKey(r)));
+      // Prune flip states only for tiles no longer present in current scope/mode
+      const liveKeys = new Set(items.map((it) => it._tileKey));
       for (const k of Array.from(this.flipStates.keys())) {
         if (!liveKeys.has(k)) this.flipStates.delete(k);
       }
