@@ -760,7 +760,17 @@ def _sanitize_account_balance_history(
   last_bh_date = max(bh_sorted[-1].get("date") or "", final_anchor_date or "")
   pos_by_sym = {str(p.get("symbol") or "").strip().upper(): p for p in acct_positions}
 
-  sym_events: dict[str, tuple[dict[str, float], dict[str, tuple[float, float]], list[str], bool]] = {}
+  # sym -> (qty_changes, anchors, sorted_adates, has_terminal_ramp, mode, net_open_qty)
+  # mode:
+  #   "standard": normal par-quoted positive excess (+running_qty * (P_snap - P_true))
+  #   "pos_par100": /positions reports 100-par units (e.g. qty=5,000 @ $99.94) while
+  #     /transactions reports $1 face units (qty=500,000 @ raw $100 -> $1). SnapTrade's
+  #     backwards walk subtracts 500,000 from 5,000 = -495,000 phantom short (-$49.5M)!
+  #     Exact excess on date d = -(net_open_qty - running_qty(d)) * (P_snap(d) - P_true(d)).
+  #   "unsettled_sell_short": CD sold intraday (gone from /positions) before SELL settles
+  #     into /transactions, causing SnapTrade's backwards walk from 0 to carry -net_open_qty
+  #     at par ($100) on all pre-buy dates.
+  sym_events: dict[str, tuple[dict[str, float], dict[str, tuple[float, float]], list[str], bool, str, float]] = {}
   for sym in par_syms:
     sym_txs = sorted(
         [
@@ -806,18 +816,52 @@ def _sanitize_account_balance_history(
 
     net_open_qty = sum(qty_changes.values())
     has_terminal_ramp = False
-    if last_bh_date and (sym in pos_by_sym or net_open_qty > 1e-6):
-      # Even if a par-quoted CD was sold/matured intraday before its SELL settles into
-      # /transactions (sym no longer in pos_by_sym), SnapTrade's /balanceHistory still
-      # linearly ramps from par (100.00) down to per-$1 (~1.00) at last_bh_date!
-      cur_px = float(pos_by_sym[sym].get("lastPrice") or 0.0) if sym in pos_by_sym else 1.0
-      if cur_px <= 0.0:
-        cur_px = 1.0
-      anchors[last_bh_date] = (cur_px, cur_px)
-      has_terminal_ramp = True
+    mode = "standard"
+    pos_obj = pos_by_sym.get(sym)
+    pos_qty = float(pos_obj.get("quantity") or 0.0) if pos_obj else 0.0
+    pos_px = float(pos_obj.get("lastPrice") or 0.0) if pos_obj else 0.0
+    pos_val = float(pos_obj.get("currentValue") or 0.0) if pos_obj else 0.0
+    is_pos_par100 = (
+        pos_obj is not None
+        and pos_qty > 1e-6
+        and pos_px > 10.0
+        and abs(pos_val - pos_qty * pos_px) <= max(5.0, abs(pos_val) * 0.05)
+    )
+
+    if is_pos_par100:
+      mode = "pos_par100"
+      if last_bh_date:
+        anchors[last_bh_date] = (pos_px, pos_px / 100.0)
+    elif last_bh_date and (sym in pos_by_sym or net_open_qty > 1e-6):
+      # Check if an intraday CD sell (sym absent from /positions, net_open_qty > 0) caused
+      # SnapTrade's backwards walk from 0 to carry a massive negative phantom short prior to buy.
+      first_tx_d = min(qty_changes.keys()) if qty_changes else ""
+      if sym not in pos_by_sym and net_open_qty > 1e-6 and first_tx_d and anchors:
+        first_snap_px = anchors[sorted(anchors.keys())[0]][0]
+        expected_short = net_open_qty * first_snap_px
+        pre_raw_vals = [
+            float(pt.get("balance") or 0.0)
+            for pt in bh_sorted
+            if str(pt.get("date") or "") < first_tx_d
+            and pt.get("source") == "snaptrade_api"
+            and pt.get("cash") is None
+            and not pt.get("eodSnapshot")
+            and not pt.get("parAdjusted")
+        ]
+        if expected_short > 50_000.0 and pre_raw_vals and any(v < -expected_short * 0.5 for v in pre_raw_vals):
+          mode = "unsettled_sell_short"
+      if mode == "standard":
+        # Even if a par-quoted CD was sold/matured intraday before its SELL settles into
+        # /transactions (sym no longer in pos_by_sym), SnapTrade's /balanceHistory still
+        # linearly ramps from par (100.00) down to per-$1 (~1.00) at last_bh_date!
+        cur_px = pos_px if sym in pos_by_sym else 1.0
+        if cur_px <= 0.0:
+          cur_px = 1.0
+        anchors[last_bh_date] = (cur_px, cur_px)
+        has_terminal_ramp = True
 
     if anchors:
-      sym_events[sym] = (qty_changes, anchors, sorted(anchors.keys()), has_terminal_ramp)
+      sym_events[sym] = (qty_changes, anchors, sorted(anchors.keys()), has_terminal_ramp, mode, net_open_qty)
 
   if not sym_events:
     return 0
@@ -850,7 +894,9 @@ def _sanitize_account_balance_history(
 
       def _cand_excess(term_d: str) -> float:
         tot_ex = 0.0
-        for sym, (qchg, anchors, _, has_term) in sym_events.items():
+        for sym, (qchg, anchors, _, has_term, mode, _net_q) in sym_events.items():
+          if mode != "standard":
+            continue
           rq = sum(v for dt_k, v in qchg.items() if dt_k <= probe_d)
           if rq <= 1e-6:
             continue
@@ -885,18 +931,16 @@ def _sanitize_account_balance_history(
         err_next = abs((probe_raw - ex_next) - ref_bal)
         margin = max(500.0, (ex_next - ex_same) * 0.25)
         if err_next + margin < err_same and (probe_raw - ex_next) > 0.0:
-          for sym, (qchg, anchors, _, has_term) in list(sym_events.items()):
+          for sym, (qchg, anchors, _, has_term, mode, net_q) in list(sym_events.items()):
             if has_term and last_bh_date in anchors:
               anchors[next_day_iso] = anchors.pop(last_bh_date)
-              sym_events[sym] = (qchg, anchors, sorted(anchors.keys()), True)
+              sym_events[sym] = (qchg, anchors, sorted(anchors.keys()), True, mode, net_q)
 
-  def _interp_excess_px(d_iso: str, anchors: dict[str, tuple[float, float]], adates: list[str]) -> float:
+  def _interp_snap_true_px(d_iso: str, anchors: dict[str, tuple[float, float]], adates: list[str]) -> tuple[float, float]:
     if d_iso <= adates[0]:
-      b, tr = anchors[adates[0]]
-      return b - tr
+      return anchors[adates[0]]
     if d_iso >= adates[-1]:
-      b, tr = anchors[adates[-1]]
-      return b - tr
+      return anchors[adates[-1]]
     for i in range(len(adates) - 1):
       d0, d1 = adates[i], adates[i + 1]
       if d0 <= d_iso <= d1:
@@ -904,10 +948,10 @@ def _sanitize_account_balance_history(
         b1, t1 = anchors[d1]
         span = (dt.date.fromisoformat(d1) - dt.date.fromisoformat(d0)).days
         if span <= 0:
-          return b1 - t1
+          return (b1, t1)
         frac = (dt.date.fromisoformat(d_iso) - dt.date.fromisoformat(d0)).days / span
-        return (b0 + (b1 - b0) * frac) - (t0 + (t1 - t0) * frac)
-    return 0.0
+        return (b0 + (b1 - b0) * frac, t0 + (t1 - t0) * frac)
+    return (0.0, 0.0)
 
   running_qty = {sym: 0.0 for sym in sym_events}
   cdates_by_sym = {sym: sorted(ev[0].keys()) for sym, ev in sym_events.items()}
@@ -920,21 +964,33 @@ def _sanitize_account_balance_history(
       continue
     excess = 0.0
     flat_excess = 0.0
-    for sym, (qchg, anchors, adates, has_term) in sym_events.items():
+    for sym, (qchg, anchors, adates, has_term, mode, net_q) in sym_events.items():
       cdates = cdates_by_sym[sym]
       while ptrs[sym] < len(cdates) and cdates[ptrs[sym]] <= d:
         running_qty[sym] += qchg[cdates[ptrs[sym]]]
         ptrs[sym] += 1
-      if running_qty[sym] > 1e-6:
-        ex_px = _interp_excess_px(d, anchors, adates)
-        if abs(ex_px) > 1e-6:
-          excess += running_qty[sym] * ex_px
-        if has_term and adates:
-          b0, t0 = anchors[adates[0]]
-          if b0 - t0 > 1e-6:
-            flat_excess += running_qty[sym] * (b0 - t0)
+      snap_px, true_px = _interp_snap_true_px(d, anchors, adates)
+      ex_px = snap_px - true_px
+      if mode == "pos_par100":
+        tx_qty_after = net_q - running_qty[sym]
+        if abs(tx_qty_after) > 1e-6 and abs(ex_px) > 1e-6:
+          excess += -tx_qty_after * ex_px
+      elif mode == "unsettled_sell_short":
+        tx_qty_after = net_q - running_qty[sym]
+        if tx_qty_after > 1e-6 and snap_px > 1e-6:
+          excess += -tx_qty_after * snap_px
+      else:
+        if running_qty[sym] > 1e-6:
+          if abs(ex_px) > 1e-6:
+            excess += running_qty[sym] * ex_px
+          if has_term and adates:
+            b0, t0 = anchors[adates[0]]
+            if b0 - t0 > 1e-6:
+              flat_excess += running_qty[sym] * (b0 - t0)
 
     if pt.get("source") != "snaptrade_api" or pt.get("cash") is not None or pt.get("eodSnapshot"):
+      continue
+    if pt.get("splitAdjusted") and int(pt.get("splitRepairVersion") or 0) >= 4:
       continue
 
     cur_bal = float(pt.get("balance") or 0.0)
@@ -948,12 +1004,20 @@ def _sanitize_account_balance_history(
         adjusted += 1
         continue
 
-    # 2. Normal de-inflation of raw /balanceHistory points (never double-adjust!)
-    if excess > 1.0 and not pt.get("parAdjusted") and cur_bal > excess * 0.8:
-      pt["balance"] = round(cur_bal - excess, 2)
-      pt["parAdjusted"] = True
-      pt["parExcessApplied"] = round(excess, 2)
-      adjusted += 1
+    # 2. Normal de-inflation / phantom-short removal on raw /balanceHistory points (never double-adjust!)
+    if not pt.get("parAdjusted"):
+      if excess > 1.0 and cur_bal > excess * 0.8:
+        pt["balance"] = round(cur_bal - excess, 2)
+        pt["parAdjusted"] = True
+        pt["parExcessApplied"] = round(excess, 2)
+        adjusted += 1
+      elif excess < -1.0 and cur_bal < excess * 0.5:
+        cand_bal = round(cur_bal - excess, 2)
+        if cand_bal > 0.0 or abs(cand_bal) < abs(cur_bal) * 0.35:
+          pt["balance"] = cand_bal
+          pt["parAdjusted"] = True
+          pt["parExcessApplied"] = round(excess, 2)
+          adjusted += 1
 
   return adjusted
 
@@ -1234,14 +1298,36 @@ def _repair_split_corrupted_balance_history(
   # cur_cash_init + sum(cur_shares_init * price) == currentValue ALWAYS.
   # Never double-count brokered CDs (e.g. 69355NPP4) that sit in acct_obj["cashValue"]
   # via assetClass=="Cash & Core" while having isCoreCash=False!
+  # Also scale 100x par-unit CD positions (qty=5,000 @ $99.94 vs tx qty=500,000 @ $1.00)
+  # to match /transactions' $1-face share units so Candidate 1 never creates phantom shorts!
+  par_tx_syms: set[str] = set()
+  for t in acct_txs:
+    tsym = str(t.get("symbol") or "").strip().upper()
+    if not tsym:
+      continue
+    if bool(t.get("parQuoted")) or _is_par_quoted_fixed_income(
+        float(t.get("quantity") or 0.0), float(t.get("_rawPrice") or t.get("price") or 0.0), float(t.get("amount") or 0.0)
+    ):
+      par_tx_syms.add(tsym)
+
   non_cash_pos_val = 0.0
   cur_shares_init: dict[str, float] = {}
   for p in acct_positions:
     sym = str(p.get("symbol") or "").strip().upper()
     if _is_non_security_cash_sym(sym) or p.get("isCoreCash"):
       continue
-    non_cash_pos_val += float(p.get("currentValue") or 0.0)
-    cur_shares_init[sym] = cur_shares_init.get(sym, 0.0) + float(p.get("quantity") or 0.0)
+    p_val = float(p.get("currentValue") or 0.0)
+    p_qty = float(p.get("quantity") or 0.0)
+    p_px = float(p.get("lastPrice") or 0.0)
+    non_cash_pos_val += p_val
+    if (
+        sym in par_tx_syms
+        and p_qty > 1e-6
+        and p_px > 10.0
+        and abs(p_val - p_qty * p_px) <= max(5.0, abs(p_val) * 0.05)
+    ):
+      p_qty = p_qty * 100.0
+    cur_shares_init[sym] = cur_shares_init.get(sym, 0.0) + p_qty
   if acct_positions and acct_obj.get("currentValue") is not None:
     cur_cash_init = round(float(acct_obj.get("currentValue") or 0.0) - non_cash_pos_val, 2)
   else:
@@ -1332,7 +1418,10 @@ def _repair_split_corrupted_balance_history(
   if not (_check_unlinked_phantom_short(cur_shares_init) or _check_unlinked_phantom_short(eod_end_shares)):
     return 0
 
-  # Check if any pre-split SnapTrade point still needs v3 repair (fast idempotency exit)
+  # Check if any pre-split SnapTrade point still needs v4 repair (or any post-split raw point is deeply negative)
+  is_non_liab = str(acct_obj.get("taxBucket") or "") != "liability"
+  cur_acct_val = float(acct_obj.get("currentValue") or 0.0)
+  corrupt_neg_thresh = -max(50_000.0, abs(cur_acct_val) * 0.5)
   bh_by_date: dict[str, dict[str, Any]] = {}
   needs_work = False
   for pt in acct_bh_points:
@@ -1340,13 +1429,14 @@ def _repair_split_corrupted_balance_history(
     if not d:
       continue
     bh_by_date[d] = pt
-    if (
-        d < max_split_date
-        and pt.get("source") == "snaptrade_api"
+    is_raw_st = (
+        pt.get("source") == "snaptrade_api"
         and pt.get("cash") is None
         and not pt.get("eodSnapshot")
-        and pt.get("splitRepairVersion") != 3
-    ):
+    )
+    if is_raw_st and d < max_split_date and int(pt.get("splitRepairVersion") or 0) < 4:
+      needs_work = True
+    elif is_raw_st and d >= max_split_date and is_non_liab and cur_acct_val > 1000.0 and float(pt.get("balance") or 0.0) < corrupt_neg_thresh:
       needs_work = True
   if not needs_work:
     return 0
@@ -1422,19 +1512,31 @@ def _repair_split_corrupted_balance_history(
     fwd_raw_sum[d] = cash_cum + pv
     fwd_held_cnt[d] = held
 
+  # Anchor Candidate 2 ONLY to sane post-split points — including verified live/EOD snapshots!
+  # Never anchor to deeply negative or >6x corrupted raw SnapTrade points on non-liability accounts.
+  max_sane_post = max(5_000_000.0, abs(cur_acct_val) * 6.0)
+
+  def _is_sane_anchor_bal(val: float) -> bool:
+    if is_non_liab and val < -100.0:
+      return False
+    if abs(val) > max_sane_post:
+      return False
+    return True
+
   clean_post_dates = [
       d for d, pt in sorted(bh_by_date.items())
       if d >= max_split_date
       and (not max_tx_date or d <= max_tx_date)
       and pt.get("source") == "snaptrade_api"
-      and pt.get("cash") is None
-      and not pt.get("eodSnapshot")
       and pt.get("balance") is not None
+      and _is_sane_anchor_bal(float(pt["balance"]))
   ]
   if not clean_post_dates:
     clean_post_dates = [
         d for d, pt in sorted(bh_by_date.items())
-        if d >= max_split_date and (not max_tx_date or d <= max_tx_date) and pt.get("balance") is not None
+        if d >= max_split_date
+        and pt.get("balance") is not None
+        and _is_sane_anchor_bal(float(pt["balance"]))
     ]
 
   cand2_bal: dict[str, float] | None = None
@@ -1458,27 +1560,53 @@ def _repair_split_corrupted_balance_history(
     errs = sorted(abs(series[d] - float(bh_by_date[d]["balance"])) for d in clean_post_dates)
     return errs[len(errs) // 2]
 
+  def _has_corrupt_neg(series: dict[str, float] | None) -> bool:
+    if not series or not is_non_liab or cur_acct_val <= 1000.0:
+      return False
+    return any(
+        series[d] < corrupt_neg_thresh
+        for d in all_dates_asc
+        if d < max_split_date and d in bh_by_date
+    )
+
+  cand1_bad = _has_corrupt_neg(cand1_bal)
+  cand2_bad = _has_corrupt_neg(cand2_bal)
+
   use_cand2 = False
-  if cand2_bal is not None:
+  if cand2_bal is not None and not cand2_bad:
     zero_hold_exact = bool(zero_hold_offsets) and (max(zero_hold_offsets) - min(zero_hold_offsets) <= 10.0)
-    if cand1_has_phantom_short or zero_hold_exact or (_post_split_mae(cand2_bal) + 1.0 < _post_split_mae(cand1_bal)):
+    if cand1_bad or cand1_has_phantom_short or zero_hold_exact or (_post_split_mae(cand2_bal) + 1.0 < _post_split_mae(cand1_bal)):
       use_cand2 = True
   chosen_bal = cand2_bal if (use_cand2 and cand2_bal is not None) else cand1_bal
 
   adjusted = 0
   for d in all_dates_asc:
     pt = bh_by_date.get(d)
-    if (
-        pt is not None
-        and d < max_split_date
-        and pt.get("source") == "snaptrade_api"
+    if pt is None:
+      continue
+    is_raw_st = (
+        pt.get("source") == "snaptrade_api"
         and pt.get("cash") is None
         and not pt.get("eodSnapshot")
-        and pt.get("splitRepairVersion") != 3
-    ):
-      pt["balance"] = chosen_bal[d]
+    )
+    if not is_raw_st:
+      continue
+    new_v = chosen_bal[d]
+    if is_non_liab and cur_acct_val > 1000.0 and new_v < corrupt_neg_thresh:
+      continue
+    if d < max_split_date and int(pt.get("splitRepairVersion") or 0) < 4:
+      pt["balance"] = new_v
       pt["splitAdjusted"] = True
-      pt["splitRepairVersion"] = 3
+      pt["splitRepairVersion"] = 4
+      pt.pop("parAdjusted", None)
+      pt.pop("parExcessApplied", None)
+      adjusted += 1
+    elif d >= max_split_date and is_non_liab and cur_acct_val > 1000.0 and float(pt.get("balance") or 0.0) < corrupt_neg_thresh and new_v >= 0.0:
+      pt["balance"] = new_v
+      pt["splitAdjusted"] = True
+      pt["splitRepairVersion"] = 4
+      pt.pop("parAdjusted", None)
+      pt.pop("parExcessApplied", None)
       adjusted += 1
 
   return adjusted

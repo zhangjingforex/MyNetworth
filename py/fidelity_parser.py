@@ -3671,17 +3671,35 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
         if is_bal_import:
           added += 1
       else:
-        # Guard against an unsanitized raw /balanceHistory par-inflation spike overwriting
-        # an already-sanitized historical balance point on the same date.
+        # Guard against an unsanitized raw /balanceHistory par-inflation spike OR phantom-short
+        # negative cliff overwriting an existing clean/sanitized historical point on the same date.
         if (
-            prev.get("parAdjusted")
-            and not pt_copy.get("parAdjusted")
-            and pt_copy.get("source") == "snaptrade_api"
+            pt_copy.get("source") == "snaptrade_api"
             and pt_copy.get("cash") is None
             and not pt_copy.get("eodSnapshot")
-            and float(pt_copy.get("balance") or 0.0) > max(abs(float(prev.get("balance") or 0.0)) * 5.0, 1_000_000.0)
         ):
-          continue
+          prev_bal = float(prev.get("balance") or 0.0)
+          new_bal_val = float(pt_copy.get("balance") or 0.0)
+          acct_meta = existing_accts.get(pt_copy["accountId"]) or {}
+          is_non_liab_acct = str(acct_meta.get("taxBucket") or "") != "liability"
+          if (
+              prev.get("parAdjusted")
+              and not pt_copy.get("parAdjusted")
+              and new_bal_val > max(abs(prev_bal) * 5.0, 1_000_000.0)
+          ):
+            continue
+          if (
+              is_non_liab_acct
+              and prev_bal >= -100.0
+              and new_bal_val < -max(abs(prev_bal) * 2.0, 250_000.0)
+          ):
+            continue
+          if (
+              is_non_liab_acct
+              and (prev.get("splitAdjusted") or prev.get("parAdjusted"))
+              and new_bal_val > max(abs(prev_bal) * 5.0, 1_000_000.0)
+          ):
+            continue
         p_new = _bal_priority(pt_copy)
         p_old = _bal_priority(prev)
         if p_new >= p_old:

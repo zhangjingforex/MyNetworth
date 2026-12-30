@@ -1000,7 +1000,7 @@ class WatcherBuilderServerTests(unittest.TestCase):
     by_d2 = {pt["date"]: pt for pt in vault2["balanceHistory"]}
     self.assertAlmostEqual(by_d2["2026-01-01"]["balance"], 200000.0, places=2)
     self.assertAlmostEqual(by_d2["2026-06-28"]["balance"], 500000.0, places=2)
-    self.assertEqual(by_d2["2026-01-01"]["splitRepairVersion"], 3)
+    self.assertEqual(by_d2["2026-01-01"]["splitRepairVersion"], 4)
     self.assertEqual(repair_snaptrade_vault_anomalies(vault2)["balancePointsFixed"], 0)
 
   def test_bofa_citi_csv_parsers_and_snaptrade_banking_repair(self) -> None:
@@ -2447,7 +2447,7 @@ class WatcherBuilderServerTests(unittest.TestCase):
     pt_jun28 = next(pt for pt in v_sp["balanceHistory"] if pt["date"] == "2026-06-28")
     # Reconstructed without phantom 5,000 SOXL shares: $200k settled cash + 10,000 pre-split XYZ @ $5 = $250k (minus $0.05 Dec 22 interest)
     self.assertAlmostEqual(pt_jun28["balance"], 249999.95, places=2)
-    self.assertEqual(pt_jun28.get("splitRepairVersion"), 3)
+    self.assertEqual(pt_jun28.get("splitRepairVersion"), 4)
     # 100% idempotent on 2nd pass!
     self.assertEqual(repair_snaptrade_vault_anomalies(v_sp)["balancePointsFixed"], 0)
 
@@ -5650,6 +5650,246 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
     self.assertEqual(v["accounts"]["1140838769"]["positionsSource"], "snaptrade_api")
     self.assertEqual(v["accounts"]["680852027"]["positionsSource"], "snaptrade_api")
     self.assertNotIn("csvOverrideStaleSigs", v["accounts"]["1140838769"])
+
+  def test_networth_curve_par100_cd_position_vs_tx_mismatch_and_split_regression(self) -> None:
+    """Comprehensive Net Worth curve integrity regression test covering:
+    1. Live SnapTrade sync where a settled brokered CD (e.g. 69355NPP4) is reported in
+       $100-par units in /positions (qty=5,000 @ $99.9428) vs $1-face units in /transactions
+       (qty=500,000 @ raw $100), causing SnapTrade /balanceHistory to carry a -$49.5M phantom
+       short on every date prior to purchase — simultaneously colliding with a closed par-quoted
+       CD (+$44.55M inflation) AND a reverse split CUSIP change.
+    2. Offline VaultStore/repair_snaptrade_vault_anomalies self-healing on an already-corrupted
+       v3 vault (must repair both pre-split v3 points and post-split negative points idempotently).
+    3. Unsettled intraday CD sell phantom short (CD absent from /positions while BUY is in /txs).
+    4. Partial sell of a pos_par100 CD (both +$19.8M spike between buys/sells and -$29.7M cliff).
+    5. Non-split account holding a pos_par100 CD.
+    6. merge_parsed_into_vault guard blocking raw SnapTrade -$49M / +$45M corruption overwrites."""
+    import datetime as dt
+    from py.fidelity_parser import merge_parsed_into_vault
+    from py.snaptrade_client import fetch_and_normalize_snaptrade, repair_snaptrade_vault_anomalies
+    from py.state_schema import empty_vault
+
+    # --- Case 1: Full live sync with ALL 3 colliding bugs (reverse split + closed par CD + open pos_par100 CD) ---
+    # Exact dates anchored relative to today so future-date pruning never drops them
+    today_d = dt.date.today()
+    d_today = today_d.isoformat()
+    d_buy_cd2 = (today_d - dt.timedelta(days=1)).isoformat()    # 2026-12-29 equivalent: BUY 500k 69355NPP4
+    d_pre_cd2 = (today_d - dt.timedelta(days=5)).isoformat()    # 2026-12-25 equivalent: true=$596,372.07
+    d_sell_cd1 = (today_d - dt.timedelta(days=9)).isoformat()   # 2026-12-21 equivalent: SELL 450k 46661FJ34 @ 96.47
+    d_mid_cd1 = (today_d - dt.timedelta(days=10)).isoformat()   # 2026-12-20 equivalent: overlap CD1 + CD2
+    d_buy_cd1 = (today_d - dt.timedelta(days=133)).isoformat()  # 2026-08-19 equivalent: BUY 450k 46661FJ34 @ 100
+    d_pre_cd1 = (today_d - dt.timedelta(days=134)).isoformat()  # 2026-08-18 equivalent: true=$528,785.48
+    d_split = (today_d - dt.timedelta(days=184)).isoformat()    # 2026-06-29 equivalent: 1:10 reverse split
+    d_pre_sp = (today_d - dt.timedelta(days=185)).isoformat()   # 2026-06-28 equivalent: pre-split
+    d_buy_sp = (today_d - dt.timedelta(days=191)).isoformat()   # 2026-06-22 equivalent: BUY 100k XYZ @ $2.50
+    d_jan1 = (today_d - dt.timedelta(days=363)).isoformat()     # 2026-01-01 equivalent: true=$200k before deposit
+
+    # Compute exact SnapTrade raw corrupted balances for each date:
+    # - CD2 (69355NPP4): pos=5,000 @ 99.9428, tx=+500,000 @ 100.00 -> excess = -0.99 * 500,000 * 100 = -$49,500,000 on d < d_buy_cd2
+    cd2_short = -49_500_000.0
+    # - CD1 (46661FJ34): BUY +450,000 @ 100.00 on d_buy_cd1, SELL -450,000 @ 96.47 on d_sell_cd1
+    span_cd1 = (dt.date.fromisoformat(d_sell_cd1) - dt.date.fromisoformat(d_buy_cd1)).days
+    frac_mid = (dt.date.fromisoformat(d_mid_cd1) - dt.date.fromisoformat(d_buy_cd1)).days / span_cd1
+    px_mid_cd1 = 100.0 + (96.47 - 100.0) * frac_mid
+    cd1_ex_buy = 450_000.0 * (100.0 - 1.0)
+    cd1_ex_mid = 450_000.0 * (px_mid_cd1 - px_mid_cd1 / 100.0)
+
+    class _FakeTripleCollisionClient:
+      def list_authorizations(self, _u, _s):
+        return [{"id": "auth-schwab", "brokerage": {"display_name": "Charles Schwab"}}]
+
+      def list_accounts(self, _u, _s):
+        return [{
+            "id": "st-401k",
+            "brokerage_authorization": "auth-schwab",
+            "institution_name": "Charles Schwab",
+            "name": "401K",
+            "number": "8CD81D92",
+            "type": "401(k)",
+            "status": "open",
+        }]
+
+      def get_account_balances(self, _aid, _u, _s):
+        return {"cash": 939.92, "net_value": 615650.22}
+
+      def get_account_positions(self, _aid, _u, _s):
+        return [
+            {
+                "symbol": {"symbol": {"symbol": "69355NPP4", "description": "PNC BANK, NTNL AS 4.8%27CD FDIC INS DUE 12/31/27US", "type": {"code": "other"}}},
+                "units": 5000.0,
+                "price": 99.9428,
+                "average_purchase_price": 1.0,
+                "cash_equivalent": False,
+            },
+            {
+                "symbol": {"symbol": {"symbol": "TSLZ", "description": "T-REX 2X Inverse Tesla ETF", "type": {"code": "etf"}}},
+                "units": 10000.0,
+                "price": 11.49963,
+                "average_purchase_price": 11.50,
+                "cash_equivalent": False,
+            },
+        ]
+
+      def get_account_transactions(self, _aid, _u, _s, **_kw):
+        return [
+            {"id": "x0", "trade_date": d_buy_sp, "type": "BUY", "symbol": {"symbol": "XYZ"}, "description": "TEST 2X ETF", "units": 100000.0, "price": 2.50, "amount": -250000.0},
+            {"id": "x1", "trade_date": d_split, "type": "SPLIT", "symbol": {"symbol": "XYZ"}, "description": "TEST 2X ETF", "units": 10000.0, "price": 0.0, "amount": 0.0},
+            {"id": "x2", "trade_date": d_split, "type": "SPLIT", "symbol": {"symbol": "53656TEST"}, "description": "TEST 2X ETF REVERSE SPLIT", "units": -100000.0, "price": 0.0, "amount": 0.0},
+            {"id": "x3", "trade_date": d_pre_cd1, "type": "SELL", "symbol": {"symbol": "XYZ"}, "description": "TEST 2X ETF", "units": -10000.0, "price": 28.00, "amount": 280000.0},
+            {"id": "x4", "trade_date": d_buy_cd1, "type": "BUY", "symbol": {"symbol": "46661FJ34"}, "description": "JPMORGAN CHASE BK 4.7%31CD FDIC INS", "units": 450000.0, "price": 100.00, "amount": -450000.0},
+            {"id": "x5", "trade_date": d_sell_cd1, "type": "SELL", "symbol": {"symbol": "46661FJ34"}, "description": "JPMORGAN CHASE BK 4.7%31CD FDIC INS", "units": -450000.0, "price": 96.47, "amount": 441227.02},
+            {"id": "x6", "trade_date": d_buy_cd2, "type": "BUY", "symbol": {"symbol": "69355NPP4"}, "description": "PNC BANK, NTNL AS 4.8%27CD FDIC INS DUE 12/31/27US", "units": 250000.0, "price": 100.00, "amount": -250000.0},
+            {"id": "x7", "trade_date": d_buy_cd2, "type": "BUY", "symbol": {"symbol": "69355NPP4"}, "description": "PNC BANK, NTNL AS 4.8%27CD FDIC INS DUE 12/31/27US", "units": 250000.0, "price": 100.00, "amount": -250000.0},
+            {"id": "x8", "trade_date": d_buy_cd2, "type": "BUY", "symbol": {"symbol": "TSLZ"}, "description": "T-REX 2X Inverse Tesla ETF", "units": 10000.0, "price": 11.50, "amount": -115000.0},
+        ]
+
+      def get_account_orders(self, _aid, _u, _s, **_kw):
+        return []
+
+      def get_account_balance_history(self, _aid, _u, _s, **_kw):
+        return [
+            {"date": d_jan1, "total_value": f"{500000.0 - 2500000.0 + cd2_short:.2f}"},
+            {"date": d_pre_sp, "total_value": f"{500000.0 - 2500000.0 + cd2_short:.2f}"},
+            {"date": d_split, "total_value": f"{500000.0 + cd2_short:.2f}"},
+            {"date": d_pre_cd1, "total_value": f"{528785.48 + cd2_short:.2f}"},
+            {"date": d_buy_cd1, "total_value": f"{538653.56 + cd2_short + cd1_ex_buy:.2f}"},
+            {"date": d_mid_cd1, "total_value": f"{533145.91 + cd2_short + cd1_ex_mid:.2f}"},
+            {"date": d_pre_cd2, "total_value": f"{596372.07 + cd2_short:.2f}"},
+            {"date": d_buy_cd2, "total_value": "617625.16"},
+        ]
+
+    parsed = fetch_and_normalize_snaptrade(_FakeTripleCollisionClient(), enrich_quotes=False)
+    bh_map = {pt["date"]: pt["balance"] for pt in parsed["balanceHistory"]}
+    # ZERO negative balances across the ENTIRE Net Worth curve!
+    self.assertTrue(all(v > 0.0 for v in bh_map.values()), bh_map)
+    self.assertAlmostEqual(bh_map[d_pre_cd2], 596372.07, places=2)
+    self.assertAlmostEqual(bh_map[d_mid_cd1], 533145.91, places=2)
+    self.assertAlmostEqual(bh_map[d_buy_cd1], 538653.56, places=2)
+    self.assertAlmostEqual(bh_map[d_pre_cd1], 528785.48, places=2)
+    self.assertAlmostEqual(bh_map[d_split], 500000.0, places=2)
+    self.assertGreater(bh_map[d_jan1], 450000.0)
+    self.assertLess(bh_map[d_jan1], 650000.0)
+    self.assertGreater(bh_map[d_pre_sp], 450000.0)
+    self.assertLess(bh_map[d_pre_sp], 650000.0)
+    # Check max single-day jump stays reasonable (never multi-million corruption!)
+    sorted_vals = [bh_map[d] for d in sorted(bh_map.keys())]
+    for i in range(1, len(sorted_vals)):
+      self.assertLess(abs(sorted_vals[i] - sorted_vals[i - 1]), 150000.0, bh_map)
+
+    # --- Case 2: Offline self-heal of an already-corrupted v3 vault (reproducing exact Dec 30 incident) ---
+    corrupted = empty_vault()
+    corrupted["accounts"] = json.loads(json.dumps(parsed["accounts"]))
+    aid_k = next(iter(corrupted["accounts"].keys()))
+    corrupted["positions"] = json.loads(json.dumps(parsed["positions"]))
+    corrupted["transactions"] = json.loads(json.dumps(parsed["transactions"]))
+    corrupted["balanceHistory"] = [
+        {"date": d_jan1, "accountId": aid_k, "balance": -49000000.0, "source": "snaptrade_api", "splitAdjusted": True, "splitRepairVersion": 3},
+        {"date": d_pre_sp, "accountId": aid_k, "balance": -49000000.0, "source": "snaptrade_api", "splitAdjusted": True, "splitRepairVersion": 3},
+        {"date": d_split, "accountId": aid_k, "balance": 500000.0 + cd2_short, "source": "snaptrade_api"},
+        {"date": d_pre_cd1, "accountId": aid_k, "balance": 528785.48 + cd2_short, "source": "snaptrade_api"},
+        {"date": d_buy_cd1, "accountId": aid_k, "balance": 538653.56 + cd2_short + cd1_ex_buy, "source": "snaptrade_api"},
+        {"date": d_mid_cd1, "accountId": aid_k, "balance": 533145.91 + cd2_short + cd1_ex_mid, "source": "snaptrade_api"},
+        {"date": d_sell_cd1, "accountId": aid_k, "balance": 538695.03, "source": "snaptrade_api", "eodSnapshot": True},
+        {"date": d_pre_cd2, "accountId": aid_k, "balance": 596372.07 + cd2_short, "source": "snaptrade_api"},
+        {"date": d_buy_cd2, "accountId": aid_k, "balance": 617625.16, "cash": 499714.0, "invested": 117911.16, "source": "snaptrade_api"},
+        {"date": d_today, "accountId": aid_k, "balance": 615650.22, "cash": 500653.92, "invested": 114996.30, "source": "snaptrade_api"},
+    ]
+    rep_c1 = repair_snaptrade_vault_anomalies(corrupted)
+    self.assertGreaterEqual(rep_c1["balancePointsFixed"], 7)
+    c_map = {pt["date"]: pt["balance"] for pt in corrupted["balanceHistory"]}
+    self.assertTrue(all(v > 0.0 for v in c_map.values()), c_map)
+    self.assertAlmostEqual(c_map[d_pre_cd2], 596372.07, places=2)
+    self.assertAlmostEqual(c_map[d_buy_cd1], 538653.56, places=2)
+    self.assertAlmostEqual(c_map[d_mid_cd1], 533145.91, places=2)
+    self.assertGreater(c_map[d_jan1], 450000.0)
+    self.assertEqual(repair_snaptrade_vault_anomalies(corrupted)["balancePointsFixed"], 0)
+
+    # --- Case 3: Unsettled intraday CD sell phantom short (CD gone from /positions, BUY still in /txs) ---
+    v_intraday_sell = empty_vault()
+    v_intraday_sell["accounts"]["A_CD"] = {
+        "id": "A_CD", "name": "IRA", "institution": "Charles Schwab", "type": "Traditional IRA",
+        "taxBucket": "tax_deferred", "currentValue": 600000.0, "cashValue": 600000.0, "asOf": d_today,
+    }
+    v_intraday_sell["positions"] = [
+        {"accountId": "A_CD", "symbol": "CASH", "quantity": 600000.0, "lastPrice": 1.0, "currentValue": 600000.0, "isCoreCash": True, "asOf": d_today},
+    ]
+    v_intraday_sell["transactions"] = [
+        {"id": "cd_b1", "date": d_buy_cd2, "accountId": "A_CD", "action": "BUY: CD", "category": "trade_buy",
+         "isSweep": False, "symbol": "69355NPP4", "quantity": 500000.0, "price": 1.0, "parQuoted": True,
+         "amount": -500000.0, "accountTypeFlag": "SnapTrade"},
+    ]
+    v_intraday_sell["balanceHistory"] = [
+        {"date": d_pre_cd2, "accountId": "A_CD", "balance": 600000.0 - 50_000_000.0, "source": "snaptrade_api"},
+        {"date": d_today, "accountId": "A_CD", "balance": 600000.0, "cash": 600000.0, "invested": 0.0, "source": "snaptrade_api"},
+    ]
+    rep_is = repair_snaptrade_vault_anomalies(v_intraday_sell)
+    self.assertEqual(rep_is["balancePointsFixed"], 1)
+    is_map = {pt["date"]: pt["balance"] for pt in v_intraday_sell["balanceHistory"]}
+    self.assertAlmostEqual(is_map[d_pre_cd2], 600000.0, places=2)
+    self.assertEqual(repair_snaptrade_vault_anomalies(v_intraday_sell)["balancePointsFixed"], 0)
+
+    # --- Case 4: Partial sell of a pos_par100 CD (both +$19.8M spike AND -$29.7M cliff on non-split account) ---
+    d_p_buy = (today_d - dt.timedelta(days=20)).isoformat()
+    d_p_mid = (today_d - dt.timedelta(days=10)).isoformat()
+    d_p_sell = (today_d - dt.timedelta(days=5)).isoformat()
+    d_p_pre = (today_d - dt.timedelta(days=25)).isoformat()
+    v_part = empty_vault()
+    v_part["accounts"]["A_PART"] = {
+        "id": "A_PART", "name": "Individual", "institution": "Charles Schwab", "type": "Individual Brokerage",
+        "taxBucket": "taxable", "currentValue": 500000.0, "cashValue": 500000.0, "asOf": d_today,
+    }
+    v_part["positions"] = [
+        {"accountId": "A_PART", "symbol": "69355NPP4", "description": "PNC BANK 4.8%27CD",
+         "quantity": 3000.0, "lastPrice": 100.0, "currentValue": 300000.0, "isCoreCash": False, "asOf": d_today},
+    ]
+    v_part["transactions"] = [
+        {"id": "pb1", "date": d_p_buy, "accountId": "A_PART", "action": "BUY: CD", "category": "trade_buy",
+         "isSweep": False, "symbol": "69355NPP4", "quantity": 500000.0, "price": 1.0, "parQuoted": True,
+         "amount": -500000.0, "accountTypeFlag": "SnapTrade"},
+        {"id": "ps1", "date": d_p_sell, "accountId": "A_PART", "action": "SELL: CD", "category": "trade_sell",
+         "isSweep": False, "symbol": "69355NPP4", "quantity": -200000.0, "price": 1.0, "parQuoted": True,
+         "amount": 200000.0, "accountTypeFlag": "SnapTrade"},
+    ]
+    # Before d_p_buy: tx_qty_after=+300k -> excess = -0.99*300k*100 = -$29,700,000
+    # Between d_p_buy and d_p_sell: tx_qty_after=-200k -> excess = +0.99*200k*100 = +$19,800,000
+    v_part["balanceHistory"] = [
+        {"date": d_p_pre, "accountId": "A_PART", "balance": 500000.0 - 29_700_000.0, "source": "snaptrade_api"},
+        {"date": d_p_mid, "accountId": "A_PART", "balance": 500000.0 + 19_800_000.0, "source": "snaptrade_api"},
+        {"date": d_p_sell, "accountId": "A_PART", "balance": 500000.0, "source": "snaptrade_api"},
+        {"date": d_today, "accountId": "A_PART", "balance": 500000.0, "cash": 500000.0, "invested": 0.0, "source": "snaptrade_api"},
+    ]
+    rep_p = repair_snaptrade_vault_anomalies(v_part)
+    self.assertEqual(rep_p["balancePointsFixed"], 2)
+    p_map = {pt["date"]: pt["balance"] for pt in v_part["balanceHistory"]}
+    self.assertAlmostEqual(p_map[d_p_pre], 500000.0, places=2)
+    self.assertAlmostEqual(p_map[d_p_mid], 500000.0, places=2)
+    self.assertEqual(repair_snaptrade_vault_anomalies(v_part)["balancePointsFixed"], 0)
+
+    # --- Case 5: merge_parsed_into_vault blocks raw -$49M / +$45M corruption from overwriting clean points ---
+    clean_v = empty_vault()
+    clean_v["accounts"]["A_CLEAN"] = {
+        "id": "A_CLEAN", "name": "401K", "institution": "Charles Schwab", "type": "401(k)",
+        "taxBucket": "tax_deferred", "currentValue": 600000.0, "asOf": d_today,
+    }
+    clean_v["balanceHistory"] = [
+        {"date": d_pre_cd2, "accountId": "A_CLEAN", "balance": 596372.07, "source": "snaptrade_api"},
+        {"date": d_buy_cd1, "accountId": "A_CLEAN", "balance": 538653.56, "source": "snaptrade_api", "parAdjusted": True},
+    ]
+    bad_sync = {
+        "kind": "snaptrade_api",
+        "filename": "bad_sync",
+        "asOf": d_today,
+        "accounts": clean_v["accounts"],
+        "positions": [],
+        "balanceHistory": [
+            {"date": d_pre_cd2, "accountId": "A_CLEAN", "balance": -48903627.93, "source": "snaptrade_api"},
+            {"date": d_buy_cd1, "accountId": "A_CLEAN", "balance": 45088653.56, "source": "snaptrade_api"},
+        ],
+    }
+    merge_parsed_into_vault(clean_v, bad_sync)
+    cm = {pt["date"]: pt["balance"] for pt in clean_v["balanceHistory"]}
+    self.assertAlmostEqual(cm[d_pre_cd2], 596372.07, places=2)
+    self.assertAlmostEqual(cm[d_buy_cd1], 538653.56, places=2)
 
 
 if __name__ == "__main__":

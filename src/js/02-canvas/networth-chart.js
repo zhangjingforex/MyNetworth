@@ -208,6 +208,8 @@
         pointsCount: s.length,
         firstPoint: s.length ? { date: s[0].date, total: s[0].total } : null,
         lastPoint: s.length ? { date: s[s.length - 1].date, total: s[s.length - 1].total } : null,
+        minTotal: s.length ? Math.min(...s.map((p) => Number(p.total || 0))) : null,
+        maxTotal: s.length ? Math.max(...s.map((p) => Number(p.total || 0))) : null,
         periodDelta: nwd.periodDelta,
         periodPct: nwd.periodPct,
         scopeLabel: nwd.scopeLabel,

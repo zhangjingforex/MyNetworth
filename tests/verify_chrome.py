@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import datetime as dt
 import json
 import os
 from pathlib import Path
@@ -3531,6 +3532,105 @@ def main() -> int:
       finally:
         srv_tb.shutdown()
         srv_tb.server_close()
+
+    # === 30. Net Worth Curve Integrity Regression (pos_par100 CD + Closed Par CD + Reverse Split Self-Heal) ===
+    with tempfile.TemporaryDirectory(prefix="nw_curve_reg_") as td_reg:
+      tdp_reg = Path(td_reg)
+      d_today_r = dt.date.today()
+      d_t0 = d_today_r.isoformat()
+      d_b_cd2 = (d_today_r - dt.timedelta(days=1)).isoformat()
+      d_pre2 = (d_today_r - dt.timedelta(days=5)).isoformat()
+      d_s_cd1 = (d_today_r - dt.timedelta(days=9)).isoformat()
+      d_b_cd1 = (d_today_r - dt.timedelta(days=90)).isoformat()
+      d_pre1 = (d_today_r - dt.timedelta(days=91)).isoformat()
+      d_sp = (d_today_r - dt.timedelta(days=140)).isoformat()
+      d_jan = (d_today_r - dt.timedelta(days=200)).isoformat()
+      cd2_neg = -49_500_000.0
+      cd1_pos = 450_000.0 * 99.0
+      v_reg = {
+          "version": 1, "isDemo": False,
+          "accounts": {
+              "A_401K": {"id": "A_401K", "name": "401K", "institution": "Charles Schwab", "type": "401(k)", "taxBucket": "tax_deferred", "currentValue": 615650.22, "cashValue": 500653.92, "investedValue": 114996.30, "asOf": d_t0},
+              "A_IRA": {"id": "A_IRA", "name": "IRA", "institution": "Fidelity", "type": "Traditional IRA", "taxBucket": "tax_deferred", "currentValue": 1500000.0, "cashValue": 1500000.0, "investedValue": 0.0, "asOf": d_t0},
+          },
+          "positions": [
+              {"accountId": "A_401K", "accountName": "401K", "symbol": "69355NPP4", "description": "PNC BANK 4.8%27CD FDIC INS DUE 12/31/27US", "quantity": 5000.0, "lastPrice": 99.9428, "currentValue": 499714.0, "costBasis": 499714.0, "isCoreCash": False, "asOf": d_t0},
+              {"accountId": "A_401K", "accountName": "401K", "symbol": "TSLZ", "description": "TSLZ", "quantity": 10000.0, "lastPrice": 11.49963, "currentValue": 114996.30, "costBasis": 115000.0, "isCoreCash": False, "asOf": d_t0},
+              {"accountId": "A_401K", "accountName": "401K", "symbol": "CASH", "description": "Cash", "quantity": 939.92, "lastPrice": 1.0, "currentValue": 939.92, "costBasis": 939.92, "isCoreCash": True, "asOf": d_t0},
+              {"accountId": "A_IRA", "accountName": "IRA", "symbol": "SPAXX", "description": "Cash", "quantity": 1500000.0, "lastPrice": 1.0, "currentValue": 1500000.0, "costBasis": 1500000.0, "isCoreCash": True, "asOf": d_t0},
+          ],
+          "transactions": [
+              {"id": "r0", "date": d_jan, "accountId": "A_401K", "action": "BUY: TEST 2X ETF", "category": "trade_buy", "isSweep": False, "symbol": "XYZ", "quantity": 100000.0, "price": 2.50, "amount": -250000.0, "accountTypeFlag": "SnapTrade"},
+              {"id": "r1", "date": d_sp, "accountId": "A_401K", "action": "SPLIT: TEST 2X ETF", "category": "corporate_action", "isSweep": False, "symbol": "XYZ", "quantity": 10000.0, "price": 0.0, "amount": 0.0, "accountTypeFlag": "SnapTrade"},
+              {"id": "r2", "date": d_sp, "accountId": "A_401K", "action": "SPLIT: TEST 2X ETF REVERSE SPLIT", "category": "corporate_action", "isSweep": False, "symbol": "53656TEST", "quantity": -100000.0, "price": 0.0, "amount": 0.0, "accountTypeFlag": "SnapTrade"},
+              {"id": "r3", "date": d_pre1, "accountId": "A_401K", "action": "SELL: TEST 2X ETF", "category": "trade_sell", "isSweep": False, "symbol": "XYZ", "quantity": -10000.0, "price": 28.0, "amount": 280000.0, "accountTypeFlag": "SnapTrade"},
+              {"id": "r4", "date": d_b_cd1, "accountId": "A_401K", "action": "BUY: JPMORGAN CD", "category": "trade_buy", "isSweep": False, "symbol": "46661FJ34", "quantity": 450000.0, "price": 1.0, "parQuoted": True, "amount": -450000.0, "accountTypeFlag": "SnapTrade"},
+              {"id": "r5", "date": d_s_cd1, "accountId": "A_401K", "action": "SELL: JPMORGAN CD", "category": "trade_sell", "isSweep": False, "symbol": "46661FJ34", "quantity": -450000.0, "price": 0.9647, "parQuoted": True, "amount": 441227.02, "accountTypeFlag": "SnapTrade"},
+              {"id": "r6", "date": d_b_cd2, "accountId": "A_401K", "action": "BUY: PNC CD", "category": "trade_buy", "isSweep": False, "symbol": "69355NPP4", "quantity": 500000.0, "price": 1.0, "parQuoted": True, "amount": -500000.0, "accountTypeFlag": "SnapTrade"},
+              {"id": "r7", "date": d_b_cd2, "accountId": "A_401K", "action": "BUY: TSLZ", "category": "trade_buy", "isSweep": False, "symbol": "TSLZ", "quantity": 10000.0, "price": 11.50, "amount": -115000.0, "accountTypeFlag": "SnapTrade"},
+          ],
+          "orders": [],
+          "balanceHistory": [
+              {"date": d_jan, "accountId": "A_401K", "balance": -49000000.0, "source": "snaptrade_api", "splitAdjusted": True, "splitRepairVersion": 3},
+              {"date": d_sp, "accountId": "A_401K", "balance": 500000.0 + cd2_neg, "source": "snaptrade_api"},
+              {"date": d_pre1, "accountId": "A_401K", "balance": 528785.48 + cd2_neg, "source": "snaptrade_api"},
+              {"date": d_b_cd1, "accountId": "A_401K", "balance": 538653.56 + cd2_neg + cd1_pos, "source": "snaptrade_api"},
+              {"date": d_s_cd1, "accountId": "A_401K", "balance": 538695.03, "source": "snaptrade_api", "eodSnapshot": True},
+              {"date": d_pre2, "accountId": "A_401K", "balance": 596372.07 + cd2_neg, "source": "snaptrade_api"},
+              {"date": d_b_cd2, "accountId": "A_401K", "balance": 617625.16, "cash": 499714.0, "invested": 117911.16, "source": "snaptrade_api"},
+              {"date": d_t0, "accountId": "A_401K", "balance": 615650.22, "cash": 500653.92, "invested": 114996.30, "source": "snaptrade_api"},
+              {"date": d_jan, "accountId": "A_IRA", "balance": 1500000.0, "source": "snaptrade_api"},
+              {"date": d_t0, "accountId": "A_IRA", "balance": 1500000.0, "cash": 1500000.0, "invested": 0.0, "source": "snaptrade_api"},
+          ],
+          "statements": [], "fixedAssets": [], "settings": {},
+      }
+      (tdp_reg / "vault.json").write_text(json.dumps(v_reg), encoding="utf-8")
+      srv_reg = create_server(
+          host="127.0.0.1", port=0, html_path=html_path,
+          vault_path=tdp_reg / "vault.json", imports_dir=tdp_reg / "imp", archive_dir=tdp_reg / "arch",
+          snaptrade_config_path=tdp_reg / "st.json", plaid_config_path=tdp_reg / "pl.json",
+          ai_config_path=tdp_reg / "ai.json", quote_fetcher=None,
+      )
+      threading.Thread(target=srv_reg.serve_forever, daemon=True).start()
+      reg_url = f"http://127.0.0.1:{srv_reg.server_address[1]}/"
+      try:
+        cdp.call("Page.navigate", {"url": reg_url})
+        wait_ms(800)
+        cdp.eval("window.__MYNETWORTH__.setView('overview')")
+        wait_ms(220)
+        curve_chk = cdp.eval("""(() => {
+          const st = window.__MYNETWORTH__.getState();
+          const nw = window.__MYNETWORTH__.getNwTrajectoryState();
+          return {
+            netWorth: st.totalNetWorth,
+            ptsCount: nw.pointsCount,
+            minTotal: nw.minTotal,
+            maxTotal: nw.maxTotal,
+            firstPoint: nw.firstPoint,
+            lastPoint: nw.lastPoint,
+          };
+        })()""")
+        # Server startup VaultStore repair MUST have healed vault.json cleanly before browser render!
+        repaired_v = json.loads((tdp_reg / "vault.json").read_text(encoding="utf-8"))
+        reg_401k = {p["date"]: p["balance"] for p in repaired_v["balanceHistory"] if p["accountId"] == "A_401K"}
+        assert all(v > 0.0 for v in reg_401k.values()), reg_401k
+        assert abs(reg_401k[d_pre2] - 596372.07) < 0.05, reg_401k
+        assert abs(reg_401k[d_b_cd1] - 538653.56) < 0.05, reg_401k
+        assert reg_401k[d_jan] > 450000.0, reg_401k
+        assert curve_chk["ptsCount"] >= 8 and curve_chk["minTotal"] > 1900000.0, curve_chk
+        assert abs(curve_chk["netWorth"] - 2115650.22) < 1.0, curve_chk
+        nw_px = cdp.eval("""(() => {
+          const c = document.getElementById('nw-canvas-base');
+          const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+          let n = 0;
+          for (let i = 3; i < d.length; i += 16) if (d[i] > 20) n++;
+          return n;
+        })()""")
+        assert nw_px > 2000, f"Expected Net Worth curve canvas pixels, got {nw_px}"
+        print(f"[PASS] 30. Net Worth Curve Integrity Regression (pos_par100 CD + Split Self-Heal) OK (minNW=${curve_chk['minTotal']:,.2f}, NW=${curve_chk['netWorth']:,.2f}, nw_px={nw_px})")
+      finally:
+        srv_reg.shutdown()
+        srv_reg.server_close()
 
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
