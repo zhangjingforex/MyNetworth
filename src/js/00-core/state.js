@@ -60,6 +60,7 @@
     ai: null,
     gdrive: null,
     wifiSync: null,
+    githubSync: null,
     importStatus: null,
     extQuotes: null,
     extQuoteAutoSyncMinutes: 5,
@@ -234,6 +235,9 @@
     "wifi-config",
     "wifi-sync-start",
     "wifi-disconnect",
+    "github-config",
+    "github-sync-start",
+    "github-disconnect",
     "ext-quote-config",
   ]);
 

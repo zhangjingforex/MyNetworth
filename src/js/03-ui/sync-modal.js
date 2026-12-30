@@ -2,7 +2,7 @@
   let confirmResolver = null;
 
   function switchSyncModalTab(tabName) {
-    APP.syncModalTab = (tabName === "files" || tabName === "plaid" || tabName === "cloud" || tabName === "wifi") ? tabName : "snaptrade";
+    APP.syncModalTab = (tabName === "files" || tabName === "plaid" || tabName === "cloud" || tabName === "wifi" || tabName === "github") ? tabName : "snaptrade";
     document.querySelectorAll(".sync-mode-tab").forEach((btn) => {
       const act = btn.dataset.syncTab === APP.syncModalTab;
       btn.classList.toggle("active", act);
@@ -12,11 +12,13 @@
     const plTab = document.getElementById("sync-tab-plaid");
     const fiTab = document.getElementById("sync-tab-files");
     const wfTab = document.getElementById("sync-tab-wifi");
+    const ghTab = document.getElementById("sync-tab-github");
     const clTab = document.getElementById("sync-tab-cloud");
     if (stTab) stTab.hidden = APP.syncModalTab !== "snaptrade";
     if (plTab) plTab.hidden = APP.syncModalTab !== "plaid";
     if (fiTab) fiTab.hidden = APP.syncModalTab !== "files";
     if (wfTab) wfTab.hidden = APP.syncModalTab !== "wifi";
+    if (ghTab) ghTab.hidden = APP.syncModalTab !== "github";
     if (clTab) clTab.hidden = APP.syncModalTab !== "cloud";
   }
 
@@ -88,6 +90,7 @@
         if (APP.snaptrade && APP.snaptrade.registered) runSnapTradeSyncUI();
         if (APP.plaid && APP.plaid.linkedItemsCount > 0) runPlaidSyncUI(false);
         if (APP.wifiSync && APP.wifiSync.peerReady && !APP.wifiSync.syncing) runWifiSyncUI();
+        if (APP.githubSync && APP.githubSync.ready && !APP.githubSync.syncing) runGitHubSyncUI(false);
         if (APP.gdrive && APP.gdrive.ready && !APP.gdrive.syncing) runGDriveSyncUI(false);
       });
     }
@@ -626,6 +629,123 @@
       });
     }
 
+    // Encrypted GitHub Private Repository Sync Form & Actions
+    const submitGitHubConfig = async (createIfMissing = false) => {
+      const saveBtn = document.getElementById("gh-save-btn");
+      const createBtn = document.getElementById("gh-create-repo-btn");
+      const repo = (document.getElementById("gh-repo").value || "").trim();
+      const branch = (document.getElementById("gh-branch").value || "main").trim();
+      const filePath = (document.getElementById("gh-file-path").value || "mynetworth_vault.enc").trim();
+      const token = (document.getElementById("gh-token").value || "").trim();
+      const pass = document.getElementById("gh-passphrase").value || "";
+      const syncOnEdit = Boolean((document.getElementById("gh-sync-on-edit") || {}).checked);
+      const syncConfigs = Boolean((document.getElementById("gh-sync-configs") || {}).checked);
+      const autoMins = Number((document.getElementById("gh-auto-minutes") || {}).value || 15);
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = nwTr("Verifying..."); }
+      if (createBtn) createBtn.disabled = true;
+      try {
+        const gh = await saveGitHubSyncConfig({
+          repo,
+          branch,
+          filePath,
+          token: token || undefined,
+          passphrase: pass || undefined,
+          syncOnEdit,
+          syncConfigs,
+          autoSyncMinutes: autoMins,
+          createIfMissing: Boolean(createIfMissing),
+        });
+        document.getElementById("gh-token").value = "";
+        document.getElementById("gh-passphrase").value = "";
+        const createdNote = gh.createdRepo ? ` Created private repo ${gh.fullRepo}!` : ` Verified private repo ${gh.fullRepo}.`;
+        const hint = gh.ready
+          ? ' Click "Sync with GitHub Now" in Step 2!'
+          : " Set an Encryption Passphrase to start syncing.";
+        setGitHubSyncFeedback(`GitHub Sync saved locally (0600).${createdNote}${hint}`, "ok");
+        showToast(gh.createdRepo ? `Created private GitHub repo ${gh.fullRepo}!` : `Verified private GitHub repo ${gh.fullRepo}!`, "ok");
+      } catch (err) {
+        setGitHubSyncFeedback(err.message, "err");
+        showToast(err.message, "err", 5500);
+      } finally {
+        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = nwTr("Save & Verify Repo"); }
+        if (createBtn) createBtn.disabled = false;
+        renderSyncModalState();
+      }
+    };
+
+    const ghForm = document.getElementById("gh-config-form");
+    if (ghForm) {
+      ghForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        await submitGitHubConfig(false);
+      });
+    }
+
+    const ghCreateRepoBtn = document.getElementById("gh-create-repo-btn");
+    if (ghCreateRepoBtn) {
+      ghCreateRepoBtn.addEventListener("click", async () => {
+        await submitGitHubConfig(true);
+      });
+    }
+
+    const ghSyncBtn = document.getElementById("gh-sync-now-btn");
+    if (ghSyncBtn) ghSyncBtn.addEventListener("click", () => runGitHubSyncUI(true));
+
+    const ghAutoSel = document.getElementById("gh-auto-minutes");
+    if (ghAutoSel) {
+      ghAutoSel.addEventListener("change", async () => {
+        try {
+          const mins = Number(ghAutoSel.value || 0);
+          await saveGitHubSyncConfig({ autoSyncMinutes: mins });
+          showToast(`GitHub auto-sync set to ${fmtIntervalLabel(mins)}`, "info");
+          renderSyncModalState();
+        } catch (err) {
+          showToast(err.message, "err");
+        }
+      });
+    }
+
+    const ghDiscBtn = document.getElementById("gh-disconnect-btn");
+    if (ghDiscBtn) {
+      ghDiscBtn.addEventListener("click", async () => {
+        const yes = await askConfirm(
+          "Disconnect GitHub Encrypted Sync?",
+          "Removes local github_sync_config.json token and passphrase. Your local vault.json and private GitHub repository stay untouched."
+        );
+        if (!yes) return;
+        await disconnectGitHubSync(false);
+        document.getElementById("gh-repo").value = "";
+        document.getElementById("gh-token").value = "";
+        document.getElementById("gh-passphrase").value = "";
+        setGitHubSyncFeedback("Disconnected GitHub Sync locally.", "ok");
+        renderSyncModalState();
+      });
+    }
+
+    const ghDelRemBtn = document.getElementById("gh-delete-remote-btn");
+    if (ghDelRemBtn) {
+      ghDelRemBtn.addEventListener("click", async () => {
+        const yes = await askConfirm(
+          "Delete Encrypted Sync File from GitHub?",
+          "Commits a deletion of the encrypted vault file in your private GitHub repo and disconnects this device. Your local vault.json stays intact."
+        );
+        if (!yes) return;
+        try {
+          await disconnectGitHubSync(true);
+          document.getElementById("gh-repo").value = "";
+          document.getElementById("gh-token").value = "";
+          document.getElementById("gh-passphrase").value = "";
+          setGitHubSyncFeedback("Deleted remote encrypted file on GitHub and disconnected locally.", "ok");
+          showToast("Deleted remote GitHub vault file & disconnected", "info");
+        } catch (err) {
+          setGitHubSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        } finally {
+          renderSyncModalState();
+        }
+      });
+    }
+
     // Encrypted Google Drive Cloud Sync Form & Actions
     const gdForm = document.getElementById("gd-config-form");
     if (gdForm) {
@@ -925,7 +1045,7 @@
           if (!parsed || typeof parsed !== "object") {
             throw new Error("Invalid backup JSON file.");
           }
-          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig || parsed.aiConfig || parsed.gdriveConfig || parsed.wifiSyncConfig);
+          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig || parsed.aiConfig || parsed.gdriveConfig || parsed.wifiSyncConfig || parsed.githubSyncConfig);
           if (isFullBundle && APP.serverMode) {
             const resp = await fetch("/api/backup/restore", {
               method: "POST",
@@ -947,6 +1067,7 @@
             if (data.ai) APP.ai = data.ai;
             if (data.gdrive) APP.gdrive = data.gdrive;
             if (data.wifiSync) APP.wifiSync = data.wifiSync;
+            if (data.githubSync) APP.githubSync = data.githubSync;
             APP.scope = { kind: "all", value: "all", label: "All Accounts" };
             notify("vault-import");
             renderSyncModalState();
@@ -957,6 +1078,7 @@
             if (data.restoredAI) parts.push("AI");
             if (data.restoredGDrive) parts.push("Google Drive");
             if (data.restoredWifiSync) parts.push("Home Wi-Fi Sync");
+            if (data.restoredGitHubSync) parts.push("GitHub Sync");
             showToast(`Restored full backup (${parts.join(" + ")}) from ${f.name}`, "ok", 5200);
           } else {
             const vaultObj = (isFullBundle && parsed.vault && typeof parsed.vault === "object") ? parsed.vault : parsed;
@@ -1191,6 +1313,36 @@
       }
     } catch (err) {
       setWifiSyncFeedback(err.message, "err");
+      showToast(err.message, "err", 5500);
+    } finally {
+      renderSyncModalState();
+    }
+  }
+
+  function setGitHubSyncFeedback(msg, kind = "ok") {
+    const fb = document.getElementById("gh-feedback");
+    if (!fb) return;
+    if (!msg) { fb.hidden = true; return; }
+    fb.hidden = false;
+    fb.className = `import-feedback ${kind}`;
+    fb.textContent = nwTr(msg);
+  }
+
+  async function runGitHubSyncUI(force = false) {
+    try {
+      const res = await syncGitHubNow(force);
+      if (res && res.syncing) {
+        const msg = (res.githubSync && res.githubSync.syncProgress && res.githubSync.syncProgress.message)
+          || "Syncing encrypted vault with GitHub in the background…";
+        setGitHubSyncFeedback(msg, "ok");
+        showToast("Encrypted GitHub Sync started in background", "info", 3000);
+      } else if (res && res.summary) {
+        const msg = formatGitHubSyncSummary(res.summary);
+        setGitHubSyncFeedback(msg, "ok");
+        showToast(msg, "ok", 4500);
+      }
+    } catch (err) {
+      setGitHubSyncFeedback(err.message, "err");
       showToast(err.message, "err", 5500);
     } finally {
       renderSyncModalState();
@@ -1677,6 +1829,92 @@
       if (wfStandNote) wfStandNote.hidden = false;
       if (wfGrid) wfGrid.hidden = true;
       if (wfTabPill) { wfTabPill.textContent = nwTr("Server Only"); wfTabPill.classList.remove("active"); }
+    }
+
+    // Encrypted GitHub Private Repository Sync panel state
+    const ghStandNote = document.getElementById("gh-standalone-note");
+    const ghGrid = document.getElementById("gh-server-grid");
+    const ghTabPill = document.getElementById("gh-tab-pill");
+    const ghBadge = document.getElementById("gh-conn-badge");
+    const ghRepoIn = document.getElementById("gh-repo");
+    const ghBranchIn = document.getElementById("gh-branch");
+    const ghPathIn = document.getElementById("gh-file-path");
+    const ghOnEditChk = document.getElementById("gh-sync-on-edit");
+    const ghCfgChk = document.getElementById("gh-sync-configs");
+    const ghSyncBtn = document.getElementById("gh-sync-now-btn");
+    const ghAutoSel = document.getElementById("gh-auto-minutes");
+    const ghDiscBtn = document.getElementById("gh-disconnect-btn");
+    const ghDelRemBtn = document.getElementById("gh-delete-remote-btn");
+    const ghMetaUser = document.getElementById("gh-meta-user");
+    const ghMetaCrypto = document.getElementById("gh-meta-crypto");
+    const ghMetaRepo = document.getElementById("gh-meta-repo");
+    const ghMetaLast = document.getElementById("gh-meta-last");
+
+    if (APP.serverMode) {
+      if (ghStandNote) ghStandNote.hidden = true;
+      if (ghGrid) ghGrid.hidden = false;
+      const gh = APP.githubSync || {};
+      const cfgd = Boolean(gh.configured);
+      const ready = Boolean(gh.ready);
+      const isGhSync = Boolean(gh.syncing);
+
+      if (ghRepoIn && !ghRepoIn.value && gh.fullRepo) ghRepoIn.value = gh.fullRepo;
+      if (ghBranchIn && document.activeElement !== ghBranchIn && gh.branch) ghBranchIn.value = gh.branch;
+      if (ghPathIn && document.activeElement !== ghPathIn && gh.filePath) ghPathIn.value = gh.filePath;
+      if (ghOnEditChk && gh.syncOnEdit !== undefined) ghOnEditChk.checked = Boolean(gh.syncOnEdit);
+      if (ghCfgChk && gh.syncConfigs !== undefined) ghCfgChk.checked = Boolean(gh.syncConfigs);
+      if (ghSyncBtn) {
+        ghSyncBtn.disabled = !ready || isGhSync;
+        ghSyncBtn.textContent = nwTr(isGhSync ? "Syncing with GitHub…" : "Sync with GitHub Now");
+      }
+      if (ghAutoSel) {
+        ghAutoSel.value = String(gh.autoSyncMinutes !== undefined ? gh.autoSyncMinutes : 15);
+        ghAutoSel.disabled = !ready;
+      }
+      if (ghDiscBtn) ghDiscBtn.hidden = !(cfgd || gh.hasPassphrase) || isGhSync;
+      if (ghDelRemBtn) ghDelRemBtn.hidden = !(ready && gh.remoteSha) || isGhSync;
+
+      if (ghTabPill) {
+        ghTabPill.classList.toggle("busy", isGhSync);
+        ghTabPill.classList.toggle("active", ready && !isGhSync);
+        if (isGhSync) ghTabPill.textContent = nwTr("Syncing…");
+        else if (ready) ghTabPill.textContent = nwTr("Encrypted");
+        else if (cfgd) ghTabPill.textContent = nwTr("Passphrase");
+        else ghTabPill.textContent = nwTr("Setup");
+      }
+      if (ghBadge) {
+        ghBadge.classList.toggle("busy", isGhSync);
+        ghBadge.classList.toggle("active", ready && !isGhSync);
+        if (isGhSync) ghBadge.textContent = nwTr("GitHub Sync Running");
+        else if (ready) ghBadge.textContent = nwTr("Private Repo E2EE");
+        else if (cfgd) ghBadge.textContent = nwTr("Passphrase Required");
+        else ghBadge.textContent = nwTr("Not Configured");
+      }
+      if (ghMetaUser) ghMetaUser.textContent = gh.userLogin ? `@${gh.userLogin}` : "--";
+      if (ghMetaCrypto) ghMetaCrypto.textContent = nwTr(gh.hasPassphrase ? "MNWENC1 E2EE" : "Passphrase Needed");
+      if (ghMetaRepo) {
+        if (gh.fullRepo) {
+          const kb = gh.remoteSize ? ` • ${(Number(gh.remoteSize) / 1024).toFixed(1)} KB` : "";
+          ghMetaRepo.textContent = `${gh.fullRepo}:${gh.branch || "main"}/${gh.filePath || "mynetworth_vault.enc"}${kb}`;
+          ghMetaRepo.title = ghMetaRepo.textContent;
+        } else {
+          ghMetaRepo.textContent = "--";
+        }
+      }
+      if (ghMetaLast) {
+        const lastTxt = gh.lastSyncAt ? fmtLocalDateTime(gh.lastSyncAt) : nwTr("Never");
+        const nextTxt = gh.nextAutoSyncAt ? ` • ${nwTr("Next")}: ${fmtLocalDateTime(gh.nextAutoSyncAt)}` : "";
+        ghMetaLast.textContent = `${lastTxt}${nextTxt}`;
+      }
+      if (isGhSync && gh.syncProgress && gh.syncProgress.message) {
+        setGitHubSyncFeedback(gh.syncProgress.message, "ok");
+      } else if (gh.lastError) {
+        setGitHubSyncFeedback(gh.lastError, "err");
+      }
+    } else {
+      if (ghStandNote) ghStandNote.hidden = false;
+      if (ghGrid) ghGrid.hidden = true;
+      if (ghTabPill) { ghTabPill.textContent = nwTr("Server Only"); ghTabPill.classList.remove("active"); }
     }
 
     // Encrypted Google Drive Cloud Sync panel state

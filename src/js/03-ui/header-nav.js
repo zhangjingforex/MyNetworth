@@ -524,17 +524,20 @@
     const gdSyncing = Boolean(APP.serverMode && APP.gdrive && APP.gdrive.syncing);
     const wfReady = Boolean(APP.serverMode && APP.wifiSync && APP.wifiSync.ready);
     const wfSyncing = Boolean(APP.serverMode && APP.wifiSync && APP.wifiSync.syncing);
+    const ghReady = Boolean(APP.serverMode && APP.githubSync && APP.githubSync.ready);
+    const ghSyncing = Boolean(APP.serverMode && APP.githubSync && APP.githubSync.syncing);
     const prog = (APP.snaptrade && APP.snaptrade.syncProgress) || null;
     const plProg = (APP.plaid && APP.plaid.syncProgress) || null;
     const gdProg = (APP.gdrive && APP.gdrive.syncProgress) || null;
     const wfProg = (APP.wifiSync && APP.wifiSync.syncProgress) || null;
+    const ghProg = (APP.githubSync && APP.githubSync.syncProgress) || null;
     const impSt = APP.importStatus || null;
     const isImporting = Boolean(impSt && impSt.importing);
-    const isBusy = stSyncing || plSyncing || gdSyncing || wfSyncing || isImporting;
+    const isBusy = stSyncing || plSyncing || gdSyncing || wfSyncing || ghSyncing || isImporting;
 
     if (syncDot) {
       syncDot.classList.toggle("syncing", isBusy);
-      syncDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked || gdReady || wfReady));
+      syncDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked || gdReady || wfReady || ghReady));
     }
     if (syncBtn) {
       const span = syncBtn.querySelector("span:last-child");
@@ -548,6 +551,8 @@
           span.textContent = nwTr("Syncing Plaid…");
         } else if (wfSyncing) {
           span.textContent = nwTr("Wi-Fi Syncing…");
+        } else if (ghSyncing) {
+          span.textContent = nwTr("GitHub Syncing…");
         } else if (gdSyncing) {
           span.textContent = nwTr("Cloud Syncing…");
         } else if (stSyncing) {
@@ -560,17 +565,18 @@
       else if (stSyncing && prog && prog.message) syncBtn.title = nwTr(prog.message);
       else if (plSyncing && plProg && plProg.message) syncBtn.title = nwTr(plProg.message);
       else if (wfSyncing && wfProg && wfProg.message) syncBtn.title = nwTr(wfProg.message);
+      else if (ghSyncing && ghProg && ghProg.message) syncBtn.title = nwTr(ghProg.message);
       else if (gdSyncing && gdProg && gdProg.message) syncBtn.title = nwTr(gdProg.message);
-      else syncBtn.title = nwTr("Sync Connected Accounts (SnapTrade, Plaid OAuth, Home Wi-Fi, Google Drive) or Import CSV & PDFs (Shortcut: I)");
+      else syncBtn.title = nwTr("Sync Connected Accounts (SnapTrade, Plaid OAuth, Home Wi-Fi, GitHub, Google Drive) or Import CSV & PDFs (Shortcut: I)");
     }
     if (quickSyncBtn) {
-      quickSyncBtn.hidden = !(stRegistered || plLinked || gdReady || (APP.wifiSync && APP.wifiSync.peerReady));
-      quickSyncBtn.classList.toggle("spinning", stSyncing || plSyncing || gdSyncing || wfSyncing);
-      quickSyncBtn.disabled = stSyncing || plSyncing || gdSyncing || wfSyncing;
+      quickSyncBtn.hidden = !(stRegistered || plLinked || gdReady || ghReady || (APP.wifiSync && APP.wifiSync.peerReady));
+      quickSyncBtn.classList.toggle("spinning", stSyncing || plSyncing || gdSyncing || wfSyncing || ghSyncing);
+      quickSyncBtn.disabled = stSyncing || plSyncing || gdSyncing || wfSyncing || ghSyncing;
     }
     if (modeDot) {
       modeDot.classList.toggle("syncing", isBusy);
-      modeDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked || gdReady || wfReady));
+      modeDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked || gdReady || wfReady || ghReady));
     }
     if (modeTxt) {
       if (APP.analyticsPending) {
@@ -585,6 +591,8 @@
           modeTxt.textContent = nwTr(`Background Plaid Sync: ${plProg.message}`);
         } else if (wfSyncing && wfProg && wfProg.message) {
           modeTxt.textContent = nwTr(`Home Wi-Fi Sync: ${wfProg.message}`);
+        } else if (ghSyncing && ghProg && ghProg.message) {
+          modeTxt.textContent = nwTr(`GitHub Sync: ${ghProg.message}`);
         } else if (gdSyncing && gdProg && gdProg.message) {
           modeTxt.textContent = nwTr(`Encrypted Cloud Sync: ${gdProg.message}`);
         } else {
@@ -593,6 +601,7 @@
           else if (stRegistered) parts.push("SnapTrade Connected");
           else if (plLinked) parts.push("Plaid Connected");
           if (wfReady) parts.push("Wi-Fi Sync ON");
+          if (ghReady) parts.push("GitHub Sync ON");
           if (gdReady) parts.push("Cloud Sync ON");
           if (watcherRunning && !APP.androidMode) parts.push(APP.watcher.watchDownloads ? "Watcher + ~/Downloads" : "Watcher ON");
           modeTxt.textContent = nwTr(parts.join(" • "));

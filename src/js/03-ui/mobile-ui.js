@@ -167,6 +167,10 @@
         syncWifiPeerNow().catch(() => {});
         triggered = true;
       }
+      if (APP.githubSync && APP.githubSync.ready && !APP.githubSync.syncing && typeof syncGitHubNow === "function") {
+        syncGitHubNow(false).catch(() => {});
+        triggered = true;
+      }
       if (APP.gdrive && APP.gdrive.ready && !APP.gdrive.syncing && typeof syncGDriveNow === "function") {
         syncGDriveNow(false).catch(() => {});
         triggered = true;

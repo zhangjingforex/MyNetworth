@@ -50,6 +50,7 @@ from py.server import (
     DEFAULT_AI_CFG,
     DEFAULT_ARCHIVE,
     DEFAULT_GDRIVE_CFG,
+    DEFAULT_GITHUB_CFG,
     DEFAULT_HOST,
     DEFAULT_HTML,
     DEFAULT_IMPORTS,
@@ -277,6 +278,7 @@ class DesktopAppSession:
       ai_config_path: Path = DEFAULT_AI_CFG,
       gdrive_config_path: Path = DEFAULT_GDRIVE_CFG,
       wifi_config_path: Path = DEFAULT_WIFI_CFG,
+      github_config_path: Path = DEFAULT_GITHUB_CFG,
       imports_dir: Path = DEFAULT_IMPORTS,
       archive_dir: Path = DEFAULT_ARCHIVE,
       runtime_dir: Path | None = None,
@@ -294,6 +296,7 @@ class DesktopAppSession:
     self.ai_config_path = ai_config_path.resolve()
     self.gdrive_config_path = gdrive_config_path.resolve()
     self.wifi_config_path = wifi_config_path.resolve()
+    self.github_config_path = github_config_path.resolve()
     self.imports_dir = imports_dir.resolve()
     self.archive_dir = archive_dir.resolve()
     self.runtime_dir = (runtime_dir or default_runtime_dir()).resolve()
@@ -393,6 +396,7 @@ class DesktopAppSession:
         ai_config_path=self.ai_config_path,
         gdrive_config_path=self.gdrive_config_path,
         wifi_config_path=self.wifi_config_path,
+        github_config_path=self.github_config_path,
         watch_downloads=self.watch_downloads,
         quote_fetcher=self.quote_fetcher,
     )
@@ -405,6 +409,7 @@ class DesktopAppSession:
       srv.ext_quote_mgr.start_auto_sync()
       srv.gdrive_mgr.start_auto_sync()
       srv.wifi_mgr.start_auto_sync()
+      srv.github_mgr.start_auto_sync()
       if self.quote_fetcher is not None:
         qf = self.quote_fetcher
         threading.Thread(
@@ -435,6 +440,7 @@ class DesktopAppSession:
     self._server_thread = None
     if srv is not None:
       for stop_fn in (
+          srv.github_mgr.stop_auto_sync,
           srv.wifi_mgr.stop_auto_sync,
           srv.gdrive_mgr.stop_auto_sync,
           srv.ext_quote_mgr.stop_auto_sync,
@@ -538,6 +544,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
   p.add_argument("--ai-config", type=Path, default=DEFAULT_AI_CFG, help="AI provider local 0600 config JSON")
   p.add_argument("--gdrive-config", type=Path, default=DEFAULT_GDRIVE_CFG, help="Google Drive encrypted sync local 0600 config JSON")
   p.add_argument("--wifi-config", type=Path, default=DEFAULT_WIFI_CFG, help="Direct Home Wi-Fi encrypted sync local 0600 config JSON")
+  p.add_argument("--github-config", type=Path, default=DEFAULT_GITHUB_CFG, help="GitHub private-repo encrypted sync local 0600 config JSON")
   p.add_argument("--imports", type=Path, default=DEFAULT_IMPORTS, help="Watched imports folder")
   p.add_argument("--archive", type=Path, default=DEFAULT_ARCHIVE, help="Archived statement PDF folder")
   p.add_argument("--watch-downloads", action="store_true", help="Also watch ~/Downloads for CSV/PDF exports")
@@ -562,6 +569,7 @@ def main(argv: list[str] | None = None) -> int:
       ai_config_path=args.ai_config,
       gdrive_config_path=args.gdrive_config,
       wifi_config_path=args.wifi_config,
+      github_config_path=args.github_config,
       imports_dir=args.imports,
       archive_dir=args.archive,
       runtime_dir=rt_dir,

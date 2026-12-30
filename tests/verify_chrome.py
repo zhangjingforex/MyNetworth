@@ -3996,6 +3996,139 @@ def main() -> int:
         srv_wf_cli.shutdown()
         srv_wf_cli.server_close()
 
+    # 33. Encrypted GitHub Private-Repo Sync E2E (Verify + Pull-Merge-Push + ZH + Mobile 0px Overflow)
+    with tempfile.TemporaryDirectory(prefix="nw_github_e2e_") as td_gh:
+      import base64 as _b64
+      import hashlib as _hl
+      from urllib.parse import urlparse as _up
+      from py.gdrive_sync import encrypt_sync_payload
+      from py.github_sync import GitHubContentsClient
+      from py.state_schema import empty_vault
+
+      tdp_gh = Path(td_gh)
+      rem_gh_v = empty_vault()
+      rem_gh_v["updatedAt"] = "2026-12-30T19:00:00Z"
+      rem_gh_v["accounts"]["GH_REM_1"] = {
+          "id": "GH_REM_1", "name": "GitHub Synced Roth", "institution": "Fidelity",
+          "type": "Roth IRA", "taxBucket": "tax_free", "maskedNumber": "****9090",
+          "currentValue": 320000.0, "cashValue": 320000.0, "investedValue": 0.0,
+          "asOf": "2026-12-30",
+      }
+      rem_gh_v["balanceHistory"] = [
+          {"date": "2026-12-30", "accountId": "GH_REM_1", "balance": 320000.0, "cash": 320000.0, "source": "snaptrade_api"},
+      ]
+      rem_gh_v["settings"]["holdingClassOverrides"] = {"ETHD": "Crypto"}
+      enc_gh_rem = encrypt_sync_payload(
+          {"format": "mynetworth_github_sync_v1", "vault": rem_gh_v},
+          "gh-e2e-passphrase",
+          kdf_iterations=10_000,
+      )
+      gh_e2e_files: dict[str, dict[str, object]] = {
+          "mynetworth_vault.enc": {"sha": _hl.sha1(enc_gh_rem).hexdigest(), "bytes": enc_gh_rem}
+      }
+
+      def _e2e_gh_http(method: str, url: str, *, headers=None, body=None, timeout=30.0):
+        ps = _up(url).path
+        if ps == "/user":
+          return (200, {}, b'{"login":"e2euser"}')
+        if ps == "/repos/e2euser/my-private-vault" and method == "GET":
+          return (200, {}, b'{"full_name":"e2euser/my-private-vault","private":true,"default_branch":"main"}')
+        if ps.startswith("/repos/e2euser/my-private-vault/contents/"):
+          fp = ps.split("/contents/", 1)[1]
+          if method == "GET":
+            f = gh_e2e_files.get(fp)
+            if not f:
+              return (404, {}, b'{"message":"Not Found"}')
+            return (200, {}, json.dumps({"type": "file", "sha": f["sha"], "size": len(f["bytes"]), "encoding": "base64", "content": _b64.b64encode(f["bytes"]).decode("ascii")}).encode("utf-8"))
+          if method == "PUT":
+            ro = json.loads((body or b"{}").decode("utf-8"))
+            rb = _b64.b64decode(ro["content"])
+            sha = _hl.sha1(rb).hexdigest()
+            gh_e2e_files[fp] = {"sha": sha, "bytes": rb}
+            return (200, {}, json.dumps({"content": {"sha": sha, "size": len(rb)}, "commit": {"sha": "gh_c2"}}).encode("utf-8"))
+        return (404, {}, b"{}")
+
+      loc_gh_v = empty_vault()
+      loc_gh_v["updatedAt"] = "2026-12-30T18:30:00Z"
+      loc_gh_v["accounts"]["GH_LOC_1"] = {
+          "id": "GH_LOC_1", "name": "Local Checking", "institution": "Bank of America",
+          "type": "Checking", "taxBucket": "cash", "maskedNumber": "****5678",
+          "currentValue": 30000.0, "cashValue": 30000.0, "asOf": "2026-12-30",
+      }
+      loc_gh_v["balanceHistory"] = [
+          {"date": "2026-12-30", "accountId": "GH_LOC_1", "balance": 30000.0, "cash": 30000.0, "source": "plaid_api"},
+      ]
+      loc_gh_v["settings"]["spendingCategoryOverrides"] = {"tx_gh_loc": "Travel"}
+      (tdp_gh / "vault.json").write_text(json.dumps(loc_gh_v), encoding="utf-8")
+
+      srv_gh = create_server(
+          host="127.0.0.1", port=0, html_path=html_path,
+          vault_path=tdp_gh / "vault.json", imports_dir=tdp_gh / "imp", archive_dir=tdp_gh / "arch",
+          snaptrade_config_path=tdp_gh / "st.json", plaid_config_path=tdp_gh / "pl.json",
+          ai_config_path=tdp_gh / "ai.json", gdrive_config_path=tdp_gh / "gd.json",
+          wifi_config_path=tdp_gh / "wf.json", wifi_enable_discovery_socket=False,
+          github_config_path=tdp_gh / "gh.json",
+          github_client=GitHubContentsClient(http_requester=_e2e_gh_http),
+          github_kdf_iterations=10_000,
+          quote_fetcher=None,
+      )
+      threading.Thread(target=srv_gh.serve_forever, daemon=True).start()
+      gh_url = f"http://127.0.0.1:{srv_gh.server_address[1]}/"
+      try:
+        cdp.call("Page.navigate", {"url": gh_url})
+        wait_ms(700)
+        cdp.eval("document.getElementById('open-sync-btn').click()")
+        wait_ms(150)
+        cdp.eval("document.querySelector('.sync-mode-tab[data-sync-tab=\"github\"]').click()")
+        wait_ms(150)
+        cdp.eval("""(() => {
+          document.getElementById('gh-repo').value = 'e2euser/my-private-vault';
+          document.getElementById('gh-token').value = 'ghp_e2e_token_123';
+          document.getElementById('gh-passphrase').value = 'gh-e2e-passphrase';
+          document.getElementById('gh-config-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        })()""")
+        wait_ms(400)
+        cdp.eval("document.getElementById('gh-sync-now-btn').click()")
+        for _ in range(25):
+          wait_ms(220)
+          st_gh = cdp.eval("window.__MYNETWORTH__.getState()")
+          if st_gh.get("accountCount") == 2 and st_gh.get("githubSync") and st_gh["githubSync"].get("lastSyncAt"):
+            break
+        gh_ui = cdp.eval("""(() => {
+          const st = window.__MYNETWORTH__.getState();
+          return {
+            accountCount: st.accountCount,
+            totalNetWorth: st.totalNetWorth,
+            githubSync: st.githubSync,
+            spendOv: st.spendCategoryOverrides,
+            holdOv: st.holdingClassOverrides,
+            badge: (document.getElementById('gh-conn-badge') || {}).textContent || '',
+            user: (document.getElementById('gh-meta-user') || {}).textContent || '',
+          };
+        })()""")
+        assert gh_ui["accountCount"] == 2, gh_ui
+        assert abs(gh_ui["totalNetWorth"] - 350000.0) < 1.0, gh_ui
+        assert gh_ui["spendOv"].get("tx_gh_loc") == "Travel", gh_ui
+        assert gh_ui["holdOv"].get("ETHD") == "Crypto", gh_ui
+        assert gh_ui["githubSync"]["ready"] is True and gh_ui["user"] == "@e2euser", gh_ui
+
+        cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+        wait_ms(180)
+        zh_gh_tab = cdp.eval("document.querySelector('.sync-mode-tab[data-sync-tab=\"github\"]').textContent")
+        assert "GitHub" in zh_gh_tab and "加密" in zh_gh_tab, zh_gh_tab
+        cdp.call("Emulation.setDeviceMetricsOverride", {
+            "width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True,
+        })
+        wait_ms(160)
+        ovf_gh = cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
+        assert ovf_gh <= 1, f"Mobile horizontal overflow on GitHub Sync tab: {ovf_gh}px"
+        cdp.call("Emulation.clearDeviceMetricsOverride")
+        cdp.eval("window.__MYNETWORTH__.setLang('en')")
+        print(f"[PASS] 33. Encrypted GitHub Private-Repo Sync E2E OK (merged NW=${gh_ui['totalNetWorth']:,.2f}, accts=2, user={gh_ui['user']}, zh + mobile 0px overflow)")
+      finally:
+        srv_gh.shutdown()
+        srv_gh.server_close()
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

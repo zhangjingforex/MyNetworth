@@ -26,6 +26,10 @@
           <span>Home Wi-Fi Sync</span>
           <span class="watcher-pill" id="wf-tab-pill">Off</span>
         </button>
+        <button type="button" class="sync-mode-tab" data-sync-tab="github" role="tab" aria-selected="false">
+          <span>GitHub Sync</span>
+          <span class="watcher-pill" id="gh-tab-pill">Setup</span>
+        </button>
         <button type="button" class="sync-mode-tab" data-sync-tab="cloud" role="tab" aria-selected="false">
           <span>Cloud Sync (Google Drive)</span>
           <span class="watcher-pill" id="gd-tab-pill">Setup</span>
@@ -589,7 +593,134 @@
         </div>
       </div>
 
-      <!-- TAB 5: END-TO-END ENCRYPTED GOOGLE DRIVE CLOUD SYNC (DESKTOP <-> ANDROID) -->
+      <!-- TAB 5: END-TO-END ENCRYPTED GITHUB PRIVATE REPO SYNC (DESKTOP <-> ANDROID) -->
+      <div class="modal-body" id="sync-tab-github" hidden>
+        <div id="gh-standalone-note" class="standalone-callout" hidden>
+          <strong>Local server required for Encrypted GitHub Sync:</strong> Start the standalone Desktop App, Android App, or local loopback server to enable two-way encrypted GitHub sync:
+          <pre class="cmd-snippet">python3 mynetworth_app.py</pre>
+        </div>
+
+        <div class="sync-grid" id="gh-server-grid">
+          <!-- Left: Step 1 (Private GitHub Repo, PAT & Passphrase) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">1</span>
+                <h3>Private GitHub Repo &amp; Encryption Passphrase</h3>
+                <a class="link-btn" style="margin-left:auto" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create Token ↗</a>
+              </div>
+              <p class="sync-help">Zero OAuth setup — syncs Desktop &amp; Android from anywhere via a single encrypted file (<code>MNWENC1</code>) in your own <strong>private</strong> GitHub repository. Public repositories are strictly blocked.</p>
+              <details class="st-advanced" style="margin-bottom:8px">
+                <summary>30-Second GitHub Setup Guide</summary>
+                <ol style="margin:6px 0 2px;padding-left:18px;line-height:1.45">
+                  <li>On GitHub, create a <strong>Private</strong> repo (e.g. <code>yourname/mynetworth-vault</code>) — or enter a new name below and click <strong>Create Private Repo</strong>.</li>
+                  <li>Create a <strong>Personal Access Token</strong> (Fine-Grained PAT scoped to that private repo with <em>Contents: Read and write</em>, or Classic PAT with <code>repo</code> scope).</li>
+                  <li>Enter the same <strong>Repository</strong>, <strong>Token</strong>, and <strong>Encryption Passphrase</strong> on Desktop and Android.</li>
+                </ol>
+              </details>
+              <form class="form-stack" id="gh-config-form">
+                <div class="form-row-2">
+                  <label class="field">
+                    <span>Private Repository (owner/repo)</span>
+                    <input type="text" id="gh-repo" placeholder="username/mynetworth-vault" autocomplete="off" required>
+                  </label>
+                  <label class="field">
+                    <span>Branch</span>
+                    <input type="text" id="gh-branch" value="main" placeholder="main" autocomplete="off">
+                  </label>
+                </div>
+                <div class="form-row-2">
+                  <label class="field">
+                    <span>Personal Access Token (PAT)</span>
+                    <input type="password" id="gh-token" placeholder="ghp_... or github_pat_... (blank if saved)" autocomplete="off">
+                  </label>
+                  <label class="field">
+                    <span>Encrypted File Path</span>
+                    <input type="text" id="gh-file-path" value="mynetworth_vault.enc" placeholder="mynetworth_vault.enc" autocomplete="off">
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Encryption Passphrase (Same on Desktop &amp; Android)</span>
+                  <input type="password" id="gh-passphrase" placeholder="Min 6 characters — leave blank if already saved" autocomplete="off">
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="gh-sync-on-edit" checked>
+                  <span>Auto-push encrypted changes to GitHub after local edits (debounced)</span>
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="gh-sync-configs">
+                  <span>Also sync SnapTrade / Plaid / AI API keys inside the encrypted file</span>
+                </label>
+                <div class="st-btn-row">
+                  <button type="submit" class="btn-primary btn-sm" id="gh-save-btn">Save &amp; Verify Repo</button>
+                  <button type="button" class="btn-secondary btn-sm" id="gh-create-repo-btn" title="Create this repository as PRIVATE on your GitHub account if it does not exist yet">Create Private Repo</button>
+                  <button type="button" class="btn-danger btn-sm" id="gh-disconnect-btn" hidden>Disconnect</button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <!-- Right: Step 2 (Sync Now + Schedule + Metadata + How It Works) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">2</span>
+                <h3>Two-Way Encrypted GitHub Sync</h3>
+                <span class="watcher-pill" id="gh-conn-badge">Not Configured</span>
+              </div>
+              <p class="sync-help">Pulls, decrypts, runs conflict-free field-level merge across Desktop &amp; Android, saves a rolling local safety backup in <code>backups/</code>, and commits the updated encrypted vault with atomic SHA conflict protection.</p>
+
+              <div class="st-sync-box">
+                <button type="button" class="btn-primary st-sync-cta-full" id="gh-sync-now-btn" disabled>Sync with GitHub Now</button>
+                <div class="pl-sync-row">
+                  <label class="field st-auto-field" style="flex:1">
+                    <span>Auto-Sync Interval</span>
+                    <select id="gh-auto-minutes" disabled>
+                      <option value="0">Manual only</option>
+                      <option value="5">Every 5 minutes</option>
+                      <option value="15" selected>Every 15 minutes</option>
+                      <option value="30">Every 30 minutes</option>
+                      <option value="60">Every 1 hour</option>
+                      <option value="360">Every 6 hours</option>
+                    </select>
+                  </label>
+                  <button type="button" class="btn-secondary btn-sm btn-danger-outline" id="gh-delete-remote-btn" hidden title="Disconnect and delete mynetworth_vault.enc from the GitHub repository">Delete Remote File</button>
+                </div>
+              </div>
+
+              <div class="import-feedback" id="gh-feedback" hidden></div>
+
+              <div class="st-meta-grid">
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">GitHub Account</span>
+                  <span class="st-meta-v mono" id="gh-meta-user">--</span>
+                </div>
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">Encryption</span>
+                  <span class="st-meta-v mono" id="gh-meta-crypto">Not Set</span>
+                </div>
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Private Repo &amp; File</span>
+                  <span class="st-meta-v mono" id="gh-meta-repo">--</span>
+                </div>
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Last GitHub Sync</span>
+                  <span class="st-meta-v mono" id="gh-meta-last">Never</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <h3>Private-Repo Guard &amp; Version History</h3>
+              </div>
+              <p class="sync-help">MyNetWorth verifies the target repository is marked <strong>Private</strong> before every configuration save and refuses to upload to public repositories. Every sync writes an encrypted <code>MNWENC1</code> commit using GitHub's atomic blob SHA check (auto-retrying on concurrent HTTP 409 pushes), giving you full encrypted version history on GitHub with zero plaintext exposure.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 6: END-TO-END ENCRYPTED GOOGLE DRIVE CLOUD SYNC (DESKTOP <-> ANDROID) -->
       <div class="modal-body" id="sync-tab-cloud" hidden>
         <div id="gd-standalone-note" class="standalone-callout" hidden>
           <strong>Local server required for Encrypted Cloud Sync:</strong> Start the standalone Desktop App, Android App, or local loopback server to enable two-way encrypted Google Drive sync:

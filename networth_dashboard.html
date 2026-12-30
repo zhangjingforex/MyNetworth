@@ -9061,6 +9061,10 @@
           <span>Home Wi-Fi Sync</span>
           <span class="watcher-pill" id="wf-tab-pill">Off</span>
         </button>
+        <button type="button" class="sync-mode-tab" data-sync-tab="github" role="tab" aria-selected="false">
+          <span>GitHub Sync</span>
+          <span class="watcher-pill" id="gh-tab-pill">Setup</span>
+        </button>
         <button type="button" class="sync-mode-tab" data-sync-tab="cloud" role="tab" aria-selected="false">
           <span>Cloud Sync (Google Drive)</span>
           <span class="watcher-pill" id="gd-tab-pill">Setup</span>
@@ -9624,7 +9628,134 @@
         </div>
       </div>
 
-      <!-- TAB 5: END-TO-END ENCRYPTED GOOGLE DRIVE CLOUD SYNC (DESKTOP <-> ANDROID) -->
+      <!-- TAB 5: END-TO-END ENCRYPTED GITHUB PRIVATE REPO SYNC (DESKTOP <-> ANDROID) -->
+      <div class="modal-body" id="sync-tab-github" hidden>
+        <div id="gh-standalone-note" class="standalone-callout" hidden>
+          <strong>Local server required for Encrypted GitHub Sync:</strong> Start the standalone Desktop App, Android App, or local loopback server to enable two-way encrypted GitHub sync:
+          <pre class="cmd-snippet">python3 mynetworth_app.py</pre>
+        </div>
+
+        <div class="sync-grid" id="gh-server-grid">
+          <!-- Left: Step 1 (Private GitHub Repo, PAT & Passphrase) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">1</span>
+                <h3>Private GitHub Repo &amp; Encryption Passphrase</h3>
+                <a class="link-btn" style="margin-left:auto" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create Token ↗</a>
+              </div>
+              <p class="sync-help">Zero OAuth setup — syncs Desktop &amp; Android from anywhere via a single encrypted file (<code>MNWENC1</code>) in your own <strong>private</strong> GitHub repository. Public repositories are strictly blocked.</p>
+              <details class="st-advanced" style="margin-bottom:8px">
+                <summary>30-Second GitHub Setup Guide</summary>
+                <ol style="margin:6px 0 2px;padding-left:18px;line-height:1.45">
+                  <li>On GitHub, create a <strong>Private</strong> repo (e.g. <code>yourname/mynetworth-vault</code>) — or enter a new name below and click <strong>Create Private Repo</strong>.</li>
+                  <li>Create a <strong>Personal Access Token</strong> (Fine-Grained PAT scoped to that private repo with <em>Contents: Read and write</em>, or Classic PAT with <code>repo</code> scope).</li>
+                  <li>Enter the same <strong>Repository</strong>, <strong>Token</strong>, and <strong>Encryption Passphrase</strong> on Desktop and Android.</li>
+                </ol>
+              </details>
+              <form class="form-stack" id="gh-config-form">
+                <div class="form-row-2">
+                  <label class="field">
+                    <span>Private Repository (owner/repo)</span>
+                    <input type="text" id="gh-repo" placeholder="username/mynetworth-vault" autocomplete="off" required>
+                  </label>
+                  <label class="field">
+                    <span>Branch</span>
+                    <input type="text" id="gh-branch" value="main" placeholder="main" autocomplete="off">
+                  </label>
+                </div>
+                <div class="form-row-2">
+                  <label class="field">
+                    <span>Personal Access Token (PAT)</span>
+                    <input type="password" id="gh-token" placeholder="ghp_... or github_pat_... (blank if saved)" autocomplete="off">
+                  </label>
+                  <label class="field">
+                    <span>Encrypted File Path</span>
+                    <input type="text" id="gh-file-path" value="mynetworth_vault.enc" placeholder="mynetworth_vault.enc" autocomplete="off">
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Encryption Passphrase (Same on Desktop &amp; Android)</span>
+                  <input type="password" id="gh-passphrase" placeholder="Min 6 characters — leave blank if already saved" autocomplete="off">
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="gh-sync-on-edit" checked>
+                  <span>Auto-push encrypted changes to GitHub after local edits (debounced)</span>
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="gh-sync-configs">
+                  <span>Also sync SnapTrade / Plaid / AI API keys inside the encrypted file</span>
+                </label>
+                <div class="st-btn-row">
+                  <button type="submit" class="btn-primary btn-sm" id="gh-save-btn">Save &amp; Verify Repo</button>
+                  <button type="button" class="btn-secondary btn-sm" id="gh-create-repo-btn" title="Create this repository as PRIVATE on your GitHub account if it does not exist yet">Create Private Repo</button>
+                  <button type="button" class="btn-danger btn-sm" id="gh-disconnect-btn" hidden>Disconnect</button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <!-- Right: Step 2 (Sync Now + Schedule + Metadata + How It Works) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">2</span>
+                <h3>Two-Way Encrypted GitHub Sync</h3>
+                <span class="watcher-pill" id="gh-conn-badge">Not Configured</span>
+              </div>
+              <p class="sync-help">Pulls, decrypts, runs conflict-free field-level merge across Desktop &amp; Android, saves a rolling local safety backup in <code>backups/</code>, and commits the updated encrypted vault with atomic SHA conflict protection.</p>
+
+              <div class="st-sync-box">
+                <button type="button" class="btn-primary st-sync-cta-full" id="gh-sync-now-btn" disabled>Sync with GitHub Now</button>
+                <div class="pl-sync-row">
+                  <label class="field st-auto-field" style="flex:1">
+                    <span>Auto-Sync Interval</span>
+                    <select id="gh-auto-minutes" disabled>
+                      <option value="0">Manual only</option>
+                      <option value="5">Every 5 minutes</option>
+                      <option value="15" selected>Every 15 minutes</option>
+                      <option value="30">Every 30 minutes</option>
+                      <option value="60">Every 1 hour</option>
+                      <option value="360">Every 6 hours</option>
+                    </select>
+                  </label>
+                  <button type="button" class="btn-secondary btn-sm btn-danger-outline" id="gh-delete-remote-btn" hidden title="Disconnect and delete mynetworth_vault.enc from the GitHub repository">Delete Remote File</button>
+                </div>
+              </div>
+
+              <div class="import-feedback" id="gh-feedback" hidden></div>
+
+              <div class="st-meta-grid">
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">GitHub Account</span>
+                  <span class="st-meta-v mono" id="gh-meta-user">--</span>
+                </div>
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">Encryption</span>
+                  <span class="st-meta-v mono" id="gh-meta-crypto">Not Set</span>
+                </div>
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Private Repo &amp; File</span>
+                  <span class="st-meta-v mono" id="gh-meta-repo">--</span>
+                </div>
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Last GitHub Sync</span>
+                  <span class="st-meta-v mono" id="gh-meta-last">Never</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <h3>Private-Repo Guard &amp; Version History</h3>
+              </div>
+              <p class="sync-help">MyNetWorth verifies the target repository is marked <strong>Private</strong> before every configuration save and refuses to upload to public repositories. Every sync writes an encrypted <code>MNWENC1</code> commit using GitHub's atomic blob SHA check (auto-retrying on concurrent HTTP 409 pushes), giving you full encrypted version history on GitHub with zero plaintext exposure.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 6: END-TO-END ENCRYPTED GOOGLE DRIVE CLOUD SYNC (DESKTOP <-> ANDROID) -->
       <div class="modal-body" id="sync-tab-cloud" hidden>
         <div id="gd-standalone-note" class="standalone-callout" hidden>
           <strong>Local server required for Encrypted Cloud Sync:</strong> Start the standalone Desktop App, Android App, or local loopback server to enable two-way encrypted Google Drive sync:
@@ -11471,7 +11602,7 @@
     "Paste code or http://127.0.0.1:.../callback?code=...": "粘贴授权码或 http://127.0.0.1:.../callback?code=...",
     "Complete Sign-In": "完成登录授权",
     "Two-Way Encrypted Sync": "双向加密云同步",
-    "Pulls, decrypts, runs conflict-free field-level merge across Desktop & Android, saves a rolling local safety backup in": "从云端拉取并解密，按字段无冲突合并桌面端与安卓端修改，在",
+    "Pulls, decrypts, runs conflict-free field-level merge across Desktop & Android, saves a rolling local safety backup in": "拉取并解密远端加密数据，按字段无冲突合并桌面端与安卓端修改，在",
     ", and uploads the updated encrypted vault.": "自动留存本地安全备份，随后上传最新加密文件。",
     "Sync with Google Drive Now": "立即与 Google Drive 同步",
     "Syncing with Google Drive…": "正在与 Google Drive 同步…",
@@ -11573,6 +11704,47 @@
     "Home Wi-Fi Sync disabled and local pairing config cleared.": "已关闭家庭 Wi-Fi 同步并清除本地配对配置。",
     "Copied Home Wi-Fi Pairing Code (paste into Step 2 on your other device)": "已复制家庭 Wi-Fi 配对码（可直接粘贴到另一设备的步骤 2）",
     "Sync Connected Accounts (SnapTrade, Plaid OAuth, Home Wi-Fi, Google Drive) or Import CSV & PDFs (Shortcut: I)": "同步账户（SnapTrade、Plaid、家庭 Wi-Fi、Google Drive）或导入 CSV / PDF（快捷键：I）",
+    "Sync Connected Accounts (SnapTrade, Plaid OAuth, Home Wi-Fi, GitHub, Google Drive) or Import CSV & PDFs (Shortcut: I)": "同步账户（SnapTrade、Plaid、家庭 Wi-Fi、GitHub、Google Drive）或导入 CSV / PDF（快捷键：I）",
+    "GitHub Sync": "GitHub 加密同步",
+    "Local server required for Encrypted GitHub Sync:": "GitHub 加密同步需在本地服务模式运行：",
+    "Start the standalone Desktop App, Android App, or local loopback server to enable two-way encrypted GitHub sync:": "请启动独立桌面应用、安卓应用或本地服务以开启双向加密 GitHub 同步：",
+    "Private GitHub Repo & Encryption Passphrase": "私有 GitHub 仓库与加密口令",
+    "Create Token ↗": "创建令牌 ↗",
+    "Zero OAuth setup — syncs Desktop & Android from anywhere via a single encrypted file (": "无需 OAuth 配置 — 通过您专属的",
+    ") in your own": "加密文件与",
+    "GitHub repository. Public repositories are strictly blocked.": "GitHub 仓库随时随地同步桌面端与安卓端（严格禁止公开仓库）。",
+    "30-Second GitHub Setup Guide": "30 秒 GitHub 私有仓库配置指南",
+    "Private Repository (owner/repo)": "私有仓库 (用户名/仓库名)",
+    "Branch": "分支",
+    "Personal Access Token (PAT)": "个人访问令牌 (PAT)",
+    "Encrypted File Path": "加密文件路径",
+    "Auto-push encrypted changes to GitHub after local edits (debounced)": "本地修改后自动加密推送至 GitHub（防抖合并）",
+    "Also sync SnapTrade / Plaid / AI API keys inside the encrypted file": "同时在加密文件中同步 SnapTrade / Plaid / AI 接口密钥",
+    "Save & Verify Repo": "保存并验证仓库",
+    "Create Private Repo": "一键创建私有仓库",
+    "Two-Way Encrypted GitHub Sync": "双向加密 GitHub 同步",
+    ", and commits the updated encrypted vault with atomic SHA conflict protection.": "自动保存本地备份，并通过原子 SHA 冲突保护提交更新后的加密文件。",
+    "Sync with GitHub Now": "立即与 GitHub 同步",
+    "Syncing with GitHub…": "正在与 GitHub 同步…",
+    "Delete Remote File": "删除远端文件",
+    "GitHub Account": "GitHub 账号",
+    "Private Repo & File": "私有仓库与文件",
+    "Last GitHub Sync": "上次 GitHub 同步",
+    "Private-Repo Guard & Version History": "私有仓库强制保护与版本历史",
+    "MyNetWorth verifies the target repository is marked": "MyNetWorth 在每次保存前强制校验目标仓库必须为",
+    "before every configuration save and refuses to upload to public repositories. Every sync writes an encrypted": "，严禁向公开仓库上传。每次同步都会写入端到端加密的",
+    "commit using GitHub's atomic blob SHA check (auto-retrying on concurrent HTTP 409 pushes), giving you full encrypted version history on GitHub with zero plaintext exposure.": "提交并使用 GitHub 原子 SHA 校验（并发冲突 409 自动重试合并），提供完整加密版本历史且零明文泄露。",
+    "GitHub Sync Running": "GitHub 同步进行中",
+    "Private Repo E2EE": "私有仓库端到端加密",
+    "GitHub Syncing…": "GitHub 同步中…",
+    "GitHub Sync ON": "GitHub 同步已开",
+    "Encrypted GitHub Sync started in background": "已在后台启动 GitHub 加密同步",
+    "Disconnected GitHub Sync locally.": "已断开本地 GitHub 同步连接。",
+    "Deleted remote GitHub vault file & disconnected": "已删除 GitHub 远端加密文件并断开连接",
+    "Deleted remote encrypted file on GitHub and disconnected locally.": "已删除 GitHub 上的远端加密文件并断开本地连接。",
+    "Downloading & decrypting GitHub vault…": "正在下载并解密 GitHub 加密账本…",
+    "Concurrent push detected on GitHub — re-merging…": "检测到 GitHub 并发推送 — 正在重新合并…",
+    "GitHub encrypted sync complete.": "GitHub 加密同步完成。",
   };
 
   // Dynamic phrase patterns for templated UI strings (applied only when isZh() is true)
@@ -11658,11 +11830,12 @@
     [/^(\d+) accounts • (\d+) positions • (\d+) activity rows • (\d+) statements$/, "$1 个账户 • $2 项持仓 • $3 条流水 • $4 份对账单"],
     [/^Updated (.+)$/, "更新于 $1"],
     [/^Local time \((.+)\)$/, "本地时间 ($1)"],
-    [/^Local Server • (.+)$/, (_, rest) => `本地服务 • ${rest.replace("SnapTrade + Plaid Connected", "SnapTrade + Plaid 已连接").replace("SnapTrade Connected", "SnapTrade 已连接").replace("Plaid Connected", "Plaid 已连接").replace("Wi-Fi Sync ON", "Wi-Fi 同步已开").replace("Cloud Sync ON", "云同步已开").replace("Watcher + ~/Downloads", "监听 + ~/Downloads").replace("Watcher ON", "自动监听已开")}`],
-    [/^On-Device Engine • (.+)$/, (_, rest) => `本地独立引擎 • ${rest.replace("SnapTrade + Plaid Connected", "SnapTrade + Plaid 已连接").replace("SnapTrade Connected", "SnapTrade 已连接").replace("Plaid Connected", "Plaid 已连接").replace("Wi-Fi Sync ON", "Wi-Fi 同步已开").replace("Cloud Sync ON", "云同步已开")}`],
+    [/^Local Server • (.+)$/, (_, rest) => `本地服务 • ${rest.replace("SnapTrade + Plaid Connected", "SnapTrade + Plaid 已连接").replace("SnapTrade Connected", "SnapTrade 已连接").replace("Plaid Connected", "Plaid 已连接").replace("Wi-Fi Sync ON", "Wi-Fi 同步已开").replace("GitHub Sync ON", "GitHub 同步已开").replace("Cloud Sync ON", "云同步已开").replace("Watcher + ~/Downloads", "监听 + ~/Downloads").replace("Watcher ON", "自动监听已开")}`],
+    [/^On-Device Engine • (.+)$/, (_, rest) => `本地独立引擎 • ${rest.replace("SnapTrade + Plaid Connected", "SnapTrade + Plaid 已连接").replace("SnapTrade Connected", "SnapTrade 已连接").replace("Plaid Connected", "Plaid 已连接").replace("Wi-Fi Sync ON", "Wi-Fi 同步已开").replace("GitHub Sync ON", "GitHub 同步已开").replace("Cloud Sync ON", "云同步已开")}`],
     [/^Background Sync: (.+)$/, "后台同步：$1"],
     [/^Background Plaid Sync: (.+)$/, "Plaid 后台同步：$1"],
     [/^Home Wi-Fi Sync: (.+)$/, (_, m) => `家庭 Wi-Fi 同步：${nwTr(m)}`],
+    [/^GitHub Sync: (.+)$/, (_, m) => `GitHub 同步：${nwTr(m)}`],
     [/^Encrypted Cloud Sync: (.+)$/, (_, m) => `加密云同步：${nwTr(m)}`],
     [/^Background Import(?:\s*\((\d+%)\))?: (.+)$/, (_, pct, msg) => `后台导入${pct ? ` (${pct})` : ""}：${msg}`],
     [/^Importing (\d+%)…$/, "导入中 $1…"],
@@ -11797,6 +11970,16 @@
     [/^Selected peer: (.+)$/, "已选择对方设备：$1"],
     [/^Reachable: (.+)$/, "设备在线可达：$1"],
     [/^Home Wi-Fi peer saved: (.+)$/, "已保存对方局域网地址：$1"],
+    [/^GitHub auto-sync set to (.+)$/, (_, iv) => `GitHub 自动同步已设为 ${nwTr(iv)}`],
+    [/^GitHub sync failed: (.+)$/, "GitHub 同步失败：$1"],
+    [/^GitHub \((.+)\) is already up to date \((\d+) account\(s\)\)\.$/, "GitHub ($1) 已是最新（$2 个账户）。"],
+    [/^Uploaded encrypted vault to GitHub (.+) \((\d+) account\(s\), ([\d,]+) txs\)\.$/, "已上传加密账本至 GitHub $1（$2 个账户，$3 条流水）。"],
+    [/^Merged multi-device changes with GitHub (.+) \((\d+) account\(s\), ([\d,]+) txs\)\.$/, "已与 GitHub $1 完成多设备无冲突合并（$2 个账户，$3 条流水）。"],
+    [/^Pulled encrypted updates from GitHub (.+) \((\d+) account\(s\), ([\d,]+) txs\)\.$/, "已从 GitHub $1 拉取加密更新（$2 个账户，$3 条流水）。"],
+    [/^Pushed encrypted updates to GitHub (.+) \((\d+) account\(s\), ([\d,]+) txs\)\.$/, "已向 GitHub $1 推送加密更新（$2 个账户，$3 条流水）。"],
+    [/^GitHub sync complete \((\d+) account\(s\)\)\.$/, "GitHub 同步完成（$1 个账户）。"],
+    [/^Created private GitHub repo (.+)!$/, "已成功创建 GitHub 私有仓库 $1！"],
+    [/^Verified private GitHub repo (.+)!$/, "已验证 GitHub 私有仓库 $1！"],
   ];
 
   function nwTr(raw) {
@@ -12401,6 +12584,7 @@
     ai: null,
     gdrive: null,
     wifiSync: null,
+    githubSync: null,
     importStatus: null,
     extQuotes: null,
     extQuoteAutoSyncMinutes: 5,
@@ -12575,6 +12759,9 @@
     "wifi-config",
     "wifi-sync-start",
     "wifi-disconnect",
+    "github-config",
+    "github-sync-start",
+    "github-disconnect",
     "ext-quote-config",
   ]);
 
@@ -13407,6 +13594,53 @@
     return APP.wifiSync;
   }
 
+  async function saveGitHubSyncConfig(payload) {
+    const resp = await fetch("/api/github-sync/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to save GitHub Sync settings"));
+    if (res.githubSync) APP.githubSync = res.githubSync;
+    notify("github-config");
+    return APP.githubSync;
+  }
+
+  async function syncGitHubNow(force = false) {
+    const resp = await fetch("/api/github-sync/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force: Boolean(force) }),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (res && res.githubSync) APP.githubSync = res.githubSync;
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "GitHub sync failed"));
+    if (res.vault) {
+      APP.vault = res.vault;
+      APP.serverRev = res.rev || APP.serverRev;
+    }
+    notify("github-sync-start");
+    if (APP.githubSync && APP.githubSync.syncing) {
+      wasGitHubSyncing = true;
+      scheduleFastPoll(900);
+    }
+    return res;
+  }
+
+  async function disconnectGitHubSync(deleteRemote = false) {
+    const resp = await fetch("/api/github-sync/disconnect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deleteRemote: Boolean(deleteRemote) }),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (res && res.githubSync) APP.githubSync = res.githubSync;
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to disconnect GitHub Sync"));
+    notify("github-disconnect");
+    return APP.githubSync;
+  }
+
   async function saveAiConfigApi(payload) {
     const resp = await fetch("/api/ai/config", {
       method: "POST",
@@ -13753,10 +13987,25 @@
   let wasGDriveSyncing = false;
   let wasGDriveOAuthPending = false;
   let wasWifiSyncing = false;
+  let wasGitHubSyncing = false;
   let wasImporting = false;
   let wasAiAnalyzing = false;
   let lastAiJobKind = "analyze";
   let pollInFlight = false;
+
+  function formatGitHubSyncSummary(gs) {
+    if (!gs || typeof gs !== "object") return "GitHub sync complete.";
+    const act = gs.action || gs.mode || "";
+    const repo = gs.fullRepo || "GitHub";
+    const accts = Number(gs.accountsCount || 0);
+    const txs = Number(gs.transactionsCount || 0);
+    if (act === "up_to_date") return `GitHub (${repo}) is already up to date (${accts} account(s)).`;
+    if (act === "initial_upload") return `Uploaded encrypted vault to GitHub ${repo} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    if (act === "merged_both") return `Merged multi-device changes with GitHub ${repo} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    if (act === "pulled") return `Pulled encrypted updates from GitHub ${repo} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    if (act === "pushed") return `Pushed encrypted updates to GitHub ${repo} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    return `GitHub sync complete (${accts} account(s)).`;
+  }
 
   function formatWifiSyncSummary(ws) {
     if (!ws || typeof ws !== "object") return "Home Wi-Fi sync complete.";
@@ -13799,6 +14048,7 @@
       const prevGDriveConnected = Boolean(APP.gdrive && APP.gdrive.connected);
       const prevGDriveOAuthPending = wasGDriveOAuthPending || Boolean(APP.gdrive && APP.gdrive.oauthPending);
       const prevWifiSyncing = wasWifiSyncing || Boolean(APP.wifiSync && APP.wifiSync.syncing);
+      const prevGitHubSyncing = wasGitHubSyncing || Boolean(APP.githubSync && APP.githubSync.syncing);
       const prevImporting = wasImporting || Boolean(APP.importStatus && APP.importStatus.importing);
       const prevAiAnalyzing = wasAiAnalyzing || Boolean(APP.ai && APP.ai.analyzing);
       APP.watcher = data.watcher || APP.watcher;
@@ -13807,6 +14057,7 @@
       APP.ai = data.ai || APP.ai;
       APP.gdrive = data.gdrive || APP.gdrive;
       APP.wifiSync = data.wifiSync || APP.wifiSync;
+      APP.githubSync = data.githubSync || APP.githubSync;
       APP.importStatus = data.importStatus || APP.importStatus;
       if (data.extQuotes) {
         const prevExtNext = APP.extQuotes ? APP.extQuotes.nextSyncAt : null;
@@ -13841,6 +14092,7 @@
       const nowGDriveConnected = Boolean(APP.gdrive && APP.gdrive.connected);
       const nowGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
       const nowWifiSyncing = Boolean(APP.wifiSync && APP.wifiSync.syncing);
+      const nowGitHubSyncing = Boolean(APP.githubSync && APP.githubSync.syncing);
       const nowImporting = Boolean(APP.importStatus && APP.importStatus.importing);
       const nowAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
       wasSnapSyncing = nowSyncing;
@@ -13849,6 +14101,7 @@
       wasGDriveSyncing = nowGDriveSyncing;
       wasGDriveOAuthPending = nowGDriveOAuthPending;
       wasWifiSyncing = nowWifiSyncing;
+      wasGitHubSyncing = nowGitHubSyncing;
       wasImporting = nowImporting;
       wasAiAnalyzing = nowAiAnalyzing;
 
@@ -13914,6 +14167,10 @@
           const wfMsg = formatWifiSyncSummary(APP.wifiSync.lastSummary);
           showToast(wfMsg, "ok", 4600);
           if (typeof setWifiSyncFeedback === "function") setWifiSyncFeedback(wfMsg, "ok");
+        } else if (prevGitHubSyncing && !nowGitHubSyncing && APP.githubSync && APP.githubSync.lastSummary) {
+          const ghMsg = formatGitHubSyncSummary(APP.githubSync.lastSummary);
+          showToast(ghMsg, "ok", 4800);
+          if (typeof setGitHubSyncFeedback === "function") setGitHubSyncFeedback(ghMsg, "ok");
         } else if (prevGDriveSyncing && !nowGDriveSyncing && APP.gdrive && APP.gdrive.lastSummary) {
           const gdMsg = formatGDriveSyncSummary(APP.gdrive.lastSummary);
           showToast(gdMsg, "ok", 4800);
@@ -14015,6 +14272,17 @@
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
+      } else if (prevGitHubSyncing && !nowGitHubSyncing) {
+        if (APP.githubSync && APP.githubSync.lastError) {
+          showToast(`GitHub sync failed: ${APP.githubSync.lastError}`, "err", 6500);
+          if (typeof setGitHubSyncFeedback === "function") setGitHubSyncFeedback(APP.githubSync.lastError, "err");
+        } else if (APP.githubSync && APP.githubSync.lastSummary) {
+          const ghMsg = formatGitHubSyncSummary(APP.githubSync.lastSummary);
+          showToast(ghMsg, "ok", 4200);
+          if (typeof setGitHubSyncFeedback === "function") setGitHubSyncFeedback(ghMsg, "ok");
+        }
+        renderHeaderAndStatus();
+        if (typeof renderSyncModalState === "function") renderSyncModalState();
       } else if (prevGDriveSyncing && !nowGDriveSyncing) {
         if (APP.gdrive && APP.gdrive.lastError) {
           showToast(`Cloud sync failed: ${APP.gdrive.lastError}`, "err", 6500);
@@ -14026,7 +14294,7 @@
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
-      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowGDriveSyncing || nowGDriveOAuthPending || nowWifiSyncing || nowImporting || nowAiAnalyzing) {
+      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowGDriveSyncing || nowGDriveOAuthPending || nowWifiSyncing || nowGitHubSyncing || nowImporting || nowAiAnalyzing) {
         // Live progress update without triggering heavy chart recompute
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
@@ -14035,7 +14303,7 @@
 
       if (nowImporting) {
         scheduleFastPoll(300);
-      } else if (nowSyncing || nowPlaidSyncing || nowGDriveSyncing || nowWifiSyncing || nowAiAnalyzing) {
+      } else if (nowSyncing || nowPlaidSyncing || nowGDriveSyncing || nowWifiSyncing || nowGitHubSyncing || nowAiAnalyzing) {
         scheduleFastPoll(1000);
       } else if (nowPlaidLinking || nowGDriveOAuthPending) {
         scheduleFastPoll(2200);
@@ -14065,10 +14333,11 @@
     wasGDriveSyncing = Boolean(APP.gdrive && APP.gdrive.syncing);
     wasGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
     wasWifiSyncing = Boolean(APP.wifiSync && APP.wifiSync.syncing);
+    wasGitHubSyncing = Boolean(APP.githubSync && APP.githubSync.syncing);
     wasImporting = Boolean(APP.importStatus && APP.importStatus.importing);
     wasAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
     if (wasImporting) scheduleFastPoll(300);
-    else if (wasSnapSyncing || wasPlaidSyncing || wasGDriveSyncing || wasWifiSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
+    else if (wasSnapSyncing || wasPlaidSyncing || wasGDriveSyncing || wasWifiSyncing || wasGitHubSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
     else if (wasPlaidLinking || wasGDriveOAuthPending) scheduleFastPoll(2200);
     pollTimer = setInterval(() => {
       const busy = Boolean(
@@ -14076,6 +14345,7 @@
         || (APP.plaid && (APP.plaid.syncing || (APP.plaid.pendingLink && APP.plaid.pendingLink.active)))
         || (APP.gdrive && (APP.gdrive.syncing || APP.gdrive.oauthPending))
         || (APP.wifiSync && APP.wifiSync.syncing)
+        || (APP.githubSync && APP.githubSync.syncing)
         || (APP.importStatus && APP.importStatus.importing)
         || (APP.ai && APP.ai.analyzing)
       );
@@ -28736,17 +29006,20 @@
     const gdSyncing = Boolean(APP.serverMode && APP.gdrive && APP.gdrive.syncing);
     const wfReady = Boolean(APP.serverMode && APP.wifiSync && APP.wifiSync.ready);
     const wfSyncing = Boolean(APP.serverMode && APP.wifiSync && APP.wifiSync.syncing);
+    const ghReady = Boolean(APP.serverMode && APP.githubSync && APP.githubSync.ready);
+    const ghSyncing = Boolean(APP.serverMode && APP.githubSync && APP.githubSync.syncing);
     const prog = (APP.snaptrade && APP.snaptrade.syncProgress) || null;
     const plProg = (APP.plaid && APP.plaid.syncProgress) || null;
     const gdProg = (APP.gdrive && APP.gdrive.syncProgress) || null;
     const wfProg = (APP.wifiSync && APP.wifiSync.syncProgress) || null;
+    const ghProg = (APP.githubSync && APP.githubSync.syncProgress) || null;
     const impSt = APP.importStatus || null;
     const isImporting = Boolean(impSt && impSt.importing);
-    const isBusy = stSyncing || plSyncing || gdSyncing || wfSyncing || isImporting;
+    const isBusy = stSyncing || plSyncing || gdSyncing || wfSyncing || ghSyncing || isImporting;
 
     if (syncDot) {
       syncDot.classList.toggle("syncing", isBusy);
-      syncDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked || gdReady || wfReady));
+      syncDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked || gdReady || wfReady || ghReady));
     }
     if (syncBtn) {
       const span = syncBtn.querySelector("span:last-child");
@@ -28760,6 +29033,8 @@
           span.textContent = nwTr("Syncing Plaid…");
         } else if (wfSyncing) {
           span.textContent = nwTr("Wi-Fi Syncing…");
+        } else if (ghSyncing) {
+          span.textContent = nwTr("GitHub Syncing…");
         } else if (gdSyncing) {
           span.textContent = nwTr("Cloud Syncing…");
         } else if (stSyncing) {
@@ -28772,17 +29047,18 @@
       else if (stSyncing && prog && prog.message) syncBtn.title = nwTr(prog.message);
       else if (plSyncing && plProg && plProg.message) syncBtn.title = nwTr(plProg.message);
       else if (wfSyncing && wfProg && wfProg.message) syncBtn.title = nwTr(wfProg.message);
+      else if (ghSyncing && ghProg && ghProg.message) syncBtn.title = nwTr(ghProg.message);
       else if (gdSyncing && gdProg && gdProg.message) syncBtn.title = nwTr(gdProg.message);
-      else syncBtn.title = nwTr("Sync Connected Accounts (SnapTrade, Plaid OAuth, Home Wi-Fi, Google Drive) or Import CSV & PDFs (Shortcut: I)");
+      else syncBtn.title = nwTr("Sync Connected Accounts (SnapTrade, Plaid OAuth, Home Wi-Fi, GitHub, Google Drive) or Import CSV & PDFs (Shortcut: I)");
     }
     if (quickSyncBtn) {
-      quickSyncBtn.hidden = !(stRegistered || plLinked || gdReady || (APP.wifiSync && APP.wifiSync.peerReady));
-      quickSyncBtn.classList.toggle("spinning", stSyncing || plSyncing || gdSyncing || wfSyncing);
-      quickSyncBtn.disabled = stSyncing || plSyncing || gdSyncing || wfSyncing;
+      quickSyncBtn.hidden = !(stRegistered || plLinked || gdReady || ghReady || (APP.wifiSync && APP.wifiSync.peerReady));
+      quickSyncBtn.classList.toggle("spinning", stSyncing || plSyncing || gdSyncing || wfSyncing || ghSyncing);
+      quickSyncBtn.disabled = stSyncing || plSyncing || gdSyncing || wfSyncing || ghSyncing;
     }
     if (modeDot) {
       modeDot.classList.toggle("syncing", isBusy);
-      modeDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked || gdReady || wfReady));
+      modeDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked || gdReady || wfReady || ghReady));
     }
     if (modeTxt) {
       if (APP.analyticsPending) {
@@ -28797,6 +29073,8 @@
           modeTxt.textContent = nwTr(`Background Plaid Sync: ${plProg.message}`);
         } else if (wfSyncing && wfProg && wfProg.message) {
           modeTxt.textContent = nwTr(`Home Wi-Fi Sync: ${wfProg.message}`);
+        } else if (ghSyncing && ghProg && ghProg.message) {
+          modeTxt.textContent = nwTr(`GitHub Sync: ${ghProg.message}`);
         } else if (gdSyncing && gdProg && gdProg.message) {
           modeTxt.textContent = nwTr(`Encrypted Cloud Sync: ${gdProg.message}`);
         } else {
@@ -28805,6 +29083,7 @@
           else if (stRegistered) parts.push("SnapTrade Connected");
           else if (plLinked) parts.push("Plaid Connected");
           if (wfReady) parts.push("Wi-Fi Sync ON");
+          if (ghReady) parts.push("GitHub Sync ON");
           if (gdReady) parts.push("Cloud Sync ON");
           if (watcherRunning && !APP.androidMode) parts.push(APP.watcher.watchDownloads ? "Watcher + ~/Downloads" : "Watcher ON");
           modeTxt.textContent = nwTr(parts.join(" • "));
@@ -35509,7 +35788,7 @@
   let confirmResolver = null;
 
   function switchSyncModalTab(tabName) {
-    APP.syncModalTab = (tabName === "files" || tabName === "plaid" || tabName === "cloud" || tabName === "wifi") ? tabName : "snaptrade";
+    APP.syncModalTab = (tabName === "files" || tabName === "plaid" || tabName === "cloud" || tabName === "wifi" || tabName === "github") ? tabName : "snaptrade";
     document.querySelectorAll(".sync-mode-tab").forEach((btn) => {
       const act = btn.dataset.syncTab === APP.syncModalTab;
       btn.classList.toggle("active", act);
@@ -35519,11 +35798,13 @@
     const plTab = document.getElementById("sync-tab-plaid");
     const fiTab = document.getElementById("sync-tab-files");
     const wfTab = document.getElementById("sync-tab-wifi");
+    const ghTab = document.getElementById("sync-tab-github");
     const clTab = document.getElementById("sync-tab-cloud");
     if (stTab) stTab.hidden = APP.syncModalTab !== "snaptrade";
     if (plTab) plTab.hidden = APP.syncModalTab !== "plaid";
     if (fiTab) fiTab.hidden = APP.syncModalTab !== "files";
     if (wfTab) wfTab.hidden = APP.syncModalTab !== "wifi";
+    if (ghTab) ghTab.hidden = APP.syncModalTab !== "github";
     if (clTab) clTab.hidden = APP.syncModalTab !== "cloud";
   }
 
@@ -35595,6 +35876,7 @@
         if (APP.snaptrade && APP.snaptrade.registered) runSnapTradeSyncUI();
         if (APP.plaid && APP.plaid.linkedItemsCount > 0) runPlaidSyncUI(false);
         if (APP.wifiSync && APP.wifiSync.peerReady && !APP.wifiSync.syncing) runWifiSyncUI();
+        if (APP.githubSync && APP.githubSync.ready && !APP.githubSync.syncing) runGitHubSyncUI(false);
         if (APP.gdrive && APP.gdrive.ready && !APP.gdrive.syncing) runGDriveSyncUI(false);
       });
     }
@@ -36133,6 +36415,123 @@
       });
     }
 
+    // Encrypted GitHub Private Repository Sync Form & Actions
+    const submitGitHubConfig = async (createIfMissing = false) => {
+      const saveBtn = document.getElementById("gh-save-btn");
+      const createBtn = document.getElementById("gh-create-repo-btn");
+      const repo = (document.getElementById("gh-repo").value || "").trim();
+      const branch = (document.getElementById("gh-branch").value || "main").trim();
+      const filePath = (document.getElementById("gh-file-path").value || "mynetworth_vault.enc").trim();
+      const token = (document.getElementById("gh-token").value || "").trim();
+      const pass = document.getElementById("gh-passphrase").value || "";
+      const syncOnEdit = Boolean((document.getElementById("gh-sync-on-edit") || {}).checked);
+      const syncConfigs = Boolean((document.getElementById("gh-sync-configs") || {}).checked);
+      const autoMins = Number((document.getElementById("gh-auto-minutes") || {}).value || 15);
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = nwTr("Verifying..."); }
+      if (createBtn) createBtn.disabled = true;
+      try {
+        const gh = await saveGitHubSyncConfig({
+          repo,
+          branch,
+          filePath,
+          token: token || undefined,
+          passphrase: pass || undefined,
+          syncOnEdit,
+          syncConfigs,
+          autoSyncMinutes: autoMins,
+          createIfMissing: Boolean(createIfMissing),
+        });
+        document.getElementById("gh-token").value = "";
+        document.getElementById("gh-passphrase").value = "";
+        const createdNote = gh.createdRepo ? ` Created private repo ${gh.fullRepo}!` : ` Verified private repo ${gh.fullRepo}.`;
+        const hint = gh.ready
+          ? ' Click "Sync with GitHub Now" in Step 2!'
+          : " Set an Encryption Passphrase to start syncing.";
+        setGitHubSyncFeedback(`GitHub Sync saved locally (0600).${createdNote}${hint}`, "ok");
+        showToast(gh.createdRepo ? `Created private GitHub repo ${gh.fullRepo}!` : `Verified private GitHub repo ${gh.fullRepo}!`, "ok");
+      } catch (err) {
+        setGitHubSyncFeedback(err.message, "err");
+        showToast(err.message, "err", 5500);
+      } finally {
+        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = nwTr("Save & Verify Repo"); }
+        if (createBtn) createBtn.disabled = false;
+        renderSyncModalState();
+      }
+    };
+
+    const ghForm = document.getElementById("gh-config-form");
+    if (ghForm) {
+      ghForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        await submitGitHubConfig(false);
+      });
+    }
+
+    const ghCreateRepoBtn = document.getElementById("gh-create-repo-btn");
+    if (ghCreateRepoBtn) {
+      ghCreateRepoBtn.addEventListener("click", async () => {
+        await submitGitHubConfig(true);
+      });
+    }
+
+    const ghSyncBtn = document.getElementById("gh-sync-now-btn");
+    if (ghSyncBtn) ghSyncBtn.addEventListener("click", () => runGitHubSyncUI(true));
+
+    const ghAutoSel = document.getElementById("gh-auto-minutes");
+    if (ghAutoSel) {
+      ghAutoSel.addEventListener("change", async () => {
+        try {
+          const mins = Number(ghAutoSel.value || 0);
+          await saveGitHubSyncConfig({ autoSyncMinutes: mins });
+          showToast(`GitHub auto-sync set to ${fmtIntervalLabel(mins)}`, "info");
+          renderSyncModalState();
+        } catch (err) {
+          showToast(err.message, "err");
+        }
+      });
+    }
+
+    const ghDiscBtn = document.getElementById("gh-disconnect-btn");
+    if (ghDiscBtn) {
+      ghDiscBtn.addEventListener("click", async () => {
+        const yes = await askConfirm(
+          "Disconnect GitHub Encrypted Sync?",
+          "Removes local github_sync_config.json token and passphrase. Your local vault.json and private GitHub repository stay untouched."
+        );
+        if (!yes) return;
+        await disconnectGitHubSync(false);
+        document.getElementById("gh-repo").value = "";
+        document.getElementById("gh-token").value = "";
+        document.getElementById("gh-passphrase").value = "";
+        setGitHubSyncFeedback("Disconnected GitHub Sync locally.", "ok");
+        renderSyncModalState();
+      });
+    }
+
+    const ghDelRemBtn = document.getElementById("gh-delete-remote-btn");
+    if (ghDelRemBtn) {
+      ghDelRemBtn.addEventListener("click", async () => {
+        const yes = await askConfirm(
+          "Delete Encrypted Sync File from GitHub?",
+          "Commits a deletion of the encrypted vault file in your private GitHub repo and disconnects this device. Your local vault.json stays intact."
+        );
+        if (!yes) return;
+        try {
+          await disconnectGitHubSync(true);
+          document.getElementById("gh-repo").value = "";
+          document.getElementById("gh-token").value = "";
+          document.getElementById("gh-passphrase").value = "";
+          setGitHubSyncFeedback("Deleted remote encrypted file on GitHub and disconnected locally.", "ok");
+          showToast("Deleted remote GitHub vault file & disconnected", "info");
+        } catch (err) {
+          setGitHubSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        } finally {
+          renderSyncModalState();
+        }
+      });
+    }
+
     // Encrypted Google Drive Cloud Sync Form & Actions
     const gdForm = document.getElementById("gd-config-form");
     if (gdForm) {
@@ -36432,7 +36831,7 @@
           if (!parsed || typeof parsed !== "object") {
             throw new Error("Invalid backup JSON file.");
           }
-          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig || parsed.aiConfig || parsed.gdriveConfig || parsed.wifiSyncConfig);
+          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig || parsed.aiConfig || parsed.gdriveConfig || parsed.wifiSyncConfig || parsed.githubSyncConfig);
           if (isFullBundle && APP.serverMode) {
             const resp = await fetch("/api/backup/restore", {
               method: "POST",
@@ -36454,6 +36853,7 @@
             if (data.ai) APP.ai = data.ai;
             if (data.gdrive) APP.gdrive = data.gdrive;
             if (data.wifiSync) APP.wifiSync = data.wifiSync;
+            if (data.githubSync) APP.githubSync = data.githubSync;
             APP.scope = { kind: "all", value: "all", label: "All Accounts" };
             notify("vault-import");
             renderSyncModalState();
@@ -36464,6 +36864,7 @@
             if (data.restoredAI) parts.push("AI");
             if (data.restoredGDrive) parts.push("Google Drive");
             if (data.restoredWifiSync) parts.push("Home Wi-Fi Sync");
+            if (data.restoredGitHubSync) parts.push("GitHub Sync");
             showToast(`Restored full backup (${parts.join(" + ")}) from ${f.name}`, "ok", 5200);
           } else {
             const vaultObj = (isFullBundle && parsed.vault && typeof parsed.vault === "object") ? parsed.vault : parsed;
@@ -36698,6 +37099,36 @@
       }
     } catch (err) {
       setWifiSyncFeedback(err.message, "err");
+      showToast(err.message, "err", 5500);
+    } finally {
+      renderSyncModalState();
+    }
+  }
+
+  function setGitHubSyncFeedback(msg, kind = "ok") {
+    const fb = document.getElementById("gh-feedback");
+    if (!fb) return;
+    if (!msg) { fb.hidden = true; return; }
+    fb.hidden = false;
+    fb.className = `import-feedback ${kind}`;
+    fb.textContent = nwTr(msg);
+  }
+
+  async function runGitHubSyncUI(force = false) {
+    try {
+      const res = await syncGitHubNow(force);
+      if (res && res.syncing) {
+        const msg = (res.githubSync && res.githubSync.syncProgress && res.githubSync.syncProgress.message)
+          || "Syncing encrypted vault with GitHub in the background…";
+        setGitHubSyncFeedback(msg, "ok");
+        showToast("Encrypted GitHub Sync started in background", "info", 3000);
+      } else if (res && res.summary) {
+        const msg = formatGitHubSyncSummary(res.summary);
+        setGitHubSyncFeedback(msg, "ok");
+        showToast(msg, "ok", 4500);
+      }
+    } catch (err) {
+      setGitHubSyncFeedback(err.message, "err");
       showToast(err.message, "err", 5500);
     } finally {
       renderSyncModalState();
@@ -37186,6 +37617,92 @@
       if (wfTabPill) { wfTabPill.textContent = nwTr("Server Only"); wfTabPill.classList.remove("active"); }
     }
 
+    // Encrypted GitHub Private Repository Sync panel state
+    const ghStandNote = document.getElementById("gh-standalone-note");
+    const ghGrid = document.getElementById("gh-server-grid");
+    const ghTabPill = document.getElementById("gh-tab-pill");
+    const ghBadge = document.getElementById("gh-conn-badge");
+    const ghRepoIn = document.getElementById("gh-repo");
+    const ghBranchIn = document.getElementById("gh-branch");
+    const ghPathIn = document.getElementById("gh-file-path");
+    const ghOnEditChk = document.getElementById("gh-sync-on-edit");
+    const ghCfgChk = document.getElementById("gh-sync-configs");
+    const ghSyncBtn = document.getElementById("gh-sync-now-btn");
+    const ghAutoSel = document.getElementById("gh-auto-minutes");
+    const ghDiscBtn = document.getElementById("gh-disconnect-btn");
+    const ghDelRemBtn = document.getElementById("gh-delete-remote-btn");
+    const ghMetaUser = document.getElementById("gh-meta-user");
+    const ghMetaCrypto = document.getElementById("gh-meta-crypto");
+    const ghMetaRepo = document.getElementById("gh-meta-repo");
+    const ghMetaLast = document.getElementById("gh-meta-last");
+
+    if (APP.serverMode) {
+      if (ghStandNote) ghStandNote.hidden = true;
+      if (ghGrid) ghGrid.hidden = false;
+      const gh = APP.githubSync || {};
+      const cfgd = Boolean(gh.configured);
+      const ready = Boolean(gh.ready);
+      const isGhSync = Boolean(gh.syncing);
+
+      if (ghRepoIn && !ghRepoIn.value && gh.fullRepo) ghRepoIn.value = gh.fullRepo;
+      if (ghBranchIn && document.activeElement !== ghBranchIn && gh.branch) ghBranchIn.value = gh.branch;
+      if (ghPathIn && document.activeElement !== ghPathIn && gh.filePath) ghPathIn.value = gh.filePath;
+      if (ghOnEditChk && gh.syncOnEdit !== undefined) ghOnEditChk.checked = Boolean(gh.syncOnEdit);
+      if (ghCfgChk && gh.syncConfigs !== undefined) ghCfgChk.checked = Boolean(gh.syncConfigs);
+      if (ghSyncBtn) {
+        ghSyncBtn.disabled = !ready || isGhSync;
+        ghSyncBtn.textContent = nwTr(isGhSync ? "Syncing with GitHub…" : "Sync with GitHub Now");
+      }
+      if (ghAutoSel) {
+        ghAutoSel.value = String(gh.autoSyncMinutes !== undefined ? gh.autoSyncMinutes : 15);
+        ghAutoSel.disabled = !ready;
+      }
+      if (ghDiscBtn) ghDiscBtn.hidden = !(cfgd || gh.hasPassphrase) || isGhSync;
+      if (ghDelRemBtn) ghDelRemBtn.hidden = !(ready && gh.remoteSha) || isGhSync;
+
+      if (ghTabPill) {
+        ghTabPill.classList.toggle("busy", isGhSync);
+        ghTabPill.classList.toggle("active", ready && !isGhSync);
+        if (isGhSync) ghTabPill.textContent = nwTr("Syncing…");
+        else if (ready) ghTabPill.textContent = nwTr("Encrypted");
+        else if (cfgd) ghTabPill.textContent = nwTr("Passphrase");
+        else ghTabPill.textContent = nwTr("Setup");
+      }
+      if (ghBadge) {
+        ghBadge.classList.toggle("busy", isGhSync);
+        ghBadge.classList.toggle("active", ready && !isGhSync);
+        if (isGhSync) ghBadge.textContent = nwTr("GitHub Sync Running");
+        else if (ready) ghBadge.textContent = nwTr("Private Repo E2EE");
+        else if (cfgd) ghBadge.textContent = nwTr("Passphrase Required");
+        else ghBadge.textContent = nwTr("Not Configured");
+      }
+      if (ghMetaUser) ghMetaUser.textContent = gh.userLogin ? `@${gh.userLogin}` : "--";
+      if (ghMetaCrypto) ghMetaCrypto.textContent = nwTr(gh.hasPassphrase ? "MNWENC1 E2EE" : "Passphrase Needed");
+      if (ghMetaRepo) {
+        if (gh.fullRepo) {
+          const kb = gh.remoteSize ? ` • ${(Number(gh.remoteSize) / 1024).toFixed(1)} KB` : "";
+          ghMetaRepo.textContent = `${gh.fullRepo}:${gh.branch || "main"}/${gh.filePath || "mynetworth_vault.enc"}${kb}`;
+          ghMetaRepo.title = ghMetaRepo.textContent;
+        } else {
+          ghMetaRepo.textContent = "--";
+        }
+      }
+      if (ghMetaLast) {
+        const lastTxt = gh.lastSyncAt ? fmtLocalDateTime(gh.lastSyncAt) : nwTr("Never");
+        const nextTxt = gh.nextAutoSyncAt ? ` • ${nwTr("Next")}: ${fmtLocalDateTime(gh.nextAutoSyncAt)}` : "";
+        ghMetaLast.textContent = `${lastTxt}${nextTxt}`;
+      }
+      if (isGhSync && gh.syncProgress && gh.syncProgress.message) {
+        setGitHubSyncFeedback(gh.syncProgress.message, "ok");
+      } else if (gh.lastError) {
+        setGitHubSyncFeedback(gh.lastError, "err");
+      }
+    } else {
+      if (ghStandNote) ghStandNote.hidden = false;
+      if (ghGrid) ghGrid.hidden = true;
+      if (ghTabPill) { ghTabPill.textContent = nwTr("Server Only"); ghTabPill.classList.remove("active"); }
+    }
+
     // Encrypted Google Drive Cloud Sync panel state
     const gdStandNote = document.getElementById("gd-standalone-note");
     const gdGrid = document.getElementById("gd-server-grid");
@@ -37537,6 +38054,10 @@
         syncWifiPeerNow().catch(() => {});
         triggered = true;
       }
+      if (APP.githubSync && APP.githubSync.ready && !APP.githubSync.syncing && typeof syncGitHubNow === "function") {
+        syncGitHubNow(false).catch(() => {});
+        triggered = true;
+      }
       if (APP.gdrive && APP.gdrive.ready && !APP.gdrive.syncing && typeof syncGDriveNow === "function") {
         syncGDriveNow(false).catch(() => {});
         triggered = true;
@@ -37826,6 +38347,7 @@
       || reason === "plaid-config" || reason === "plaid-sync-start" || reason === "plaid-disconnect"
       || reason === "gdrive-config" || reason === "gdrive-sync-start" || reason === "gdrive-disconnect"
       || reason === "wifi-config" || reason === "wifi-sync-start" || reason === "wifi-disconnect"
+      || reason === "github-config" || reason === "github-sync-start" || reason === "github-disconnect"
     ) {
       renderHeaderAndStatus();
       if (typeof renderSyncModalState === "function") renderSyncModalState();
@@ -37952,6 +38474,7 @@
       APP.ai = srvBoot.ai || null;
       APP.gdrive = srvBoot.gdrive || null;
       APP.wifiSync = srvBoot.wifiSync || null;
+      APP.githubSync = srvBoot.githubSync || null;
       APP.importStatus = srvBoot.importStatus || null;
       APP.extQuotes = srvBoot.extQuotes || null;
       APP.fedBenchmarks = srvBoot.fedBenchmarks || (SCHEMA && SCHEMA.fedBenchmarks) || null;
@@ -38150,6 +38673,7 @@
         ai: APP.ai,
         gdrive: APP.gdrive,
         wifiSync: APP.wifiSync,
+        githubSync: APP.githubSync,
         aiReportCount: (APP.vault.aiTradingReports || []).length,
         trTab: APP.trTab,
         ovWinState: { networth: APP.ovNwWin, alloc: APP.ovAllocWin },

@@ -6797,6 +6797,270 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
         srv_cli.shutdown()
         srv_cli.server_close()
 
+  def test_60_github_sync_private_guard_cas_409_blob_fallback_and_encrypted_configs(self) -> None:
+    import hashlib
+    from py.gdrive_sync import encrypt_sync_payload
+    from py.github_sync import (
+        GitHubContentsClient,
+        GitHubSyncError,
+        GitHubSyncManager,
+        parse_github_repo,
+        sanitize_github_file_path,
+    )
+    from py.server import VaultStore
+
+    self.assertEqual(parse_github_repo("https://github.com/alice/my-vault.git"), ("alice", "my-vault"))
+    self.assertEqual(parse_github_repo("my-vault", default_owner="alice"), ("alice", "my-vault"))
+    self.assertEqual(sanitize_github_file_path("/nested/vault.enc"), "nested/vault.enc")
+    with self.assertRaises(ValueError):
+      sanitize_github_file_path("../secret.enc")
+
+    gh_state: dict[str, object] = {
+        "repos": {
+            "alice/public-code": {"full_name": "alice/public-code", "private": False, "default_branch": "main"},
+        },
+        "files": {},  # (repo, path) -> {sha, bytes, commit_sha}
+        "blobs": {},  # sha -> bytes
+        "omit_inline_once": False,
+        "inject_409_once": False,
+        "race_bytes": None,
+        "seq": 0,
+    }
+
+    def _mock_gh(method: str, url: str, *, headers=None, body=None, timeout=30.0):
+      p = urlparse(url).path
+      if p == "/user":
+        return (200, {}, json.dumps({"login": "alice", "name": "Alice"}).encode("utf-8"))
+      if p == "/user/repos" and method == "POST":
+        req_o = json.loads((body or b"{}").decode("utf-8"))
+        full = f"alice/{req_o['name']}"
+        info = {"full_name": full, "private": bool(req_o.get("private")), "default_branch": "main"}
+        gh_state["repos"][full] = info  # type: ignore[index]
+        return (201, {}, json.dumps(info).encode("utf-8"))
+      if p.startswith("/repos/"):
+        parts = p[len("/repos/"):].split("/")
+        full = f"{parts[0]}/{parts[1]}"
+        if len(parts) == 2 and method == "GET":
+          info = gh_state["repos"].get(full)  # type: ignore[union-attr]
+          if not info:
+            return (404, {}, b'{"message":"Not Found"}')
+          return (200, {}, json.dumps(info).encode("utf-8"))
+        if len(parts) >= 4 and parts[2] == "contents":
+          fpath = "/".join(parts[3:])
+          fkey = (full, fpath)
+          if method == "GET":
+            fobj = gh_state["files"].get(fkey)  # type: ignore[union-attr]
+            if not fobj:
+              return (404, {}, b'{"message":"Not Found"}')
+            resp_o = {"type": "file", "sha": fobj["sha"], "size": len(fobj["bytes"]), "encoding": "base64"}
+            if gh_state["omit_inline_once"]:
+              gh_state["omit_inline_once"] = False
+              resp_o["content"] = ""  # Forces Git Blobs API fallback (>1 MiB files)!
+            else:
+              resp_o["content"] = base64.b64encode(fobj["bytes"]).decode("ascii")
+            return (200, {}, json.dumps(resp_o).encode("utf-8"))
+          if method == "PUT":
+            req_o = json.loads((body or b"{}").decode("utf-8"))
+            if gh_state["inject_409_once"] and gh_state["race_bytes"] is not None:
+              gh_state["inject_409_once"] = False
+              rb = gh_state["race_bytes"]
+              rsha = hashlib.sha1(rb).hexdigest()
+              gh_state["files"][fkey] = {"sha": rsha, "bytes": rb, "commit_sha": "c_race"}  # type: ignore[index]
+              gh_state["blobs"][rsha] = rb  # type: ignore[index]
+              return (409, {}, b'{"message":"mynetworth_vault.enc does not match expected sha"}')
+            existing = gh_state["files"].get(fkey)  # type: ignore[union-attr]
+            if existing and req_o.get("sha") != existing["sha"]:
+              return (409, {}, b'{"message":"sha mismatch"}')
+            raw_b = base64.b64decode(req_o["content"])
+            gh_state["seq"] = int(gh_state["seq"]) + 1  # type: ignore[arg-type]
+            bsha = hashlib.sha1(raw_b).hexdigest()
+            csha = f"commit_{gh_state['seq']}"
+            gh_state["files"][fkey] = {"sha": bsha, "bytes": raw_b, "commit_sha": csha}  # type: ignore[index]
+            gh_state["blobs"][bsha] = raw_b  # type: ignore[index]
+            return (200, {}, json.dumps({
+                "content": {"sha": bsha, "size": len(raw_b)},
+                "commit": {"sha": csha},
+            }).encode("utf-8"))
+          if method == "DELETE":
+            gh_state["files"].pop(fkey, None)  # type: ignore[union-attr]
+            return (200, {}, b"{}")
+        if len(parts) == 5 and parts[2] == "git" and parts[3] == "blobs" and method == "GET":
+          bsha = parts[4]
+          rb = gh_state["blobs"].get(bsha)  # type: ignore[union-attr]
+          if rb is None:
+            return (404, {}, b"{}")
+          return (200, {}, json.dumps({"sha": bsha, "encoding": "base64", "content": base64.b64encode(rb).decode("ascii")}).encode("utf-8"))
+      return (404, {}, b"{}")
+
+    class _CfgStub:
+      def __init__(self, init=None):
+        self.cfg = init
+      def export_raw_config(self):
+        return json.loads(json.dumps(self.cfg)) if self.cfg else None
+      def import_raw_config(self, raw):
+        self.cfg = json.loads(json.dumps(raw))
+
+    with tempfile.TemporaryDirectory() as td:
+      p = Path(td)
+      store_a = VaultStore(p / "a" / "vault.json")
+      store_a.replace_or_update({
+          "replaceFull": True,
+          "vault": {
+              **empty_vault(),
+              "accounts": {"A1": {"id": "A1", "name": "Roth", "institution": "Fidelity", "type": "Roth IRA", "taxBucket": "tax_free", "currentValue": 180000.0, "asOf": "2026-12-30"}},
+              "settings": {**empty_vault()["settings"], "spendingCategoryOverrides": {"tx_a": "Travel"}},
+          },
+      })
+      st_a = _CfgStub({"clientId": "st_gh_id", "consumerKey": "st_gh_key", "updatedAt": "2026-12-30T10:00:00Z"})
+      gh_client = GitHubContentsClient(http_requester=_mock_gh)
+      mgr_a = GitHubSyncManager(
+          config_path=p / "a" / "github_sync_config.json",
+          vault_store=store_a,
+          backup_dir=p / "a" / "backups",
+          client=gh_client,
+          config_providers={"snaptrade": st_a},
+          kdf_iterations=10_000,
+      )
+
+      # 1. Public repository MUST be strictly rejected!
+      with self.assertRaises(GitHubSyncError) as ctx_pub:
+        mgr_a.configure(repo="alice/public-code", token="ghp_secret_tok", passphrase="gh-vault-pass")
+      self.assertIn("PUBLIC", str(ctx_pub.exception))
+
+      # 2. Create private repo automatically when create_if_missing=True
+      st_cfg = mgr_a.configure(
+          repo="mynetworth-private-vault",
+          token="ghp_secret_tok",
+          passphrase="gh-vault-pass",
+          sync_configs=True,
+          create_if_missing=True,
+      )
+      self.assertTrue(st_cfg["createdRepo"] and st_cfg["ready"] and st_cfg["repoPrivate"])
+      self.assertEqual(st_cfg["fullRepo"], "alice/mynetworth-private-vault")
+      self.assertEqual((p / "a" / "github_sync_config.json").stat().st_mode & 0o777, 0o600)
+      self.assertNotIn("ghp_secret_tok", json.dumps(st_cfg))
+      self.assertNotIn("gh-vault-pass", json.dumps(st_cfg))
+
+      # 3. Initial encrypted commit from Desktop
+      s1, _ = mgr_a.sync_now()
+      self.assertEqual(s1["action"], "initial_upload")
+      # Verify stored bytes on GitHub are opaque MNWENC1 ciphertext
+      stored_b = gh_state["files"][("alice/mynetworth-private-vault", "mynetworth_vault.enc")]["bytes"]  # type: ignore[index]
+      self.assertTrue(stored_b.startswith(b"MNWENC1\x01"))
+      self.assertNotIn(b"Fidelity", stored_b)
+
+      # 4. Android pulls via Git Blobs API fallback (>1 MiB path) & receives encrypted vault + SnapTrade config
+      gh_state["omit_inline_once"] = True
+      store_b = VaultStore(p / "b" / "vault.json")
+      st_b = _CfgStub(None)
+      mgr_b = GitHubSyncManager(
+          config_path=p / "b" / "github_sync_config.json",
+          vault_store=store_b,
+          backup_dir=p / "b" / "backups",
+          client=gh_client,
+          config_providers={"snaptrade": st_b},
+          kdf_iterations=10_000,
+          android_mode=True,
+      )
+      mgr_b.configure(repo="alice/mynetworth-private-vault", token="ghp_secret_tok", passphrase="gh-vault-pass", sync_configs=True)
+      s2, _ = mgr_b.sync_now()
+      self.assertEqual(s2["action"], "pulled")
+      self.assertIn("A1", store_b.snapshot()[1]["accounts"])
+      self.assertEqual(st_b.cfg["clientId"], "st_gh_id")
+
+      # 5. Concurrent HTTP 409 Conflict CAS retry preserves BOTH Desktop & Android edits!
+      store_b.replace_or_update({"settings": {"holdingClassOverrides": {"ETHD": "Crypto"}}})
+      _, v_b_race = store_b.snapshot()
+      gh_state["race_bytes"] = encrypt_sync_payload(
+          {"format": "mynetworth_github_sync_v1", "vault": v_b_race},
+          "gh-vault-pass",
+          kdf_iterations=10_000,
+      )
+      gh_state["inject_409_once"] = True
+
+      store_a.replace_or_update({"settings": {"spendingCategoryOverrides": {"tx_a": "Travel", "tx_desk2": "Groceries"}}})
+      s3, _ = mgr_a.sync_now()
+      self.assertEqual(s3["attempts"], 2)
+      _, v_a_final = store_a.snapshot()
+      self.assertEqual(v_a_final["settings"]["holdingClassOverrides"]["ETHD"], "Crypto")
+      self.assertEqual(v_a_final["settings"]["spendingCategoryOverrides"]["tx_desk2"], "Groceries")
+      self.assertGreaterEqual(len(list((p / "a" / "backups").glob("pre_github_sync_*.json"))), 1)
+
+  def test_61_github_sync_http_endpoints_and_backup_roundtrip(self) -> None:
+    import hashlib
+    from py.github_sync import GitHubContentsClient
+
+    files_db: dict[str, dict[str, object]] = {}
+
+    def _mock_gh(method: str, url: str, *, headers=None, body=None, timeout=30.0):
+      p = urlparse(url).path
+      if p == "/user":
+        return (200, {}, b'{"login":"bob"}')
+      if p == "/repos/bob/priv-vault" and method == "GET":
+        return (200, {}, b'{"full_name":"bob/priv-vault","private":true,"default_branch":"main"}')
+      if p.startswith("/repos/bob/priv-vault/contents/"):
+        fp = p.split("/contents/", 1)[1]
+        if method == "GET":
+          f = files_db.get(fp)
+          if not f:
+            return (404, {}, b'{"message":"Not Found"}')
+          return (200, {}, json.dumps({"type": "file", "sha": f["sha"], "size": len(f["bytes"]), "encoding": "base64", "content": base64.b64encode(f["bytes"]).decode("ascii")}).encode("utf-8"))
+        if method == "PUT":
+          ro = json.loads((body or b"{}").decode("utf-8"))
+          rb = base64.b64decode(ro["content"])
+          sha = hashlib.sha1(rb).hexdigest()
+          files_db[fp] = {"sha": sha, "bytes": rb}
+          return (200, {}, json.dumps({"content": {"sha": sha, "size": len(rb)}, "commit": {"sha": "c1"}}).encode("utf-8"))
+        if method == "DELETE":
+          files_db.pop(fp, None)
+          return (200, {}, b"{}")
+      return (404, {}, b"{}")
+
+    with tempfile.TemporaryDirectory() as td:
+      p = Path(td)
+      srv = create_server(
+          host="127.0.0.1", port=0, html_path=ROOT / "networth_dashboard.html",
+          vault_path=p / "vault.json", imports_dir=p / "imp", archive_dir=p / "arch",
+          snaptrade_config_path=p / "st.json", plaid_config_path=p / "pl.json",
+          ai_config_path=p / "ai.json", gdrive_config_path=p / "gd.json",
+          wifi_config_path=p / "wf.json", wifi_enable_discovery_socket=False,
+          github_config_path=p / "gh.json",
+          github_client=GitHubContentsClient(http_requester=_mock_gh),
+          github_kdf_iterations=10_000,
+          quote_fetcher=None,
+      )
+      threading.Thread(target=srv.serve_forever, daemon=True).start()
+      base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+      def _post(path_s: str, obj: dict) -> dict:
+        req = urllib.request.Request(
+            f"{base}{path_s}", data=json.dumps(obj).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=15) as r:
+          return json.loads(r.read().decode("utf-8"))
+
+      try:
+        r1 = _post("/api/github-sync/config", {
+            "repo": "bob/priv-vault", "token": "ghp_bob_secret", "passphrase": "bob-pass-123",
+        })
+        self.assertTrue(r1["ok"] and r1["githubSync"]["ready"])
+        self.assertNotIn("ghp_bob_secret", json.dumps(r1))
+        self.assertNotIn("bob-pass-123", json.dumps(r1))
+
+        r2 = _post("/api/github-sync/sync?wait=1", {})
+        self.assertTrue(r2["ok"] and "mynetworth_vault.enc" in files_db)
+
+        bak = _post("/api/backup/export", {})
+        self.assertEqual(bak["backup"]["githubSyncConfig"]["repo"], "priv-vault")
+
+        r3 = _post("/api/github-sync/disconnect", {"deleteRemote": True})
+        self.assertTrue(r3["ok"] and not r3["githubSync"]["configured"])
+        self.assertEqual(len(files_db), 0)
+      finally:
+        srv.shutdown()
+        srv.server_close()
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

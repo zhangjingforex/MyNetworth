@@ -72,6 +72,7 @@ from py.snaptrade_client import (
 from py.state_schema import empty_vault, sanitize_spending_category_settings
 from py.trading_analysis import build_ai_trading_prompt, compute_trading_analysis_metrics
 from py.watcher import FidelityFolderWatcher
+from py.github_sync import GitHubContentsClient, GitHubSyncError, GitHubSyncManager
 from py.wifi_sync import WifiSyncError, WifiSyncManager, generate_pairing_passphrase
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
@@ -82,6 +83,7 @@ DEFAULT_PLAID_CFG = PROJECT_DIR / "plaid_config.json"
 DEFAULT_AI_CFG = PROJECT_DIR / "ai_config.json"
 DEFAULT_GDRIVE_CFG = PROJECT_DIR / "gdrive_sync_config.json"
 DEFAULT_WIFI_CFG = PROJECT_DIR / "wifi_sync_config.json"
+DEFAULT_GITHUB_CFG = PROJECT_DIR / "github_sync_config.json"
 DEFAULT_FED_CACHE = PROJECT_DIR / "fed_benchmarks.json"
 DEFAULT_IMPORTS = PROJECT_DIR / "imports"
 DEFAULT_ARCHIVE = PROJECT_DIR / "statements_archive"
@@ -1157,6 +1159,7 @@ class NetWorthServer(ThreadingHTTPServer):
       ai_mgr: AIConfigManager,
       gdrive_mgr: GDriveSyncManager,
       wifi_mgr: WifiSyncManager,
+      github_mgr: GitHubSyncManager,
       quote_fetcher: object = None,
       fixed_asset_fetcher: object = None,
       fixed_asset_stream_opener: object = None,
@@ -1173,6 +1176,7 @@ class NetWorthServer(ThreadingHTTPServer):
     self.ai_mgr = ai_mgr
     self.gdrive_mgr = gdrive_mgr
     self.wifi_mgr = wifi_mgr
+    self.github_mgr = github_mgr
     self.quote_fetcher = quote_fetcher
     self.fixed_asset_fetcher = fixed_asset_fetcher
     self.fixed_asset_stream_opener = fixed_asset_stream_opener
@@ -1181,6 +1185,7 @@ class NetWorthServer(ThreadingHTTPServer):
     self.ext_quote_mgr = ExtQuoteAutoSyncManager(vault_store, quote_fetcher=quote_fetcher)
     self.gdrive_mgr.set_on_vault_merged(self.ext_quote_mgr.sync_from_vault_settings)
     self.wifi_mgr.set_on_vault_merged(self.ext_quote_mgr.sync_from_vault_settings)
+    self.github_mgr.set_on_vault_merged(self.ext_quote_mgr.sync_from_vault_settings)
 
 
 class NetWorthHandler(BaseHTTPRequestHandler):
@@ -1289,6 +1294,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
           "ai": self.server.ai_mgr.public_status(),
           "gdrive": self.server.gdrive_mgr.public_status(),
           "wifiSync": self.server.wifi_mgr.public_status(),
+          "githubSync": self.server.github_mgr.public_status(),
           "importStatus": self.server.import_mgr.public_status(),
           "extQuotes": self.server.ext_quote_mgr.public_status(),
           "fedBenchmarks": self.server.fed_mgr.public_payload(),
@@ -1313,6 +1319,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
             "ai": self.server.ai_mgr.public_status(),
             "gdrive": self.server.gdrive_mgr.public_status(),
             "wifiSync": self.server.wifi_mgr.public_status(),
+            "githubSync": self.server.github_mgr.public_status(),
             "importStatus": self.server.import_mgr.public_status(),
             "extQuotes": self.server.ext_quote_mgr.public_status(),
             "fedMeta": self.server.fed_mgr.public_meta(),
@@ -1330,6 +1337,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
               "ai": self.server.ai_mgr.public_status(),
               "gdrive": self.server.gdrive_mgr.public_status(),
               "wifiSync": self.server.wifi_mgr.public_status(),
+              "githubSync": self.server.github_mgr.public_status(),
               "importStatus": self.server.import_mgr.public_status(),
               "extQuotes": self.server.ext_quote_mgr.public_status(),
               "fedMeta": self.server.fed_mgr.public_meta(),
@@ -1376,6 +1384,10 @@ class NetWorthHandler(BaseHTTPRequestHandler):
 
     if path == "/api/wifi-sync/status":
       self._send_json(HTTPStatus.OK, self.server.wifi_mgr.public_status())
+      return
+
+    if path == "/api/github-sync/status":
+      self._send_json(HTTPStatus.OK, self.server.github_mgr.public_status())
       return
 
     if path == "/api/gdrive/oauth/callback":
@@ -2165,6 +2177,78 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
       return
 
+    if path == "/api/github-sync/config":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          raise ValueError("Expected JSON object")
+        st = self.server.github_mgr.configure(
+            repo=payload.get("repo") if "repo" in payload else None,
+            branch=payload.get("branch") if "branch" in payload else None,
+            file_path=payload.get("filePath") if "filePath" in payload else None,
+            token=payload.get("token") if "token" in payload else None,
+            passphrase=payload.get("passphrase") if "passphrase" in payload else None,
+            auto_sync_minutes=payload.get("autoSyncMinutes") if "autoSyncMinutes" in payload else None,
+            sync_on_edit=payload.get("syncOnEdit") if "syncOnEdit" in payload else None,
+            sync_configs=payload.get("syncConfigs") if "syncConfigs" in payload else None,
+            create_if_missing=bool(payload.get("createIfMissing", False)),
+        )
+        self._send_json(HTTPStatus.OK, {"ok": True, "githubSync": st})
+      except (ValueError, GitHubSyncError, GDriveCryptoError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/github-sync/sync":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        force_sync = bool(payload.get("force", False)) if isinstance(payload, dict) else False
+        qs = parse_qs(urlparse(self.path).query)
+        wait_sync = (qs.get("wait") or ["0"])[0] in ("1", "true", "yes")
+        if wait_sync:
+          summary, rev = self.server.github_mgr.sync_now(force=force_sync)
+          self.server.ext_quote_mgr.sync_from_vault_settings()
+          _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+          self._send_json_with_vault_bytes(
+              HTTPStatus.OK,
+              {
+                  "ok": True,
+                  "syncing": False,
+                  "summary": summary,
+                  "rev": rev,
+                  "githubSync": self.server.github_mgr.public_status(),
+                  "snaptrade": self.server.snaptrade_mgr.public_status(),
+                  "plaid": self.server.plaid_mgr.public_status(),
+                  "ai": self.server.ai_mgr.public_status(),
+              },
+              vault_bytes,
+          )
+        else:
+          started, st = self.server.github_mgr.start_sync_async(force=force_sync)
+          self._send_json(HTTPStatus.ACCEPTED, {
+              "ok": True,
+              "started": started,
+              "syncing": True,
+              "rev": self.server.vault_store.rev(),
+              "githubSync": st,
+          })
+      except (ValueError, GitHubSyncError, GDriveCryptoError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {
+            "ok": False,
+            "error": str(exc),
+            "githubSync": self.server.github_mgr.public_status(),
+        })
+      return
+
+    if path == "/api/github-sync/disconnect":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        del_rem = bool(payload.get("deleteRemote", False)) if isinstance(payload, dict) else False
+        st = self.server.github_mgr.disconnect(delete_remote=del_rem)
+        self._send_json(HTTPStatus.OK, {"ok": True, "githubSync": st})
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
     if path == "/api/trading/metrics":
       try:
         payload = json.loads(body.decode("utf-8")) if body else {}
@@ -2384,6 +2468,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
             "aiConfig": self.server.ai_mgr.export_raw_config(),
             "gdriveConfig": self.server.gdrive_mgr.export_raw_config(),
             "wifiSyncConfig": self.server.wifi_mgr.export_raw_config(),
+            "githubSyncConfig": self.server.github_mgr.export_raw_config(),
         }
         self._send_json(HTTPStatus.OK, {"ok": True, "backup": bundle})
       except Exception as exc:
@@ -2401,6 +2486,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         restored_ai = False
         restored_gdrive = False
         restored_wifi = False
+        restored_github = False
         vault_obj = payload.get("vault") if isinstance(payload.get("vault"), dict) else (
             payload if "accounts" in payload else None
         )
@@ -2428,8 +2514,12 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         if isinstance(wf_cfg, dict) and (wf_cfg.get("passphrase") or wf_cfg.get("peerUrl") or wf_cfg.get("hostEnabled")):
           self.server.wifi_mgr.import_raw_config(wf_cfg)
           restored_wifi = True
-        if not (restored_vault or restored_snaptrade or restored_plaid or restored_ai or restored_gdrive or restored_wifi):
-          raise ValueError("Backup JSON does not contain a valid vault, SnapTrade, Plaid, AI, Google Drive, or Home Wi-Fi configuration.")
+        gh_cfg = payload.get("githubSyncConfig")
+        if isinstance(gh_cfg, dict) and (gh_cfg.get("owner") and gh_cfg.get("repo") and gh_cfg.get("token")):
+          self.server.github_mgr.import_raw_config(gh_cfg)
+          restored_github = True
+        if not (restored_vault or restored_snaptrade or restored_plaid or restored_ai or restored_gdrive or restored_wifi or restored_github):
+          raise ValueError("Backup JSON does not contain a valid vault, SnapTrade, Plaid, AI, Google Drive, Home Wi-Fi, or GitHub configuration.")
         rev, vault_bytes = self.server.vault_store.snapshot_json_bytes()
         self._send_json_with_vault_bytes(
             HTTPStatus.OK,
@@ -2442,11 +2532,13 @@ class NetWorthHandler(BaseHTTPRequestHandler):
                 "restoredAI": restored_ai,
                 "restoredGDrive": restored_gdrive,
                 "restoredWifiSync": restored_wifi,
+                "restoredGitHubSync": restored_github,
                 "snaptrade": self.server.snaptrade_mgr.public_status(),
                 "plaid": self.server.plaid_mgr.public_status(),
                 "ai": self.server.ai_mgr.public_status(),
                 "gdrive": self.server.gdrive_mgr.public_status(),
                 "wifiSync": self.server.wifi_mgr.public_status(),
+                "githubSync": self.server.github_mgr.public_status(),
             },
             vault_bytes,
         )
@@ -2490,6 +2582,9 @@ def create_server(
     wifi_discovery_port: int | None = None,
     wifi_enable_discovery_socket: bool = True,
     wifi_kdf_iterations: int | None = None,
+    github_config_path: Path | None = None,
+    github_client: GitHubContentsClient | None = None,
+    github_kdf_iterations: int | None = None,
     fed_cache_path: Path | None = None,
     fed_fetcher: object = None,
     watch_downloads: bool = False,
@@ -2588,8 +2683,25 @@ def create_server(
   if wifi_kdf_iterations is not None:
     wf_kwargs["kdf_iterations"] = int(wifi_kdf_iterations)
   wifi_mgr = WifiSyncManager(**wf_kwargs)  # type: ignore[arg-type]
+  eff_github_cfg = github_config_path or (vault_path.resolve().parent / "github_sync_config.json")
+  gh_kwargs: dict[str, object] = {
+      "config_path": eff_github_cfg,
+      "vault_store": store,
+      "backup_dir": vault_path.resolve().parent / "backups",
+      "client": github_client,
+      "config_providers": {
+          "snaptrade": snaptrade_mgr,
+          "plaid": plaid_mgr,
+          "ai": ai_mgr,
+      },
+      "android_mode": android_mode,
+  }
+  if github_kdf_iterations is not None:
+    gh_kwargs["kdf_iterations"] = int(github_kdf_iterations)
+  github_mgr = GitHubSyncManager(**gh_kwargs)  # type: ignore[arg-type]
   store.add_on_change(gdrive_mgr.notify_local_change)
   store.add_on_change(wifi_mgr.notify_local_change)
+  store.add_on_change(github_mgr.notify_local_change)
   return NetWorthServer(
       (host, port),
       html_path=html_path,
@@ -2602,6 +2714,7 @@ def create_server(
       ai_mgr=ai_mgr,
       gdrive_mgr=gdrive_mgr,
       wifi_mgr=wifi_mgr,
+      github_mgr=github_mgr,
       quote_fetcher=quote_fetcher,
       fixed_asset_fetcher=fixed_asset_fetcher,
       fixed_asset_stream_opener=fixed_asset_stream_opener,
@@ -2619,6 +2732,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
   p.add_argument("--ai-config", type=Path, default=DEFAULT_AI_CFG, help="AI provider local 0600 config JSON path")
   p.add_argument("--gdrive-config", type=Path, default=DEFAULT_GDRIVE_CFG, help="Google Drive encrypted sync local 0600 config JSON path")
   p.add_argument("--wifi-config", type=Path, default=DEFAULT_WIFI_CFG, help="Direct Home Wi-Fi encrypted sync local 0600 config JSON path")
+  p.add_argument("--github-config", type=Path, default=DEFAULT_GITHUB_CFG, help="GitHub private-repo encrypted sync local 0600 config JSON path")
   p.add_argument("--imports", type=Path, default=DEFAULT_IMPORTS, help="Watched imports folder")
   p.add_argument("--archive", type=Path, default=DEFAULT_ARCHIVE, help="Archived statement PDF folder")
   p.add_argument("--watch-downloads", action="store_true", help="Also watch ~/Downloads for brokerage/bank CSV & Statement PDF exports")
@@ -2644,6 +2758,7 @@ def main(argv: list[str] | None = None) -> int:
       ai_config_path=args.ai_config,
       gdrive_config_path=args.gdrive_config,
       wifi_config_path=args.wifi_config,
+      github_config_path=args.github_config,
       watch_downloads=args.watch_downloads,
       quote_fetcher=fetch_market_quotes,
   )
@@ -2654,6 +2769,7 @@ def main(argv: list[str] | None = None) -> int:
   srv.ext_quote_mgr.start_auto_sync()
   srv.gdrive_mgr.start_auto_sync()
   srv.wifi_mgr.start_auto_sync()
+  srv.github_mgr.start_auto_sync()
   threading.Thread(
       target=lambda: srv.vault_store.enrich_market_quotes(fetch_market_quotes, force=False),
       name="startup-quote-enricher",
@@ -2664,12 +2780,14 @@ def main(argv: list[str] | None = None) -> int:
   pl_stat = srv.plaid_mgr.public_status()
   gd_stat = srv.gdrive_mgr.public_status()
   wf_stat = srv.wifi_mgr.public_status()
+  gh_stat = srv.github_mgr.public_status()
   fed_stat = srv.fed_mgr.public_meta()
   print(f"MyNetWorth running at {url}")
   print(f"  Vault:     {args.vault.resolve()}")
   print(f"  SnapTrade: {'Configured (user=' + st_stat['userId'] + ')' if st_stat['registered'] else 'Not configured (click Sync Accounts in UI)'}")
   print(f"  Plaid:     {'Configured (' + str(pl_stat['linkedItemsCount']) + ' linked bank(s), env=' + pl_stat['env'] + ')' if pl_stat['configured'] else 'Not configured (Plaid Trial tab in Sync Accounts)'}")
   print(f"  CloudSync: {'Connected (' + (gd_stat['userEmail'] or 'Google Drive') + ')' if gd_stat['ready'] else 'Not configured (Cloud Sync tab in Sync Accounts)'}")
+  print(f"  GitHub:    {'Ready (' + gh_stat['fullRepo'] + ')' if gh_stat['ready'] else 'Not configured (GitHub Sync tab in Sync Accounts)'}")
   print(f"  WiFiSync:  {'Listening on ' + ', '.join(wf_stat['lanUrls'][:2]) if wf_stat['hostListening'] else ('Peer ' + wf_stat['peerUrl'] if wf_stat['peerReady'] else 'Off (Home Wi-Fi Sync tab in Sync Accounts)')}")
   print(f"  Fed Data:  {fed_stat['scfYear']} SCF + {fed_stat['dfaQuarter']} DFA (auto-checks federalreserve.gov weekly)")
   print(f"  Imports:   {args.imports.resolve()} (auto-watch ON)")
@@ -2682,6 +2800,7 @@ def main(argv: list[str] | None = None) -> int:
   except KeyboardInterrupt:
     print("\nShutting down MyNetWorth server...")
   finally:
+    srv.github_mgr.stop_auto_sync()
     srv.wifi_mgr.stop_auto_sync()
     srv.gdrive_mgr.stop_auto_sync()
     srv.ext_quote_mgr.stop_auto_sync()

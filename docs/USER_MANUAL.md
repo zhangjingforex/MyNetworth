@@ -187,6 +187,13 @@ Prefer zero cloud accounts and zero Google Cloud setup? Use **Tab 4: Home Wi-Fi 
 2. **Pair Your Phone (1 Tap or 1 Paste):** On Android (connected to the same home Wi-Fi), open **Sync Accounts → Home Wi-Fi Sync** and either tap **Scan Home Wi-Fi** (automatic UDP discovery on port `48785`) and enter the same Pairing Passphrase, or click **Copy Pairing Code** on Desktop and paste the `mnw-wifi://IP:8785#KEY` string into **Peer LAN Address or Pairing Code** on Android.
 3. **End-to-End Encrypted & Conflict-Free:** Your main dashboard remains strictly bound to `127.0.0.1`. Only authenticated `MNWENC1` ciphertext travels over LAN on port `8785` (with per-IP brute-force rate limiting), performing the exact same field-level conflict-free merge in one round-trip with rolling pre-merge backups in `backups/`. Auto-sync runs quietly in the background and silently skips when your phone is away from home Wi-Fi.
 
+### 3.6 End-to-End Encrypted GitHub Sync (Private Repository — Zero OAuth Setup)
+
+Want cloud sync across Desktop & Android from anywhere in 30 seconds without Google Cloud OAuth setup? Use **Tab 5: GitHub Sync**:
+1. **Private Repository Guard:** Create any **Private** GitHub repository (e.g., `yourname/mynetworth-vault`), or click **Create Private Repo** right inside MyNetWorth. MyNetWorth strictly verifies `private: true` and **refuses** to sync to any public repository.
+2. **Scoped Token + Passphrase:** Paste a GitHub Personal Access Token (Fine-Grained PAT scoped to that one private repo with *Contents: Read and write*, or Classic PAT with `repo` scope) and your **Encryption Passphrase** on both Desktop and Android.
+3. **Zero-Knowledge Encrypted Git Commits:** Every sync encrypts your vault locally (`MNWENC1`) before committing `mynetworth_vault.enc` via GitHub's Contents/Blobs API (supporting vaults up to 100 MiB), uses atomic blob SHA checking (auto-retrying on HTTP 409 concurrent edits with conflict-free multi-device merge), keeps rolling local safety backups in `backups/`, and gives you full encrypted Git commit history on GitHub.
+
 ---
 
 ## 4. Special Handling for Fidelity Accounts (Essential Guide)

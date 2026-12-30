@@ -715,6 +715,53 @@
     return APP.wifiSync;
   }
 
+  async function saveGitHubSyncConfig(payload) {
+    const resp = await fetch("/api/github-sync/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to save GitHub Sync settings"));
+    if (res.githubSync) APP.githubSync = res.githubSync;
+    notify("github-config");
+    return APP.githubSync;
+  }
+
+  async function syncGitHubNow(force = false) {
+    const resp = await fetch("/api/github-sync/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force: Boolean(force) }),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (res && res.githubSync) APP.githubSync = res.githubSync;
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "GitHub sync failed"));
+    if (res.vault) {
+      APP.vault = res.vault;
+      APP.serverRev = res.rev || APP.serverRev;
+    }
+    notify("github-sync-start");
+    if (APP.githubSync && APP.githubSync.syncing) {
+      wasGitHubSyncing = true;
+      scheduleFastPoll(900);
+    }
+    return res;
+  }
+
+  async function disconnectGitHubSync(deleteRemote = false) {
+    const resp = await fetch("/api/github-sync/disconnect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deleteRemote: Boolean(deleteRemote) }),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (res && res.githubSync) APP.githubSync = res.githubSync;
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to disconnect GitHub Sync"));
+    notify("github-disconnect");
+    return APP.githubSync;
+  }
+
   async function saveAiConfigApi(payload) {
     const resp = await fetch("/api/ai/config", {
       method: "POST",
@@ -1061,10 +1108,25 @@
   let wasGDriveSyncing = false;
   let wasGDriveOAuthPending = false;
   let wasWifiSyncing = false;
+  let wasGitHubSyncing = false;
   let wasImporting = false;
   let wasAiAnalyzing = false;
   let lastAiJobKind = "analyze";
   let pollInFlight = false;
+
+  function formatGitHubSyncSummary(gs) {
+    if (!gs || typeof gs !== "object") return "GitHub sync complete.";
+    const act = gs.action || gs.mode || "";
+    const repo = gs.fullRepo || "GitHub";
+    const accts = Number(gs.accountsCount || 0);
+    const txs = Number(gs.transactionsCount || 0);
+    if (act === "up_to_date") return `GitHub (${repo}) is already up to date (${accts} account(s)).`;
+    if (act === "initial_upload") return `Uploaded encrypted vault to GitHub ${repo} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    if (act === "merged_both") return `Merged multi-device changes with GitHub ${repo} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    if (act === "pulled") return `Pulled encrypted updates from GitHub ${repo} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    if (act === "pushed") return `Pushed encrypted updates to GitHub ${repo} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    return `GitHub sync complete (${accts} account(s)).`;
+  }
 
   function formatWifiSyncSummary(ws) {
     if (!ws || typeof ws !== "object") return "Home Wi-Fi sync complete.";
@@ -1107,6 +1169,7 @@
       const prevGDriveConnected = Boolean(APP.gdrive && APP.gdrive.connected);
       const prevGDriveOAuthPending = wasGDriveOAuthPending || Boolean(APP.gdrive && APP.gdrive.oauthPending);
       const prevWifiSyncing = wasWifiSyncing || Boolean(APP.wifiSync && APP.wifiSync.syncing);
+      const prevGitHubSyncing = wasGitHubSyncing || Boolean(APP.githubSync && APP.githubSync.syncing);
       const prevImporting = wasImporting || Boolean(APP.importStatus && APP.importStatus.importing);
       const prevAiAnalyzing = wasAiAnalyzing || Boolean(APP.ai && APP.ai.analyzing);
       APP.watcher = data.watcher || APP.watcher;
@@ -1115,6 +1178,7 @@
       APP.ai = data.ai || APP.ai;
       APP.gdrive = data.gdrive || APP.gdrive;
       APP.wifiSync = data.wifiSync || APP.wifiSync;
+      APP.githubSync = data.githubSync || APP.githubSync;
       APP.importStatus = data.importStatus || APP.importStatus;
       if (data.extQuotes) {
         const prevExtNext = APP.extQuotes ? APP.extQuotes.nextSyncAt : null;
@@ -1149,6 +1213,7 @@
       const nowGDriveConnected = Boolean(APP.gdrive && APP.gdrive.connected);
       const nowGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
       const nowWifiSyncing = Boolean(APP.wifiSync && APP.wifiSync.syncing);
+      const nowGitHubSyncing = Boolean(APP.githubSync && APP.githubSync.syncing);
       const nowImporting = Boolean(APP.importStatus && APP.importStatus.importing);
       const nowAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
       wasSnapSyncing = nowSyncing;
@@ -1157,6 +1222,7 @@
       wasGDriveSyncing = nowGDriveSyncing;
       wasGDriveOAuthPending = nowGDriveOAuthPending;
       wasWifiSyncing = nowWifiSyncing;
+      wasGitHubSyncing = nowGitHubSyncing;
       wasImporting = nowImporting;
       wasAiAnalyzing = nowAiAnalyzing;
 
@@ -1222,6 +1288,10 @@
           const wfMsg = formatWifiSyncSummary(APP.wifiSync.lastSummary);
           showToast(wfMsg, "ok", 4600);
           if (typeof setWifiSyncFeedback === "function") setWifiSyncFeedback(wfMsg, "ok");
+        } else if (prevGitHubSyncing && !nowGitHubSyncing && APP.githubSync && APP.githubSync.lastSummary) {
+          const ghMsg = formatGitHubSyncSummary(APP.githubSync.lastSummary);
+          showToast(ghMsg, "ok", 4800);
+          if (typeof setGitHubSyncFeedback === "function") setGitHubSyncFeedback(ghMsg, "ok");
         } else if (prevGDriveSyncing && !nowGDriveSyncing && APP.gdrive && APP.gdrive.lastSummary) {
           const gdMsg = formatGDriveSyncSummary(APP.gdrive.lastSummary);
           showToast(gdMsg, "ok", 4800);
@@ -1323,6 +1393,17 @@
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
+      } else if (prevGitHubSyncing && !nowGitHubSyncing) {
+        if (APP.githubSync && APP.githubSync.lastError) {
+          showToast(`GitHub sync failed: ${APP.githubSync.lastError}`, "err", 6500);
+          if (typeof setGitHubSyncFeedback === "function") setGitHubSyncFeedback(APP.githubSync.lastError, "err");
+        } else if (APP.githubSync && APP.githubSync.lastSummary) {
+          const ghMsg = formatGitHubSyncSummary(APP.githubSync.lastSummary);
+          showToast(ghMsg, "ok", 4200);
+          if (typeof setGitHubSyncFeedback === "function") setGitHubSyncFeedback(ghMsg, "ok");
+        }
+        renderHeaderAndStatus();
+        if (typeof renderSyncModalState === "function") renderSyncModalState();
       } else if (prevGDriveSyncing && !nowGDriveSyncing) {
         if (APP.gdrive && APP.gdrive.lastError) {
           showToast(`Cloud sync failed: ${APP.gdrive.lastError}`, "err", 6500);
@@ -1334,7 +1415,7 @@
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
-      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowGDriveSyncing || nowGDriveOAuthPending || nowWifiSyncing || nowImporting || nowAiAnalyzing) {
+      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowGDriveSyncing || nowGDriveOAuthPending || nowWifiSyncing || nowGitHubSyncing || nowImporting || nowAiAnalyzing) {
         // Live progress update without triggering heavy chart recompute
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
@@ -1343,7 +1424,7 @@
 
       if (nowImporting) {
         scheduleFastPoll(300);
-      } else if (nowSyncing || nowPlaidSyncing || nowGDriveSyncing || nowWifiSyncing || nowAiAnalyzing) {
+      } else if (nowSyncing || nowPlaidSyncing || nowGDriveSyncing || nowWifiSyncing || nowGitHubSyncing || nowAiAnalyzing) {
         scheduleFastPoll(1000);
       } else if (nowPlaidLinking || nowGDriveOAuthPending) {
         scheduleFastPoll(2200);
@@ -1373,10 +1454,11 @@
     wasGDriveSyncing = Boolean(APP.gdrive && APP.gdrive.syncing);
     wasGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
     wasWifiSyncing = Boolean(APP.wifiSync && APP.wifiSync.syncing);
+    wasGitHubSyncing = Boolean(APP.githubSync && APP.githubSync.syncing);
     wasImporting = Boolean(APP.importStatus && APP.importStatus.importing);
     wasAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
     if (wasImporting) scheduleFastPoll(300);
-    else if (wasSnapSyncing || wasPlaidSyncing || wasGDriveSyncing || wasWifiSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
+    else if (wasSnapSyncing || wasPlaidSyncing || wasGDriveSyncing || wasWifiSyncing || wasGitHubSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
     else if (wasPlaidLinking || wasGDriveOAuthPending) scheduleFastPoll(2200);
     pollTimer = setInterval(() => {
       const busy = Boolean(
@@ -1384,6 +1466,7 @@
         || (APP.plaid && (APP.plaid.syncing || (APP.plaid.pendingLink && APP.plaid.pendingLink.active)))
         || (APP.gdrive && (APP.gdrive.syncing || APP.gdrive.oauthPending))
         || (APP.wifiSync && APP.wifiSync.syncing)
+        || (APP.githubSync && APP.githubSync.syncing)
         || (APP.importStatus && APP.importStatus.importing)
         || (APP.ai && APP.ai.analyzing)
       );
