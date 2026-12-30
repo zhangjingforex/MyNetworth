@@ -5,7 +5,7 @@
 A fast, zero-dependency, bilingual (**English / 简体中文**) local HTML5 Canvas personal wealth dashboard supporting **Fidelity**, **Charles Schwab**, **Citi**, **Bank of America**, and other connected brokerages & banks via SnapTrade OAuth + Plaid Trial OAuth, plus CSV/PDF statement imports and Empower Personal Dashboard history — available as a **1-Click Standalone Desktop App** (`mynetworth_app.py`) and a **100% Standalone Android App** (`android/`).
 
 - **Zero External Dependencies:** Vanilla ES2020+, CSS, and 2-layer batched HTML5 Canvas on the frontend; Python 3 standard library only on the backend (plus system `pdftotext` on Desktop and bundled `pypdf` on Android for monthly PDF statements).
-- **100% Local & Private:** Your brokerage and bank credentials never enter this app. Personal vault data (`vault.json`, `snaptrade_config.json`, `plaid_config.json`, `ai_config.json`, `imports/`, `statements_archive/`) stays strictly on your device (`0600` file permissions) and is `.gitignore`d.
+- **100% Local & Private (Optional Zero-Knowledge Multi-Device Sync):** Your brokerage and bank credentials never enter this app. Personal vault data (`vault.json`, `snaptrade_config.json`, `plaid_config.json`, `ai_config.json`, `wifi_sync_config.json`, `github_sync_config.json`, `gdrive_sync_config.json`, `backups/`, `imports/`, `statements_archive/`) stays strictly on your device (`0600` file permissions) and is `.gitignore`d. Optional **Desktop ↔ Android** sync encrypts locally (`MNWENC1`, PBKDF2-HMAC-SHA256 + Encrypt-then-MAC) with conflict-free multi-device merge via **Direct Home Wi-Fi**, **Private GitHub Repo**, or **Google Drive App Data Folder**.
 - **Multi-Mode Execution:**
   - **Standalone Desktop App (Recommended):** Run `python3 mynetworth_app.py` (or install a 1-click OS / ChromeOS launcher via `python3 desktop/install_desktop_launcher.py`).
   - **Standalone Android App:** Embeds Python 3.12 + full engine on-device (`android/README.md`) with zero desktop dependency.
@@ -49,13 +49,13 @@ Because open-banking APIs don't serve PDF files or 8+ year pre-connection histor
 
 ## Dashboard Views & Features
 
-- **Overview (`1`):** 2-layer HTML5 Canvas Net Worth Trajectory (Total Area/Line, **Stacked by Institution**, Stacked by Account, Stacked by Tax Bucket, Net Worth vs Invested Capital; Linear/Log/`%` scale; Underwater Drawdown & Monthly Cash Flow sub-panes; 60 FPS crosshair with 1.5× right-axis pill; click-and-drag range Δ measure tool) + Interactive Allocation Donut (Asset Class / **Institution** / Account / Tax Bucket) + Top Holdings Concentration + Right Accounts Rail (**By Type | By Inst** toggle).
-- **Accounts & Flow (`2`):** Interactive HTML5 Canvas **Wealth Sankey Flow** (`Tax Buckets → Accounts → Asset Classes → Top Holdings`), **Institution Flow** (`Institutions → Tax Buckets → Accounts → Asset Classes`), **Capital Growth Flow** (`Starting Balance + Contributions + Dividends/Interest + Market Appreciation → Accounts → Invested vs Cash`), and draggable **Account-Asset Network Graph** highlighting multi-account shared holdings.
-- **Holdings (`3`):** Squarified HTML5 Canvas Holdings Treemap (colored by Total Return %, Day Return %, or Asset Class) + sortable/filterable multi-institution Positions Ledger with cross-account ticker aggregation.
-- **Trading & Orders (`4`):** FIFO Long & Short Realized P&L engine (filtering out core money-market / `FDIC*` cash sweeps from equity P&L while preserving them in raw ledger), Cumulative P&L equity curve, Monthly P&L histogram, Per-Ticker P&L breakdown, Win Rate / Profit Factor stats, and full searchable multi-institution Activity & Orders Ledger.
-- **Cash Flow (`5`):** Monthly Contributions vs Withdrawals vs Dividends/Interest stacked Canvas chart, Dedicated Passive Income chart, Invested Capital vs Portfolio Value decomposition, and Monthly Cash Flow table.
-- **Statements (`6`):** Monthly Statement reconciliation table (`Beginning + Additions - Withdrawals + Market Change = Ending`), per-account statement inspector, original archived PDF viewer, and Manual Balance/Statement entry (with institution field).
-- **Privacy Mode (`P`):** Instantly masks all dollar amounts across both DOM and HTML5 Canvas axes/tooltips while preserving percentages and chart geometry.
+- **Overview (`1`):** 2-layer HTML5 Canvas Net Worth Trajectory (Total Area/Line, **Stacked by Institution**, Stacked by Account, Stacked by Tax Bucket, Net Worth vs Invested Capital; custom time period & multi-account combination picker; Linear/Log/`%` scale; Underwater Drawdown & Monthly Cash Flow sub-panes; 60 FPS crosshair with daily change & drag-to-measure Δ) + CNBC Extended-Hours Next Trading Day Estimate + Interactive Allocation Donut + US Nationwide Federal Reserve Net Worth Rank + Right Accounts Rail (**By Type | By Inst** toggle).
+- **Accounts & Flow (`2`):** Interactive HTML5 Canvas **Wealth Sankey Flow**, **Institution Flow**, **Capital Growth Flow**, and draggable **Account-Asset Network Graph** highlighting multi-account shared holdings.
+- **Holdings (`3`):** Squarified HTML5 Canvas Holdings Map (click-to-flip in-place details, **double-click to maximize/restore**, upper-left portfolio weight badge, newer of `prevClose` vs `openPrice` Today's Profit, Fidelity intraday CSV override protection) + sortable/filterable Positions Ledger with manual **Asset Class Overrides**.
+- **Trading & Orders (`4`):** FIFO Long & Short Realized P&L + **Aggregated Same-Day Cross-Account Trades**, Cumulative P&L curve, **Monthly P&L (`$` / `%`)**, scrollable **By Ticker** (all traded tickers + full-height PNG snapshot), **By Tax Bucket** (Taxable incl. Cash & Bank Interest, Tax-Deferred, Tax-Free, HSA — click to drill down to all accounts), and pluggable bilingual **AI Trading Style & Net-Worth Risk Analysis**.
+- **Cash Flow (`5`), Statements (`6`), Spending (`7`), Retirement (`8`), Fixed Assets (`9`):** Monthly Cash Flow & Passive Income, Monthly PDF Statement reconciliation, Per-Institution Spending filter & editable Category Rules, 500-run Monte Carlo Retirement Planner, and online Real Estate & Vehicle valuation.
+- **Privacy Mode (`P`), Hide Account Names (`N`) & PNG Snapshots (`📷`):** Independent toggle for generic `Account Type ••••` vs real account names (`N`), full Privacy Mode (`P`), window minimize/maximize across panels, and high-res PNG snapshots on all 11 charts.
+- **Encrypted Multi-Device Sync (Desktop ↔ Android):** Zero-dependency `MNWENC1` end-to-end encrypted conflict-free sync via **Direct Home Wi-Fi** (Tab 4), **Private GitHub Repo** (Tab 5), or **Google Drive App Data Folder** (Tab 6).
 
 ---
 
@@ -63,24 +63,34 @@ Because open-banking APIs don't serve PDF files or 8+ year pre-connection histor
 
 ```
 MyNetWorth/
+├── mynetworth_app.py       # 1-Click Standalone Desktop App launcher
 ├── build_networth.py       # Single-file HTML bundler CLI
 ├── serve_networth.py       # Local loopback server + auto-ingest watcher CLI
 ├── networth_dashboard.html # Built standalone app (runnable via file://)
+├── android/                # 100% Standalone Android App (Chaquopy Python 3.12 + WebView)
+├── docs/                   # Bilingual English & 简体中文 User Manuals + screenshots
 ├── py/
+│   ├── ai_analysis.py      # Pluggable AI trading style & net-worth risk analysis
+│   ├── android_server.py   # On-device Android embedded loopback server
 │   ├── builder.py          # Modular HTML/CSS/JS assembler
-│   ├── fidelity_parser.py  # Positions CSV, Activity CSV, Balances CSV, PDF Statement parsers + dedup merger
+│   ├── desktop_app.py      # Standalone desktop app lifecycle & single-instance guard
+│   ├── fidelity_parser.py  # Fidelity, Empower, BofA, Citi CSV & PDF Statement parsers + dedup merger
+│   ├── gdrive_sync.py      # MNWENC1 E2EE engine, conflict-free merge & Google Drive AppData sync
+│   ├── github_sync.py      # E2EE Private GitHub Repository sync (private guard, Blobs >1 MiB, CAS)
 │   ├── io_utils.py         # Crash-safe atomic file I/O
-│   ├── server.py           # 127.0.0.1 HTTP server, VaultStore & SnapTrade API proxy
+│   ├── plaid_client.py     # Zero-dependency Plaid Trial Hosted Link OAuth client
+│   ├── server.py           # 127.0.0.1 HTTP server, VaultStore & API routes
 │   ├── snaptrade_client.py # Zero-dependency SnapTrade v1 HMAC-SHA256 OAuth client & normalizer
-│   ├── state_schema.py     # Shared vault schema, account & asset class classifiers
-│   └── watcher.py          # Background folder auto-ingest watcher
+│   ├── state_schema.py     # Shared vault schema, classifiers & Net Worth integrity repair
+│   ├── watcher.py          # Background folder auto-ingest watcher
+│   └── wifi_sync.py        # Direct Home Wi-Fi LAN E2EE sync & UDP discovery
 ├── src/
 │   ├── html/               # Modular HTML partials
-│   ├── css/                # Ordered light/dark stylesheets
+│   ├── css/                # Ordered light/dark/mobile stylesheets
 │   └── js/                 # Layered vanilla JS modules (manifest.json)
 └── tests/
-    ├── test_python_suite.py # Python stdlib unit & HTTP API test suite
-    └── verify_chrome.py     # Headless Chrome CDP E2E + Canvas verification suite
+    ├── test_python_suite.py # Python stdlib unit & HTTP API test suite (61 tests)
+    └── verify_chrome.py     # Headless Chrome CDP E2E + Canvas verification suite (33 tests)
 ```
 
 ---

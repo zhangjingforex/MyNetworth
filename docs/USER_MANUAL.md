@@ -14,10 +14,14 @@ MyNetWorth is a **100% local, zero-dependency, bilingual (English / 简体中文
    - [2.2 ChromeOS 1-Click Launcher](#22-chromeos-1-click-launcher)
    - [2.3 Local Server & Offline `file://` Modes](#23-local-server--offline-file-modes)
    - [2.4 Standalone Android App (Install & Data-Preserving Upgrades)](#24-standalone-android-app-install--data-preserving-upgrades)
-3. [Connecting Accounts (SnapTrade, Plaid & CSV/PDF)](#3-connecting-accounts-snaptrade-plaid--csvpdf)
-   - [3.1 Direct Brokerage Sync via SnapTrade OAuth](#31-direct-brokerage-sync-via-snaptrade-oauth)
-   - [3.2 Bank of America & Retail Banks via Plaid Trial OAuth](#32-bank-of-america--retail-banks-via-plaid-trial-oauth)
-   - [3.3 Manual CSV/PDF Imports, Empower Backfill & Folder Watcher](#33-manual-csvpdf-imports-empower-backfill--folder-watcher)
+3. [Connecting Accounts & Multi-Device Sync](#3-connecting-accounts--multi-device-sync)
+   - [3.1 Direct Brokerage Sync via SnapTrade OAuth (Tab 1)](#31-direct-brokerage-sync-via-snaptrade-oauth-tab-1)
+   - [3.2 Bank of America & Retail Banks via Plaid Trial OAuth (Tab 2)](#32-bank-of-america--retail-banks-via-plaid-trial-oauth-tab-2)
+   - [3.3 Manual CSV/PDF Imports, Empower Backfill & Folder Watcher (Tab 3)](#33-manual-csvpdf-imports-empower-backfill--folder-watcher-tab-3)
+   - [3.4 Multi-Device Sync (Desktop ↔ Android): Choosing a Method & Conflict-Free Merge](#34-multi-device-sync-desktop--android-choosing-a-method--conflict-free-merge)
+   - [3.5 Direct Home Wi-Fi Sync — Zero Cloud, Zero Internet (Tab 4)](#35-direct-home-wi-fi-sync--zero-cloud-zero-internet-tab-4)
+   - [3.6 End-to-End Encrypted GitHub Sync — Private Repo, 30-Second Setup (Tab 5)](#36-end-to-end-encrypted-github-sync--private-repo-30-second-setup-tab-5)
+   - [3.7 End-to-End Encrypted Google Drive Cloud Sync — Hidden App Data Folder (Tab 6)](#37-end-to-end-encrypted-google-drive-cloud-sync--hidden-app-data-folder-tab-6)
 4. [Special Handling for Fidelity Accounts (Essential Guide)](#4-special-handling-for-fidelity-accounts-essential-guide)
    - [4.1 Why Fidelity Requires Special Handling (Akoya EOD vs Realtime APIs)](#41-why-fidelity-requires-special-handling-akoya-eod-vs-realtime-apis)
    - [4.2 Intraday Fidelity Positions CSV Workflow](#42-intraday-fidelity-positions-csv-workflow)
@@ -30,8 +34,8 @@ MyNetWorth is a **100% local, zero-dependency, bilingual (English / 简体中文
 5. [Complete Guide to All 9 Dashboard Views](#5-complete-guide-to-all-9-dashboard-views)
    - [5.1 Overview (Net Worth, Custom Period/Accounts & Next-Day Estimate)](#51-overview-net-worth-custom-periodaccounts--next-day-estimate)
    - [5.2 Accounts & Wealth Flow Diagrams](#52-accounts--wealth-flow-diagrams)
-   - [5.3 Holdings (Click-to-Flip Map, Today's Profit & Asset Class Overrides)](#53-holdings-click-to-flip-map-todays-profit--asset-class-overrides)
-   - [5.4 Trading & AI Risk Analysis](#54-trading--ai-risk-analysis)
+   - [5.3 Holdings (Click-to-Flip, Double-Click Maximize, Today's Profit & Class Overrides)](#53-holdings-click-to-flip-double-click-maximize-todays-profit--class-overrides)
+   - [5.4 Trading & AI Risk Analysis (Monthly %, All Tickers & Tax-Bucket Drill-Down)](#54-trading--ai-risk-analysis-monthly--all-tickers--tax-bucket-drill-down)
    - [5.5 Cash Flow & Passive Income](#55-cash-flow--passive-income)
    - [5.6 Spending & Income (Per-Institution Filter & Category Rules)](#56-spending--income-per-institution-filter--category-rules)
    - [5.7 Fixed Assets (Houses & Vehicles Online Valuation)](#57-fixed-assets-houses--vehicles-online-valuation)
@@ -45,11 +49,12 @@ MyNetWorth is a **100% local, zero-dependency, bilingual (English / 简体中文
 
 ## 1. Core Architecture & Privacy Guarantees
 
-- **100% Local Execution (No External MyNetWorth Cloud):** Both Desktop and Android run the exact same Python 3 engine locally on loopback (`127.0.0.1`) serving a single-file, zero-dependency HTML5 Canvas UI (`networth_dashboard.html`).
+- **100% Local by Default (Zero MyNetWorth Servers):** Both Desktop and Android run the exact same Python 3 engine locally on loopback (`127.0.0.1`) serving a single-file, zero-dependency HTML5 Canvas UI (`networth_dashboard.html`). Optional Desktop ↔ Android sync uses zero-knowledge client-side authenticated encryption (`MNWENC1`) over your own **Home Wi-Fi**, **Private GitHub Repository**, or **Google Drive App Data Folder** — MyNetWorth operates no central servers.
 - **Official OAuth Only:** Your Fidelity, Charles Schwab, Bank of America, or Citi usernames and passwords never enter MyNetWorth. Logins occur exclusively on each institution's official OAuth portal via SnapTrade or Plaid Hosted Link.
 - **Strict Secret Isolation (`0600` Permissions):**
   - `vault.json` stores your portfolio, positions, transactions, balance history, statements, AI reports, and settings.
-  - `snaptrade_config.json`, `plaid_config.json`, and `ai_config.json` store API keys strictly locally with owner-only (`0600`) file permissions, are `.gitignore`d, and are **excluded** from standard `Export Vault JSON`.
+  - `snaptrade_config.json`, `plaid_config.json`, `ai_config.json`, `wifi_sync_config.json`, `github_sync_config.json`, and `gdrive_sync_config.json` store API keys, tokens, and sync passphrases strictly locally with owner-only (`0600`) file permissions, are `.gitignore`d, and are **excluded** from standard `Export Vault JSON`.
+  - Rolling pre-merge safety backups (`backups/pre_*_sync_*.json`) are also written with `0600` permissions before applying any remote multi-device sync.
 - **Unified Desktop & Android Engine:** Because the Android APK embeds Python 3.12 (via Chaquopy) and the exact same `py/*.py` backend modules, all parsing, deduplication, Fidelity CSV override protection, CD sanitization, live quotes, and Federal Reserve benchmarks behave identically on phone and desktop.
 
 ![MyNetWorth Desktop Overview (English)](screenshots/01-desktop-overview-en.png)
@@ -116,17 +121,19 @@ cd android && CHAQUOPY_BUILD_PYTHON="$(which python3.12)" gradle assembleRelease
 **Seamless In-Place Upgrades Without Losing Data or Setup:**
 Android only allows upgrading an existing APK in-place (preserving `vault.json`, SnapTrade keys, and Plaid bank links) when the new APK is signed with the **same release signing keystore** and has a monotonically increasing `versionCode`.
 - Configure the four GitHub Actions secrets once (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) — every CI build automatically signs both debug and release APKs with your persistent key and increments `versionCode`.
-- **Migrating from Desktop ↔ Android (or across devices):** On Desktop, click **Sync Accounts → CSV / PDF & Watcher → Export Full Backup (Data + Keys)** to save a single encrypted-at-rest JSON containing `vault.json` + SnapTrade/Plaid/AI configs. Copy it to your phone and tap **Restore Backup JSON** to transfer everything in one step.
+- **Syncing Desktop ↔ Android (Automatic or Manual):**
+  - **Automatic Two-Way Encrypted Sync (Recommended):** Enable **Home Wi-Fi Sync** (Tab 4), **GitHub Sync** (Tab 5), or **Google Drive Cloud Sync** (Tab 6) — see [Section 3.4](#34-multi-device-sync-desktop--android-choosing-a-method--conflict-free-merge) to keep Desktop and Android continuously merged (including optional encrypted SnapTrade/Plaid/AI keys and Fidelity intraday CSV overrides).
+  - **One-Time Manual Migration:** On Desktop, click **Sync Accounts → CSV / PDF & Watcher → Export Full Backup (Data + Keys)** to save a single private JSON containing `vault.json` + all local provider/sync configs, copy it to your phone, and tap **Restore Backup JSON**.
 
 ---
 
-## 3. Connecting Accounts (SnapTrade, Plaid & CSV/PDF)
+## 3. Connecting Accounts & Multi-Device Sync
 
-Click **Sync Accounts** in the top-right header (or press `I`) to open the 3-tab Sync & Import modal.
+Click **Sync Accounts** in the top-right header (or press `I`) to open the **6-tab Sync & Import modal** covering brokerages (**SnapTrade**), banks/cards (**Plaid**), manual imports (**CSV / PDF & Watcher**), and three end-to-end encrypted Desktop ↔ Android sync options (**Home Wi-Fi**, **GitHub Private Repo**, and **Google Drive**).
 
-![Sync & Import Modal — SnapTrade Tab](screenshots/05-sync-snaptrade-en.png)
+![Sync & Import Modal — 6-Tab Layout & SnapTrade Tab](screenshots/05-sync-snaptrade-en.png)
 
-### 3.1 Direct Brokerage Sync via SnapTrade OAuth
+### 3.1 Direct Brokerage Sync via SnapTrade OAuth (Tab 1)
 
 Best for **Fidelity**, **Charles Schwab**, **Citi**, and other brokerages/retirement plans:
 1. Create a free **Personal / Build** account at `https://dashboard.snaptrade.com` and copy your **Client ID** and **Consumer Key**.
@@ -140,7 +147,7 @@ Best for **Fidelity**, **Charles Schwab**, **Citi**, and other brokerages/retire
    - **Extended-Hours Quote Auto-Sync (Next-Day Estimate):** Manual, 1 min, 2 min, **5 min (default)**, 10 min, 15 min, 30 min, or 1 hr.
 4. Syncs run asynchronously in a background thread so the UI stays responsive, showing live progress (`Syncing 12/29…`) in the header and status bar.
 
-### 3.2 Bank of America & Retail Banks via Plaid Trial OAuth
+### 3.2 Bank of America & Retail Banks via Plaid Trial OAuth (Tab 2)
 
 SnapTrade does not receive Bank of America transaction histories. Use **Tab 2: Plaid OAuth (Banks & Cards)** for full Bank of America checking, savings, and credit card balances + up to 24 months of categorized transactions:
 1. Sign up for Plaid's free **Trial Plan** at `https://dashboard.plaid.com/signup` (up to 10 live bank connections, no business verification required).
@@ -148,7 +155,7 @@ SnapTrade does not receive Bank of America transaction histories. Use **Tab 2: P
 3. Click **Connect Bank of America / Bank ↗** to launch **Plaid Hosted Link** (HTTPS OAuth). Once you complete login, MyNetWorth detects completion automatically and pulls transactions.
 4. **Zero Double-Counting Between SnapTrade and Plaid:** If Bank of America is linked in both SnapTrade and Plaid, MyNetWorth automatically merges matching accounts by institution + last-4 digits (and normalizes masked names like `XXXXXXX8522`) so balances and Net Worth are **never** double-counted on either Desktop or Android.
 
-### 3.3 Manual CSV/PDF Imports, Empower Backfill & Folder Watcher
+### 3.3 Manual CSV/PDF Imports, Empower Backfill & Folder Watcher (Tab 3)
 
 Open **Tab 3: CSV / PDF & Watcher** to drag-and-drop or auto-watch files:
 
@@ -162,37 +169,59 @@ Supported file formats (auto-detected & deduplicated across repeated imports):
 - **Native Bank of America & Citi CSVs** — checking, savings, and credit card activity exports.
 - **Auto-Ingest Folder Watcher (Desktop):** Drop files into `./imports/` (or enable **Also auto-watch `~/Downloads`**) for hands-free automatic parsing and archiving.
 
-### 3.4 End-to-End Encrypted Cloud Sync (Google Drive — Desktop ↔ Android)
+### 3.4 Multi-Device Sync (Desktop ↔ Android): Choosing a Method & Conflict-Free Merge
 
-Keep your **Desktop App** and **Standalone Android App** automatically in sync using **Tab 4: Cloud Sync (Google Drive)**:
-1. **Zero-Knowledge Encryption:** Before uploading, MyNetWorth compresses your vault and encrypts it locally with **PBKDF2-HMAC-SHA256 (310,000 iterations) + Encrypt-then-MAC (`MNWENC1`)** using your chosen Encryption Passphrase. Google Drive only ever receives opaque ciphertext (`mynetworth_vault.enc`) stored inside your private, hidden **App Data Folder** (`drive.appdata` scope — MyNetWorth cannot read or see any other files in your Drive).
-2. **1-Minute Free Google Cloud OAuth Setup:**
+MyNetWorth supports **three zero-knowledge, end-to-end encrypted (`MNWENC1`) ways** to keep your **Desktop App** and **Standalone Android App** automatically in sync — all three run identically on Desktop Python 3 and Android Chaquopy Python 3.12 with **zero external dependencies**:
+
+| Method (Sync Modal Tab) | Best For | Setup Time | Works Outside Home Wi-Fi? | Cloud / OAuth Required? |
+|---|---|---|---|---|
+| **Home Wi-Fi Sync** *(Tab 4)* | Strictly local LAN / zero cloud / zero third-party accounts | ~15 sec (1-tap LAN scan or paste pairing code) | Only on same Wi-Fi (or Tailscale / WireGuard VPN) | **None** |
+| **GitHub Sync** *(Tab 5)* | Easiest anywhere sync (Wi-Fi + cellular) with encrypted Git history | ~30 sec (Private Repo + PAT + passphrase) | **Yes — anywhere** | Private GitHub repo only (no OAuth app) |
+| **Cloud Sync (Google Drive)** *(Tab 6)* | Hidden Google Drive App Data folder (`drive.appdata`) | ~1–2 min (free Google Cloud Desktop OAuth) | **Yes — anywhere** | Google Cloud OAuth + Drive |
+
+**Security & Conflict-Free Merge Guarantees (Shared Across All 3 Sync Methods):**
+- **Client-Side Authenticated Encryption (`MNWENC1`):** Before leaving your device, your vault is compressed and encrypted locally with **PBKDF2-HMAC-SHA256 (310,000 iterations) + SHA-256-CTR + Encrypt-then-MAC (`HMAC-SHA256`)** using your passphrase. Neither your Wi-Fi router, GitHub, nor Google Drive ever sees plaintext financial data.
+- **Conflict-Free Field-Level Multi-Device Merge:** Simultaneous edits made on Desktop and Android never overwrite each other:
+  - Transactions, orders, statements, and AI reports (including bilingual translations) merge deterministically by ID.
+  - Balance history selects the highest-priority source per `(date, accountId)`.
+  - Spending category overrides/rules, holding asset class overrides, fixed assets, and settings merge per key with delete tombstones (desktop-specific folder-watcher paths stay device-local).
+  - Fidelity intraday CSV overrides stay protected over delayed Akoya snapshots (syncing your Desktop CSV upload straight to Android!), and cross-provider account deduplication + anomaly repair run automatically after every merge.
+- **Optional Encrypted Credential Sync:** Check **Also sync SnapTrade / Plaid / AI API keys** (must be enabled on both devices for Home Wi-Fi) to share brokerage/bank/AI keys inside the encrypted payload without re-typing them.
+- **Rolling Safety Backups & Atomic Conflict Retries:** Before applying any remote merge, MyNetWorth saves a `0600` rolling snapshot in `backups/` (keeping the latest 5 per sync provider). Remote pushes use atomic Compare-And-Swap (`sha` on GitHub, `headRevisionId` on Google Drive) with automatic re-merge retries if both devices sync simultaneously.
+- **Automatic Triggers:** Syncs automatically on app startup, on **Android app resume (`onResume`)**, after local edits (debounced push), and on your chosen periodic interval (5 min / 15 min / 30 min / 1 hr / 6 hr).
+
+### 3.5 Direct Home Wi-Fi Sync — Zero Cloud, Zero Internet (Tab 4)
+
+![Sync & Import Modal — Home Wi-Fi Sync Tab](screenshots/12-sync-wifi-en.png)
+
+Sync directly between Desktop and Android over your home Wi-Fi (or Tailscale/WireGuard VPN) with zero cloud accounts and zero internet dependency:
+1. **Enable Host Mode on Desktop:** Open **Sync Accounts → Home Wi-Fi Sync**, click **Generate Key** (or enter a shared Pairing Passphrase of 6+ chars), check **Allow incoming encrypted Wi-Fi sync on Home LAN**, and click **Save Wi-Fi Sync Settings**.
+2. **Pair Your Phone (1 Tap or 1 Paste):** On Android (connected to the same Wi-Fi), open **Sync Accounts → Home Wi-Fi Sync** and either:
+   - Tap **Scan Home Wi-Fi** (automatic UDP discovery on port `48785`), select your Desktop, and enter the same Pairing Passphrase; **or**
+   - Click **Copy Pairing Code** on Desktop and paste the 1-line `mnw-wifi://IP:8785#KEY` code into **Peer LAN Address or Pairing Code** on Android.
+3. **Sync & Hardening:** Your main dashboard remains strictly bound to `127.0.0.1`. Only authenticated `MNWENC1` ciphertext ever travels on LAN port `8785` (protected by per-IP brute-force rate limiting). A single round-trip merges both devices identically, and background auto-sync quietly skips whenever your phone leaves home Wi-Fi.
+
+### 3.6 End-to-End Encrypted GitHub Sync — Private Repo, 30-Second Setup (Tab 5)
+
+![Sync & Import Modal — GitHub Sync Tab](screenshots/13-sync-github-en.png)
+
+Sync Desktop & Android from anywhere (home Wi-Fi, office, cellular) in 30 seconds without creating a Google Cloud OAuth app:
+1. **Create or Select a Private Repo:** Enter a private repo slug such as `yourname/mynetworth-vault` and a GitHub Personal Access Token (Fine-Grained PAT scoped to that single repo with *Contents: Read and write*, or Classic PAT with `repo` scope if using 1-click **Create Private Repo**).
+2. **Strict Private-Repo Guard:** Before saving or pushing, MyNetWorth verifies `private: true` via the GitHub REST API and **strictly refuses to sync to any public repository**.
+3. **Enter Same Settings on Both Devices:** Enter the same repo, PAT, and **Encryption Passphrase** on Desktop and Android, click **Save & Verify Repo**, then click **Sync with GitHub Now**.
+4. **Large-Vault & Version History Support:** Automatically falls back to the GitHub Git Blobs API for encrypted vaults > 1 MiB (supporting up to 100 MiB), handles concurrent pushes via atomic blob `sha` Compare-And-Swap (re-merging automatically on HTTP 409/422), and preserves full encrypted commit history in your private repo.
+
+### 3.7 End-to-End Encrypted Google Drive Cloud Sync — Hidden App Data Folder (Tab 6)
+
+![Sync & Import Modal — Google Drive Cloud Sync Tab](screenshots/14-sync-cloud-en.png)
+
+Store your encrypted `mynetworth_vault.enc` inside your private, hidden Google Drive **App Data Folder** (`drive.appdata` scope — MyNetWorth cannot list or access any other files in your Drive):
+1. **1-Minute Free Google Cloud OAuth Setup:**
    - Open [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/credentials), create or select any free project, and enable **Google Drive API**.
    - Configure the **OAuth consent screen** as **External** and add your own Gmail address under **Test users**.
-   - Create an **OAuth client ID** with Application type **Desktop app** (RFC 8252 loopback works identically on both Desktop and Android's on-device `127.0.0.1` server).
-   - Enter the same **Client ID**, **Client Secret**, and **Encryption Passphrase** on both Desktop and Android, then click **Sign in with Google ↗**.
-3. **Optional Encrypted API Key Sync:** Enable **Also sync SnapTrade / Plaid / AI API keys inside the encrypted cloud file** to share brokerage/bank/AI credentials automatically between Desktop and Android without re-typing them.
-4. **Conflict-Free Multi-Device Merge:** Simultaneous edits made on Desktop and Android never clobber each other:
-   - Transactions, orders, statements, and AI reports (including bilingual translations) merge by ID.
-   - Balance history selects the highest-priority source per `(date, accountId)`.
-   - Spending category overrides/rules, holding class overrides, fixed assets, and settings merge per key with delete tombstones (local folder-watcher paths stay device-local).
-   - Fidelity intraday CSV overrides stay protected over delayed Akoya feeds, and cross-provider account deduplication + anomaly repair run automatically after every merge.
-   - Atomic Compare-And-Swap (`headRevisionId` / `version`) retries protect against simultaneous uploads, and a rolling local pre-merge safety backup is saved in `backups/` before applying remote changes.
-5. **Automatic Triggers:** Syncs automatically on startup, on Android app resume, after local edits (debounced), and on your chosen periodic schedule (5 min / 15 min / 30 min / 1 hr / 6 hr).
-
-### 3.5 Direct Home Wi-Fi Sync (Zero Cloud — Desktop ↔ Android LAN)
-
-Prefer zero cloud accounts and zero Google Cloud setup? Use **Tab 4: Home Wi-Fi Sync** to sync directly over your local Wi-Fi network (or Tailscale/WireGuard VPN):
-1. **Enable Host Mode on Desktop:** Open **Sync Accounts → Home Wi-Fi Sync**, click **Generate Key** (or type a shared Pairing Passphrase), check **Allow incoming encrypted Wi-Fi sync on Home LAN**, and click **Save Wi-Fi Sync Settings**.
-2. **Pair Your Phone (1 Tap or 1 Paste):** On Android (connected to the same home Wi-Fi), open **Sync Accounts → Home Wi-Fi Sync** and either tap **Scan Home Wi-Fi** (automatic UDP discovery on port `48785`) and enter the same Pairing Passphrase, or click **Copy Pairing Code** on Desktop and paste the `mnw-wifi://IP:8785#KEY` string into **Peer LAN Address or Pairing Code** on Android.
-3. **End-to-End Encrypted & Conflict-Free:** Your main dashboard remains strictly bound to `127.0.0.1`. Only authenticated `MNWENC1` ciphertext travels over LAN on port `8785` (with per-IP brute-force rate limiting), performing the exact same field-level conflict-free merge in one round-trip with rolling pre-merge backups in `backups/`. Auto-sync runs quietly in the background and silently skips when your phone is away from home Wi-Fi.
-
-### 3.6 End-to-End Encrypted GitHub Sync (Private Repository — Zero OAuth Setup)
-
-Want cloud sync across Desktop & Android from anywhere in 30 seconds without Google Cloud OAuth setup? Use **Tab 5: GitHub Sync**:
-1. **Private Repository Guard:** Create any **Private** GitHub repository (e.g., `yourname/mynetworth-vault`), or click **Create Private Repo** right inside MyNetWorth. MyNetWorth strictly verifies `private: true` and **refuses** to sync to any public repository.
-2. **Scoped Token + Passphrase:** Paste a GitHub Personal Access Token (Fine-Grained PAT scoped to that one private repo with *Contents: Read and write*, or Classic PAT with `repo` scope) and your **Encryption Passphrase** on both Desktop and Android.
-3. **Zero-Knowledge Encrypted Git Commits:** Every sync encrypts your vault locally (`MNWENC1`) before committing `mynetworth_vault.enc` via GitHub's Contents/Blobs API (supporting vaults up to 100 MiB), uses atomic blob SHA checking (auto-retrying on HTTP 409 concurrent edits with conflict-free multi-device merge), keeps rolling local safety backups in `backups/`, and gives you full encrypted Git commit history on GitHub.
+   - Create an **OAuth client ID** with Application type **Desktop app** (RFC 8252 loopback works identically on Desktop and Android's on-device `127.0.0.1` server).
+2. **Sign In & Sync:** Enter the same **Client ID**, **Client Secret**, and **Encryption Passphrase** on both Desktop and Android, click **Save Cloud Sync Settings**, and click **Sign in with Google ↗** (a manual code/callback URL fallback box is also provided if browser redirects are blocked).
+3. **Sync:** Click **Sync with Google Drive Now** — subsequent syncs run automatically via startup, Android `onResume`, debounced edit pushes, and your configured interval.
 
 ---
 
@@ -263,6 +292,7 @@ Fidelity's Positions CSV includes a `Pending Activity` line for unsettled T+1 tr
 - **Negative `Pending Activity` (unsettled buys):** Automatically netted against core money-market / FDIC sweep cash (`SPAXX`, `FDRXX`, `CORE`, `FDIC*`) in the same account so the Holdings Map never shows phantom positive cash alongside a hidden negative line. Any genuine debit exceeding core cash (e.g., margin debit) is preserved explicitly so account totals remain exact.
 - **Positive `Pending Activity` (unsettled sale proceeds or incoming transfers):** Kept as a `Cash & Core` (`PENDING`) holding so proceeds from selling stocks/ETFs stay in Total Net Worth and Cash & Core instead of disappearing until T+1 settlement.
 - **Today's Change == Total Net Worth Daily Change:** Fidelity's CSV `Today's Gain/Loss` column only sums currently open lots and **omits realized intraday P&L** from positions you closed or rotated earlier that day. MyNetWorth automatically computes account-level `Today's Change` against your prior trading day's `balanceHistory` point so **Today's Change** always reconciles 1:1 with the real change in **Total Net Worth**.
+- **Desktop ↔ Android Parity After Yesterday's Trades:** If you traded on Fidelity yesterday and uploaded a Positions CSV on Desktop (while Android only synced via SnapTrade before overnight settlement), MyNetWorth automatically calibrates pre-settlement Akoya positions and reconciles stale broker quotes on load and after every sync/merge — while keeping Cash & Core CDs at `0%` return and prioritizing clean EOD snapshots over delayed intraday points — so Desktop and Android always agree on **Today's Change**. Enabling **Home Wi-Fi**, **GitHub**, or **Google Drive Sync** also propagates Desktop CSV overrides straight to Android automatically.
 
 ### 4.6 Fidelity NetBenefits 401(k) Plan-ID & CUSIP Deduplication
 
@@ -279,7 +309,7 @@ MyNetWorth bridges both automatically:
 
 - **Brokered CDs (9-character CUSIP CD holdings):** Fidelity & Schwab report brokered CDs with par-price units (`~100`) and sometimes inflate historical `/balanceHistory` points by 100× or report `$1` face cost basis (creating bogus `+9,800%` gains). MyNetWorth automatically:
   - Detects and normalizes brokered CDs to **0% return (like Cash & Core)** so Holdings Map and Unrealized P&L stay clean.
-  - Sanitizes 100× par-inflated historical balance points and separates CD cash from equity share ledgers during history repair.
+  - Sanitizes 100× par-inflated (`pos_par100`) historical balance points and prevents par-100 CD unit mismatches or split-repaired anchors from pushing the Net Worth trajectory negative or wildly distorted — automatically self-healing on startup and after every sync.
 - **Core Money Market & FDIC Deposit Sweeps (`SPAXX`, `FDRXX`, `FDIC99367`, etc.):** Automatically classified as `Cash & Core` and excluded from equity **FIFO Realized P&L** (while still preserved in raw Activity & Orders for full auditability).
 - **Reverse-Split / CUSIP Renames:** Automatically detects split-corrupted `/balanceHistory` segments and repairs historical Net Worth using transaction-only EOD share ledgers calibrated to clean post-split history.
 
@@ -316,7 +346,7 @@ Press `2` (or tap **More → Wealth Flow** on Android) to inspect four interacti
 3. **Capital Growth Flow:** `Starting Balance + Contributions + Dividends/Interest + Market Gain → Accounts → Invested vs Cash`
 4. **Account-Asset Network Graph:** Draggable node-link graph highlighting shared tickers across accounts.
 
-### 5.3 Holdings (Click-to-Flip Map, Today's Profit & Asset Class Overrides)
+### 5.3 Holdings (Click-to-Flip, Double-Click Maximize, Today's Profit & Class Overrides)
 
 Press `3` to open **Holdings**:
 - **Squarified Holdings Map:** Color by **Total Return %**, **Day Return %**, **Ext. Return %**, or **Asset Class**; toggle **Combine same ticker across accounts**.
@@ -325,13 +355,19 @@ Press `3` to open **Holdings**:
 - **Accurate "Today's Profit" Calculation:** Uses **whichever price is newer** between yesterday's 4:00 PM ET close (`prevClose`) and the position's open/execution price (`openPrice`), with exact blended calculation when you add shares intraday to an existing overnight position.
 - **Manual Asset Class Overrides:** Click the Asset Class badge on any row in the **Positions Ledger** to reclassify a holding (built-in classes or a **Custom Asset Class** name), apply to either that single account or **all accounts holding that ticker + future syncs**, and manage saved rules via **Class Overrides (N)**. Overrides update Holdings, Asset Allocation, and Flow charts immediately.
 
-### 5.4 Trading & AI Risk Analysis
+### 5.4 Trading & AI Risk Analysis (Monthly %, All Tickers & Tax-Bucket Drill-Down)
 
 Press `4` to open **Trading**:
 
 ![Trading & Realized P&L View](screenshots/07-trading-ai-en.png)
 
-- **Charts:** Cumulative Realized P&L (Long & Short FIFO), **Monthly P&L** bar chart (with **`$` / `%`** unit toggle showing dollar realized P&L or monthly return % relative to month-start portfolio value), scrollable **By Ticker** breakdown (listing all traded tickers), and **By Tax Bucket** breakdown (Taxable — combining Cash/CMA accounts and bank account interest income from BoA, Citi, CDs, checking/savings, plus Tax-Deferred, Tax-Free, and HSA — click any tax bucket to drill down into all accounts belonging to that tax bucket, with a `← All Tax Buckets` return pill), with Win Rate, Profit Factor, Avg Win/Loss, and Fees.
+- **Four Performance Chart Modes** (with Win Rate, Profit Factor, Avg Win/Loss, Fees, PNG Snapshot, and Minimize/Maximize controls):
+  1. **Cumulative P&L:** FIFO Long & Short cumulative realized P&L curve over time.
+  2. **Monthly P&L (`$` / `%` Toggle):** Monthly realized P&L bar chart with a **`$` / `%`** unit switcher to inspect either dollar realized P&L or monthly return percentage relative to month-start portfolio value.
+  3. **By Ticker (All Traded Tickers + Full-Height Snapshot):** Vertically scrollable canvas listing **every** traded ticker (no truncated top-N cutoff). Clicking the `📷` snapshot button exports a full-height PNG containing all traded tickers, even those below the scroll fold.
+  4. **By Tax Bucket (with Cash→Taxable, Bank Interest & Account Drill-Down):** Breaks down realized P&L & interest income across **Taxable** (combining Cash/CMA accounts and bank account interest income from Bank of America, Citi, checking, savings, and CDs), **Tax-Deferred**, **Tax-Free**, and **HSA**. **Click any tax bucket bar** to drill down into **all accounts belonging to that tax bucket** (showing realized P&L + bank interest per account), and click the `← All Tax Buckets` pill to return.
+
+![Trading By Tax Bucket Breakdown & Drill-Down](screenshots/15-trading-tax-bucket-en.png)
 - **Three Ledger Views:**
   1. **FIFO Round-Trips:** Matched buy/sell lots with Open/Close date, Hold days, Realized P&L, and Return %.
   2. **Aggregated Trades:** Consolidates all same-day, same-symbol, same-action orders across **all account types** (IRA, HSA, Taxable, Roth, etc.) into single logical trades and recalculates trading performance metrics accordingly.
@@ -388,9 +424,10 @@ MyNetWorth Android adapts the full desktop engine to touch-first mobile ergonomi
 |---|---|
 | ![Android Overview (English)](screenshots/10-android-overview-en.png) | ![Android Holdings (Chinese)](screenshots/11-android-holdings-zh.png) |
 
-- **5-Tab Material Bottom Navigation Bar:** **Overview**, **Holdings**, **Spending**, **Accounts** (opens slide-over Accounts drawer with badge count), and **More** (opens Material bottom sheet for Trading, Cash Flow, Wealth Flow, Fixed Assets, Retirement, Statements, plus quick toggles for Privacy, Theme, EN/中文 Language, and Sync & Import).
-- **Touch-Scrubbing Charts:** Drag your finger across any HTML5 Canvas chart to scrub daily Net Worth, Drawdown, or P&L values with haptic feedback.
-- **Direct On-Device Sync:** Configure SnapTrade and Plaid Trial directly on your phone; completing OAuth deep-links straight back into the app (`mynetworth://open`) and triggers an immediate sync.
+- **5-Tab Material Bottom Navigation Bar:** **Overview**, **Holdings**, **Spending**, **Accounts** (opens slide-over Accounts drawer with badge count), and **More** (opens Material bottom sheet for Trading, Cash Flow, Wealth Flow, Fixed Assets, Retirement, Statements, plus quick toggles for **Privacy Mode**, **Hide Account Names**, Theme, EN/中文 Language, and Sync & Import).
+- **Touch-Scrubbing Charts & PNG Snapshots:** Drag your finger across any HTML5 Canvas chart to scrub daily Net Worth, Drawdown, or P&L values with haptic feedback, or tap `📷` on any of the 11 charts to save a high-resolution PNG via Android's Save-As picker (`ACTION_CREATE_DOCUMENT`).
+- **Two-Way Encrypted Sync with Desktop:** Configure **Home Wi-Fi Sync** (1-tap LAN scan or paste pairing code), **GitHub Private Repo Sync** (works on cellular / anywhere), or **Google Drive Cloud Sync** directly on your phone. Android automatically pulls and merges changes whenever you return to the app (`onResume`), pushes local edits after a short debounce, and runs your configured periodic auto-sync.
+- **Direct On-Device Brokerage & Bank Sync:** Configure SnapTrade and Plaid Trial directly on your phone; completing OAuth deep-links straight back into the app (`mynetworth://open`) and triggers an immediate sync.
 - **Native File Picker & Backups:** Import Fidelity CSVs, Empower CSVs, or Fidelity PDF statements directly from Android Downloads/Files (`ACTION_OPEN_DOCUMENT`), and save **Vault JSON** or **Full Backup (Data + Keys)** to any phone folder (`ACTION_CREATE_DOCUMENT`).
 - **System Back Navigation:** Android's Back gesture/button closes open modals, bottom sheets, drawers, or returns to Overview cleanly.
 
@@ -415,12 +452,12 @@ Need to wipe and re-pull just one broken or stale account without touching any o
 
 ### Vault JSON vs Full Backup — Where Backups Are Saved
 - **Export Vault JSON:** Exports portfolio data only (`vault.json` — **excludes** API keys/secrets; safe for sharing/archiving).
-- **Export Full Backup (Data + Keys):** Exports `vault.json` **plus** `snaptrade_config.json`, `plaid_config.json`, `ai_config.json`, and `gdrive_sync_config.json` in one private JSON file for device migration or disaster recovery.
+- **Export Full Backup (Data + Keys):** Exports `vault.json` **plus** `snaptrade_config.json`, `plaid_config.json`, `ai_config.json`, `wifi_sync_config.json`, `github_sync_config.json`, and `gdrive_sync_config.json` in one private JSON file for device migration or disaster recovery.
 - **Where backups are saved:**
   - **Desktop App / Browser:** Saved by your browser to your default **Downloads** folder (e.g., `~/Downloads/mynetworth-full-backup-YYYY-MM-DD.json` or `mynetworth-vault-YYYY-MM-DD.json`).
   - **Android App:** Opens Android's native **Save As** picker (`ACTION_CREATE_DOCUMENT`), letting you choose `Downloads`, Google Drive, or any local folder.
 - **Live Data Directory on Disk:**
-  - **Desktop:** Inside your MyNetWorth repository folder (`vault.json`, `snaptrade_config.json`, `plaid_config.json`, `ai_config.json`, `statements_archive/`).
+  - **Desktop:** Inside your MyNetWorth repository folder (`vault.json`, `snaptrade_config.json`, `plaid_config.json`, `ai_config.json`, `wifi_sync_config.json`, `github_sync_config.json`, `gdrive_sync_config.json`, `backups/`, `statements_archive/`).
   - **Android:** Private app storage (`filesDir/mynetworth_data/`).
 
 ### Desktop Keyboard Shortcuts
@@ -432,7 +469,7 @@ Need to wipe and re-pull just one broken or stale account without touching any o
 | `I` | Open **Sync & Import Accounts** modal |
 | `P` | Toggle **Privacy Mode** (mask all `$` amounts, quantities, account names & numbers) |
 | `N` | Toggle **Hide Account Names** (switch between `Account Type ••••` and real account names) |
-| `Esc` | Close open modals, popovers, or flipped Holdings tiles |
+| `Esc` | Close open modals, popovers, flipped Holdings tiles, or restore a maximized Holdings tile |
 
 ---
 
@@ -455,3 +492,21 @@ Need to wipe and re-pull just one broken or stale account without touching any o
 
 **Q: Where does the Next Trading Day Estimate get extended-hours quotes?**
 - From the **CNBC Quote REST API** (`quote.cnbc.com`), which tracks pre-market and after-hours equity/ETF prices accurately outside regular 9:30 AM–4:00 PM ET market hours.
+
+**Q: Clicking Save or Sync on Home Wi-Fi, GitHub, or Google Drive Sync does nothing or says "older version" / HTTP 404.**
+- Your Desktop app or `serve_networth.py` process was started before the latest code update was pulled. Close all MyNetWorth windows completely and relaunch the Desktop app (or restart `serve_networth.py`) so the embedded Python backend loads the new sync routes.
+
+**Q: Which Desktop ↔ Android sync method should I pick (Home Wi-Fi vs GitHub vs Google Drive)?**
+- Pick **GitHub Sync** (Tab 5) for the fastest 30-second setup that works anywhere (Wi-Fi + cellular) with encrypted Git version history and zero OAuth app creation. Pick **Home Wi-Fi Sync** (Tab 4) if you want zero cloud accounts and strictly local LAN transfers. Pick **Google Drive Cloud Sync** (Tab 6) if you prefer storing your encrypted file inside your hidden Google Drive App Data folder.
+
+**Q: What happens if I make different changes on Desktop and Android before they sync?**
+- Neither device overwrites the other. All three sync methods run the exact same **conflict-free field-level merge** (merging transactions/orders/statements/AI reports by ID, per-key rules/overrides with delete tombstones, and highest-priority balance history per day), save a rolling `0600` pre-merge backup in `backups/`, and retry atomically on simultaneous pushes.
+
+**Q: Can GitHub Sync accidentally leak my financial data if I mistype a public repository name?**
+- **No — double protection:** MyNetWorth verifies `private: true` via the GitHub API before every config save and refuses to upload to any public repository; and even inside your private repository, every byte is encrypted locally (`MNWENC1`) using your passphrase before upload.
+
+**Q: Why did my Net Worth curve previously show a negative dip or huge jump after a sync?**
+- Par-100 brokered CDs (`pos_par100` unit mismatch) or reverse-split anchoring can distort raw broker history points. MyNetWorth includes built-in **Net Worth curve integrity protection** (automatically self-healing on startup/sync) and an automated regression test run on every code change to guard against negative or corrupted balance curves.
+
+**Q: Why did Android show a different "Today's Change" from Desktop after yesterday's trades?**
+- On Fidelity/Schwab, pre-settlement Akoya snapshots can lag behind yesterday's trades if only Desktop received a Positions CSV. MyNetWorth now calibrates pre-settlement Akoya positions and reconciles live quotes on load and after every sync/merge so both devices match — and enabling **Home Wi-Fi**, **GitHub**, or **Google Drive Sync** automatically carries Desktop's CSV overrides straight to Android.
