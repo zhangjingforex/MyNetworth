@@ -102,7 +102,18 @@
       const acctBars = (g && g.kind === "by_tax_accounts" && Array.isArray(g.bars)) ? g.bars : [];
       return {
         mode: APP.trChartMode || "equity",
+        monthlyUnit: APP.trMonthlyUnit || "dollar",
         kind: g ? g.kind : null,
+        monthlyItems: (g && g.kind === "monthly" && Array.isArray(g.items))
+          ? g.items.map((m) => ({
+              month: m.month,
+              pnl: m.pnl,
+              pnlPct: m.pnlPct || 0,
+              basis: m.basis || 0,
+              basisType: m.basisType || "none",
+              trades: m.trades || 0,
+            }))
+          : [],
         drillLevel: g && g.kind === "by_tax_accounts" ? "accounts" : (g && g.kind === "by_tax_bucket" ? "buckets" : null),
         hasBackBtn: Boolean(g && g.backBtn),
         backBtn: g && g.backBtn ? Object.assign({}, g.backBtn) : null,
@@ -192,7 +203,7 @@
       if (!this.dc.w || !this.dc.h) return;
       const isDark = CANVAS_COLORS.bg === "#0f172a" || document.documentElement.dataset.theme === "dark";
       const scopeKey = `${(APP.scope && APP.scope.kind) || "all"}|${(APP.scope && APP.scope.value) || ""}`;
-      const drawKey = `${this.dc.w}|${this.dc.h}|${vpH}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.lang || "en"}|${isDark ? 1 : 0}|${APP.trChartMode}|${useAggPerf ? 1 : 0}|${scopeKey}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${vpH}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.lang || "en"}|${isDark ? 1 : 0}|${APP.trChartMode}|${APP.trMonthlyUnit || "dollar"}|${useAggPerf ? 1 : 0}|${scopeKey}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       this.hoverIdx = -1;
@@ -330,12 +341,18 @@
     },
 
     _drawMonthlyBars(ctx, W, H, items) {
-      const padL = 16, axisR = 80, padT = 14, padB = 26;
+      const isPct = APP.trMonthlyUnit === "pct";
+      const padL = 16, axisR = 80, padT = isPct ? 24 : 14, padB = 26;
       const plotW = Math.max(40, W - padL - axisR);
       const plotH = Math.max(40, H - padT - padB);
+      const valOf = (it) => isPct ? Number(it.pnlPct || 0) : Number(it.pnl || 0);
       let yMin = 0, yMax = 0;
-      for (const it of items) { yMin = Math.min(yMin, it.pnl); yMax = Math.max(yMax, it.pnl); }
-      const pad = Math.max(100, (yMax - yMin) * 0.16);
+      for (const it of items) {
+        const v = valOf(it);
+        yMin = Math.min(yMin, v);
+        yMax = Math.max(yMax, v);
+      }
+      const pad = isPct ? Math.max(0.5, (yMax - yMin) * 0.22) : Math.max(100, (yMax - yMin) * 0.16);
       yMin -= pad; yMax += pad;
 
       const slotW = plotW / Math.max(1, items.length);
@@ -345,7 +362,17 @@
       const zeroY = valToY(0);
 
       const ticks = niceTicks(yMin, yMax, 5);
+      const pctTickDec = Math.max(Math.abs(yMax), Math.abs(yMin)) < 2 ? 2 : 1;
       ctx.save();
+
+      if (isPct) {
+        ctx.fillStyle = CANVAS_COLORS.muted;
+        ctx.font = `600 10.5px ${CANVAS_SANS_FONT}`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(nwTr("Monthly Realized P&L (%)"), padL, 11);
+      }
+
       ctx.strokeStyle = CANVAS_COLORS.grid;
       ctx.beginPath();
       for (const tv of ticks) {
@@ -360,21 +387,43 @@
       ctx.lineTo(padL + plotW, Math.round(zeroY) + 0.5);
       ctx.stroke();
 
+      const showBarLbls = isPct && slotW >= 36;
       for (let i = 0; i < items.length; i++) {
+        const v = valOf(items[i]);
         const x = idxToX(i) - barW / 2;
-        const y = valToY(items[i].pnl);
+        const y = valToY(v);
         const top = Math.min(y, zeroY);
         const bh = Math.max(2, Math.abs(y - zeroY));
-        ctx.fillStyle = items[i].pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
+        ctx.fillStyle = v >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
         drawRoundRect(ctx, x, top, barW, bh, 3);
         ctx.fill();
+
+        if (showBarLbls && Math.abs(v) > 0.005) {
+          const dec = slotW >= 54 && Math.abs(v) < 10 ? 2 : 1;
+          const lbl = fmtPct(v, { signed: true, decimals: dec });
+          ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.textAlign = "center";
+          ctx.fillStyle = v >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
+          if (v >= 0) {
+            ctx.textBaseline = "bottom";
+            ctx.fillText(lbl, idxToX(i), Math.max(padT + 10, top - 3));
+          } else {
+            ctx.textBaseline = "top";
+            ctx.fillText(lbl, idxToX(i), Math.min(padT + plotH - 10, top + bh + 3));
+          }
+        }
       }
 
       ctx.fillStyle = CANVAS_COLORS.muted;
       ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      for (const tv of ticks) ctx.fillText(fmtMoney(tv, { compact: true, signed: true }), padL + plotW + 8, valToY(tv));
+      for (const tv of ticks) {
+        const tLbl = isPct
+          ? fmtPct(tv, { signed: true, decimals: pctTickDec })
+          : fmtMoney(tv, { compact: true, signed: true });
+        ctx.fillText(tLbl, padL + plotW + 8, valToY(tv));
+      }
 
       const xStep = Math.max(1, Math.ceil(items.length / Math.max(3, Math.floor(plotW / 72))));
       ctx.textAlign = "center";
@@ -390,7 +439,7 @@
       }
       ctx.restore();
 
-      this.geom = { kind: "monthly", padL, axisR, padT, plotW, plotH, items, idxToX, valToY };
+      this.geom = { kind: "monthly", isPct, barW, padL, axisR, padT, plotW, plotH, items, idxToX, valToY, zeroY };
     },
 
     _drawBySymbol(ctx, W, H, items, vpH = H) {
@@ -924,10 +973,18 @@
       const it = g.items[this.hoverIdx];
       if (!it) return;
       const cx = g.idxToX(this.hoverIdx);
-      const val = g.kind === "equity" ? it.cumPnl : it.pnl;
+      const val = g.kind === "equity" ? it.cumPnl : (g.isPct ? Number(it.pnlPct || 0) : Number(it.pnl || 0));
       const cy = g.valToY(val);
 
       ctx.save();
+      if (g.kind === "monthly" && g.barW && g.zeroY !== undefined) {
+        const top = Math.min(cy, g.zeroY);
+        const bh = Math.max(2, Math.abs(cy - g.zeroY));
+        ctx.strokeStyle = CANVAS_COLORS.accent || "#0284c7";
+        ctx.lineWidth = 1.6;
+        drawRoundRect(ctx, cx - g.barW / 2 - 1, top - 1, g.barW + 2, bh + 2, 4);
+        ctx.stroke();
+      }
       ctx.setLineDash([4, 4]);
       ctx.strokeStyle = CANVAS_COLORS.crosshair;
       ctx.beginPath();
@@ -936,14 +993,33 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      drawRightAxisPill(ctx, g.padL + g.plotW, cy, g.axisR, fmtMoney(val, { compact: true, signed: true }), "#0f172a");
+      const pillTxt = (g.kind === "monthly" && g.isPct)
+        ? fmtPct(val, { signed: true, decimals: 2 })
+        : fmtMoney(val, { compact: true, signed: true });
+      drawRightAxisPill(ctx, g.padL + g.plotW, cy, g.axisR, pillTxt, "#0f172a");
       const title = g.kind === "equity" ? `${fmtShortDate(it.date)} • ${it.symbol}` : fmtMonthLabel(it.month);
-      const rows = g.kind === "equity"
-        ? [
-            { k: "Trade P&L", v: fmtMoney(it.tradePnl, { signed: true }), vColor: it.tradePnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
-            { k: "Cumulative", v: fmtMoney(it.cumPnl, { signed: true }), vColor: it.cumPnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
-          ]
-        : [{ k: "Monthly Realized", v: fmtMoney(it.pnl, { signed: true }), vColor: it.pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down }];
+      let rows;
+      if (g.kind === "equity") {
+        rows = [
+          { k: "Trade P&L", v: fmtMoney(it.tradePnl, { signed: true }), vColor: it.tradePnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
+          { k: "Cumulative", v: fmtMoney(it.cumPnl, { signed: true }), vColor: it.cumPnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
+        ];
+      } else {
+        const pnlCol = it.pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
+        const pctCol = Number(it.pnlPct || 0) >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
+        const rPct = { k: "Monthly Return %", v: fmtPct(Number(it.pnlPct || 0), { signed: true, decimals: 2 }), vColor: pctCol };
+        const rDol = { k: "Monthly Realized", v: fmtMoney(it.pnl, { signed: true }), vColor: pnlCol };
+        rows = g.isPct ? [rPct, rDol] : [rDol, rPct];
+        if (it.basis > 0) {
+          const basisLbl = it.basisType === "balance"
+            ? "Month-Start Value"
+            : (it.basisType === "cost" ? "Closed Cost Basis" : "Portfolio Value");
+          rows.push({ k: basisLbl, v: fmtMoney(it.basis) });
+        }
+        if (it.trades > 0) {
+          rows.push({ k: "Closed Trades", v: `${it.trades} (${it.wins || 0}W/${it.losses || 0}L)` });
+        }
+      }
       drawCanvasTooltip(ctx, cx, cy, g.padL + g.plotW, g.padT + g.plotH, title, rows);
       ctx.restore();
     },

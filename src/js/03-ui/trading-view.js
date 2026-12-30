@@ -120,10 +120,20 @@
       applyTradingWindowLayout();
     });
 
+    const syncMonthlyUnitToggle = () => {
+      const grp = document.getElementById("tr-monthly-unit");
+      if (!grp) return;
+      grp.hidden = APP.trChartMode !== "monthly";
+      grp.querySelectorAll(".seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.unit === (APP.trMonthlyUnit || "dollar"));
+      });
+    };
+
     document.querySelectorAll("#tr-chart-mode .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         APP.trChartMode = btn.dataset.mode;
         document.querySelectorAll("#tr-chart-mode .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        syncMonthlyUnitToggle();
         if (APP.trChartWin === "minimized") {
           APP.trChartWin = "normal";
           applyTradingWindowLayout();
@@ -132,6 +142,15 @@
         }
       });
     });
+
+    document.querySelectorAll("#tr-monthly-unit .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.trMonthlyUnit = btn.dataset.unit === "pct" ? "pct" : "dollar";
+        syncMonthlyUnitToggle();
+        tradingChart.draw();
+      });
+    });
+    syncMonthlyUnitToggle();
 
     document.querySelectorAll("#tr-ledger-tabs .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -283,6 +302,13 @@
   function renderTradingView() {
     const d = APP.derived;
     if (!d) return;
+    const trUnitGrp = document.getElementById("tr-monthly-unit");
+    if (trUnitGrp) {
+      trUnitGrp.hidden = APP.trChartMode !== "monthly";
+      trUnitGrp.querySelectorAll(".seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.unit === (APP.trMonthlyUnit || "dollar"));
+      });
+    }
     const tr = d.trading;
     const useAggPerf = Boolean(APP.trTab === "aggregated" || (APP.trTab === "ai_analysis" && APP.trAiAggregate));
     const perf = (useAggPerf && tr && tr.aggregatedPerformance) ? tr.aggregatedPerformance : tr;

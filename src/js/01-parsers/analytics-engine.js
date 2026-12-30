@@ -995,7 +995,7 @@
       return /^[A-Z0-9]{9}$/.test(symUp) && /\d/.test(symUp) && /[A-Z]/.test(symUp) && px >= 0.5 && px <= 1.5;
     }
 
-    function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff, orders = null, totalNetWorth = 0, aggScopeIds = null, accountById = null, interestIndices = null) {
+    function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff, orders = null, totalNetWorth = 0, aggScopeIds = null, accountById = null, interestIndices = null, monthBalLookup = null, aggMonthBalLookup = null) {
       const queues = new Map();
       const roundTrips = [];
       let totalFees = 0;
@@ -1315,7 +1315,42 @@
         }
       }
 
-      const summarizeRoundTrips = (rts, feesTotal) => {
+      const finalizeMonthlyPnl = (mMap, balLookup) => Array.from(mMap.values())
+        .sort((a, b) => a.month.localeCompare(b.month))
+        .map((m) => {
+          const pnl = +m.pnl.toFixed(2);
+          const costBasis = +m.costBasis.toFixed(2);
+          const startBal = balLookup ? Number(balLookup(m.month) || 0) : 0;
+          let basis = 0;
+          let basisType = "none";
+          let pnlPct = 0;
+          if (startBal > 0) {
+            basis = +startBal.toFixed(2);
+            basisType = "balance";
+            pnlPct = +((pnl / startBal) * 100).toFixed(2);
+          } else if (costBasis > 0) {
+            basis = costBasis;
+            basisType = "cost";
+            pnlPct = +((pnl / costBasis) * 100).toFixed(2);
+          } else if (totalNetWorth > 0) {
+            basis = +Number(totalNetWorth).toFixed(2);
+            basisType = "portfolio";
+            pnlPct = +((pnl / totalNetWorth) * 100).toFixed(2);
+          }
+          return {
+            month: m.month,
+            pnl,
+            pnlPct,
+            basis,
+            basisType,
+            costBasis,
+            trades: m.trades,
+            wins: m.wins,
+            losses: m.losses,
+          };
+        });
+
+      const summarizeRoundTrips = (rts, feesTotal, balLookup = null) => {
         const sorted = rts.slice().sort((a, b) => (a.closeDate < b.closeDate ? -1 : a.closeDate > b.closeDate ? 1 : a.id.localeCompare(b.id)));
         let cum = 0, wins = 0, losses = 0, grossWin = 0, grossLoss = 0;
         const eqCurve = new Array(sorted.length);
@@ -1328,7 +1363,15 @@
           if (rt.pnl >= 0) { wins++; grossWin += rt.pnl; }
           else { losses++; grossLoss += Math.abs(rt.pnl); }
           const ym = rt.closeDate.slice(0, 7);
-          mMap.set(ym, +((mMap.get(ym) || 0) + rt.pnl).toFixed(2));
+          let mo = mMap.get(ym);
+          if (!mo) {
+            mo = { month: ym, pnl: 0, costBasis: 0, trades: 0, wins: 0, losses: 0 };
+            mMap.set(ym, mo);
+          }
+          mo.pnl = +(mo.pnl + rt.pnl).toFixed(2);
+          mo.costBasis += Math.max(0, Number(rt.costBasis || rt.notional || 0));
+          mo.trades += 1;
+          if (rt.pnl >= 0) mo.wins += 1; else mo.losses += 1;
           let sp = sMap.get(rt.symbol);
           if (!sp) { sp = { symbol: rt.symbol, pnl: 0, trades: 0, wins: 0 }; sMap.set(rt.symbol, sp); }
           sp.pnl = +(sp.pnl + rt.pnl).toFixed(2);
@@ -1339,7 +1382,7 @@
         return {
           roundTrips: sorted.slice().reverse(),
           equityCurve: eqCurve,
-          monthlyPnl: Array.from(mMap.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([month, pnl]) => ({ month, pnl })),
+          monthlyPnl: finalizeMonthlyPnl(mMap, balLookup),
           bySymbol: Array.from(sMap.values()).sort((a, b) => b.pnl - a.pnl),
           totalRealizedPnl: +cum.toFixed(2),
           totalTrades: tot,
@@ -1352,7 +1395,7 @@
           totalFees: +feesTotal.toFixed(2),
         };
       };
-      const aggregatedPerformance = summarizeRoundTrips(aggRoundTrips, aggTotalFees);
+      const aggregatedPerformance = summarizeRoundTrips(aggRoundTrips, aggTotalFees, aggMonthBalLookup || monthBalLookup);
 
       // Include unsettled executed broker orders newer than settled txs (exact parity with Python AI backend!)
       if (Array.isArray(orders) && orders.length) {
@@ -1474,6 +1517,7 @@
               quantity: +eqty.toFixed(6),
               entryPrice: +entryPx.toFixed(4),
               exitPrice: +exitPx.toFixed(4),
+              costBasis: +cost.toFixed(2),
               pnl: +pnl.toFixed(2),
               pnlPct: cost > 1e-6 ? +((pnl / cost) * 100).toFixed(2) : 0,
               fees: 0,
@@ -1552,6 +1596,7 @@
                 quantity: +take.toFixed(6),
                 entryPrice: +lot.px.toFixed(4),
                 exitPrice: +px.toFixed(4),
+                costBasis: +cost.toFixed(2),
                 pnl: +pnl.toFixed(2),
                 pnlPct: cost > 0 ? +((pnl / cost) * 100).toFixed(2) : 0,
                 fees: +((lot.feePerUnit + feePerUnit) * take).toFixed(2),
@@ -1586,6 +1631,7 @@
                 quantity: +take.toFixed(6),
                 entryPrice: +lot.px.toFixed(4),
                 exitPrice: +px.toFixed(4),
+                costBasis: +cost.toFixed(2),
                 pnl: +pnl.toFixed(2),
                 pnlPct: cost > 0 ? +((pnl / cost) * 100).toFixed(2) : 0,
                 fees: +((lot.feePerUnit + feePerUnit) * take).toFixed(2),
@@ -1692,7 +1738,15 @@
         if (rt.pnl >= 0) { wins++; grossWin += rt.pnl; }
         else { losses++; grossLoss += Math.abs(rt.pnl); }
         const ym = rt.closeDate.slice(0, 7);
-        monthlyMap.set(ym, +((monthlyMap.get(ym) || 0) + rt.pnl).toFixed(2));
+        let mo = monthlyMap.get(ym);
+        if (!mo) {
+          mo = { month: ym, pnl: 0, costBasis: 0, trades: 0, wins: 0, losses: 0 };
+          monthlyMap.set(ym, mo);
+        }
+        mo.pnl = +(mo.pnl + rt.pnl).toFixed(2);
+        mo.costBasis += Math.max(0, Number(rt.costBasis || (rt.entryPrice > 0 && rt.quantity > 0 ? rt.entryPrice * rt.quantity : 0)));
+        mo.trades += 1;
+        if (rt.pnl >= 0) mo.wins += 1; else mo.losses += 1;
         let sp = symbolMap.get(rt.symbol);
         if (!sp) {
           sp = { symbol: rt.symbol, pnl: 0, trades: 0, wins: 0 };
@@ -1754,9 +1808,7 @@
         }
       }
 
-      const monthlyPnl = Array.from(monthlyMap.entries())
-        .sort((a, b) => a[0].localeCompare(b[0]))
-        .map(([month, pnl]) => ({ month, pnl }));
+      const monthlyPnl = finalizeMonthlyPnl(monthlyMap, monthBalLookup);
       const bySymbol = Array.from(symbolMap.values()).sort((a, b) => b.pnl - a.pnl);
       const byTaxBucket = Array.from(taxBucketMap.values())
         .map((tb) => {
@@ -2921,8 +2973,53 @@
 
       const tfMonthlyCf = cutoff ? monthlyCashFlowAll.filter((m) => `${m.month}-31` >= cutoff) : monthlyCashFlowAll;
       const aggScopeIds = (sc.kind === "bucket" || sc.kind === "trading_bucket") ? new Set(allAccounts.map((a) => a.id)) : scopedIds;
+
+      // Month-start portfolio balance lookup for Monthly P&L (%) — uses prior month-end close
+      // (or earliest point in the first covered month), falling back to closed trade cost basis for pre-history months.
+      const buildMonthBalLookup = (pts) => {
+        if (!Array.isArray(pts) || !pts.length) return null;
+        const firstYm = pts[0].date.slice(0, 7);
+        const firstInYm = new Map();
+        const lastInYm = new Map();
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          const ym = p.date.slice(0, 7);
+          if (!firstInYm.has(ym)) firstInYm.set(ym, p.total);
+          lastInYm.set(ym, p.total);
+        }
+        const yms = Array.from(lastInYm.keys()).sort();
+        return (ym) => {
+          if (!ym || ym < firstYm) return 0;
+          let prevBal = 0;
+          for (let i = yms.length - 1; i >= 0; i--) {
+            if (yms[i] < ym) {
+              prevBal = lastInYm.get(yms[i]) || 0;
+              break;
+            }
+          }
+          if (prevBal > 0) return +prevBal.toFixed(2);
+          const firstBal = firstInYm.get(ym) || 0;
+          return firstBal > 0 ? +firstBal.toFixed(2) : 0;
+        };
+      };
+      const scopedMonthBalLookup = buildMonthBalLookup(fullSeries);
+      let aggMonthBalLookup = scopedMonthBalLookup;
+      if (aggScopeIds !== scopedIds && idx.allBalEvents && idx.allBalEvents.length) {
+        const allCur = {};
+        const allPts = new Array(idx.allBalEvents.length);
+        for (let i = 0; i < idx.allBalEvents.length; i++) {
+          const ev = idx.allBalEvents[i];
+          const flat = ev.flat;
+          for (let k = 0; k < flat.length; k += 2) allCur[flat[k]] = flat[k + 1];
+          let tot = 0;
+          for (let j = 0; j < allAccounts.length; j++) tot += (allCur[allAccounts[j].id] || 0);
+          allPts[i] = { date: ev.date, total: +tot.toFixed(2) };
+        }
+        aggMonthBalLookup = buildMonthBalLookup(allPts);
+      }
+
       const trading = computeFifoTradingFromIndices(
-        txs, idx.tradeIndices, scopedIds, cutoff, (vault && vault.orders) || [], totalNetWorth, aggScopeIds, accountById, idx.interestIndices
+        txs, idx.tradeIndices, scopedIds, cutoff, (vault && vault.orders) || [], totalNetWorth, aggScopeIds, accountById, idx.interestIndices, scopedMonthBalLookup, aggMonthBalLookup
       );
       const spendCatCfg = makeSpendCategoryConfig(vault && vault.settings);
       const spendingIncome = computeSpendingIncome(txs, txIndices, accountById, scopedAccounts, spendCatCfg);

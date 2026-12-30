@@ -7876,6 +7876,10 @@
                   <button type="button" class="seg-btn" data-mode="by_symbol">By Ticker</button>
                   <button type="button" class="seg-btn" data-mode="by_tax_bucket">By Tax Bucket</button>
                 </div>
+                <div class="seg-group" id="tr-monthly-unit" hidden role="group" aria-label="Monthly P&amp;L unit">
+                  <button type="button" class="seg-btn active" data-unit="dollar" title="Show Monthly P&amp;L in dollars ($)">$</button>
+                  <button type="button" class="seg-btn" data-unit="pct" title="Show Monthly P&amp;L as percentage (%)">%</button>
+                </div>
                 <button type="button" class="btn-secondary btn-sm tr-ai-jump-btn" id="btn-tr-ai-jump" title="Open AI Trading Style &amp; Net-Worth Risk Analysis">✦ AI Analysis</button>
               </div>
               <div class="panel-bar-right tr-bar-right-wrap">
@@ -10384,6 +10388,13 @@
     "Realized P&L & Trading Performance": "已实现盈亏与交易表现",
     "Cumulative P&L": "累计盈亏",
     "Monthly P&L": "月度盈亏",
+    "Monthly Realized P&L (%)": "月度已实现盈亏 (%)",
+    "Monthly Return %": "月度收益率",
+    "Month-Start Value": "月初组合净值",
+    "Closed Cost Basis": "平仓成本总额",
+    "Portfolio Value": "组合净值",
+    "Show Monthly P&L in dollars ($)": "按金额 ($) 显示月度盈亏",
+    "Show Monthly P&L as percentage (%)": "按百分比 (%) 显示月度盈亏",
     "By Tax Bucket": "按税务分类",
     "Realized P&L by Tax Bucket": "按税务分类已实现盈亏",
     "Realized P&L & Bank Interest by Tax Bucket": "按税务分类已实现盈亏与银行利息",
@@ -11983,7 +11994,8 @@
     holdingsAggregate: false,
     holdingsSort: { key: "currentValue", dir: "desc" },
     holdingsLimit: 150,
-    trChartMode: "equity", // equity | monthly | by_symbol
+    trChartMode: "equity", // equity | monthly | by_symbol | by_tax_bucket
+    trMonthlyUnit: "dollar", // dollar | pct
     trTab: "roundtrips",   // roundtrips | aggregated | broker_orders | orders | ai_analysis
     trAggAct: "",
     trAggLimit: 150,
@@ -16128,7 +16140,7 @@
       return /^[A-Z0-9]{9}$/.test(symUp) && /\d/.test(symUp) && /[A-Z]/.test(symUp) && px >= 0.5 && px <= 1.5;
     }
 
-    function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff, orders = null, totalNetWorth = 0, aggScopeIds = null, accountById = null, interestIndices = null) {
+    function computeFifoTradingFromIndices(txs, tradeIndices, scopedIds, cutoff, orders = null, totalNetWorth = 0, aggScopeIds = null, accountById = null, interestIndices = null, monthBalLookup = null, aggMonthBalLookup = null) {
       const queues = new Map();
       const roundTrips = [];
       let totalFees = 0;
@@ -16448,7 +16460,42 @@
         }
       }
 
-      const summarizeRoundTrips = (rts, feesTotal) => {
+      const finalizeMonthlyPnl = (mMap, balLookup) => Array.from(mMap.values())
+        .sort((a, b) => a.month.localeCompare(b.month))
+        .map((m) => {
+          const pnl = +m.pnl.toFixed(2);
+          const costBasis = +m.costBasis.toFixed(2);
+          const startBal = balLookup ? Number(balLookup(m.month) || 0) : 0;
+          let basis = 0;
+          let basisType = "none";
+          let pnlPct = 0;
+          if (startBal > 0) {
+            basis = +startBal.toFixed(2);
+            basisType = "balance";
+            pnlPct = +((pnl / startBal) * 100).toFixed(2);
+          } else if (costBasis > 0) {
+            basis = costBasis;
+            basisType = "cost";
+            pnlPct = +((pnl / costBasis) * 100).toFixed(2);
+          } else if (totalNetWorth > 0) {
+            basis = +Number(totalNetWorth).toFixed(2);
+            basisType = "portfolio";
+            pnlPct = +((pnl / totalNetWorth) * 100).toFixed(2);
+          }
+          return {
+            month: m.month,
+            pnl,
+            pnlPct,
+            basis,
+            basisType,
+            costBasis,
+            trades: m.trades,
+            wins: m.wins,
+            losses: m.losses,
+          };
+        });
+
+      const summarizeRoundTrips = (rts, feesTotal, balLookup = null) => {
         const sorted = rts.slice().sort((a, b) => (a.closeDate < b.closeDate ? -1 : a.closeDate > b.closeDate ? 1 : a.id.localeCompare(b.id)));
         let cum = 0, wins = 0, losses = 0, grossWin = 0, grossLoss = 0;
         const eqCurve = new Array(sorted.length);
@@ -16461,7 +16508,15 @@
           if (rt.pnl >= 0) { wins++; grossWin += rt.pnl; }
           else { losses++; grossLoss += Math.abs(rt.pnl); }
           const ym = rt.closeDate.slice(0, 7);
-          mMap.set(ym, +((mMap.get(ym) || 0) + rt.pnl).toFixed(2));
+          let mo = mMap.get(ym);
+          if (!mo) {
+            mo = { month: ym, pnl: 0, costBasis: 0, trades: 0, wins: 0, losses: 0 };
+            mMap.set(ym, mo);
+          }
+          mo.pnl = +(mo.pnl + rt.pnl).toFixed(2);
+          mo.costBasis += Math.max(0, Number(rt.costBasis || rt.notional || 0));
+          mo.trades += 1;
+          if (rt.pnl >= 0) mo.wins += 1; else mo.losses += 1;
           let sp = sMap.get(rt.symbol);
           if (!sp) { sp = { symbol: rt.symbol, pnl: 0, trades: 0, wins: 0 }; sMap.set(rt.symbol, sp); }
           sp.pnl = +(sp.pnl + rt.pnl).toFixed(2);
@@ -16472,7 +16527,7 @@
         return {
           roundTrips: sorted.slice().reverse(),
           equityCurve: eqCurve,
-          monthlyPnl: Array.from(mMap.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([month, pnl]) => ({ month, pnl })),
+          monthlyPnl: finalizeMonthlyPnl(mMap, balLookup),
           bySymbol: Array.from(sMap.values()).sort((a, b) => b.pnl - a.pnl),
           totalRealizedPnl: +cum.toFixed(2),
           totalTrades: tot,
@@ -16485,7 +16540,7 @@
           totalFees: +feesTotal.toFixed(2),
         };
       };
-      const aggregatedPerformance = summarizeRoundTrips(aggRoundTrips, aggTotalFees);
+      const aggregatedPerformance = summarizeRoundTrips(aggRoundTrips, aggTotalFees, aggMonthBalLookup || monthBalLookup);
 
       // Include unsettled executed broker orders newer than settled txs (exact parity with Python AI backend!)
       if (Array.isArray(orders) && orders.length) {
@@ -16607,6 +16662,7 @@
               quantity: +eqty.toFixed(6),
               entryPrice: +entryPx.toFixed(4),
               exitPrice: +exitPx.toFixed(4),
+              costBasis: +cost.toFixed(2),
               pnl: +pnl.toFixed(2),
               pnlPct: cost > 1e-6 ? +((pnl / cost) * 100).toFixed(2) : 0,
               fees: 0,
@@ -16685,6 +16741,7 @@
                 quantity: +take.toFixed(6),
                 entryPrice: +lot.px.toFixed(4),
                 exitPrice: +px.toFixed(4),
+                costBasis: +cost.toFixed(2),
                 pnl: +pnl.toFixed(2),
                 pnlPct: cost > 0 ? +((pnl / cost) * 100).toFixed(2) : 0,
                 fees: +((lot.feePerUnit + feePerUnit) * take).toFixed(2),
@@ -16719,6 +16776,7 @@
                 quantity: +take.toFixed(6),
                 entryPrice: +lot.px.toFixed(4),
                 exitPrice: +px.toFixed(4),
+                costBasis: +cost.toFixed(2),
                 pnl: +pnl.toFixed(2),
                 pnlPct: cost > 0 ? +((pnl / cost) * 100).toFixed(2) : 0,
                 fees: +((lot.feePerUnit + feePerUnit) * take).toFixed(2),
@@ -16825,7 +16883,15 @@
         if (rt.pnl >= 0) { wins++; grossWin += rt.pnl; }
         else { losses++; grossLoss += Math.abs(rt.pnl); }
         const ym = rt.closeDate.slice(0, 7);
-        monthlyMap.set(ym, +((monthlyMap.get(ym) || 0) + rt.pnl).toFixed(2));
+        let mo = monthlyMap.get(ym);
+        if (!mo) {
+          mo = { month: ym, pnl: 0, costBasis: 0, trades: 0, wins: 0, losses: 0 };
+          monthlyMap.set(ym, mo);
+        }
+        mo.pnl = +(mo.pnl + rt.pnl).toFixed(2);
+        mo.costBasis += Math.max(0, Number(rt.costBasis || (rt.entryPrice > 0 && rt.quantity > 0 ? rt.entryPrice * rt.quantity : 0)));
+        mo.trades += 1;
+        if (rt.pnl >= 0) mo.wins += 1; else mo.losses += 1;
         let sp = symbolMap.get(rt.symbol);
         if (!sp) {
           sp = { symbol: rt.symbol, pnl: 0, trades: 0, wins: 0 };
@@ -16887,9 +16953,7 @@
         }
       }
 
-      const monthlyPnl = Array.from(monthlyMap.entries())
-        .sort((a, b) => a[0].localeCompare(b[0]))
-        .map(([month, pnl]) => ({ month, pnl }));
+      const monthlyPnl = finalizeMonthlyPnl(monthlyMap, monthBalLookup);
       const bySymbol = Array.from(symbolMap.values()).sort((a, b) => b.pnl - a.pnl);
       const byTaxBucket = Array.from(taxBucketMap.values())
         .map((tb) => {
@@ -18054,8 +18118,53 @@
 
       const tfMonthlyCf = cutoff ? monthlyCashFlowAll.filter((m) => `${m.month}-31` >= cutoff) : monthlyCashFlowAll;
       const aggScopeIds = (sc.kind === "bucket" || sc.kind === "trading_bucket") ? new Set(allAccounts.map((a) => a.id)) : scopedIds;
+
+      // Month-start portfolio balance lookup for Monthly P&L (%) — uses prior month-end close
+      // (or earliest point in the first covered month), falling back to closed trade cost basis for pre-history months.
+      const buildMonthBalLookup = (pts) => {
+        if (!Array.isArray(pts) || !pts.length) return null;
+        const firstYm = pts[0].date.slice(0, 7);
+        const firstInYm = new Map();
+        const lastInYm = new Map();
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          const ym = p.date.slice(0, 7);
+          if (!firstInYm.has(ym)) firstInYm.set(ym, p.total);
+          lastInYm.set(ym, p.total);
+        }
+        const yms = Array.from(lastInYm.keys()).sort();
+        return (ym) => {
+          if (!ym || ym < firstYm) return 0;
+          let prevBal = 0;
+          for (let i = yms.length - 1; i >= 0; i--) {
+            if (yms[i] < ym) {
+              prevBal = lastInYm.get(yms[i]) || 0;
+              break;
+            }
+          }
+          if (prevBal > 0) return +prevBal.toFixed(2);
+          const firstBal = firstInYm.get(ym) || 0;
+          return firstBal > 0 ? +firstBal.toFixed(2) : 0;
+        };
+      };
+      const scopedMonthBalLookup = buildMonthBalLookup(fullSeries);
+      let aggMonthBalLookup = scopedMonthBalLookup;
+      if (aggScopeIds !== scopedIds && idx.allBalEvents && idx.allBalEvents.length) {
+        const allCur = {};
+        const allPts = new Array(idx.allBalEvents.length);
+        for (let i = 0; i < idx.allBalEvents.length; i++) {
+          const ev = idx.allBalEvents[i];
+          const flat = ev.flat;
+          for (let k = 0; k < flat.length; k += 2) allCur[flat[k]] = flat[k + 1];
+          let tot = 0;
+          for (let j = 0; j < allAccounts.length; j++) tot += (allCur[allAccounts[j].id] || 0);
+          allPts[i] = { date: ev.date, total: +tot.toFixed(2) };
+        }
+        aggMonthBalLookup = buildMonthBalLookup(allPts);
+      }
+
       const trading = computeFifoTradingFromIndices(
-        txs, idx.tradeIndices, scopedIds, cutoff, (vault && vault.orders) || [], totalNetWorth, aggScopeIds, accountById, idx.interestIndices
+        txs, idx.tradeIndices, scopedIds, cutoff, (vault && vault.orders) || [], totalNetWorth, aggScopeIds, accountById, idx.interestIndices, scopedMonthBalLookup, aggMonthBalLookup
       );
       const spendCatCfg = makeSpendCategoryConfig(vault && vault.settings);
       const spendingIncome = computeSpendingIncome(txs, txIndices, accountById, scopedAccounts, spendCatCfg);
@@ -24364,7 +24473,18 @@
       const acctBars = (g && g.kind === "by_tax_accounts" && Array.isArray(g.bars)) ? g.bars : [];
       return {
         mode: APP.trChartMode || "equity",
+        monthlyUnit: APP.trMonthlyUnit || "dollar",
         kind: g ? g.kind : null,
+        monthlyItems: (g && g.kind === "monthly" && Array.isArray(g.items))
+          ? g.items.map((m) => ({
+              month: m.month,
+              pnl: m.pnl,
+              pnlPct: m.pnlPct || 0,
+              basis: m.basis || 0,
+              basisType: m.basisType || "none",
+              trades: m.trades || 0,
+            }))
+          : [],
         drillLevel: g && g.kind === "by_tax_accounts" ? "accounts" : (g && g.kind === "by_tax_bucket" ? "buckets" : null),
         hasBackBtn: Boolean(g && g.backBtn),
         backBtn: g && g.backBtn ? Object.assign({}, g.backBtn) : null,
@@ -24454,7 +24574,7 @@
       if (!this.dc.w || !this.dc.h) return;
       const isDark = CANVAS_COLORS.bg === "#0f172a" || document.documentElement.dataset.theme === "dark";
       const scopeKey = `${(APP.scope && APP.scope.kind) || "all"}|${(APP.scope && APP.scope.value) || ""}`;
-      const drawKey = `${this.dc.w}|${this.dc.h}|${vpH}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.lang || "en"}|${isDark ? 1 : 0}|${APP.trChartMode}|${useAggPerf ? 1 : 0}|${scopeKey}`;
+      const drawKey = `${this.dc.w}|${this.dc.h}|${vpH}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.lang || "en"}|${isDark ? 1 : 0}|${APP.trChartMode}|${APP.trMonthlyUnit || "dollar"}|${useAggPerf ? 1 : 0}|${scopeKey}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       this.hoverIdx = -1;
@@ -24592,12 +24712,18 @@
     },
 
     _drawMonthlyBars(ctx, W, H, items) {
-      const padL = 16, axisR = 80, padT = 14, padB = 26;
+      const isPct = APP.trMonthlyUnit === "pct";
+      const padL = 16, axisR = 80, padT = isPct ? 24 : 14, padB = 26;
       const plotW = Math.max(40, W - padL - axisR);
       const plotH = Math.max(40, H - padT - padB);
+      const valOf = (it) => isPct ? Number(it.pnlPct || 0) : Number(it.pnl || 0);
       let yMin = 0, yMax = 0;
-      for (const it of items) { yMin = Math.min(yMin, it.pnl); yMax = Math.max(yMax, it.pnl); }
-      const pad = Math.max(100, (yMax - yMin) * 0.16);
+      for (const it of items) {
+        const v = valOf(it);
+        yMin = Math.min(yMin, v);
+        yMax = Math.max(yMax, v);
+      }
+      const pad = isPct ? Math.max(0.5, (yMax - yMin) * 0.22) : Math.max(100, (yMax - yMin) * 0.16);
       yMin -= pad; yMax += pad;
 
       const slotW = plotW / Math.max(1, items.length);
@@ -24607,7 +24733,17 @@
       const zeroY = valToY(0);
 
       const ticks = niceTicks(yMin, yMax, 5);
+      const pctTickDec = Math.max(Math.abs(yMax), Math.abs(yMin)) < 2 ? 2 : 1;
       ctx.save();
+
+      if (isPct) {
+        ctx.fillStyle = CANVAS_COLORS.muted;
+        ctx.font = `600 10.5px ${CANVAS_SANS_FONT}`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(nwTr("Monthly Realized P&L (%)"), padL, 11);
+      }
+
       ctx.strokeStyle = CANVAS_COLORS.grid;
       ctx.beginPath();
       for (const tv of ticks) {
@@ -24622,21 +24758,43 @@
       ctx.lineTo(padL + plotW, Math.round(zeroY) + 0.5);
       ctx.stroke();
 
+      const showBarLbls = isPct && slotW >= 36;
       for (let i = 0; i < items.length; i++) {
+        const v = valOf(items[i]);
         const x = idxToX(i) - barW / 2;
-        const y = valToY(items[i].pnl);
+        const y = valToY(v);
         const top = Math.min(y, zeroY);
         const bh = Math.max(2, Math.abs(y - zeroY));
-        ctx.fillStyle = items[i].pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
+        ctx.fillStyle = v >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
         drawRoundRect(ctx, x, top, barW, bh, 3);
         ctx.fill();
+
+        if (showBarLbls && Math.abs(v) > 0.005) {
+          const dec = slotW >= 54 && Math.abs(v) < 10 ? 2 : 1;
+          const lbl = fmtPct(v, { signed: true, decimals: dec });
+          ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.textAlign = "center";
+          ctx.fillStyle = v >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
+          if (v >= 0) {
+            ctx.textBaseline = "bottom";
+            ctx.fillText(lbl, idxToX(i), Math.max(padT + 10, top - 3));
+          } else {
+            ctx.textBaseline = "top";
+            ctx.fillText(lbl, idxToX(i), Math.min(padT + plotH - 10, top + bh + 3));
+          }
+        }
       }
 
       ctx.fillStyle = CANVAS_COLORS.muted;
       ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      for (const tv of ticks) ctx.fillText(fmtMoney(tv, { compact: true, signed: true }), padL + plotW + 8, valToY(tv));
+      for (const tv of ticks) {
+        const tLbl = isPct
+          ? fmtPct(tv, { signed: true, decimals: pctTickDec })
+          : fmtMoney(tv, { compact: true, signed: true });
+        ctx.fillText(tLbl, padL + plotW + 8, valToY(tv));
+      }
 
       const xStep = Math.max(1, Math.ceil(items.length / Math.max(3, Math.floor(plotW / 72))));
       ctx.textAlign = "center";
@@ -24652,7 +24810,7 @@
       }
       ctx.restore();
 
-      this.geom = { kind: "monthly", padL, axisR, padT, plotW, plotH, items, idxToX, valToY };
+      this.geom = { kind: "monthly", isPct, barW, padL, axisR, padT, plotW, plotH, items, idxToX, valToY, zeroY };
     },
 
     _drawBySymbol(ctx, W, H, items, vpH = H) {
@@ -25186,10 +25344,18 @@
       const it = g.items[this.hoverIdx];
       if (!it) return;
       const cx = g.idxToX(this.hoverIdx);
-      const val = g.kind === "equity" ? it.cumPnl : it.pnl;
+      const val = g.kind === "equity" ? it.cumPnl : (g.isPct ? Number(it.pnlPct || 0) : Number(it.pnl || 0));
       const cy = g.valToY(val);
 
       ctx.save();
+      if (g.kind === "monthly" && g.barW && g.zeroY !== undefined) {
+        const top = Math.min(cy, g.zeroY);
+        const bh = Math.max(2, Math.abs(cy - g.zeroY));
+        ctx.strokeStyle = CANVAS_COLORS.accent || "#0284c7";
+        ctx.lineWidth = 1.6;
+        drawRoundRect(ctx, cx - g.barW / 2 - 1, top - 1, g.barW + 2, bh + 2, 4);
+        ctx.stroke();
+      }
       ctx.setLineDash([4, 4]);
       ctx.strokeStyle = CANVAS_COLORS.crosshair;
       ctx.beginPath();
@@ -25198,14 +25364,33 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      drawRightAxisPill(ctx, g.padL + g.plotW, cy, g.axisR, fmtMoney(val, { compact: true, signed: true }), "#0f172a");
+      const pillTxt = (g.kind === "monthly" && g.isPct)
+        ? fmtPct(val, { signed: true, decimals: 2 })
+        : fmtMoney(val, { compact: true, signed: true });
+      drawRightAxisPill(ctx, g.padL + g.plotW, cy, g.axisR, pillTxt, "#0f172a");
       const title = g.kind === "equity" ? `${fmtShortDate(it.date)} • ${it.symbol}` : fmtMonthLabel(it.month);
-      const rows = g.kind === "equity"
-        ? [
-            { k: "Trade P&L", v: fmtMoney(it.tradePnl, { signed: true }), vColor: it.tradePnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
-            { k: "Cumulative", v: fmtMoney(it.cumPnl, { signed: true }), vColor: it.cumPnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
-          ]
-        : [{ k: "Monthly Realized", v: fmtMoney(it.pnl, { signed: true }), vColor: it.pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down }];
+      let rows;
+      if (g.kind === "equity") {
+        rows = [
+          { k: "Trade P&L", v: fmtMoney(it.tradePnl, { signed: true }), vColor: it.tradePnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
+          { k: "Cumulative", v: fmtMoney(it.cumPnl, { signed: true }), vColor: it.cumPnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
+        ];
+      } else {
+        const pnlCol = it.pnl >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
+        const pctCol = Number(it.pnlPct || 0) >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down;
+        const rPct = { k: "Monthly Return %", v: fmtPct(Number(it.pnlPct || 0), { signed: true, decimals: 2 }), vColor: pctCol };
+        const rDol = { k: "Monthly Realized", v: fmtMoney(it.pnl, { signed: true }), vColor: pnlCol };
+        rows = g.isPct ? [rPct, rDol] : [rDol, rPct];
+        if (it.basis > 0) {
+          const basisLbl = it.basisType === "balance"
+            ? "Month-Start Value"
+            : (it.basisType === "cost" ? "Closed Cost Basis" : "Portfolio Value");
+          rows.push({ k: basisLbl, v: fmtMoney(it.basis) });
+        }
+        if (it.trades > 0) {
+          rows.push({ k: "Closed Trades", v: `${it.trades} (${it.wins || 0}W/${it.losses || 0}L)` });
+        }
+      }
       drawCanvasTooltip(ctx, cx, cy, g.padL + g.plotW, g.padT + g.plotH, title, rows);
       ctx.restore();
     },
@@ -29399,10 +29584,20 @@
       applyTradingWindowLayout();
     });
 
+    const syncMonthlyUnitToggle = () => {
+      const grp = document.getElementById("tr-monthly-unit");
+      if (!grp) return;
+      grp.hidden = APP.trChartMode !== "monthly";
+      grp.querySelectorAll(".seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.unit === (APP.trMonthlyUnit || "dollar"));
+      });
+    };
+
     document.querySelectorAll("#tr-chart-mode .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         APP.trChartMode = btn.dataset.mode;
         document.querySelectorAll("#tr-chart-mode .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        syncMonthlyUnitToggle();
         if (APP.trChartWin === "minimized") {
           APP.trChartWin = "normal";
           applyTradingWindowLayout();
@@ -29411,6 +29606,15 @@
         }
       });
     });
+
+    document.querySelectorAll("#tr-monthly-unit .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.trMonthlyUnit = btn.dataset.unit === "pct" ? "pct" : "dollar";
+        syncMonthlyUnitToggle();
+        tradingChart.draw();
+      });
+    });
+    syncMonthlyUnitToggle();
 
     document.querySelectorAll("#tr-ledger-tabs .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -29562,6 +29766,13 @@
   function renderTradingView() {
     const d = APP.derived;
     if (!d) return;
+    const trUnitGrp = document.getElementById("tr-monthly-unit");
+    if (trUnitGrp) {
+      trUnitGrp.hidden = APP.trChartMode !== "monthly";
+      trUnitGrp.querySelectorAll(".seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.unit === (APP.trMonthlyUnit || "dollar"));
+      });
+    }
     const tr = d.trading;
     const useAggPerf = Boolean(APP.trTab === "aggregated" || (APP.trTab === "ai_analysis" && APP.trAiAggregate));
     const perf = (useAggPerf && tr && tr.aggregatedPerformance) ? tr.aggregatedPerformance : tr;

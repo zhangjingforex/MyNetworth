@@ -90,7 +90,8 @@
     holdingsAggregate: false,
     holdingsSort: { key: "currentValue", dir: "desc" },
     holdingsLimit: 150,
-    trChartMode: "equity", // equity | monthly | by_symbol
+    trChartMode: "equity", // equity | monthly | by_symbol | by_tax_bucket
+    trMonthlyUnit: "dollar", // dollar | pct
     trTab: "roundtrips",   // roundtrips | aggregated | broker_orders | orders | ai_analysis
     trAggAct: "",
     trAggLimit: 150,

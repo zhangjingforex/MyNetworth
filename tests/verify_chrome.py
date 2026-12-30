@@ -594,16 +594,57 @@ def main() -> int:
       cdp.screenshot(args.screenshots_dir / "04_holdings.png")
     print(f"[PASS] 4. Holdings Treemap Click-to-Flip, Double-Click Maximize/Restore & Ledger OK (tm_px={tm_px}, rows={rows_cnt}, hover_border={hover_px}, flip_ov={tm_ov_modes}, bleed_px={bleed_px}, maxSym={mr['symbol']})")
 
-    # === 5. Trading & Orders View ===
+    # === 5. Trading & Orders View (incl. Monthly P&L $ and % Toggle) ===
     cdp.eval("window.__MYNETWORTH__.setView('trading')")
     wait_ms(300)
     tr_px = count_non_white_pixels(cdp, "tr-canvas-base")
     rt_cnt = cdp.eval("document.querySelectorAll('#trading-tbody tr').length")
     assert tr_px > 200, f"Trading P&L canvas blank ({tr_px})"
     assert rt_cnt >= 10, f"Expected >=10 FIFO round-trips, got {rt_cnt}"
+    # Monthly P&L unit toggle hidden in Cumulative P&L mode, visible in Monthly P&L mode
+    assert cdp.eval("document.getElementById('tr-monthly-unit').hidden") is True
+    cdp.eval("document.querySelector('#tr-chart-mode .seg-btn[data-mode=\"monthly\"]').click()")
+    wait_ms(160)
+    assert cdp.eval("document.getElementById('tr-monthly-unit').hidden") is False
+    mo_dol_st = cdp.eval("window.__MYNETWORTH__.getTradingChartState()")
+    assert mo_dol_st["kind"] == "monthly" and mo_dol_st["monthlyUnit"] == "dollar" and len(mo_dol_st["monthlyItems"]) >= 2, mo_dol_st
+    for mi in mo_dol_st["monthlyItems"]:
+      assert mi["basis"] > 0 and mi["basisType"] in ("balance", "cost", "portfolio"), mi
+      assert abs(mi["pnlPct"] - round((mi["pnl"] / mi["basis"]) * 100.0, 2)) <= 0.02, mi
+    # Switch Monthly P&L to percentage (%) mode -> redraws bars & hover tooltip cleanly!
+    cdp.eval("document.querySelector('#tr-monthly-unit .seg-btn[data-unit=\"pct\"]').click()")
+    wait_ms(180)
+    mo_pct_st = cdp.eval("window.__MYNETWORTH__.getTradingChartState()")
+    assert mo_pct_st["kind"] == "monthly" and mo_pct_st["monthlyUnit"] == "pct", mo_pct_st
+    mo_pct_px = count_non_white_pixels(cdp, "tr-canvas-base")
+    assert mo_pct_px > 200, f"Monthly P&L (%) canvas blank ({mo_pct_px})"
+    mo_hov_px = cdp.eval("""(() => {
+      const ov = document.getElementById('tr-canvas-overlay');
+      const r = ov.getBoundingClientRect();
+      ov.dispatchEvent(new MouseEvent('mousemove', { clientX: r.left + r.width * 0.45, clientY: r.top + r.height * 0.5, bubbles: true }));
+      const ctx = ov.getContext('2d');
+      const d = ctx.getImageData(0, 0, ov.width, ov.height).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 16) if (d[i] > 20) n++;
+      return n;
+    })()""")
+    assert mo_hov_px > 180, f"Monthly P&L (%) hover tooltip blank ({mo_hov_px})"
+    # Verify Aggregated Trades tab parity & PNG snapshot in Monthly P&L (%) mode
+    cdp.eval("document.querySelector('#tr-ledger-tabs .seg-btn[data-tab=\"aggregated\"]').click()")
+    wait_ms(160)
+    mo_agg_st = cdp.eval("window.__MYNETWORTH__.getTradingChartState()")
+    assert mo_agg_st["kind"] == "monthly" and mo_agg_st["monthlyUnit"] == "pct" and len(mo_agg_st["monthlyItems"]) >= 2, mo_agg_st
+    mo_snap = cdp.eval("window.__MYNETWORTH__.renderChartSnapshot('trading')")
+    assert mo_snap["width"] > 400 and mo_snap["dataUrl"].startswith("data:image/png;base64,"), mo_snap
+    # Restore default Trading chart/tab state before screenshot & subsequent tests
+    cdp.eval("document.querySelector('#tr-ledger-tabs .seg-btn[data-tab=\"roundtrips\"]').click()")
+    cdp.eval("document.querySelector('#tr-monthly-unit .seg-btn[data-unit=\"dollar\"]').click()")
+    cdp.eval("document.querySelector('#tr-chart-mode .seg-btn[data-mode=\"equity\"]').click()")
+    wait_ms(150)
+    assert cdp.eval("document.getElementById('tr-monthly-unit').hidden") is True
     if args.screenshots_dir:
       cdp.screenshot(args.screenshots_dir / "05_trading.png")
-    print(f"[PASS] 5. Trading FIFO P&L Curve & Ledger OK (tr_px={tr_px}, roundtrips={rt_cnt})")
+    print(f"[PASS] 5. Trading FIFO P&L Curve, Monthly P&L ($ & %) & Ledger OK (tr_px={tr_px}, mo_pct_px={mo_pct_px}, months={len(mo_pct_st['monthlyItems'])}, roundtrips={rt_cnt})")
 
     # === 6. Cash Flow & Statements Views ===
     cdp.eval("window.__MYNETWORTH__.setView('cashflow')")
