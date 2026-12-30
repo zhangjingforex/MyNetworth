@@ -138,7 +138,8 @@
     if (langV) langV.textContent = isZh() ? "简体中文" : "English";
   }
 
-  // Called by MainActivity.onResume / onNewIntent (e.g. returning from SnapTrade/Plaid OAuth browser)
+  // Called by MainActivity.onResume / onNewIntent (e.g. returning from SnapTrade/Plaid/Google Drive OAuth browser)
+  let lastResumeCloudSyncMs = 0;
   window.__mnwOnResume = function (source) {
     if (!APP.serverMode) return;
     if (source === "snaptrade" && APP.snaptrade && APP.snaptrade.registered) {
@@ -149,8 +150,24 @@
       }
       return;
     }
+    if (source === "gdrive") {
+      if (typeof pollServerOnce === "function") pollServerOnce();
+      if (typeof scheduleFastPoll === "function") scheduleFastPoll(800);
+      return;
+    }
     if (typeof pollServerOnce === "function") {
       pollServerOnce();
+    }
+    if (
+      source === "resume"
+      && APP.gdrive
+      && APP.gdrive.ready
+      && !APP.gdrive.syncing
+      && (Date.now() - lastResumeCloudSyncMs > 60000)
+      && typeof syncGDriveNow === "function"
+    ) {
+      lastResumeCloudSyncMs = Date.now();
+      syncGDriveNow(false).catch(() => {});
     }
   };
 

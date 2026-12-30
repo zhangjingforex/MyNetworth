@@ -380,8 +380,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun extractOAuthSource(intent: Intent?): String? {
         val data = intent?.data ?: return null
-        if (data.scheme == "mynetworth" && data.getQueryParameter("snaptrade") == "connected") {
-            return "snaptrade"
+        if (data.scheme == "mynetworth") {
+            if (data.getQueryParameter("snaptrade") == "connected") {
+                return "snaptrade"
+            }
+            if (data.getQueryParameter("gdrive") == "connected") {
+                return "gdrive"
+            }
         }
         return null
     }

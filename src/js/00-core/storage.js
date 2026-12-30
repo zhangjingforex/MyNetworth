@@ -535,6 +535,85 @@
     return APP.plaid;
   }
 
+  async function saveGDriveConfig(payload) {
+    const resp = await fetch("/api/gdrive/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+    const res = await resp.json();
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to save Google Drive settings");
+    if (res.gdrive) APP.gdrive = res.gdrive;
+    notify("gdrive-config");
+    return APP.gdrive;
+  }
+
+  async function startGDriveOAuth() {
+    const resp = await fetch("/api/gdrive/oauth/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const res = await resp.json();
+    if (res && res.gdrive) APP.gdrive = res.gdrive;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to start Google Sign-In");
+    notify("gdrive-config");
+    wasGDriveOAuthPending = true;
+    scheduleFastPoll(1800);
+    return res;
+  }
+
+  async function exchangeGDriveManualCode(code) {
+    const resp = await fetch("/api/gdrive/oauth/exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: String(code || "").trim() }),
+    });
+    const res = await resp.json();
+    if (res && res.gdrive) APP.gdrive = res.gdrive;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to complete Google Sign-In");
+    notify("gdrive-config");
+    if (APP.gdrive && APP.gdrive.syncing) {
+      wasGDriveSyncing = true;
+      scheduleFastPoll(900);
+    }
+    return APP.gdrive;
+  }
+
+  async function syncGDriveNow(force = false) {
+    const resp = await fetch("/api/gdrive/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force: Boolean(force) }),
+    });
+    const res = await resp.json();
+    if (res && res.gdrive) APP.gdrive = res.gdrive;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Google Drive sync failed");
+    if (res.vault) {
+      APP.vault = res.vault;
+      APP.serverRev = res.rev || APP.serverRev;
+    }
+    notify("gdrive-sync-start");
+    if (APP.gdrive && APP.gdrive.syncing) {
+      wasGDriveSyncing = true;
+      scheduleFastPoll(900);
+    }
+    return res;
+  }
+
+  async function disconnectGDrive(deleteRemote = false) {
+    const resp = await fetch("/api/gdrive/disconnect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deleteRemote: Boolean(deleteRemote) }),
+    });
+    const res = await resp.json();
+    if (res && res.gdrive) APP.gdrive = res.gdrive;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to disconnect Google Drive");
+    notify("gdrive-disconnect");
+    return APP.gdrive;
+  }
+
   async function saveAiConfigApi(payload) {
     const resp = await fetch("/api/ai/config", {
       method: "POST",
@@ -878,10 +957,25 @@
   let wasSnapSyncing = false;
   let wasPlaidSyncing = false;
   let wasPlaidLinking = false;
+  let wasGDriveSyncing = false;
+  let wasGDriveOAuthPending = false;
   let wasImporting = false;
   let wasAiAnalyzing = false;
   let lastAiJobKind = "analyze";
   let pollInFlight = false;
+
+  function formatGDriveSyncSummary(gs) {
+    if (!gs || typeof gs !== "object") return "Cloud sync complete.";
+    const act = gs.action || gs.mode || "";
+    const accts = Number(gs.accountsCount || 0);
+    const txs = Number(gs.transactionsCount || 0);
+    if (act === "up_to_date") return `Google Drive is already up to date (${accts} account(s)).`;
+    if (act === "initial_upload") return `Encrypted vault uploaded to Google Drive (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    if (act === "merged_both") return `Merged Desktop & mobile changes (${accts} account(s), ${txs.toLocaleString("en-US")} txs) and updated Google Drive.`;
+    if (act === "pulled") return `Pulled & merged encrypted updates from Google Drive (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    if (act === "pushed") return `Pushed encrypted updates to Google Drive (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    return `Google Drive sync complete (${accts} account(s)).`;
+  }
 
   async function pollServerOnce() {
     if (!APP.serverMode || pollInFlight) return;
@@ -894,12 +988,16 @@
       const prevPlaidSyncing = wasPlaidSyncing || Boolean(APP.plaid && APP.plaid.syncing);
       const prevPlaidLinking = wasPlaidLinking || Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
       const prevPlaidItems = Number((APP.plaid && APP.plaid.linkedItemsCount) || 0);
+      const prevGDriveSyncing = wasGDriveSyncing || Boolean(APP.gdrive && APP.gdrive.syncing);
+      const prevGDriveConnected = Boolean(APP.gdrive && APP.gdrive.connected);
+      const prevGDriveOAuthPending = wasGDriveOAuthPending || Boolean(APP.gdrive && APP.gdrive.oauthPending);
       const prevImporting = wasImporting || Boolean(APP.importStatus && APP.importStatus.importing);
       const prevAiAnalyzing = wasAiAnalyzing || Boolean(APP.ai && APP.ai.analyzing);
       APP.watcher = data.watcher || APP.watcher;
       APP.snaptrade = data.snaptrade || APP.snaptrade;
       APP.plaid = data.plaid || APP.plaid;
       APP.ai = data.ai || APP.ai;
+      APP.gdrive = data.gdrive || APP.gdrive;
       APP.importStatus = data.importStatus || APP.importStatus;
       if (data.extQuotes) {
         const prevExtNext = APP.extQuotes ? APP.extQuotes.nextSyncAt : null;
@@ -930,13 +1028,28 @@
       const nowPlaidSyncing = Boolean(APP.plaid && APP.plaid.syncing);
       const nowPlaidLinking = Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
       const nowPlaidItems = Number((APP.plaid && APP.plaid.linkedItemsCount) || 0);
+      const nowGDriveSyncing = Boolean(APP.gdrive && APP.gdrive.syncing);
+      const nowGDriveConnected = Boolean(APP.gdrive && APP.gdrive.connected);
+      const nowGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
       const nowImporting = Boolean(APP.importStatus && APP.importStatus.importing);
       const nowAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
       wasSnapSyncing = nowSyncing;
       wasPlaidSyncing = nowPlaidSyncing;
       wasPlaidLinking = nowPlaidLinking;
+      wasGDriveSyncing = nowGDriveSyncing;
+      wasGDriveOAuthPending = nowGDriveOAuthPending;
       wasImporting = nowImporting;
       wasAiAnalyzing = nowAiAnalyzing;
+
+      if ((prevGDriveOAuthPending || !prevGDriveConnected) && nowGDriveConnected && !prevGDriveConnected) {
+        const em = (APP.gdrive && APP.gdrive.userEmail) ? ` (${APP.gdrive.userEmail})` : "";
+        showToast(`Google Drive connected${em}!`, "ok", 4500);
+        if (typeof setGDriveFeedback === "function") {
+          setGDriveFeedback(`Google Drive connected${em}.${APP.gdrive && APP.gdrive.ready ? " Encrypted sync is ready!" : " Set an Encryption Passphrase to start syncing."}`, "ok");
+        }
+        renderHeaderAndStatus();
+        if (typeof renderSyncModalState === "function") renderSyncModalState();
+      }
 
       if (prevPlaidLinking && !nowPlaidLinking && (nowPlaidItems > prevPlaidItems || nowPlaidSyncing)) {
         showToast("Plaid bank linked! Pulling balances & up to 24 months of transactions…", "ok", 5200);
@@ -969,10 +1082,28 @@
           if (typeof APP.vault.settings.extQuoteAutoSyncMinutes === "number") {
             APP.extQuoteAutoSyncMinutes = APP.vault.settings.extQuoteAutoSyncMinutes;
           }
+          if (typeof APP.vault.settings.hideAccountNames === "boolean") {
+            applyHideAccountNames(APP.vault.settings.hideAccountNames);
+          }
+          if (APP.vault.settings.spendingAccountSelection && typeof APP.vault.settings.spendingAccountSelection === "object" && !Array.isArray(APP.vault.settings.spendingAccountSelection)) {
+            APP.spendAcctSelection = Object.assign({}, APP.vault.settings.spendingAccountSelection);
+            APP.spendAcctSelectionVersion = (APP.spendAcctSelectionVersion || 0) + 1;
+          }
+          if (typeof APP.vault.settings.nwPeriodMode === "string") {
+            APP.nwPeriodMode = APP.vault.settings.nwPeriodMode;
+            APP.nwDateStart = String(APP.vault.settings.nwDateStart || "");
+            APP.nwDateEnd = String(APP.vault.settings.nwDateEnd || "");
+            APP.nwAccountIds = Array.isArray(APP.vault.settings.nwAccountIds) ? APP.vault.settings.nwAccountIds.slice() : null;
+            APP.nwFilterVersion = (APP.nwFilterVersion || 0) + 1;
+          }
         }
         notify("server-sync");
         if (typeof renderSyncModalState === "function") renderSyncModalState();
-        if (prevAiAnalyzing && !nowAiAnalyzing) {
+        if (prevGDriveSyncing && !nowGDriveSyncing && APP.gdrive && APP.gdrive.lastSummary) {
+          const gdMsg = formatGDriveSyncSummary(APP.gdrive.lastSummary);
+          showToast(gdMsg, "ok", 4800);
+          if (typeof setGDriveFeedback === "function") setGDriveFeedback(gdMsg, "ok");
+        } else if (prevAiAnalyzing && !nowAiAnalyzing) {
           const isTrJob = lastAiJobKind === "translate";
           lastAiJobKind = "analyze";
           if (APP.ai && APP.ai.lastError) {
@@ -1058,7 +1189,18 @@
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
-      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowImporting || nowAiAnalyzing) {
+      } else if (prevGDriveSyncing && !nowGDriveSyncing) {
+        if (APP.gdrive && APP.gdrive.lastError) {
+          showToast(`Cloud sync failed: ${APP.gdrive.lastError}`, "err", 6500);
+          if (typeof setGDriveFeedback === "function") setGDriveFeedback(APP.gdrive.lastError, "err");
+        } else if (APP.gdrive && APP.gdrive.lastSummary) {
+          const gdMsg = formatGDriveSyncSummary(APP.gdrive.lastSummary);
+          showToast(gdMsg, "ok", 4200);
+          if (typeof setGDriveFeedback === "function") setGDriveFeedback(gdMsg, "ok");
+        }
+        renderHeaderAndStatus();
+        if (typeof renderSyncModalState === "function") renderSyncModalState();
+      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowGDriveSyncing || nowGDriveOAuthPending || nowImporting || nowAiAnalyzing) {
         // Live progress update without triggering heavy chart recompute
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
@@ -1067,9 +1209,9 @@
 
       if (nowImporting) {
         scheduleFastPoll(300);
-      } else if (nowSyncing || nowPlaidSyncing || nowAiAnalyzing) {
+      } else if (nowSyncing || nowPlaidSyncing || nowGDriveSyncing || nowAiAnalyzing) {
         scheduleFastPoll(1000);
-      } else if (nowPlaidLinking) {
+      } else if (nowPlaidLinking || nowGDriveOAuthPending) {
         scheduleFastPoll(2200);
       } else if (fastPollTimer) {
         clearTimeout(fastPollTimer);
@@ -1094,15 +1236,18 @@
     wasSnapSyncing = Boolean(APP.snaptrade && APP.snaptrade.syncing);
     wasPlaidSyncing = Boolean(APP.plaid && APP.plaid.syncing);
     wasPlaidLinking = Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
+    wasGDriveSyncing = Boolean(APP.gdrive && APP.gdrive.syncing);
+    wasGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
     wasImporting = Boolean(APP.importStatus && APP.importStatus.importing);
     wasAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
     if (wasImporting) scheduleFastPoll(300);
-    else if (wasSnapSyncing || wasPlaidSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
-    else if (wasPlaidLinking) scheduleFastPoll(2200);
+    else if (wasSnapSyncing || wasPlaidSyncing || wasGDriveSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
+    else if (wasPlaidLinking || wasGDriveOAuthPending) scheduleFastPoll(2200);
     pollTimer = setInterval(() => {
       const busy = Boolean(
         (APP.snaptrade && APP.snaptrade.syncing)
         || (APP.plaid && (APP.plaid.syncing || (APP.plaid.pendingLink && APP.plaid.pendingLink.active)))
+        || (APP.gdrive && (APP.gdrive.syncing || APP.gdrive.oauthPending))
         || (APP.importStatus && APP.importStatus.importing)
         || (APP.ai && APP.ai.analyzing)
       );

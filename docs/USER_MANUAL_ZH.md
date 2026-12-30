@@ -162,6 +162,24 @@ Android 系统要求新版 APK 必须使用**相同的持久化签名密钥**且
 - **Bank of America / Citi 原生导出的银行与信用卡 CSV**。
 - **自动监控文件夹（桌面端）：** 将文件放入 `./imports/`，或勾选 **同时自动监控 `~/Downloads`**，浏览器下载完 CSV/PDF 后数秒内即可自动导入并归档。
 
+### 3.4 端到端加密云同步（Google Drive — 桌面端 ↔ Android 自动双向同步）
+
+切换到第 4 标签页 **云同步 (Google Drive)** 即可让 **桌面独立应用** 与 **Android 独立 App** 自动双向保持数据一致：
+1. **零知识端到端加密：** 上传前，MyNetWorth 会在本地压缩账本数据，并使用您自定义的加密口令通过 **PBKDF2-HMAC-SHA256（310,000 次迭代）+ Encrypt-then-MAC（`MNWENC1`）** 加密后再上传。Google Drive 仅存储无法读取的密文文件（`mynetworth_vault.enc`），且存放于仅本应用可见的隐藏 **App Data Folder**（`drive.appdata` 最小权限，MyNetWorth 完全无法查看您云端硬盘里的其他个人文件）。
+2. **1 分钟免费 Google Cloud OAuth 配置：**
+   - 打开 [Google Cloud 控制台 → 凭据](https://console.cloud.google.com/apis/credentials)，新建或任选免费项目，启用 **Google Drive API**。
+   - 在 **OAuth 同意屏幕** 选择 **外部（External）**，并将您自己的 Gmail 邮箱添加到 **测试用户（Test users）**。
+   - 创建 **OAuth 客户端 ID**，应用类型选择 **桌面应用（Desktop app）**（桌面端与 Android 内置 `127.0.0.1` 引擎共用同一套回环授权流程）。
+   - 在桌面端和 Android 端填入相同的 **Client ID**、**Client Secret** 和 **加密口令**，点击 **使用 Google 账号登录 ↗** 完成授权。
+3. **可选加密同步 API 密钥：** 勾选 **同时在加密云文件中同步 SnapTrade / Plaid / AI 接口密钥** 后，桌面端与手机端可自动共享券商、银行与 AI 配置，无需重复填写。
+4. **多设备无冲突字段级合并：** 即使同时在桌面端和手机端做了不同修改，也不会互相覆盖：
+   - 交易流水、订单、对账单与 AI 报告（含中英文翻译）按 ID 自动并集合并。
+   - 每日净值历史按 `(日期, 账户)` 保留最高优先级数据源。
+   - 消费分类覆盖/规则、持仓类别覆盖、固定资产及各项设置均按字段级时间戳 + 删除墓碑合并（桌面端本地文件夹监控路径仅保留在本机）。
+   - Fidelity 盘中 CSV 覆盖自动防 Akoya 延迟覆盖，且每次合并后自动执行跨平台账户去重与净值异常修复。
+   - 内置 Compare-And-Swap（`headRevisionId` / `version`）并发冲突自动重试机制，并在写入远程合并前于 `backups/` 自动留存最近 5 份本地安全快照。
+5. **自动同步时机：** 支持启动自动拉取、Android 切回前台自动同步、本地修改后自动防抖推送，以及定时自动同步（5 分钟 / 15 分钟 / 30 分钟 / 1 小时 / 6 小时）。
+
 ---
 
 ## 4. Fidelity（富达）账户专项处理指南（重点必读）
@@ -381,7 +399,7 @@ Android 版针对手机触控进行了全面重构（竖屏与紧凑横屏均保
 
 ### 备份类型与保存位置说明
 - **导出 Vault JSON：** 仅导出账本业务数据（**不包含**任何 API 密钥），适合日常归档。
-- **导出完整备份（数据 + 密钥）：** 将 `vault.json` 与 `snaptrade_config.json`、`plaid_config.json`、`ai_config.json` 打包为单个本地私有 JSON 文件，适合换机或桌面端/手机端互通。
+- **导出完整备份（数据 + 密钥）：** 将 `vault.json` 与 `snaptrade_config.json`、`plaid_config.json`、`ai_config.json`、`gdrive_sync_config.json` 打包为单个本地私有 JSON 文件，适合换机或桌面端/手机端互通。
 - **备份文件保存在哪里？**
   - **桌面端：** 由浏览器直接保存到您的系统默认 **下载目录（Downloads）**（例如 `~/Downloads/mynetworth-full-backup-YYYY-MM-DD.json` 或 `mynetworth-vault-YYYY-MM-DD.json`）。
   - **Android 端：** 呼出系统“另存为”目录选择器，可自由保存到手机 `Downloads` 或其他文件夹。

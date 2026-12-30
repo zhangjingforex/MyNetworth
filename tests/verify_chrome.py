@@ -3703,6 +3703,173 @@ def main() -> int:
         srv_reg.shutdown()
         srv_reg.server_close()
 
+    # 31. Encrypted Google Drive Cloud Sync UI + End-to-End Pull-Merge-Push + Chinese + Mobile 0px Overflow
+    with tempfile.TemporaryDirectory(prefix="nw_gdrive_e2e_") as td_gd:
+      import hashlib
+      from urllib.parse import parse_qs, urlparse
+      from py.gdrive_sync import GoogleDriveClient, encrypt_sync_payload
+      from py.state_schema import empty_vault
+
+      tdp_gd = Path(td_gd)
+      # Pre-populate mock Google Drive with an encrypted remote vault from another device (e.g. Android)
+      remote_v = empty_vault()
+      remote_v["updatedAt"] = "2026-12-30T18:00:00Z"
+      remote_v["accounts"]["GD_REM_1"] = {
+          "id": "GD_REM_1", "name": "Cloud Synced Roth", "institution": "Fidelity",
+          "type": "Roth IRA", "taxBucket": "tax_free", "maskedNumber": "****8888",
+          "currentValue": 333000.0, "cashValue": 33000.0, "investedValue": 300000.0,
+          "asOf": "2026-12-30",
+      }
+      remote_v["positions"] = [
+          {"accountId": "GD_REM_1", "symbol": "VOO", "description": "Vanguard S&P 500 ETF",
+           "quantity": 600.0, "lastPrice": 500.0, "currentValue": 300000.0, "costBasis": 240000.0,
+           "totalGain": 60000.0, "totalGainPct": 25.0, "assetClass": "US Index & ETFs",
+           "isCoreCash": False, "asOf": "2026-12-30"},
+      ]
+      remote_v["balanceHistory"] = [
+          {"date": "2026-12-30", "accountId": "GD_REM_1", "balance": 333000.0, "cash": 33000.0, "invested": 300000.0, "source": "positions_csv"},
+      ]
+      remote_v["settings"]["holdingClassOverrides"] = {"VOO": "US Index & ETFs"}
+      enc_remote = encrypt_sync_payload(
+          {"format": "mynetworth_cloud_sync_v1", "vault": remote_v},
+          "e2e-cloud-passphrase",
+          kdf_iterations=10_000,
+      )
+      gd_files: dict[str, dict[str, object]] = {
+          "gd_e2e_1": {
+              "id": "gd_e2e_1", "name": "mynetworth_vault.enc", "modifiedTime": "2026-12-30T18:00:00Z",
+              "size": str(len(enc_remote)), "version": "1", "headRevisionId": "rev_1",
+              "md5Checksum": hashlib.md5(enc_remote).hexdigest(), "bytes": enc_remote,
+          }
+      }
+
+      def _e2e_gd_http(method: str, url: str, *, headers=None, body=None, timeout=30.0):
+        pu = urlparse(url)
+        p_s = pu.path
+        q_s = parse_qs(pu.query)
+        if p_s.endswith("/token"):
+          return (200, {}, json.dumps({"access_token": "tok_e2e", "refresh_token": "rtok_e2e", "expires_in": 3600}).encode("utf-8"))
+        if p_s.endswith("/about"):
+          return (200, {}, json.dumps({"user": {"emailAddress": "cloud.e2e@gmail.com"}}).encode("utf-8"))
+        if method == "GET" and p_s.endswith("/files"):
+          return (200, {}, json.dumps({"files": [{k: v for k, v in f.items() if k != "bytes"} for f in gd_files.values()]}).encode("utf-8"))
+        if "/files/" in p_s:
+          fid = p_s.rsplit("/files/", 1)[1]
+          fobj = gd_files.get(fid)
+          if not fobj:
+            return (404, {}, b"{}")
+          if method == "GET" and (q_s.get("alt") or [""])[0] == "media":
+            return (200, {}, fobj["bytes"])
+          if method == "GET":
+            return (200, {}, json.dumps({k: v for k, v in fobj.items() if k != "bytes"}).encode("utf-8"))
+          if method == "PATCH":
+            content = body or b""
+            fobj["bytes"] = content
+            fobj["size"] = str(len(content))
+            fobj["version"] = "2"
+            fobj["headRevisionId"] = "rev_2"
+            fobj["md5Checksum"] = hashlib.md5(content).hexdigest()
+            return (200, {}, json.dumps({k: v for k, v in fobj.items() if k != "bytes"}).encode("utf-8"))
+        return (404, {}, b"{}")
+
+      local_v = empty_vault()
+      local_v["updatedAt"] = "2026-12-30T17:30:00Z"
+      local_v["accounts"]["GD_LOC_1"] = {
+          "id": "GD_LOC_1", "name": "Local Checking", "institution": "Bank of America",
+          "type": "Checking", "taxBucket": "cash", "maskedNumber": "****4321",
+          "currentValue": 17000.0, "cashValue": 17000.0, "asOf": "2026-12-30",
+      }
+      local_v["balanceHistory"] = [
+          {"date": "2026-12-30", "accountId": "GD_LOC_1", "balance": 17000.0, "cash": 17000.0, "source": "plaid_api"},
+      ]
+      (tdp_gd / "vault.json").write_text(json.dumps(local_v), encoding="utf-8")
+
+      srv_gd = create_server(
+          host="127.0.0.1", port=0, html_path=html_path,
+          vault_path=tdp_gd / "vault.json", imports_dir=tdp_gd / "imp", archive_dir=tdp_gd / "arch",
+          snaptrade_config_path=tdp_gd / "st.json", plaid_config_path=tdp_gd / "pl.json",
+          ai_config_path=tdp_gd / "ai.json", gdrive_config_path=tdp_gd / "gd.json",
+          gdrive_client=GoogleDriveClient(http_requester=_e2e_gd_http),
+          gdrive_kdf_iterations=10_000,
+          quote_fetcher=None,
+      )
+      threading.Thread(target=srv_gd.serve_forever, daemon=True).start()
+      gd_url = f"http://127.0.0.1:{srv_gd.server_address[1]}/"
+      try:
+        cdp.call("Page.navigate", {"url": gd_url})
+        wait_ms(700)
+        # Open Sync Accounts modal -> Cloud Sync (Google Drive) tab
+        cdp.eval("document.getElementById('open-sync-btn').click()")
+        wait_ms(150)
+        cdp.eval("document.querySelector('.sync-mode-tab[data-sync-tab=\"cloud\"]').click()")
+        wait_ms(150)
+        # Fill Step 1 form & submit
+        cdp.eval("""(() => {
+          document.getElementById('gd-client-id').value = 'e2e-client.apps.googleusercontent.com';
+          document.getElementById('gd-client-secret').value = 'e2e-client-secret';
+          document.getElementById('gd-passphrase').value = 'e2e-cloud-passphrase';
+          document.getElementById('gd-config-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        })()""")
+        wait_ms(400)
+        # Click real 'Sign in with Google' button (capture opened OAuth URL cleanly)
+        cdp.eval("""(() => {
+          window.__gdOpenedUrl = '';
+          window.__origOpen = window.open;
+          window.open = function(u) { window.__gdOpenedUrl = String(u || ''); return null; };
+          document.getElementById('gd-signin-btn').click();
+        })()""")
+        auth_url = ""
+        for _ in range(20):
+          wait_ms(120)
+          auth_url = cdp.eval("window.__gdOpenedUrl || ''")
+          if auth_url:
+            break
+        cdp.eval("if (window.__origOpen) window.open = window.__origOpen;")
+        assert auth_url and "drive.appdata" in auth_url and "code_challenge_method=S256" in auth_url, auth_url
+        st_tok = parse_qs(urlparse(auth_url).query)["state"][0]
+        with urllib.request.urlopen(f"{gd_url}api/gdrive/oauth/callback?code=e2e_code&state={st_tok}", timeout=10) as cbr:
+          assert "Google Drive Connected" in cbr.read().decode("utf-8")
+
+        # Wait for auto-triggered sync & UI poll to merge both Desktop ($17k) + Cloud ($333k) = $350k!
+        for _ in range(25):
+          wait_ms(220)
+          cur_gd = cdp.eval("window.__MYNETWORTH__.getState()")
+          if cur_gd.get("accountCount") == 2 and cur_gd.get("gdrive") and cur_gd["gdrive"].get("lastSyncAt"):
+            break
+        gd_ui = cdp.eval("""(() => {
+          const st = window.__MYNETWORTH__.getState();
+          return {
+            accountCount: st.accountCount,
+            totalNetWorth: st.totalNetWorth,
+            gdrive: st.gdrive,
+            badge: (document.getElementById('gd-conn-badge') || {}).textContent || '',
+            email: (document.getElementById('gd-meta-email') || {}).textContent || '',
+            file: (document.getElementById('gd-meta-file') || {}).textContent || '',
+          };
+        })()""")
+        assert gd_ui["accountCount"] == 2, gd_ui
+        assert abs(gd_ui["totalNetWorth"] - 350000.0) < 1.0, gd_ui
+        assert gd_ui["gdrive"]["ready"] is True and gd_ui["email"] == "cloud.e2e@gmail.com", gd_ui
+        assert "mynetworth_vault.enc" in gd_ui["file"], gd_ui
+
+        # Switch to Chinese & verify Cloud Sync tab translates cleanly + 0px mobile overflow!
+        cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+        wait_ms(180)
+        zh_tab = cdp.eval("document.querySelector('.sync-mode-tab[data-sync-tab=\"cloud\"]').textContent")
+        assert "云同步" in zh_tab, zh_tab
+        cdp.call("Emulation.setDeviceMetricsOverride", {
+            "width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True,
+        })
+        wait_ms(160)
+        ovf = cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
+        assert ovf <= 1, f"Mobile horizontal overflow on Cloud Sync tab: {ovf}px"
+        cdp.call("Emulation.clearDeviceMetricsOverride")
+        cdp.eval("window.__MYNETWORTH__.setLang('en')")
+        print(f"[PASS] 31. Encrypted Google Drive Cloud Sync E2E OK (merged NW=${gd_ui['totalNetWorth']:,.2f}, accts={gd_ui['accountCount']}, email={gd_ui['email']}, zh + mobile 0px overflow)")
+      finally:
+        srv_gd.shutdown()
+        srv_gd.server_close()
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

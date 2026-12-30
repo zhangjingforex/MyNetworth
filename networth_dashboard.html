@@ -9057,6 +9057,10 @@
           <span>CSV / PDF &amp; Watcher</span>
           <span class="watcher-pill" id="files-tab-pill" hidden>Ready</span>
         </button>
+        <button type="button" class="sync-mode-tab" data-sync-tab="cloud" role="tab" aria-selected="false">
+          <span>Cloud Sync (Google Drive)</span>
+          <span class="watcher-pill" id="gd-tab-pill">Setup</span>
+        </button>
       </div>
 
       <!-- TAB 1: DIRECT SNAPTRADE FIDELITY OAUTH SYNC -->
@@ -9464,10 +9468,145 @@
             <div class="vault-actions-row">
               <button type="button" class="btn-secondary btn-sm" id="btn-load-demo">Load Sample Portfolio</button>
               <button type="button" class="btn-secondary btn-sm" id="btn-export-vault" title="Export portfolio data only (excludes API keys)">Export Vault JSON</button>
-              <button type="button" class="btn-secondary btn-sm" id="btn-export-full-backup" hidden title="Export complete private device backup including portfolio data, SnapTrade keys, and Plaid bank connections">Export Full Backup (Data + Keys)</button>
+              <button type="button" class="btn-secondary btn-sm" id="btn-export-full-backup" hidden title="Export complete private device backup including portfolio data, SnapTrade keys, Plaid bank connections, and Cloud Sync config">Export Full Backup (Data + Keys)</button>
               <button type="button" class="btn-secondary btn-sm" id="btn-import-vault" title="Restore either a Vault JSON or a Full Backup (Data + Sync Keys)">Restore Backup JSON</button>
               <input type="file" id="vault-file-input" accept=".json,application/json" hidden>
               <button type="button" class="btn-danger btn-sm" id="btn-clear-vault">Clear All Data</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: END-TO-END ENCRYPTED GOOGLE DRIVE CLOUD SYNC (DESKTOP <-> ANDROID) -->
+      <div class="modal-body" id="sync-tab-cloud" hidden>
+        <div id="gd-standalone-note" class="standalone-callout" hidden>
+          <strong>Local server required for Encrypted Cloud Sync:</strong> Start the standalone Desktop App, Android App, or local loopback server to enable two-way encrypted Google Drive sync:
+          <pre class="cmd-snippet">python3 mynetworth_app.py</pre>
+        </div>
+
+        <div class="sync-grid" id="gd-server-grid">
+          <!-- Left: Step 1 (OAuth Credentials & Passphrase) + Step 2 (Sign in with Google) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">1</span>
+                <h3>Google OAuth &amp; Encryption Passphrase</h3>
+                <a class="link-btn" style="margin-left:auto" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Google Cloud Console ↗</a>
+              </div>
+              <p class="sync-help">Your portfolio is compressed and encrypted locally (PBKDF2-HMAC-SHA256 + Encrypt-then-MAC) before uploading to your private Google Drive App Data folder. Google never sees your financial data or passphrase.</p>
+              <details class="st-advanced" style="margin-bottom:8px">
+                <summary>1-Minute Free Google Cloud OAuth Setup Guide</summary>
+                <ol style="margin:6px 0 2px;padding-left:18px;line-height:1.45">
+                  <li>Open <strong>Google Cloud Console</strong> → create or select any free project → enable <strong>Google Drive API</strong>.</li>
+                  <li>Go to <strong>Google Auth Platform / OAuth consent screen</strong> → choose <strong>External</strong> → add your own Gmail address under <strong>Test users</strong>.</li>
+                  <li>Go to <strong>Credentials → Create Credentials → OAuth client ID</strong> → select Application type <strong>Desktop app</strong> (works on both Desktop &amp; Android via local loopback!).</li>
+                  <li>Paste the same <strong>Client ID</strong>, <strong>Client Secret</strong>, and <strong>Encryption Passphrase</strong> on both Desktop and Android.</li>
+                </ol>
+              </details>
+              <form class="form-stack" id="gd-config-form">
+                <div class="form-row-2">
+                  <label class="field">
+                    <span>Google OAuth Client ID</span>
+                    <input type="text" id="gd-client-id" placeholder="123456-abc.apps.googleusercontent.com" autocomplete="off" required>
+                  </label>
+                  <label class="field">
+                    <span>Client Secret (Desktop App)</span>
+                    <input type="password" id="gd-client-secret" placeholder="Leave blank if already saved" autocomplete="off">
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Encryption Passphrase (Same on Desktop &amp; Android)</span>
+                  <input type="password" id="gd-passphrase" placeholder="Min 6 characters — leave blank if already saved" autocomplete="off">
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="gd-sync-on-edit" checked>
+                  <span>Auto-push encrypted changes after local edits (debounced)</span>
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="gd-sync-configs">
+                  <span>Also sync SnapTrade / Plaid / AI API keys inside the encrypted cloud file</span>
+                </label>
+                <div class="st-btn-row">
+                  <button type="submit" class="btn-primary btn-sm" id="gd-save-btn">Save Cloud Sync Settings</button>
+                  <button type="button" class="btn-danger btn-sm" id="gd-disconnect-btn" hidden>Disconnect</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">2</span>
+                <h3>Sign in with Google Drive</h3>
+              </div>
+              <p class="sync-help">Uses the minimal <code>drive.appdata</code> permission — MyNetWorth can only access its own hidden encrypted file (<code>mynetworth_vault.enc</code>) and has zero access to your personal Drive files.</p>
+              <div class="st-btn-row">
+                <button type="button" class="btn-primary" id="gd-signin-btn" disabled>Sign in with Google ↗</button>
+              </div>
+              <details class="st-advanced" id="gd-manual-code-details" style="margin-top:8px">
+                <summary>Fallback: Paste authorization code / callback URL manually</summary>
+                <div class="st-btn-row" style="margin-top:6px">
+                  <input type="text" id="gd-manual-code-input" placeholder="Paste code or http://127.0.0.1:.../callback?code=..." autocomplete="off" style="flex:1;min-width:160px">
+                  <button type="button" class="btn-secondary btn-sm" id="gd-manual-code-btn">Complete Sign-In</button>
+                </div>
+              </details>
+            </div>
+          </div>
+
+          <!-- Right: Step 3 (Sync Now + Schedule + Metadata + Merge Explanation) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">3</span>
+                <h3>Two-Way Encrypted Sync</h3>
+                <span class="watcher-pill" id="gd-conn-badge">Not Configured</span>
+              </div>
+              <p class="sync-help">Pulls, decrypts, runs conflict-free field-level merge across Desktop &amp; Android, saves a rolling local safety backup in <code>backups/</code>, and uploads the updated encrypted vault.</p>
+
+              <div class="st-sync-box">
+                <button type="button" class="btn-primary st-sync-cta-full" id="gd-sync-now-btn" disabled>Sync with Google Drive Now</button>
+                <div class="pl-sync-row">
+                  <label class="field st-auto-field" style="flex:1">
+                    <span>Auto-Sync Interval</span>
+                    <select id="gd-auto-minutes" disabled>
+                      <option value="0">Manual only</option>
+                      <option value="5">Every 5 minutes</option>
+                      <option value="15" selected>Every 15 minutes</option>
+                      <option value="30">Every 30 minutes</option>
+                      <option value="60">Every 1 hour</option>
+                      <option value="360">Every 6 hours</option>
+                    </select>
+                  </label>
+                  <button type="button" class="btn-secondary btn-sm btn-danger-outline" id="gd-delete-remote-btn" hidden title="Disconnect and permanently delete mynetworth_vault.enc from Google Drive">Delete Cloud Copy</button>
+                </div>
+              </div>
+
+              <div class="import-feedback" id="gd-feedback" hidden></div>
+
+              <div class="st-meta-grid">
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">Google Account</span>
+                  <span class="st-meta-v" id="gd-meta-email">--</span>
+                </div>
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">Encryption</span>
+                  <span class="st-meta-v mono" id="gd-meta-crypto">Not Set</span>
+                </div>
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Cloud Vault File</span>
+                  <span class="st-meta-v mono" id="gd-meta-file">--</span>
+                </div>
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Last Cloud Sync</span>
+                  <span class="st-meta-v mono" id="gd-meta-last">Never</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <h3>How Multi-Device Conflict-Free Merge Works</h3>
+              </div>
+              <p class="sync-help">Simultaneous edits on Desktop and Android never overwrite each other: transactions, orders, statements, and AI reports merge by ID; balance history keeps the highest-priority source per day; spending category rules, holding class overrides, fixed assets, and settings merge per key with delete tombstones; Fidelity intraday CSV overrides stay protected over delayed Akoya snapshots; and cross-provider deduplication runs after every merge.</p>
             </div>
           </div>
         </div>
@@ -11161,6 +11300,71 @@
     "Starting report translation...": "正在启动报告翻译…",
     "Starting background report translation...": "正在后台启动报告翻译…",
     "Computing quantitative trading & net-worth risk metrics...": "正在计算量化交易与净资产风险指标…",
+    "Cloud Sync (Google Drive)": "云同步 (Google Drive)",
+    "Google OAuth & Encryption Passphrase": "Google OAuth 与加密口令",
+    "Google Cloud Console ↗": "Google Cloud 控制台 ↗",
+    "Your portfolio is compressed and encrypted locally (PBKDF2-HMAC-SHA256 + Encrypt-then-MAC) before uploading to your private Google Drive App Data folder. Google never sees your financial data or passphrase.": "您的资产数据在本地先压缩并使用 PBKDF2-HMAC-SHA256 + Encrypt-then-MAC 端到端加密，再上传至专属的 Google Drive 隐藏应用数据目录。Google 永远无法查看您的财务数据或口令。",
+    "1-Minute Free Google Cloud OAuth Setup Guide": "1 分钟免费 Google Cloud OAuth 配置指南",
+    "Google OAuth Client ID": "Google OAuth 客户端 ID (Client ID)",
+    "Client Secret (Desktop App)": "客户端密钥 (Client Secret，桌面应用)",
+    "Encryption Passphrase (Same on Desktop & Android)": "加密口令（桌面端与安卓端需保持一致）",
+    "Min 6 characters — leave blank if already saved": "至少 6 位字符 — 如已保存可留空",
+    "Auto-push encrypted changes after local edits (debounced)": "本地修改后自动加密推送到云端（防抖合并）",
+    "Also sync SnapTrade / Plaid / AI API keys inside the encrypted cloud file": "同时在加密云文件中同步 SnapTrade / Plaid / AI 接口密钥",
+    "Save Cloud Sync Settings": "保存云同步设置",
+    "Saving…": "保存中…",
+    "Disconnect": "断开连接",
+    "Sign in with Google Drive": "登录 Google Drive 授权",
+    "Uses the minimal": "仅申请最小权限",
+    "permission — MyNetWorth can only access its own hidden encrypted file (": "— MyNetWorth 只能读写自身的隐藏加密文件 (",
+    ") and has zero access to your personal Drive files.": ")，完全无法访问您的其他云端硬盘文件。",
+    "Sign in with Google ↗": "使用 Google 账号登录 ↗",
+    "Reconnect Google Account ↗": "重新授权 Google 账号 ↗",
+    "Fallback: Paste authorization code / callback URL manually": "备用方式：手动粘贴授权码或回调 URL",
+    "Paste code or http://127.0.0.1:.../callback?code=...": "粘贴授权码或 http://127.0.0.1:.../callback?code=...",
+    "Complete Sign-In": "完成登录授权",
+    "Two-Way Encrypted Sync": "双向加密云同步",
+    "Pulls, decrypts, runs conflict-free field-level merge across Desktop & Android, saves a rolling local safety backup in": "从云端拉取并解密，按字段无冲突合并桌面端与安卓端修改，在",
+    ", and uploads the updated encrypted vault.": "自动留存本地安全备份，随后上传最新加密文件。",
+    "Sync with Google Drive Now": "立即与 Google Drive 同步",
+    "Syncing with Google Drive…": "正在与 Google Drive 同步…",
+    "Delete Cloud Copy": "删除云端副本",
+    "Google Account": "Google 账号",
+    "Encryption": "加密状态",
+    "Cloud Vault File": "云端加密文件",
+    "Last Cloud Sync": "上次云同步",
+    "How Multi-Device Conflict-Free Merge Works": "多设备无冲突合并原理",
+    "Simultaneous edits on Desktop and Android never overwrite each other: transactions, orders, statements, and AI reports merge by ID; balance history keeps the highest-priority source per day; spending category rules, holding class overrides, fixed assets, and settings merge per key with delete tombstones; Fidelity intraday CSV overrides stay protected over delayed Akoya snapshots; and cross-provider deduplication runs after every merge.": "桌面端与安卓端同时编辑不会互相覆盖：交易流水、订单、对账单与 AI 报告按 ID 自动并集去重；历史余额按每日最高优先级数据源保留；消费分类规则、持仓类别覆盖、固定资产与各项设置按字段级时间戳 + 删除墓碑合并；Fidelity 盘中 CSV 覆盖自动防 Akoya 延迟覆盖；每次合并后自动执行跨平台账户去重与净值修复。",
+    "Cloud Syncing…": "云同步中…",
+    "Cloud Sync Running": "云同步进行中",
+    "Awaiting Google Sign-In": "等待 Google 登录授权",
+    "E2EE Connected": "已端到端加密连接",
+    "Passphrase Required": "需设置加密口令",
+    "Ready to Sign In": "待登录 Google",
+    "Signing In…": "授权中…",
+    "Encrypted": "已加密",
+    "Passphrase": "待设口令",
+    "Sign In": "待登录",
+    "Passphrase Needed": "未设口令",
+    "PBKDF2 + E2EE": "PBKDF2 端到端加密",
+    "Will create on first sync": "首次同步时自动创建",
+    "Next": "下次",
+    "Cloud Sync ON": "云同步已开",
+    "Cloud Sync settings saved locally!": "云同步设置已保存在本地！",
+    "Encrypted Cloud Sync started in background": "已在后台启动加密云同步",
+    "Disconnected Google Drive Cloud Sync locally.": "已断开本地 Google Drive 云同步连接。",
+    "Deleted cloud copy & disconnected Google Drive": "已删除云端副本并断开 Google Drive",
+    "Deleted cloud copy on Google Drive and disconnected locally.": "已删除 Google Drive 上的云端加密文件并断开本地连接。",
+    "Connecting to Google Drive…": "正在连接 Google Drive…",
+    "Checking encrypted cloud vault on Google Drive…": "正在检查 Google Drive 云端加密文件…",
+    "Downloading & decrypting cloud vault…": "正在下载并解密云端数据…",
+    "Merging multi-device changes conflict-free…": "正在无冲突合并多设备变更…",
+    "Concurrent update detected on another device — re-merging…": "检测到另一设备同时更新 — 正在重新合并…",
+    "Encrypting & uploading to Google Drive…": "正在加密并上传至 Google Drive…",
+    "Cloud sync complete.": "云同步完成。",
+    "Sync Connected Accounts (SnapTrade, Plaid OAuth, Google Drive Cloud Sync) or Import CSV & PDFs (Shortcut: I)": "同步账户（SnapTrade、Plaid、Google Drive 云同步）或导入 CSV / PDF（快捷键：I）",
+    "Local server required for Encrypted Cloud Sync:": "加密云同步需在本地服务模式运行：",
+    "Start the standalone Desktop App, Android App, or local loopback server to enable two-way encrypted Google Drive sync:": "请启动独立桌面应用、安卓应用或本地服务以开启双向加密 Google Drive 云同步：",
   };
 
   // Dynamic phrase patterns for templated UI strings (applied only when isZh() is true)
@@ -11246,10 +11450,11 @@
     [/^(\d+) accounts • (\d+) positions • (\d+) activity rows • (\d+) statements$/, "$1 个账户 • $2 项持仓 • $3 条流水 • $4 份对账单"],
     [/^Updated (.+)$/, "更新于 $1"],
     [/^Local time \((.+)\)$/, "本地时间 ($1)"],
-    [/^Local Server • (.+)$/, (_, rest) => `本地服务 • ${rest.replace("SnapTrade + Plaid Connected", "SnapTrade + Plaid 已连接").replace("SnapTrade Connected", "SnapTrade 已连接").replace("Plaid Connected", "Plaid 已连接").replace("Watcher + ~/Downloads", "监听 + ~/Downloads").replace("Watcher ON", "自动监听已开")}`],
-    [/^On-Device Engine • (.+)$/, (_, rest) => `本地独立引擎 • ${rest.replace("SnapTrade + Plaid Connected", "SnapTrade + Plaid 已连接").replace("SnapTrade Connected", "SnapTrade 已连接").replace("Plaid Connected", "Plaid 已连接")}`],
+    [/^Local Server • (.+)$/, (_, rest) => `本地服务 • ${rest.replace("SnapTrade + Plaid Connected", "SnapTrade + Plaid 已连接").replace("SnapTrade Connected", "SnapTrade 已连接").replace("Plaid Connected", "Plaid 已连接").replace("Cloud Sync ON", "云同步已开").replace("Watcher + ~/Downloads", "监听 + ~/Downloads").replace("Watcher ON", "自动监听已开")}`],
+    [/^On-Device Engine • (.+)$/, (_, rest) => `本地独立引擎 • ${rest.replace("SnapTrade + Plaid Connected", "SnapTrade + Plaid 已连接").replace("SnapTrade Connected", "SnapTrade 已连接").replace("Plaid Connected", "Plaid 已连接").replace("Cloud Sync ON", "云同步已开")}`],
     [/^Background Sync: (.+)$/, "后台同步：$1"],
     [/^Background Plaid Sync: (.+)$/, "Plaid 后台同步：$1"],
+    [/^Encrypted Cloud Sync: (.+)$/, (_, m) => `加密云同步：${nwTr(m)}`],
     [/^Background Import(?:\s*\((\d+%)\))?: (.+)$/, (_, pct, msg) => `后台导入${pct ? ` (${pct})` : ""}：${msg}`],
     [/^Importing (\d+%)…$/, "导入中 $1…"],
     [/^Syncing (\d+\/\d+)…$/, "同步中 $1…"],
@@ -11360,6 +11565,15 @@
     [/^Updated (.+) class to (.+)$/, (_, sym, cls) => `已将 ${sym} 类别更新为 ${nwTr(cls)}`],
     [/^Restored default class for (.+)$/, "已恢复 $1 的默认类别"],
     [/^Removed asset class override for (.+)$/, "已删除 $1 的资产类别覆盖"],
+    [/^Google Drive connected(.*)!$/, "已成功连接 Google Drive$1！"],
+    [/^Cloud auto-sync set to (.+)$/, (_, iv) => `云端自动同步已设为 ${nwTr(iv)}`],
+    [/^Cloud sync failed: (.+)$/, "云同步失败：$1"],
+    [/^Google Drive is already up to date \((\d+) account\(s\)\)\.$/, "Google Drive 云端已是最新（$1 个账户）。"],
+    [/^Encrypted vault uploaded to Google Drive \((\d+) account\(s\), ([\d,]+) txs\)\.$/, "已将加密资产库上传至 Google Drive（$1 个账户，$2 条流水）。"],
+    [/^Merged Desktop & mobile changes \((\d+) account\(s\), ([\d,]+) txs\) and updated Google Drive\.$/, "已无冲突合并桌面端与移动端变更（$1 个账户，$2 条流水）并更新至 Google Drive。"],
+    [/^Pulled & merged encrypted updates from Google Drive \((\d+) account\(s\), ([\d,]+) txs\)\.$/, "已从 Google Drive 拉取并合并加密更新（$1 个账户，$2 条流水）。"],
+    [/^Pushed encrypted updates to Google Drive \((\d+) account\(s\), ([\d,]+) txs\)\.$/, "已将加密更新推送至 Google Drive（$1 个账户，$2 条流水）。"],
+    [/^Google Drive sync complete \((\d+) account\(s\)\)\.$/, "Google Drive 同步完成（$1 个账户）。"],
   ];
 
   function nwTr(raw) {
@@ -11962,6 +12176,7 @@
     snaptrade: null,
     plaid: null,
     ai: null,
+    gdrive: null,
     importStatus: null,
     extQuotes: null,
     extQuoteAutoSyncMinutes: 5,
@@ -12130,6 +12345,9 @@
     "plaid-disconnect",
     "ai-config",
     "ai-analyze-start",
+    "gdrive-config",
+    "gdrive-sync-start",
+    "gdrive-disconnect",
     "ext-quote-config",
   ]);
 
@@ -12782,6 +13000,85 @@
     return APP.plaid;
   }
 
+  async function saveGDriveConfig(payload) {
+    const resp = await fetch("/api/gdrive/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+    const res = await resp.json();
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to save Google Drive settings");
+    if (res.gdrive) APP.gdrive = res.gdrive;
+    notify("gdrive-config");
+    return APP.gdrive;
+  }
+
+  async function startGDriveOAuth() {
+    const resp = await fetch("/api/gdrive/oauth/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const res = await resp.json();
+    if (res && res.gdrive) APP.gdrive = res.gdrive;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to start Google Sign-In");
+    notify("gdrive-config");
+    wasGDriveOAuthPending = true;
+    scheduleFastPoll(1800);
+    return res;
+  }
+
+  async function exchangeGDriveManualCode(code) {
+    const resp = await fetch("/api/gdrive/oauth/exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: String(code || "").trim() }),
+    });
+    const res = await resp.json();
+    if (res && res.gdrive) APP.gdrive = res.gdrive;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to complete Google Sign-In");
+    notify("gdrive-config");
+    if (APP.gdrive && APP.gdrive.syncing) {
+      wasGDriveSyncing = true;
+      scheduleFastPoll(900);
+    }
+    return APP.gdrive;
+  }
+
+  async function syncGDriveNow(force = false) {
+    const resp = await fetch("/api/gdrive/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force: Boolean(force) }),
+    });
+    const res = await resp.json();
+    if (res && res.gdrive) APP.gdrive = res.gdrive;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Google Drive sync failed");
+    if (res.vault) {
+      APP.vault = res.vault;
+      APP.serverRev = res.rev || APP.serverRev;
+    }
+    notify("gdrive-sync-start");
+    if (APP.gdrive && APP.gdrive.syncing) {
+      wasGDriveSyncing = true;
+      scheduleFastPoll(900);
+    }
+    return res;
+  }
+
+  async function disconnectGDrive(deleteRemote = false) {
+    const resp = await fetch("/api/gdrive/disconnect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deleteRemote: Boolean(deleteRemote) }),
+    });
+    const res = await resp.json();
+    if (res && res.gdrive) APP.gdrive = res.gdrive;
+    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to disconnect Google Drive");
+    notify("gdrive-disconnect");
+    return APP.gdrive;
+  }
+
   async function saveAiConfigApi(payload) {
     const resp = await fetch("/api/ai/config", {
       method: "POST",
@@ -13125,10 +13422,25 @@
   let wasSnapSyncing = false;
   let wasPlaidSyncing = false;
   let wasPlaidLinking = false;
+  let wasGDriveSyncing = false;
+  let wasGDriveOAuthPending = false;
   let wasImporting = false;
   let wasAiAnalyzing = false;
   let lastAiJobKind = "analyze";
   let pollInFlight = false;
+
+  function formatGDriveSyncSummary(gs) {
+    if (!gs || typeof gs !== "object") return "Cloud sync complete.";
+    const act = gs.action || gs.mode || "";
+    const accts = Number(gs.accountsCount || 0);
+    const txs = Number(gs.transactionsCount || 0);
+    if (act === "up_to_date") return `Google Drive is already up to date (${accts} account(s)).`;
+    if (act === "initial_upload") return `Encrypted vault uploaded to Google Drive (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    if (act === "merged_both") return `Merged Desktop & mobile changes (${accts} account(s), ${txs.toLocaleString("en-US")} txs) and updated Google Drive.`;
+    if (act === "pulled") return `Pulled & merged encrypted updates from Google Drive (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    if (act === "pushed") return `Pushed encrypted updates to Google Drive (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    return `Google Drive sync complete (${accts} account(s)).`;
+  }
 
   async function pollServerOnce() {
     if (!APP.serverMode || pollInFlight) return;
@@ -13141,12 +13453,16 @@
       const prevPlaidSyncing = wasPlaidSyncing || Boolean(APP.plaid && APP.plaid.syncing);
       const prevPlaidLinking = wasPlaidLinking || Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
       const prevPlaidItems = Number((APP.plaid && APP.plaid.linkedItemsCount) || 0);
+      const prevGDriveSyncing = wasGDriveSyncing || Boolean(APP.gdrive && APP.gdrive.syncing);
+      const prevGDriveConnected = Boolean(APP.gdrive && APP.gdrive.connected);
+      const prevGDriveOAuthPending = wasGDriveOAuthPending || Boolean(APP.gdrive && APP.gdrive.oauthPending);
       const prevImporting = wasImporting || Boolean(APP.importStatus && APP.importStatus.importing);
       const prevAiAnalyzing = wasAiAnalyzing || Boolean(APP.ai && APP.ai.analyzing);
       APP.watcher = data.watcher || APP.watcher;
       APP.snaptrade = data.snaptrade || APP.snaptrade;
       APP.plaid = data.plaid || APP.plaid;
       APP.ai = data.ai || APP.ai;
+      APP.gdrive = data.gdrive || APP.gdrive;
       APP.importStatus = data.importStatus || APP.importStatus;
       if (data.extQuotes) {
         const prevExtNext = APP.extQuotes ? APP.extQuotes.nextSyncAt : null;
@@ -13177,13 +13493,28 @@
       const nowPlaidSyncing = Boolean(APP.plaid && APP.plaid.syncing);
       const nowPlaidLinking = Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
       const nowPlaidItems = Number((APP.plaid && APP.plaid.linkedItemsCount) || 0);
+      const nowGDriveSyncing = Boolean(APP.gdrive && APP.gdrive.syncing);
+      const nowGDriveConnected = Boolean(APP.gdrive && APP.gdrive.connected);
+      const nowGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
       const nowImporting = Boolean(APP.importStatus && APP.importStatus.importing);
       const nowAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
       wasSnapSyncing = nowSyncing;
       wasPlaidSyncing = nowPlaidSyncing;
       wasPlaidLinking = nowPlaidLinking;
+      wasGDriveSyncing = nowGDriveSyncing;
+      wasGDriveOAuthPending = nowGDriveOAuthPending;
       wasImporting = nowImporting;
       wasAiAnalyzing = nowAiAnalyzing;
+
+      if ((prevGDriveOAuthPending || !prevGDriveConnected) && nowGDriveConnected && !prevGDriveConnected) {
+        const em = (APP.gdrive && APP.gdrive.userEmail) ? ` (${APP.gdrive.userEmail})` : "";
+        showToast(`Google Drive connected${em}!`, "ok", 4500);
+        if (typeof setGDriveFeedback === "function") {
+          setGDriveFeedback(`Google Drive connected${em}.${APP.gdrive && APP.gdrive.ready ? " Encrypted sync is ready!" : " Set an Encryption Passphrase to start syncing."}`, "ok");
+        }
+        renderHeaderAndStatus();
+        if (typeof renderSyncModalState === "function") renderSyncModalState();
+      }
 
       if (prevPlaidLinking && !nowPlaidLinking && (nowPlaidItems > prevPlaidItems || nowPlaidSyncing)) {
         showToast("Plaid bank linked! Pulling balances & up to 24 months of transactions…", "ok", 5200);
@@ -13216,10 +13547,28 @@
           if (typeof APP.vault.settings.extQuoteAutoSyncMinutes === "number") {
             APP.extQuoteAutoSyncMinutes = APP.vault.settings.extQuoteAutoSyncMinutes;
           }
+          if (typeof APP.vault.settings.hideAccountNames === "boolean") {
+            applyHideAccountNames(APP.vault.settings.hideAccountNames);
+          }
+          if (APP.vault.settings.spendingAccountSelection && typeof APP.vault.settings.spendingAccountSelection === "object" && !Array.isArray(APP.vault.settings.spendingAccountSelection)) {
+            APP.spendAcctSelection = Object.assign({}, APP.vault.settings.spendingAccountSelection);
+            APP.spendAcctSelectionVersion = (APP.spendAcctSelectionVersion || 0) + 1;
+          }
+          if (typeof APP.vault.settings.nwPeriodMode === "string") {
+            APP.nwPeriodMode = APP.vault.settings.nwPeriodMode;
+            APP.nwDateStart = String(APP.vault.settings.nwDateStart || "");
+            APP.nwDateEnd = String(APP.vault.settings.nwDateEnd || "");
+            APP.nwAccountIds = Array.isArray(APP.vault.settings.nwAccountIds) ? APP.vault.settings.nwAccountIds.slice() : null;
+            APP.nwFilterVersion = (APP.nwFilterVersion || 0) + 1;
+          }
         }
         notify("server-sync");
         if (typeof renderSyncModalState === "function") renderSyncModalState();
-        if (prevAiAnalyzing && !nowAiAnalyzing) {
+        if (prevGDriveSyncing && !nowGDriveSyncing && APP.gdrive && APP.gdrive.lastSummary) {
+          const gdMsg = formatGDriveSyncSummary(APP.gdrive.lastSummary);
+          showToast(gdMsg, "ok", 4800);
+          if (typeof setGDriveFeedback === "function") setGDriveFeedback(gdMsg, "ok");
+        } else if (prevAiAnalyzing && !nowAiAnalyzing) {
           const isTrJob = lastAiJobKind === "translate";
           lastAiJobKind = "analyze";
           if (APP.ai && APP.ai.lastError) {
@@ -13305,7 +13654,18 @@
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
-      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowImporting || nowAiAnalyzing) {
+      } else if (prevGDriveSyncing && !nowGDriveSyncing) {
+        if (APP.gdrive && APP.gdrive.lastError) {
+          showToast(`Cloud sync failed: ${APP.gdrive.lastError}`, "err", 6500);
+          if (typeof setGDriveFeedback === "function") setGDriveFeedback(APP.gdrive.lastError, "err");
+        } else if (APP.gdrive && APP.gdrive.lastSummary) {
+          const gdMsg = formatGDriveSyncSummary(APP.gdrive.lastSummary);
+          showToast(gdMsg, "ok", 4200);
+          if (typeof setGDriveFeedback === "function") setGDriveFeedback(gdMsg, "ok");
+        }
+        renderHeaderAndStatus();
+        if (typeof renderSyncModalState === "function") renderSyncModalState();
+      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowGDriveSyncing || nowGDriveOAuthPending || nowImporting || nowAiAnalyzing) {
         // Live progress update without triggering heavy chart recompute
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
@@ -13314,9 +13674,9 @@
 
       if (nowImporting) {
         scheduleFastPoll(300);
-      } else if (nowSyncing || nowPlaidSyncing || nowAiAnalyzing) {
+      } else if (nowSyncing || nowPlaidSyncing || nowGDriveSyncing || nowAiAnalyzing) {
         scheduleFastPoll(1000);
-      } else if (nowPlaidLinking) {
+      } else if (nowPlaidLinking || nowGDriveOAuthPending) {
         scheduleFastPoll(2200);
       } else if (fastPollTimer) {
         clearTimeout(fastPollTimer);
@@ -13341,15 +13701,18 @@
     wasSnapSyncing = Boolean(APP.snaptrade && APP.snaptrade.syncing);
     wasPlaidSyncing = Boolean(APP.plaid && APP.plaid.syncing);
     wasPlaidLinking = Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
+    wasGDriveSyncing = Boolean(APP.gdrive && APP.gdrive.syncing);
+    wasGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
     wasImporting = Boolean(APP.importStatus && APP.importStatus.importing);
     wasAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
     if (wasImporting) scheduleFastPoll(300);
-    else if (wasSnapSyncing || wasPlaidSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
-    else if (wasPlaidLinking) scheduleFastPoll(2200);
+    else if (wasSnapSyncing || wasPlaidSyncing || wasGDriveSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
+    else if (wasPlaidLinking || wasGDriveOAuthPending) scheduleFastPoll(2200);
     pollTimer = setInterval(() => {
       const busy = Boolean(
         (APP.snaptrade && APP.snaptrade.syncing)
         || (APP.plaid && (APP.plaid.syncing || (APP.plaid.pendingLink && APP.plaid.pendingLink.active)))
+        || (APP.gdrive && (APP.gdrive.syncing || APP.gdrive.oauthPending))
         || (APP.importStatus && APP.importStatus.importing)
         || (APP.ai && APP.ai.analyzing)
       );
@@ -28006,15 +28369,18 @@
     const stSyncing = Boolean(APP.serverMode && APP.snaptrade && APP.snaptrade.syncing);
     const plLinked = Boolean(APP.serverMode && APP.plaid && APP.plaid.linkedItemsCount > 0);
     const plSyncing = Boolean(APP.serverMode && APP.plaid && APP.plaid.syncing);
+    const gdReady = Boolean(APP.serverMode && APP.gdrive && APP.gdrive.ready);
+    const gdSyncing = Boolean(APP.serverMode && APP.gdrive && APP.gdrive.syncing);
     const prog = (APP.snaptrade && APP.snaptrade.syncProgress) || null;
     const plProg = (APP.plaid && APP.plaid.syncProgress) || null;
+    const gdProg = (APP.gdrive && APP.gdrive.syncProgress) || null;
     const impSt = APP.importStatus || null;
     const isImporting = Boolean(impSt && impSt.importing);
-    const isBusy = stSyncing || plSyncing || isImporting;
+    const isBusy = stSyncing || plSyncing || gdSyncing || isImporting;
 
     if (syncDot) {
       syncDot.classList.toggle("syncing", isBusy);
-      syncDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked));
+      syncDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked || gdReady));
     }
     if (syncBtn) {
       const span = syncBtn.querySelector("span:last-child");
@@ -28026,6 +28392,8 @@
           span.textContent = nwTr(`Syncing ${prog.completedAccounts}/${prog.totalAccounts}…`);
         } else if (plSyncing) {
           span.textContent = nwTr("Syncing Plaid…");
+        } else if (gdSyncing) {
+          span.textContent = nwTr("Cloud Syncing…");
         } else if (stSyncing) {
           span.textContent = nwTr("Syncing…");
         } else {
@@ -28035,16 +28403,17 @@
       if (isImporting && impSt.message) syncBtn.title = nwTr(impSt.message);
       else if (stSyncing && prog && prog.message) syncBtn.title = nwTr(prog.message);
       else if (plSyncing && plProg && plProg.message) syncBtn.title = nwTr(plProg.message);
-      else syncBtn.title = nwTr("Sync Connected Accounts (SnapTrade, Plaid OAuth) or Import CSV & PDFs (Shortcut: I)");
+      else if (gdSyncing && gdProg && gdProg.message) syncBtn.title = nwTr(gdProg.message);
+      else syncBtn.title = nwTr("Sync Connected Accounts (SnapTrade, Plaid OAuth, Google Drive Cloud Sync) or Import CSV & PDFs (Shortcut: I)");
     }
     if (quickSyncBtn) {
-      quickSyncBtn.hidden = !(stRegistered || plLinked);
-      quickSyncBtn.classList.toggle("spinning", stSyncing || plSyncing);
-      quickSyncBtn.disabled = stSyncing || plSyncing;
+      quickSyncBtn.hidden = !(stRegistered || plLinked || gdReady);
+      quickSyncBtn.classList.toggle("spinning", stSyncing || plSyncing || gdSyncing);
+      quickSyncBtn.disabled = stSyncing || plSyncing || gdSyncing;
     }
     if (modeDot) {
       modeDot.classList.toggle("syncing", isBusy);
-      modeDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked));
+      modeDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked || gdReady));
     }
     if (modeTxt) {
       if (APP.analyticsPending) {
@@ -28057,11 +28426,14 @@
           modeTxt.textContent = nwTr(`Background Sync: ${prog.message}`);
         } else if (plSyncing && plProg && plProg.message) {
           modeTxt.textContent = nwTr(`Background Plaid Sync: ${plProg.message}`);
+        } else if (gdSyncing && gdProg && gdProg.message) {
+          modeTxt.textContent = nwTr(`Encrypted Cloud Sync: ${gdProg.message}`);
         } else {
           const parts = [APP.androidMode ? "On-Device Engine" : "Local Server"];
           if (stRegistered && plLinked) parts.push("SnapTrade + Plaid Connected");
           else if (stRegistered) parts.push("SnapTrade Connected");
           else if (plLinked) parts.push("Plaid Connected");
+          if (gdReady) parts.push("Cloud Sync ON");
           if (watcherRunning && !APP.androidMode) parts.push(APP.watcher.watchDownloads ? "Watcher + ~/Downloads" : "Watcher ON");
           modeTxt.textContent = nwTr(parts.join(" • "));
         }
@@ -34765,7 +35137,7 @@
   let confirmResolver = null;
 
   function switchSyncModalTab(tabName) {
-    APP.syncModalTab = (tabName === "files" || tabName === "plaid") ? tabName : "snaptrade";
+    APP.syncModalTab = (tabName === "files" || tabName === "plaid" || tabName === "cloud") ? tabName : "snaptrade";
     document.querySelectorAll(".sync-mode-tab").forEach((btn) => {
       const act = btn.dataset.syncTab === APP.syncModalTab;
       btn.classList.toggle("active", act);
@@ -34774,9 +35146,11 @@
     const stTab = document.getElementById("sync-tab-snaptrade");
     const plTab = document.getElementById("sync-tab-plaid");
     const fiTab = document.getElementById("sync-tab-files");
+    const clTab = document.getElementById("sync-tab-cloud");
     if (stTab) stTab.hidden = APP.syncModalTab !== "snaptrade";
     if (plTab) plTab.hidden = APP.syncModalTab !== "plaid";
     if (fiTab) fiTab.hidden = APP.syncModalTab !== "files";
+    if (clTab) clTab.hidden = APP.syncModalTab !== "cloud";
   }
 
   function openModal(id) {
@@ -34846,6 +35220,7 @@
       quickSyncBtn.addEventListener("click", () => {
         if (APP.snaptrade && APP.snaptrade.registered) runSnapTradeSyncUI();
         if (APP.plaid && APP.plaid.linkedItemsCount > 0) runPlaidSyncUI(false);
+        if (APP.gdrive && APP.gdrive.ready && !APP.gdrive.syncing) runGDriveSyncUI(false);
       });
     }
 
@@ -35138,6 +35513,146 @@
       });
     }
 
+    // Encrypted Google Drive Cloud Sync Form & Actions
+    const gdForm = document.getElementById("gd-config-form");
+    if (gdForm) {
+      gdForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const saveBtn = document.getElementById("gd-save-btn");
+        const cid = (document.getElementById("gd-client-id").value || "").trim();
+        const csec = (document.getElementById("gd-client-secret").value || "").trim();
+        const pass = (document.getElementById("gd-passphrase").value || "");
+        const syncOnEdit = Boolean((document.getElementById("gd-sync-on-edit") || {}).checked);
+        const syncConfigs = Boolean((document.getElementById("gd-sync-configs") || {}).checked);
+        const autoMins = Number((document.getElementById("gd-auto-minutes") || {}).value || 15);
+        if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = nwTr("Saving…"); }
+        try {
+          const gd = await saveGDriveConfig({
+            clientId: cid,
+            clientSecret: csec || undefined,
+            passphrase: pass || undefined,
+            syncOnEdit,
+            syncConfigs,
+            autoSyncMinutes: autoMins,
+          });
+          document.getElementById("gd-client-secret").value = "";
+          document.getElementById("gd-passphrase").value = "";
+          const hint = gd.ready
+            ? ' Ready to sync — click "Sync with Google Drive Now" in Step 3!'
+            : (gd.connected ? " Set an Encryption Passphrase to start syncing." : ' Now click Step 2 ("Sign in with Google") to link your Google Drive App Data folder.');
+          setGDriveFeedback(`Cloud Sync settings saved locally (0600).${hint}`, "ok");
+          showToast("Cloud Sync settings saved locally!", "ok");
+        } catch (err) {
+          setGDriveFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        } finally {
+          if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = nwTr("Save Cloud Sync Settings"); }
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const gdSignInBtn = document.getElementById("gd-signin-btn");
+    if (gdSignInBtn) {
+      gdSignInBtn.addEventListener("click", async () => {
+        gdSignInBtn.disabled = true;
+        try {
+          const res = await startGDriveOAuth();
+          setGDriveFeedback("Opened Google Sign-In in a new tab. Approve access to MyNetWorth's hidden App Data folder — sync will start automatically once connected.", "ok");
+          window.open(res.authUrl, "_blank", "noopener,noreferrer");
+        } catch (err) {
+          setGDriveFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        } finally {
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const gdManualBtn = document.getElementById("gd-manual-code-btn");
+    const gdManualIn = document.getElementById("gd-manual-code-input");
+    if (gdManualBtn && gdManualIn) {
+      gdManualBtn.addEventListener("click", async () => {
+        const rawCode = (gdManualIn.value || "").trim();
+        if (!rawCode) {
+          setGDriveFeedback("Paste the Google authorization code or full callback URL first.", "err");
+          return;
+        }
+        gdManualBtn.disabled = true;
+        try {
+          const gd = await exchangeGDriveManualCode(rawCode);
+          gdManualIn.value = "";
+          const em = gd.userEmail ? ` (${gd.userEmail})` : "";
+          setGDriveFeedback(`Google Drive connected${em}!`, "ok");
+          showToast(`Google Drive connected${em}!`, "ok");
+        } catch (err) {
+          setGDriveFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        } finally {
+          gdManualBtn.disabled = false;
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const gdSyncBtn = document.getElementById("gd-sync-now-btn");
+    if (gdSyncBtn) gdSyncBtn.addEventListener("click", () => runGDriveSyncUI(true));
+
+    const gdAutoSel = document.getElementById("gd-auto-minutes");
+    if (gdAutoSel) {
+      gdAutoSel.addEventListener("change", async () => {
+        try {
+          const mins = Number(gdAutoSel.value || 0);
+          await saveGDriveConfig({ autoSyncMinutes: mins });
+          showToast(`Cloud auto-sync set to ${fmtIntervalLabel(mins)}`, "info");
+          renderSyncModalState();
+        } catch (err) {
+          showToast(err.message, "err");
+        }
+      });
+    }
+
+    const gdDiscBtn = document.getElementById("gd-disconnect-btn");
+    if (gdDiscBtn) {
+      gdDiscBtn.addEventListener("click", async () => {
+        const yes = await askConfirm(
+          "Disconnect Google Drive Cloud Sync?",
+          "Removes local gdrive_sync_config.json tokens and passphrase. Your local vault.json and any encrypted file on Google Drive remain untouched."
+        );
+        if (!yes) return;
+        await disconnectGDrive(false);
+        document.getElementById("gd-client-id").value = "";
+        document.getElementById("gd-client-secret").value = "";
+        document.getElementById("gd-passphrase").value = "";
+        setGDriveFeedback("Disconnected Google Drive Cloud Sync locally.", "ok");
+        renderSyncModalState();
+      });
+    }
+
+    const gdDelRemBtn = document.getElementById("gd-delete-remote-btn");
+    if (gdDelRemBtn) {
+      gdDelRemBtn.addEventListener("click", async () => {
+        const yes = await askConfirm(
+          "Delete Encrypted Cloud Vault from Google Drive?",
+          "Permanently deletes mynetworth_vault.enc from your Google Drive App Data folder and disconnects this device. Your local vault.json stays intact."
+        );
+        if (!yes) return;
+        try {
+          await disconnectGDrive(true);
+          document.getElementById("gd-client-id").value = "";
+          document.getElementById("gd-client-secret").value = "";
+          document.getElementById("gd-passphrase").value = "";
+          setGDriveFeedback("Deleted cloud copy on Google Drive and disconnected locally.", "ok");
+          showToast("Deleted cloud copy & disconnected Google Drive", "info");
+        } catch (err) {
+          setGDriveFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        } finally {
+          renderSyncModalState();
+        }
+      });
+    }
+
     // Empty-state sample data CTA
     const emptyDemoBtn = document.getElementById("empty-demo-btn");
     if (emptyDemoBtn) emptyDemoBtn.addEventListener("click", () => loadSamplePortfolio());
@@ -35297,7 +35812,7 @@
           if (!parsed || typeof parsed !== "object") {
             throw new Error("Invalid backup JSON file.");
           }
-          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig || parsed.aiConfig);
+          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig || parsed.aiConfig || parsed.gdriveConfig);
           if (isFullBundle && APP.serverMode) {
             const resp = await fetch("/api/backup/restore", {
               method: "POST",
@@ -35317,6 +35832,7 @@
             if (data.snaptrade) APP.snaptrade = data.snaptrade;
             if (data.plaid) APP.plaid = data.plaid;
             if (data.ai) APP.ai = data.ai;
+            if (data.gdrive) APP.gdrive = data.gdrive;
             APP.scope = { kind: "all", value: "all", label: "All Accounts" };
             notify("vault-import");
             renderSyncModalState();
@@ -35325,6 +35841,7 @@
             if (data.restoredSnapTrade) parts.push("SnapTrade");
             if (data.restoredPlaid) parts.push("Plaid");
             if (data.restoredAI) parts.push("AI");
+            if (data.restoredGDrive) parts.push("Google Drive");
             showToast(`Restored full backup (${parts.join(" + ")}) from ${f.name}`, "ok", 5200);
           } else {
             const vaultObj = (isFullBundle && parsed.vault && typeof parsed.vault === "object") ? parsed.vault : parsed;
@@ -35529,6 +36046,36 @@
     } catch (err) {
       setPlaidFeedback(err.message, "err");
       showToast(err.message, "err", 5200);
+    } finally {
+      renderSyncModalState();
+    }
+  }
+
+  function setGDriveFeedback(msg, kind = "ok") {
+    const fb = document.getElementById("gd-feedback");
+    if (!fb) return;
+    if (!msg) { fb.hidden = true; return; }
+    fb.hidden = false;
+    fb.className = `import-feedback ${kind}`;
+    fb.textContent = nwTr(msg);
+  }
+
+  async function runGDriveSyncUI(force = false) {
+    try {
+      const res = await syncGDriveNow(force);
+      if (res && res.syncing) {
+        const msg = (res.gdrive && res.gdrive.syncProgress && res.gdrive.syncProgress.message)
+          || "Syncing encrypted vault with Google Drive in the background…";
+        setGDriveFeedback(msg, "ok");
+        showToast("Encrypted Cloud Sync started in background", "info", 3000);
+      } else if (res && res.summary) {
+        const msg = formatGDriveSyncSummary(res.summary);
+        setGDriveFeedback(msg, "ok");
+        showToast(msg, "ok", 4500);
+      }
+    } catch (err) {
+      setGDriveFeedback(err.message, "err");
+      showToast(err.message, "err", 5500);
     } finally {
       renderSyncModalState();
     }
@@ -35879,6 +36426,103 @@
       if (plTabPill) { plTabPill.textContent = "Server Only"; plTabPill.classList.remove("active"); }
     }
 
+    // Encrypted Google Drive Cloud Sync panel state
+    const gdStandNote = document.getElementById("gd-standalone-note");
+    const gdGrid = document.getElementById("gd-server-grid");
+    const gdTabPill = document.getElementById("gd-tab-pill");
+    const gdBadge = document.getElementById("gd-conn-badge");
+    const gdCidIn = document.getElementById("gd-client-id");
+    const gdSyncOnEdit = document.getElementById("gd-sync-on-edit");
+    const gdSyncConfigs = document.getElementById("gd-sync-configs");
+    const gdSignInBtn = document.getElementById("gd-signin-btn");
+    const gdSyncBtn = document.getElementById("gd-sync-now-btn");
+    const gdAutoSel = document.getElementById("gd-auto-minutes");
+    const gdDiscBtn = document.getElementById("gd-disconnect-btn");
+    const gdDelRemBtn = document.getElementById("gd-delete-remote-btn");
+    const gdMetaEmail = document.getElementById("gd-meta-email");
+    const gdMetaCrypto = document.getElementById("gd-meta-crypto");
+    const gdMetaFile = document.getElementById("gd-meta-file");
+    const gdMetaLast = document.getElementById("gd-meta-last");
+
+    if (APP.serverMode) {
+      if (gdStandNote) gdStandNote.hidden = true;
+      if (gdGrid) gdGrid.hidden = false;
+      const gd = APP.gdrive || {};
+      const cfgd = Boolean(gd.configured);
+      const conn = Boolean(gd.connected);
+      const ready = Boolean(gd.ready);
+      const isGdSync = Boolean(gd.syncing);
+      const isOAuthPend = Boolean(gd.oauthPending);
+
+      if (gdCidIn && !gdCidIn.value && gd.clientId) gdCidIn.value = gd.clientId;
+      if (gdSyncOnEdit && gd.syncOnEdit !== undefined) gdSyncOnEdit.checked = Boolean(gd.syncOnEdit);
+      if (gdSyncConfigs && gd.syncConfigs !== undefined) gdSyncConfigs.checked = Boolean(gd.syncConfigs);
+      if (gdSignInBtn) {
+        gdSignInBtn.disabled = !cfgd || isGdSync;
+        gdSignInBtn.textContent = nwTr(conn ? "Reconnect Google Account ↗" : "Sign in with Google ↗");
+      }
+      if (gdSyncBtn) {
+        gdSyncBtn.disabled = !ready || isGdSync;
+        gdSyncBtn.textContent = nwTr(isGdSync ? "Syncing with Google Drive…" : "Sync with Google Drive Now");
+      }
+      if (gdAutoSel) {
+        gdAutoSel.value = String(gd.autoSyncMinutes !== undefined ? gd.autoSyncMinutes : 15);
+        gdAutoSel.disabled = !ready;
+      }
+      if (gdDiscBtn) gdDiscBtn.hidden = !(cfgd || conn || gd.hasPassphrase) || isGdSync;
+      if (gdDelRemBtn) gdDelRemBtn.hidden = !(conn && gd.fileId) || isGdSync;
+
+      if (gdTabPill) {
+        gdTabPill.classList.toggle("busy", isGdSync || isOAuthPend);
+        gdTabPill.classList.toggle("active", ready && !isGdSync && !isOAuthPend);
+        if (isGdSync) gdTabPill.textContent = nwTr("Syncing…");
+        else if (isOAuthPend) gdTabPill.textContent = nwTr("Signing In…");
+        else if (ready) gdTabPill.textContent = nwTr("Encrypted");
+        else if (conn) gdTabPill.textContent = nwTr("Passphrase");
+        else if (cfgd) gdTabPill.textContent = nwTr("Sign In");
+        else gdTabPill.textContent = nwTr("Setup");
+      }
+      if (gdBadge) {
+        gdBadge.classList.toggle("busy", isGdSync || isOAuthPend);
+        gdBadge.classList.toggle("active", ready && !isGdSync);
+        if (isGdSync) gdBadge.textContent = nwTr("Cloud Sync Running");
+        else if (isOAuthPend) gdBadge.textContent = nwTr("Awaiting Google Sign-In");
+        else if (ready) gdBadge.textContent = nwTr("E2EE Connected");
+        else if (conn) gdBadge.textContent = nwTr("Passphrase Required");
+        else if (cfgd) gdBadge.textContent = nwTr("Ready to Sign In");
+        else gdBadge.textContent = nwTr("Not Configured");
+      }
+      if (gdMetaEmail) {
+        gdMetaEmail.textContent = gd.userEmail || (conn ? nwTr("Connected") : "--");
+        gdMetaEmail.title = gd.userEmail || "";
+      }
+      if (gdMetaCrypto) {
+        gdMetaCrypto.textContent = nwTr(gd.hasPassphrase ? "PBKDF2 + E2EE" : "Passphrase Needed");
+      }
+      if (gdMetaFile) {
+        if (gd.fileId) {
+          const kb = gd.remoteSize ? ` • ${(Number(gd.remoteSize) / 1024).toFixed(1)} KB` : "";
+          gdMetaFile.textContent = `mynetworth_vault.enc${kb}`;
+        } else {
+          gdMetaFile.textContent = nwTr(ready ? "Will create on first sync" : "--");
+        }
+      }
+      if (gdMetaLast) {
+        const lastTxt = gd.lastSyncAt ? fmtLocalDateTime(gd.lastSyncAt) : nwTr("Never");
+        const nextTxt = gd.nextAutoSyncAt ? ` • ${nwTr("Next")}: ${fmtLocalDateTime(gd.nextAutoSyncAt)}` : "";
+        gdMetaLast.textContent = `${lastTxt}${nextTxt}`;
+      }
+      if (isGdSync && gd.syncProgress && gd.syncProgress.message) {
+        setGDriveFeedback(gd.syncProgress.message, "ok");
+      } else if (gd.lastError) {
+        setGDriveFeedback(gd.lastError, "err");
+      }
+    } else {
+      if (gdStandNote) gdStandNote.hidden = false;
+      if (gdGrid) gdGrid.hidden = true;
+      if (gdTabPill) { gdTabPill.textContent = nwTr("Server Only"); gdTabPill.classList.remove("active"); }
+    }
+
     if (APP.serverMode && APP.watcher) {
       if (srvPanel) srvPanel.hidden = false;
       if (standNote) standNote.hidden = true;
@@ -36104,7 +36748,8 @@
     if (langV) langV.textContent = isZh() ? "简体中文" : "English";
   }
 
-  // Called by MainActivity.onResume / onNewIntent (e.g. returning from SnapTrade/Plaid OAuth browser)
+  // Called by MainActivity.onResume / onNewIntent (e.g. returning from SnapTrade/Plaid/Google Drive OAuth browser)
+  let lastResumeCloudSyncMs = 0;
   window.__mnwOnResume = function (source) {
     if (!APP.serverMode) return;
     if (source === "snaptrade" && APP.snaptrade && APP.snaptrade.registered) {
@@ -36115,8 +36760,24 @@
       }
       return;
     }
+    if (source === "gdrive") {
+      if (typeof pollServerOnce === "function") pollServerOnce();
+      if (typeof scheduleFastPoll === "function") scheduleFastPoll(800);
+      return;
+    }
     if (typeof pollServerOnce === "function") {
       pollServerOnce();
+    }
+    if (
+      source === "resume"
+      && APP.gdrive
+      && APP.gdrive.ready
+      && !APP.gdrive.syncing
+      && (Date.now() - lastResumeCloudSyncMs > 60000)
+      && typeof syncGDriveNow === "function"
+    ) {
+      lastResumeCloudSyncMs = Date.now();
+      syncGDriveNow(false).catch(() => {});
     }
   };
 
@@ -36399,6 +37060,7 @@
     if (
       reason === "snaptrade-config" || reason === "snaptrade-sync-start" || reason === "snaptrade-disconnect"
       || reason === "plaid-config" || reason === "plaid-sync-start" || reason === "plaid-disconnect"
+      || reason === "gdrive-config" || reason === "gdrive-sync-start" || reason === "gdrive-disconnect"
     ) {
       renderHeaderAndStatus();
       if (typeof renderSyncModalState === "function") renderSyncModalState();
@@ -36523,6 +37185,7 @@
       APP.snaptrade = srvBoot.snaptrade || null;
       APP.plaid = srvBoot.plaid || null;
       APP.ai = srvBoot.ai || null;
+      APP.gdrive = srvBoot.gdrive || null;
       APP.importStatus = srvBoot.importStatus || null;
       APP.extQuotes = srvBoot.extQuotes || null;
       APP.fedBenchmarks = srvBoot.fedBenchmarks || (SCHEMA && SCHEMA.fedBenchmarks) || null;
@@ -36719,6 +37382,7 @@
         snaptrade: APP.snaptrade,
         plaid: APP.plaid,
         ai: APP.ai,
+        gdrive: APP.gdrive,
         aiReportCount: (APP.vault.aiTradingReports || []).length,
         trTab: APP.trTab,
         ovWinState: { networth: APP.ovNwWin, alloc: APP.ovAllocWin },

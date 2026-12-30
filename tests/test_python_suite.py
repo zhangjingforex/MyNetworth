@@ -5891,6 +5891,520 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
     self.assertAlmostEqual(cm[d_pre_cd2], 596372.07, places=2)
     self.assertAlmostEqual(cm[d_buy_cd1], 538653.56, places=2)
 
+  def test_53_gdrive_aead_encryption_tamper_wrong_passphrase(self) -> None:
+    from py.gdrive_sync import (
+        GDriveCryptoError,
+        decrypt_sync_payload,
+        encrypt_sync_payload,
+    )
+
+    payload = {
+        "format": "mynetworth_cloud_sync_v1",
+        "vault": {
+            "accounts": {"A1": {"id": "A1", "name": "Jing Roth IRA 账户", "currentValue": 425123.45}},
+            "settings": {"language": "zh", "spendingCategoryOverrides": {"tx_1": "Dining"}},
+        },
+    }
+    blob1 = encrypt_sync_payload(payload, "correct-horse-battery-staple", kdf_iterations=10_000)
+    blob2 = encrypt_sync_payload(payload, "correct-horse-battery-staple", kdf_iterations=10_000)
+
+    # Random salt & nonce guarantee semantic security (different ciphertexts for identical input)
+    self.assertNotEqual(blob1, blob2)
+    self.assertTrue(blob1.startswith(b"MNWENC1\x01"))
+    self.assertNotIn(b"Jing Roth IRA", blob1)
+    self.assertNotIn(b"425123.45", blob1)
+
+    decoded = decrypt_sync_payload(blob1, "correct-horse-battery-staple")
+    self.assertEqual(decoded, payload)
+
+    # Wrong passphrase fails MAC verification cleanly
+    with self.assertRaises(GDriveCryptoError):
+      decrypt_sync_payload(blob1, "wrong-passphrase")
+
+    # Tampering with header, ciphertext, or MAC tag is rejected before decryption
+    for flip_idx in (12, len(blob1) // 2, len(blob1) - 1):
+      tampered = bytearray(blob1)
+      tampered[flip_idx] ^= 0x01
+      with self.assertRaises(GDriveCryptoError):
+        decrypt_sync_payload(bytes(tampered), "correct-horse-battery-staple")
+
+    # Truncated / bogus data rejected
+    with self.assertRaises(GDriveCryptoError):
+      decrypt_sync_payload(b"MNWENC1\x01short", "correct-horse-battery-staple")
+    with self.assertRaises(GDriveCryptoError):
+      decrypt_sync_payload(b"NOTVALID" + b"\x00" * 100, "correct-horse-battery-staple")
+
+  def test_54_gdrive_multi_device_conflict_free_merge(self) -> None:
+    from py.gdrive_sync import (
+        merge_vaults_for_sync,
+        record_fixed_asset_deletion,
+        record_settings_mutation,
+    )
+
+    # Shared baseline on both Desktop & Android
+    base = empty_vault()
+    base["updatedAt"] = "2026-12-29T12:00:00Z"
+    base["accounts"]["FID_ROTH"] = {
+        "id": "FID_ROTH", "name": "Roth IRA", "institution": "Fidelity", "type": "Roth IRA",
+        "taxBucket": "tax_free", "maskedNumber": "****1111", "currentValue": 100000.0,
+        "cashValue": 10000.0, "investedValue": 90000.0, "asOf": "2026-12-29",
+        "brokerSyncedAt": "2026-12-29T21:00:00Z", "snapTradeId": "st_fid_1",
+    }
+    base["accounts"]["BOA_ST"] = {
+        "id": "BOA_ST", "name": "Adv Plus Banking - 5753", "institution": "Bank of America",
+        "type": "Checking", "taxBucket": "cash", "maskedNumber": "****5753",
+        "currentValue": 12000.0, "cashValue": 12000.0, "asOf": "2026-12-29",
+        "snapTradeId": "st_boa_1",
+    }
+    base["positions"] = [
+        {"accountId": "FID_ROTH", "symbol": "ETHT", "quantity": 100.0, "lastPrice": 5.55,
+         "currentValue": 555.0, "isCoreCash": False, "asOf": "2026-12-29"},
+    ]
+    base["transactions"] = [
+        {"id": "tx_shared", "date": "2026-12-28", "accountId": "BOA_ST", "description": "DELTA AIR",
+         "amount": -420.0, "category": "shopping"},
+    ]
+    base["fixedAssets"] = [
+        {"id": "FA_HOME", "kind": "house", "name": "Primary Home", "estimatedValue": 900000.0,
+         "loanBalance": 300000.0, "asOf": "2026-12-28", "updatedAt": "2026-12-28T10:00:00Z"},
+        {"id": "FA_OLD", "kind": "car", "name": "Sold Sedan", "estimatedValue": 15000.0,
+         "loanBalance": 0.0, "asOf": "2026-12-28", "updatedAt": "2026-12-28T10:00:00Z"},
+    ]
+    base["aiTradingReports"] = [
+        {"id": "rep_1", "createdAt": "2026-12-28T15:00:00Z", "language": "en",
+         "markdown": "# Report EN", "translations": {"en": "# Report EN"}},
+    ]
+
+    # --- Desktop edits ---
+    desktop = json.loads(json.dumps(base))
+    desktop["updatedAt"] = "2026-12-30T16:00:00Z"
+    # Fidelity intraday CSV upload on Desktop
+    desktop["accounts"]["FID_ROTH"]["csvOverrideAt"] = "2026-12-30T15:30:00Z"
+    desktop["accounts"]["FID_ROTH"]["currentValue"] = 108000.0
+    desktop["accounts"]["FID_ROTH"]["asOf"] = "2026-12-30"
+    desktop["positions"] = [
+        {"accountId": "FID_ROTH", "symbol": "ETHD", "quantity": 200.0, "lastPrice": 12.0,
+         "currentValue": 2400.0, "isCoreCash": False, "asOf": "2026-12-30", "dayGainSource": "broker"},
+    ]
+    desktop["accounts"]["SCHWAB_1"] = {
+        "id": "SCHWAB_1", "name": "Schwab Brokerage", "institution": "Charles Schwab",
+        "type": "Individual", "taxBucket": "taxable", "maskedNumber": "****9999",
+        "currentValue": 50000.0, "asOf": "2026-12-30",
+    }
+    desktop["fixedAssets"][0]["estimatedValue"] = 950000.0
+    desktop["fixedAssets"][0]["updatedAt"] = "2026-12-30T15:40:00Z"
+    desktop["aiTradingReports"][0]["translations"]["zh"] = "# 中文报告"
+    desktop["balanceHistory"] = [
+        {"date": "2026-12-30", "accountId": "FID_ROTH", "balance": 108000.0, "source": "positions_csv"},
+    ]
+    old_ds = json.loads(json.dumps(desktop["settings"]))
+    desktop["settings"]["spendingCategoryOverrides"] = {"tx_desktop": "Travel"}
+    desktop["settings"]["spendingCategoryRules"] = [
+        {"pattern": "delta air", "category": "Travel", "updatedAt": "2026-12-30T15:00:00Z"}
+    ]
+    desktop["settings"]["holdingClassOverrides"] = {"ETHD": "Crypto"}
+    desktop["settings"]["watchDownloads"] = True
+    desktop["settings"]["watchDirs"] = ["/home/user/Exports"]
+    record_settings_mutation(desktop, old_ds, desktop["settings"], now_iso="2026-12-30T15:00:00Z")
+
+    # --- Android concurrent edits (different changes on phone!) ---
+    android = json.loads(json.dumps(base))
+    android["updatedAt"] = "2026-12-30T16:05:00Z"
+    # Android synced older Akoya Fidelity data (must NOT clobber Desktop's intraday CSV!)
+    android["accounts"]["FID_ROTH"]["brokerSyncedAt"] = "2026-12-30T10:00:00Z"
+    android["accounts"]["FID_ROTH"]["asOf"] = "2026-12-30"
+    android["accounts"]["FID_ROTH"]["currentValue"] = 100500.0
+    # Android linked same BoA 5753 via Plaid (must deduplicate cleanly with BOA_ST!)
+    android["accounts"]["BOA_PLAID"] = {
+        "id": "BOA_PLAID", "name": "Adv Plus Banking", "institution": "Bank of America",
+        "type": "Checking", "taxBucket": "cash", "maskedNumber": "****5753",
+        "currentValue": 12250.0, "cashValue": 12250.0, "asOf": "2026-12-30",
+        "plaidAccountId": "pl_boa_5753", "plaidItemId": "item_boa",
+    }
+    android["transactions"].append({
+        "id": "tx_android_plaid", "date": "2026-12-30", "accountId": "BOA_PLAID",
+        "description": "BLUE BOTTLE COFFEE", "amount": -7.50, "category": "dining",
+    })
+    android["balanceHistory"] = [
+        {"date": "2026-12-30", "accountId": "FID_ROTH", "balance": 100500.0, "source": "snaptrade_api"},
+        {"date": "2026-12-30", "accountId": "BOA_PLAID", "balance": 12250.0, "cash": 12250.0, "source": "plaid_api"},
+    ]
+    # Android deleted FA_OLD
+    android["fixedAssets"] = [a for a in android["fixedAssets"] if a["id"] != "FA_OLD"]
+    record_fixed_asset_deletion(android, "FA_OLD", now_iso="2026-12-30T16:01:00Z")
+    old_as = json.loads(json.dumps(android["settings"]))
+    android["settings"]["spendingCategoryOverrides"] = {"tx_android": "Dining"}
+    android["settings"]["spendingCategoryRules"] = [
+        {"pattern": "blue bottle", "category": "Dining", "updatedAt": "2026-12-30T16:02:00Z"}
+    ]
+    android["settings"]["holdingClassOverrides"] = {"69355NPP4": "Cash & Core"}
+    android["settings"]["nwPeriodMode"] = "YTD"
+    android["settings"]["watchDownloads"] = False
+    android["settings"]["watchDirs"] = []
+    record_settings_mutation(android, old_as, android["settings"], now_iso="2026-12-30T16:02:00Z")
+
+    merged, summary = merge_vaults_for_sync(desktop, android, device_id="dev_desktop")
+    self.assertTrue(summary["localChanged"])
+    self.assertTrue(summary["remoteChanged"])
+
+    # 1. Both Desktop & Android spending/holding overrides & rules survived!
+    self.assertEqual(merged["settings"]["spendingCategoryOverrides"]["tx_desktop"], "Travel")
+    self.assertEqual(merged["settings"]["spendingCategoryOverrides"]["tx_android"], "Dining")
+    rule_pats = {r["pattern"]: r["category"] for r in merged["settings"]["spendingCategoryRules"]}
+    self.assertEqual(rule_pats["delta air"], "Travel")
+    self.assertEqual(rule_pats["blue bottle"], "Dining")
+    self.assertEqual(merged["settings"]["holdingClassOverrides"]["ETHD"], "Crypto")
+    self.assertEqual(merged["settings"]["holdingClassOverrides"]["69355NPP4"], "Cash & Core")
+    self.assertEqual(merged["settings"]["nwPeriodMode"], "YTD")
+    # Desktop local-only watcher paths preserved
+    self.assertTrue(merged["settings"]["watchDownloads"])
+    self.assertEqual(merged["settings"]["watchDirs"], ["/home/user/Exports"])
+
+    # 2. Desktop Fidelity CSV override preserved over stale Android Akoya data!
+    self.assertEqual(merged["accounts"]["FID_ROTH"]["currentValue"], 108000.0)
+    fid_syms = [p["symbol"] for p in merged["positions"] if p["accountId"] == "FID_ROTH"]
+    self.assertEqual(fid_syms, ["ETHD"])
+    bh_fid = [pt for pt in merged["balanceHistory"] if pt["accountId"] == "FID_ROTH" and pt["date"] == "2026-12-30"]
+    self.assertEqual(bh_fid[0]["balance"], 108000.0)
+
+    # 3. Cross-provider BoA accounts (SnapTrade + Plaid last-4 5753) deduplicated into ONE account!
+    boa_accts = [a for a in merged["accounts"].values() if a.get("institution") == "Bank of America"]
+    self.assertEqual(len(boa_accts), 1)
+    self.assertIn("SCHWAB_1", merged["accounts"])
+
+    # 4. Transactions unioned (both shared + android plaid tx present)
+    tx_ids = {t["id"] for t in merged["transactions"]}
+    self.assertIn("tx_shared", tx_ids)
+    self.assertIn("tx_android_plaid", tx_ids)
+
+    # 5. Fixed assets: Desktop's updated home valuation kept AND Android's FA_OLD deletion respected!
+    fa_by_id = {a["id"]: a for a in merged["fixedAssets"]}
+    self.assertIn("FA_HOME", fa_by_id)
+    self.assertEqual(fa_by_id["FA_HOME"]["estimatedValue"], 950000.0)
+    self.assertNotIn("FA_OLD", fa_by_id)
+
+    # 6. AI report translations merged cleanly
+    self.assertEqual(merged["aiTradingReports"][0]["translations"]["zh"], "# 中文报告")
+    self.assertEqual(merged["aiTradingReports"][0]["translations"]["en"], "# Report EN")
+
+    # 7. Idempotency: merging merged with itself reports zero changes
+    _, idem_sum = merge_vaults_for_sync(merged, merged, device_id="dev_desktop")
+    self.assertFalse(idem_sum["localChanged"])
+    self.assertFalse(idem_sum["remoteChanged"])
+
+    # 8. Fresh demo device pulling real vault adopts real vault cleanly
+    demo_v = empty_vault()
+    demo_v["isDemo"] = True
+    demo_v["accounts"]["DEMO_1"] = {"id": "DEMO_1", "name": "Demo Account", "currentValue": 1.0}
+    adopted, adopt_sum = merge_vaults_for_sync(demo_v, merged, device_id="dev_fresh")
+    self.assertEqual(adopt_sum["mode"], "adopted_remote")
+    self.assertFalse(adopted["isDemo"])
+    self.assertNotIn("DEMO_1", adopted["accounts"])
+    self.assertIn("FID_ROTH", adopted["accounts"])
+
+  def test_55_gdrive_cas_conflict_retry_and_encrypted_configs(self) -> None:
+    import hashlib
+    from py.gdrive_sync import GDriveSyncManager, GoogleDriveClient
+    from py.server import VaultStore
+
+    # Build a realistic in-memory Google Drive v3 API mock supporting CAS revision tracking
+    cloud_state: dict[str, object] = {"files": {}, "seq": 0, "inject_race_once": False, "race_payload": None}
+
+    def _mock_http(method: str, url: str, *, headers=None, body=None, timeout=30.0):
+      parsed = urlparse(url)
+      path = parsed.path
+      qs = parse_qs(parsed.query)
+      if path.endswith("/token"):
+        form = parse_qs((body or b"").decode("utf-8"))
+        gt = (form.get("grant_type") or [""])[0]
+        if gt == "authorization_code":
+          return (200, {}, json.dumps({
+              "access_token": "tok_initial",
+              "refresh_token": "rtok_secret_123",
+              "expires_in": 3600,
+          }).encode("utf-8"))
+        return (200, {}, json.dumps({"access_token": "tok_refreshed", "expires_in": 3600}).encode("utf-8"))
+
+      if path.endswith("/about"):
+        return (200, {}, json.dumps({"user": {"emailAddress": "syncuser@gmail.com", "displayName": "Sync User"}}).encode("utf-8"))
+
+      if method == "GET" and path.endswith("/files"):
+        flist = [
+            {k: v for k, v in f.items() if k != "bytes"}
+            for f in cloud_state["files"].values()  # type: ignore[union-attr]
+        ]
+        return (200, {}, json.dumps({"files": flist}).encode("utf-8"))
+
+      if method == "POST" and "/upload/" in path and path.endswith("/files"):
+        # Extract binary payload from multipart body
+        raw_b = body or b""
+        marker = b"Content-Type: application/octet-stream\r\n\r\n"
+        idx = raw_b.index(marker) + len(marker)
+        end_idx = raw_b.rindex(b"\r\n--")
+        content = raw_b[idx:end_idx]
+        cloud_state["seq"] = int(cloud_state["seq"]) + 1  # type: ignore[arg-type]
+        fid = f"gd_file_{cloud_state['seq']}"
+        meta = {
+            "id": fid,
+            "name": "mynetworth_vault.enc",
+            "modifiedTime": "2026-12-30T17:00:00Z",
+            "size": str(len(content)),
+            "version": str(cloud_state["seq"]),
+            "headRevisionId": f"rev_{cloud_state['seq']}",
+            "md5Checksum": hashlib.md5(content).hexdigest(),
+            "bytes": content,
+        }
+        cloud_state["files"][fid] = meta  # type: ignore[index]
+        return (200, {}, json.dumps({k: v for k, v in meta.items() if k != "bytes"}).encode("utf-8"))
+
+      if "/files/" in path:
+        fid = path.rsplit("/files/", 1)[1]
+        fobj = cloud_state["files"].get(fid)  # type: ignore[union-attr]
+        if not fobj:
+          return (404, {}, b'{"error":{"message":"Not found"}}')
+        if method == "GET" and (qs.get("alt") or [""])[0] == "media":
+          return (200, {}, fobj["bytes"])
+        if method == "GET":
+          # Simulate concurrent upload from another device right before CAS check!
+          if cloud_state["inject_race_once"] and cloud_state["race_payload"] is not None:
+            cloud_state["inject_race_once"] = False
+            cloud_state["seq"] = int(cloud_state["seq"]) + 1  # type: ignore[arg-type]
+            race_b = cloud_state["race_payload"]
+            fobj["bytes"] = race_b
+            fobj["size"] = str(len(race_b))
+            fobj["version"] = str(cloud_state["seq"])
+            fobj["headRevisionId"] = f"rev_{cloud_state['seq']}"
+            fobj["md5Checksum"] = hashlib.md5(race_b).hexdigest()
+          return (200, {}, json.dumps({k: v for k, v in fobj.items() if k != "bytes"}).encode("utf-8"))
+        if method == "PATCH":
+          content = body or b""
+          cloud_state["seq"] = int(cloud_state["seq"]) + 1  # type: ignore[arg-type]
+          fobj["bytes"] = content
+          fobj["size"] = str(len(content))
+          fobj["version"] = str(cloud_state["seq"])
+          fobj["headRevisionId"] = f"rev_{cloud_state['seq']}"
+          fobj["md5Checksum"] = hashlib.md5(content).hexdigest()
+          return (200, {}, json.dumps({k: v for k, v in fobj.items() if k != "bytes"}).encode("utf-8"))
+        if method == "DELETE":
+          cloud_state["files"].pop(fid, None)  # type: ignore[union-attr]
+          return (204, {}, b"")
+
+      return (404, {}, b"{}")
+
+    class _DummyCfgMgr:
+      def __init__(self, initial=None):
+        self.cfg = initial
+      def export_raw_config(self):
+        return json.loads(json.dumps(self.cfg)) if self.cfg else None
+      def import_raw_config(self, raw):
+        self.cfg = json.loads(json.dumps(raw))
+
+    with tempfile.TemporaryDirectory() as td:
+      p = Path(td)
+      # Device A (Desktop)
+      store_a = VaultStore(p / "desktop" / "vault.json")
+      store_a.replace_or_update({
+          "replaceFull": True,
+          "vault": {
+              **empty_vault(),
+              "accounts": {"A_FID": {"id": "A_FID", "name": "Fidelity", "institution": "Fidelity", "type": "Roth IRA", "taxBucket": "tax_free", "currentValue": 200000.0, "asOf": "2026-12-30"}},
+              "settings": {**empty_vault()["settings"], "spendingCategoryOverrides": {"tx_a": "Travel"}},
+          },
+      })
+      st_a = _DummyCfgMgr({"clientId": "st_cid", "consumerKey": "st_key", "updatedAt": "2026-12-30T10:00:00Z"})
+      pl_a = _DummyCfgMgr({"clientId": "pl_cid", "secret": "pl_sec", "items": [{"itemId": "it_boa", "lastSyncAt": "2026-12-30T10:00:00Z"}], "updatedAt": "2026-12-30T10:00:00Z"})
+      gd_client = GoogleDriveClient(http_requester=_mock_http)
+      mgr_a = GDriveSyncManager(
+          config_path=p / "desktop" / "gdrive_sync_config.json",
+          vault_store=store_a,
+          backup_dir=p / "desktop" / "backups",
+          client=gd_client,
+          config_providers={"snaptrade": st_a, "plaid": pl_a},
+          kdf_iterations=10_000,
+      )
+      mgr_a.configure(client_id="cid_test", client_secret="csec_top_secret", passphrase="my-secret-passphrase", sync_configs=True)
+      oauth_res = mgr_a.start_oauth(redirect_uri="http://127.0.0.1:8780/api/gdrive/oauth/callback")
+      self.assertIn("code_challenge_method=S256", oauth_res["authUrl"])
+      self.assertIn("drive.appdata", oauth_res["authUrl"])
+      mgr_a.complete_oauth_callback(code="auth_code_1", state=oauth_res["state"])
+
+      # Verify 0600 permissions & secret redaction in public_status
+      mode = (p / "desktop" / "gdrive_sync_config.json").stat().st_mode & 0o777
+      self.assertEqual(mode, 0o600)
+      pub = mgr_a.public_status()
+      pub_str = json.dumps(pub)
+      self.assertNotIn("csec_top_secret", pub_str)
+      self.assertNotIn("rtok_secret_123", pub_str)
+      self.assertNotIn("my-secret-passphrase", pub_str)
+      self.assertEqual(pub["userEmail"], "syncuser@gmail.com")
+      self.assertTrue(pub["ready"])
+
+      # Initial encrypted upload from Desktop
+      s1, _ = mgr_a.sync_now()
+      self.assertEqual(s1["action"], "initial_upload")
+      self.assertEqual(len(cloud_state["files"]), 1)  # type: ignore[arg-type]
+
+      # Device B (Android) connects with same passphrase -> pulls vault AND encrypted API configs!
+      store_b = VaultStore(p / "android" / "vault.json")
+      st_b = _DummyCfgMgr(None)
+      pl_b = _DummyCfgMgr(None)
+      mgr_b = GDriveSyncManager(
+          config_path=p / "android" / "gdrive_sync_config.json",
+          vault_store=store_b,
+          backup_dir=p / "android" / "backups",
+          client=gd_client,
+          config_providers={"snaptrade": st_b, "plaid": pl_b},
+          kdf_iterations=10_000,
+      )
+      mgr_b.configure(client_id="cid_test", client_secret="csec_top_secret", passphrase="my-secret-passphrase", sync_configs=True)
+      oa_b = mgr_b.start_oauth(redirect_uri="http://127.0.0.1:9999/api/gdrive/oauth/callback")
+      mgr_b.complete_oauth_callback(code="auth_code_2", state=oa_b["state"])
+      s2, _ = mgr_b.sync_now()
+      self.assertEqual(s2["action"], "pulled")
+      self.assertIn("A_FID", store_b.snapshot()[1]["accounts"])
+      self.assertEqual(st_b.cfg["clientId"], "st_cid")
+      self.assertEqual(pl_b.cfg["items"][0]["itemId"], "it_boa")
+
+      # Now simulate simultaneous conflicting edits + CAS race during Desktop's upload!
+      # Android edits holdingClassOverrides & pushes a newer cloud version right as Desktop is about to upload
+      store_b.replace_or_update({"settings": {"holdingClassOverrides": {"ETHT": "Crypto"}}})
+      from py.gdrive_sync import encrypt_sync_payload
+      _, v_b_race = store_b.snapshot()
+      cloud_state["race_payload"] = encrypt_sync_payload(
+          {"format": "mynetworth_cloud_sync_v1", "vault": v_b_race},
+          "my-secret-passphrase",
+          kdf_iterations=10_000,
+      )
+      cloud_state["inject_race_once"] = True
+
+      # Desktop edits spendingCategoryOverrides concurrently -> CAS detects race -> retries -> BOTH edits survive!
+      store_a.replace_or_update({"settings": {"spendingCategoryOverrides": {"tx_a": "Travel", "tx_desktop_2": "Groceries"}}})
+      s3, _ = mgr_a.sync_now()
+      self.assertEqual(s3["attempts"], 2)
+      _, v_a_final = store_a.snapshot()
+      self.assertEqual(v_a_final["settings"]["holdingClassOverrides"]["ETHT"], "Crypto")
+      self.assertEqual(v_a_final["settings"]["spendingCategoryOverrides"]["tx_desktop_2"], "Groceries")
+      # Pre-merge safety backup created on Desktop!
+      baks = list((p / "desktop" / "backups").glob("pre_cloud_sync_*.json"))
+      self.assertGreaterEqual(len(baks), 1)
+      self.assertEqual(baks[0].stat().st_mode & 0o777, 0o600)
+
+  def test_56_gdrive_http_endpoints_and_oauth_callback(self) -> None:
+    import hashlib
+    from py.gdrive_sync import GoogleDriveClient
+
+    cloud_files: dict[str, dict[str, object]] = {}
+
+    def _mock_http(method: str, url: str, *, headers=None, body=None, timeout=30.0):
+      parsed = urlparse(url)
+      path = parsed.path
+      if path.endswith("/token"):
+        return (200, {}, json.dumps({"access_token": "tok_http", "refresh_token": "rtok_http", "expires_in": 3600}).encode("utf-8"))
+      if path.endswith("/about"):
+        return (200, {}, json.dumps({"user": {"emailAddress": "http@gmail.com"}}).encode("utf-8"))
+      if method == "GET" and path.endswith("/files"):
+        return (200, {}, json.dumps({"files": [{k: v for k, v in f.items() if k != "bytes"} for f in cloud_files.values()]}).encode("utf-8"))
+      if method == "POST" and "/upload/" in path and path.endswith("/files"):
+        raw_b = body or b""
+        marker = b"Content-Type: application/octet-stream\r\n\r\n"
+        content = raw_b[raw_b.index(marker) + len(marker):raw_b.rindex(b"\r\n--")]
+        meta = {"id": "f1", "name": "mynetworth_vault.enc", "size": str(len(content)), "version": "1",
+                "headRevisionId": "r1", "md5Checksum": hashlib.md5(content).hexdigest(), "bytes": content}
+        cloud_files["f1"] = meta
+        return (200, {}, json.dumps({k: v for k, v in meta.items() if k != "bytes"}).encode("utf-8"))
+      if "/files/" in path:
+        fid = path.rsplit("/files/", 1)[1]
+        if method == "DELETE":
+          cloud_files.pop(fid, None)
+          return (204, {}, b"")
+      return (404, {}, b"{}")
+
+    with tempfile.TemporaryDirectory() as td:
+      p = Path(td)
+      srv = create_server(
+          host="127.0.0.1", port=0, html_path=ROOT / "networth_dashboard.html",
+          vault_path=p / "vault.json", imports_dir=p / "imp", archive_dir=p / "arch",
+          snaptrade_config_path=p / "st.json", plaid_config_path=p / "pl.json",
+          ai_config_path=p / "ai.json", gdrive_config_path=p / "gd.json",
+          gdrive_client=GoogleDriveClient(http_requester=_mock_http),
+          gdrive_kdf_iterations=10_000,
+          quote_fetcher=None,
+          android_mode=True,
+      )
+      threading.Thread(target=srv.serve_forever, daemon=True).start()
+      base_url = f"http://127.0.0.1:{srv.server_address[1]}"
+      try:
+        # 1. Configure Client ID + Secret + Passphrase
+        req1 = urllib.request.Request(
+            f"{base_url}/api/gdrive/config",
+            data=json.dumps({
+                "clientId": "cid_http", "clientSecret": "csec_http",
+                "passphrase": "pass-http-123", "autoSyncMinutes": 15,
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req1, timeout=10) as r1:
+          d1 = json.loads(r1.read().decode("utf-8"))
+        self.assertTrue(d1["ok"])
+        self.assertTrue(d1["gdrive"]["configured"])
+        self.assertTrue(d1["gdrive"]["hasPassphrase"])
+        self.assertNotIn("csec_http", json.dumps(d1))
+        self.assertNotIn("pass-http-123", json.dumps(d1))
+
+        # 2. Start OAuth -> verify redirect_uri points to this loopback port
+        req2 = urllib.request.Request(
+            f"{base_url}/api/gdrive/oauth/start", data=b"{}",
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with urllib.request.urlopen(req2, timeout=10) as r2:
+          d2 = json.loads(r2.read().decode("utf-8"))
+        self.assertTrue(d2["ok"])
+        auth_qs = parse_qs(urlparse(d2["authUrl"]).query)
+        state_val = auth_qs["state"][0]
+        self.assertIn(f"127.0.0.1:{srv.server_address[1]}/api/gdrive/oauth/callback", d2["redirectUri"])
+
+        # 3. Simulate Google redirecting back to /api/gdrive/oauth/callback (Android trampoline!)
+        cb_url = f"{base_url}/api/gdrive/oauth/callback?code=code_xyz&state={state_val}"
+        with urllib.request.urlopen(cb_url, timeout=10) as r3:
+          cb_html = r3.read().decode("utf-8")
+        self.assertIn("Google Drive Connected", cb_html)
+        self.assertIn("mynetworth://open?gdrive=connected", cb_html)
+
+        # Wait briefly for callback's background sync or run sync?wait=1
+        time.sleep(0.15)
+        req4 = urllib.request.Request(
+            f"{base_url}/api/gdrive/sync?wait=1", data=b"{}",
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with urllib.request.urlopen(req4, timeout=10) as r4:
+          d4 = json.loads(r4.read().decode("utf-8"))
+        self.assertTrue(d4["ok"])
+        self.assertTrue(d4["gdrive"]["ready"])
+        self.assertEqual(d4["gdrive"]["userEmail"], "http@gmail.com")
+        self.assertIn("f1", cloud_files)
+
+        # 4. Full backup export includes gdriveConfig
+        req5 = urllib.request.Request(f"{base_url}/api/backup/export", data=b"{}", method="POST")
+        with urllib.request.urlopen(req5, timeout=10) as r5:
+          d5 = json.loads(r5.read().decode("utf-8"))
+        self.assertEqual(d5["backup"]["gdriveConfig"]["clientId"], "cid_http")
+
+        # 5. Disconnect with deleteRemote=True deletes cloud file cleanly
+        req6 = urllib.request.Request(
+            f"{base_url}/api/gdrive/disconnect",
+            data=json.dumps({"deleteRemote": True}).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with urllib.request.urlopen(req6, timeout=10) as r6:
+          d6 = json.loads(r6.read().decode("utf-8"))
+        self.assertTrue(d6["ok"])
+        self.assertFalse(d6["gdrive"]["connected"])
+        self.assertEqual(len(cloud_files), 0)
+      finally:
+        srv.shutdown()
+        srv.server_close()
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

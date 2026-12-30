@@ -75,6 +75,7 @@
     if (
       reason === "snaptrade-config" || reason === "snaptrade-sync-start" || reason === "snaptrade-disconnect"
       || reason === "plaid-config" || reason === "plaid-sync-start" || reason === "plaid-disconnect"
+      || reason === "gdrive-config" || reason === "gdrive-sync-start" || reason === "gdrive-disconnect"
     ) {
       renderHeaderAndStatus();
       if (typeof renderSyncModalState === "function") renderSyncModalState();
@@ -199,6 +200,7 @@
       APP.snaptrade = srvBoot.snaptrade || null;
       APP.plaid = srvBoot.plaid || null;
       APP.ai = srvBoot.ai || null;
+      APP.gdrive = srvBoot.gdrive || null;
       APP.importStatus = srvBoot.importStatus || null;
       APP.extQuotes = srvBoot.extQuotes || null;
       APP.fedBenchmarks = srvBoot.fedBenchmarks || (SCHEMA && SCHEMA.fedBenchmarks) || null;
@@ -395,6 +397,7 @@
         snaptrade: APP.snaptrade,
         plaid: APP.plaid,
         ai: APP.ai,
+        gdrive: APP.gdrive,
         aiReportCount: (APP.vault.aiTradingReports || []).length,
         trTab: APP.trTab,
         ovWinState: { networth: APP.ovNwWin, alloc: APP.ovAllocWin },

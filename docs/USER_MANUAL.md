@@ -162,6 +162,24 @@ Supported file formats (auto-detected & deduplicated across repeated imports):
 - **Native Bank of America & Citi CSVs** — checking, savings, and credit card activity exports.
 - **Auto-Ingest Folder Watcher (Desktop):** Drop files into `./imports/` (or enable **Also auto-watch `~/Downloads`**) for hands-free automatic parsing and archiving.
 
+### 3.4 End-to-End Encrypted Cloud Sync (Google Drive — Desktop ↔ Android)
+
+Keep your **Desktop App** and **Standalone Android App** automatically in sync using **Tab 4: Cloud Sync (Google Drive)**:
+1. **Zero-Knowledge Encryption:** Before uploading, MyNetWorth compresses your vault and encrypts it locally with **PBKDF2-HMAC-SHA256 (310,000 iterations) + Encrypt-then-MAC (`MNWENC1`)** using your chosen Encryption Passphrase. Google Drive only ever receives opaque ciphertext (`mynetworth_vault.enc`) stored inside your private, hidden **App Data Folder** (`drive.appdata` scope — MyNetWorth cannot read or see any other files in your Drive).
+2. **1-Minute Free Google Cloud OAuth Setup:**
+   - Open [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/credentials), create or select any free project, and enable **Google Drive API**.
+   - Configure the **OAuth consent screen** as **External** and add your own Gmail address under **Test users**.
+   - Create an **OAuth client ID** with Application type **Desktop app** (RFC 8252 loopback works identically on both Desktop and Android's on-device `127.0.0.1` server).
+   - Enter the same **Client ID**, **Client Secret**, and **Encryption Passphrase** on both Desktop and Android, then click **Sign in with Google ↗**.
+3. **Optional Encrypted API Key Sync:** Enable **Also sync SnapTrade / Plaid / AI API keys inside the encrypted cloud file** to share brokerage/bank/AI credentials automatically between Desktop and Android without re-typing them.
+4. **Conflict-Free Multi-Device Merge:** Simultaneous edits made on Desktop and Android never clobber each other:
+   - Transactions, orders, statements, and AI reports (including bilingual translations) merge by ID.
+   - Balance history selects the highest-priority source per `(date, accountId)`.
+   - Spending category overrides/rules, holding class overrides, fixed assets, and settings merge per key with delete tombstones (local folder-watcher paths stay device-local).
+   - Fidelity intraday CSV overrides stay protected over delayed Akoya feeds, and cross-provider account deduplication + anomaly repair run automatically after every merge.
+   - Atomic Compare-And-Swap (`headRevisionId` / `version`) retries protect against simultaneous uploads, and a rolling local pre-merge safety backup is saved in `backups/` before applying remote changes.
+5. **Automatic Triggers:** Syncs automatically on startup, on Android app resume, after local edits (debounced), and on your chosen periodic schedule (5 min / 15 min / 30 min / 1 hr / 6 hr).
+
 ---
 
 ## 4. Special Handling for Fidelity Accounts (Essential Guide)
@@ -383,7 +401,7 @@ Need to wipe and re-pull just one broken or stale account without touching any o
 
 ### Vault JSON vs Full Backup — Where Backups Are Saved
 - **Export Vault JSON:** Exports portfolio data only (`vault.json` — **excludes** API keys/secrets; safe for sharing/archiving).
-- **Export Full Backup (Data + Keys):** Exports `vault.json` **plus** `snaptrade_config.json`, `plaid_config.json`, and `ai_config.json` in one private JSON file for device migration or disaster recovery.
+- **Export Full Backup (Data + Keys):** Exports `vault.json` **plus** `snaptrade_config.json`, `plaid_config.json`, `ai_config.json`, and `gdrive_sync_config.json` in one private JSON file for device migration or disaster recovery.
 - **Where backups are saved:**
   - **Desktop App / Browser:** Saved by your browser to your default **Downloads** folder (e.g., `~/Downloads/mynetworth-full-backup-YYYY-MM-DD.json` or `mynetworth-vault-YYYY-MM-DD.json`).
   - **Android App:** Opens Android's native **Save As** picker (`ACTION_CREATE_DOCUMENT`), letting you choose `Downloads`, Google Drive, or any local folder.

@@ -5,6 +5,7 @@ user_state.json
 snaptrade_config.json
 plaid_config.json
 ai_config.json
+gdrive_sync_config.json
 fed_benchmarks.json
 .env
 .env.*

@@ -22,6 +22,10 @@
           <span>CSV / PDF &amp; Watcher</span>
           <span class="watcher-pill" id="files-tab-pill" hidden>Ready</span>
         </button>
+        <button type="button" class="sync-mode-tab" data-sync-tab="cloud" role="tab" aria-selected="false">
+          <span>Cloud Sync (Google Drive)</span>
+          <span class="watcher-pill" id="gd-tab-pill">Setup</span>
+        </button>
       </div>
 
       <!-- TAB 1: DIRECT SNAPTRADE FIDELITY OAUTH SYNC -->
@@ -429,10 +433,145 @@
             <div class="vault-actions-row">
               <button type="button" class="btn-secondary btn-sm" id="btn-load-demo">Load Sample Portfolio</button>
               <button type="button" class="btn-secondary btn-sm" id="btn-export-vault" title="Export portfolio data only (excludes API keys)">Export Vault JSON</button>
-              <button type="button" class="btn-secondary btn-sm" id="btn-export-full-backup" hidden title="Export complete private device backup including portfolio data, SnapTrade keys, and Plaid bank connections">Export Full Backup (Data + Keys)</button>
+              <button type="button" class="btn-secondary btn-sm" id="btn-export-full-backup" hidden title="Export complete private device backup including portfolio data, SnapTrade keys, Plaid bank connections, and Cloud Sync config">Export Full Backup (Data + Keys)</button>
               <button type="button" class="btn-secondary btn-sm" id="btn-import-vault" title="Restore either a Vault JSON or a Full Backup (Data + Sync Keys)">Restore Backup JSON</button>
               <input type="file" id="vault-file-input" accept=".json,application/json" hidden>
               <button type="button" class="btn-danger btn-sm" id="btn-clear-vault">Clear All Data</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: END-TO-END ENCRYPTED GOOGLE DRIVE CLOUD SYNC (DESKTOP <-> ANDROID) -->
+      <div class="modal-body" id="sync-tab-cloud" hidden>
+        <div id="gd-standalone-note" class="standalone-callout" hidden>
+          <strong>Local server required for Encrypted Cloud Sync:</strong> Start the standalone Desktop App, Android App, or local loopback server to enable two-way encrypted Google Drive sync:
+          <pre class="cmd-snippet">python3 mynetworth_app.py</pre>
+        </div>
+
+        <div class="sync-grid" id="gd-server-grid">
+          <!-- Left: Step 1 (OAuth Credentials & Passphrase) + Step 2 (Sign in with Google) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">1</span>
+                <h3>Google OAuth &amp; Encryption Passphrase</h3>
+                <a class="link-btn" style="margin-left:auto" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Google Cloud Console ↗</a>
+              </div>
+              <p class="sync-help">Your portfolio is compressed and encrypted locally (PBKDF2-HMAC-SHA256 + Encrypt-then-MAC) before uploading to your private Google Drive App Data folder. Google never sees your financial data or passphrase.</p>
+              <details class="st-advanced" style="margin-bottom:8px">
+                <summary>1-Minute Free Google Cloud OAuth Setup Guide</summary>
+                <ol style="margin:6px 0 2px;padding-left:18px;line-height:1.45">
+                  <li>Open <strong>Google Cloud Console</strong> → create or select any free project → enable <strong>Google Drive API</strong>.</li>
+                  <li>Go to <strong>Google Auth Platform / OAuth consent screen</strong> → choose <strong>External</strong> → add your own Gmail address under <strong>Test users</strong>.</li>
+                  <li>Go to <strong>Credentials → Create Credentials → OAuth client ID</strong> → select Application type <strong>Desktop app</strong> (works on both Desktop &amp; Android via local loopback!).</li>
+                  <li>Paste the same <strong>Client ID</strong>, <strong>Client Secret</strong>, and <strong>Encryption Passphrase</strong> on both Desktop and Android.</li>
+                </ol>
+              </details>
+              <form class="form-stack" id="gd-config-form">
+                <div class="form-row-2">
+                  <label class="field">
+                    <span>Google OAuth Client ID</span>
+                    <input type="text" id="gd-client-id" placeholder="123456-abc.apps.googleusercontent.com" autocomplete="off" required>
+                  </label>
+                  <label class="field">
+                    <span>Client Secret (Desktop App)</span>
+                    <input type="password" id="gd-client-secret" placeholder="Leave blank if already saved" autocomplete="off">
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Encryption Passphrase (Same on Desktop &amp; Android)</span>
+                  <input type="password" id="gd-passphrase" placeholder="Min 6 characters — leave blank if already saved" autocomplete="off">
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="gd-sync-on-edit" checked>
+                  <span>Auto-push encrypted changes after local edits (debounced)</span>
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="gd-sync-configs">
+                  <span>Also sync SnapTrade / Plaid / AI API keys inside the encrypted cloud file</span>
+                </label>
+                <div class="st-btn-row">
+                  <button type="submit" class="btn-primary btn-sm" id="gd-save-btn">Save Cloud Sync Settings</button>
+                  <button type="button" class="btn-danger btn-sm" id="gd-disconnect-btn" hidden>Disconnect</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">2</span>
+                <h3>Sign in with Google Drive</h3>
+              </div>
+              <p class="sync-help">Uses the minimal <code>drive.appdata</code> permission — MyNetWorth can only access its own hidden encrypted file (<code>mynetworth_vault.enc</code>) and has zero access to your personal Drive files.</p>
+              <div class="st-btn-row">
+                <button type="button" class="btn-primary" id="gd-signin-btn" disabled>Sign in with Google ↗</button>
+              </div>
+              <details class="st-advanced" id="gd-manual-code-details" style="margin-top:8px">
+                <summary>Fallback: Paste authorization code / callback URL manually</summary>
+                <div class="st-btn-row" style="margin-top:6px">
+                  <input type="text" id="gd-manual-code-input" placeholder="Paste code or http://127.0.0.1:.../callback?code=..." autocomplete="off" style="flex:1;min-width:160px">
+                  <button type="button" class="btn-secondary btn-sm" id="gd-manual-code-btn">Complete Sign-In</button>
+                </div>
+              </details>
+            </div>
+          </div>
+
+          <!-- Right: Step 3 (Sync Now + Schedule + Metadata + Merge Explanation) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">3</span>
+                <h3>Two-Way Encrypted Sync</h3>
+                <span class="watcher-pill" id="gd-conn-badge">Not Configured</span>
+              </div>
+              <p class="sync-help">Pulls, decrypts, runs conflict-free field-level merge across Desktop &amp; Android, saves a rolling local safety backup in <code>backups/</code>, and uploads the updated encrypted vault.</p>
+
+              <div class="st-sync-box">
+                <button type="button" class="btn-primary st-sync-cta-full" id="gd-sync-now-btn" disabled>Sync with Google Drive Now</button>
+                <div class="pl-sync-row">
+                  <label class="field st-auto-field" style="flex:1">
+                    <span>Auto-Sync Interval</span>
+                    <select id="gd-auto-minutes" disabled>
+                      <option value="0">Manual only</option>
+                      <option value="5">Every 5 minutes</option>
+                      <option value="15" selected>Every 15 minutes</option>
+                      <option value="30">Every 30 minutes</option>
+                      <option value="60">Every 1 hour</option>
+                      <option value="360">Every 6 hours</option>
+                    </select>
+                  </label>
+                  <button type="button" class="btn-secondary btn-sm btn-danger-outline" id="gd-delete-remote-btn" hidden title="Disconnect and permanently delete mynetworth_vault.enc from Google Drive">Delete Cloud Copy</button>
+                </div>
+              </div>
+
+              <div class="import-feedback" id="gd-feedback" hidden></div>
+
+              <div class="st-meta-grid">
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">Google Account</span>
+                  <span class="st-meta-v" id="gd-meta-email">--</span>
+                </div>
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">Encryption</span>
+                  <span class="st-meta-v mono" id="gd-meta-crypto">Not Set</span>
+                </div>
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Cloud Vault File</span>
+                  <span class="st-meta-v mono" id="gd-meta-file">--</span>
+                </div>
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Last Cloud Sync</span>
+                  <span class="st-meta-v mono" id="gd-meta-last">Never</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <h3>How Multi-Device Conflict-Free Merge Works</h3>
+              </div>
+              <p class="sync-help">Simultaneous edits on Desktop and Android never overwrite each other: transactions, orders, statements, and AI reports merge by ID; balance history keeps the highest-priority source per day; spending category rules, holding class overrides, fixed assets, and settings merge per key with delete tombstones; Fidelity intraday CSV overrides stay protected over delayed Akoya snapshots; and cross-provider deduplication runs after every merge.</p>
             </div>
           </div>
         </div>

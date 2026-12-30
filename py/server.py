@@ -12,6 +12,7 @@ import base64
 from collections import deque
 import datetime as dt
 import gzip
+import html as html_lib
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -38,6 +39,18 @@ from py.fixed_assets import (
     list_vehicle_models_nhtsa,
     normalize_fixed_asset,
     sync_fixed_assets_into_vault,
+)
+from py.gdrive_sync import (
+    GDriveApiError,
+    GDriveCryptoError,
+    GDriveSyncManager,
+    GoogleDriveClient,
+    record_account_clear_or_delete,
+    record_account_meta_edit,
+    record_ai_report_deletion,
+    record_fixed_asset_deletion,
+    record_fixed_asset_upsert,
+    record_settings_mutation,
 )
 from py.io_utils import write_bytes_atomic, write_json_atomic
 from py.market_quotes import (
@@ -66,6 +79,7 @@ DEFAULT_VAULT = PROJECT_DIR / "vault.json"
 DEFAULT_SNAPTRADE_CFG = PROJECT_DIR / "snaptrade_config.json"
 DEFAULT_PLAID_CFG = PROJECT_DIR / "plaid_config.json"
 DEFAULT_AI_CFG = PROJECT_DIR / "ai_config.json"
+DEFAULT_GDRIVE_CFG = PROJECT_DIR / "gdrive_sync_config.json"
 DEFAULT_FED_CACHE = PROJECT_DIR / "fed_benchmarks.json"
 DEFAULT_IMPORTS = PROJECT_DIR / "imports"
 DEFAULT_ARCHIVE = PROJECT_DIR / "statements_archive"
@@ -104,7 +118,22 @@ class VaultStore:
     self._vault: dict[str, object] = empty_vault()
     self._cached_vault_json: bytes = b""
     self._rev = 1
+    self._on_change_callbacks: list[object] = []
     self._load_locked()
+
+  def add_on_change(self, callback: object) -> None:
+    if callable(callback):
+      with self._lock:
+        self._on_change_callbacks.append(callback)
+
+  def _notify_change_listeners(self) -> None:
+    with self._lock:
+      cbs = list(self._on_change_callbacks)
+    for cb in cbs:
+      try:
+        cb()  # type: ignore[operator]
+      except Exception:
+        pass
 
   def _refresh_cache_locked(self) -> None:
     self._cached_vault_json = json.dumps(
@@ -134,7 +163,7 @@ class VaultStore:
       self._vault = empty_vault()
     self._refresh_cache_locked()
 
-  def _save_locked(self) -> None:
+  def _save_locked(self, *, notify_change: bool = True) -> None:
     self._vault["updatedAt"] = _now_iso()
     self._refresh_cache_locked()
     txs = self._vault.get("transactions")
@@ -144,6 +173,43 @@ class VaultStore:
     else:
       write_json_atomic(self.path, self._vault, mode=0o600, fsync=True)
     self._rev += 1
+    if notify_change and self._on_change_callbacks:
+      cbs = list(self._on_change_callbacks)
+      threading.Thread(
+          target=lambda: [cb() for cb in cbs],  # type: ignore[operator]
+          name="vault-change-notify",
+          daemon=True,
+      ).start()
+
+  def apply_cloud_merged_vault(self, merged_vault: dict[str, object]) -> int:
+    """Atomically apply a cloud-merged vault without re-triggering cloud push debounce."""
+    with self._lock:
+      base = empty_vault()
+      for k in (
+          "isDemo",
+          "accounts",
+          "positions",
+          "positionSnapshots",
+          "priceSnapshots",
+          "transactions",
+          "orders",
+          "balanceHistory",
+          "statements",
+          "fixedAssets",
+          "aiTradingReports",
+          "imports",
+          "_syncMeta",
+      ):
+        if k in merged_vault:
+          base[k] = merged_vault[k]
+      if isinstance(merged_vault.get("settings"), dict):
+        s = dict(base["settings"])
+        s.update(merged_vault["settings"])
+        sanitize_spending_category_settings(s)
+        base["settings"] = s
+      self._vault = base
+      self._save_locked(notify_change=False)
+      return self._rev
 
   def snapshot(self) -> tuple[int, dict[str, object]]:
     with self._lock:
@@ -216,7 +282,7 @@ class VaultStore:
       if payload.get("replaceFull") and isinstance(payload.get("vault"), dict):
         base = empty_vault()
         incoming = payload["vault"]
-        for k in ("isDemo", "accounts", "positions", "positionSnapshots", "priceSnapshots", "transactions", "orders", "balanceHistory", "statements", "fixedAssets", "aiTradingReports", "imports"):
+        for k in ("isDemo", "accounts", "positions", "positionSnapshots", "priceSnapshots", "transactions", "orders", "balanceHistory", "statements", "fixedAssets", "aiTradingReports", "imports", "_syncMeta"):
           if k in incoming:
             base[k] = incoming[k]
         if isinstance(incoming.get("settings"), dict):
@@ -230,10 +296,12 @@ class VaultStore:
           sync_fixed_assets_into_vault(self._vault)
       else:
         if isinstance(payload.get("settings"), dict):
-          cur_s = dict(self._vault.get("settings") or {})
+          old_s = dict(self._vault.get("settings") or {})
+          cur_s = dict(old_s)
           prev_inc_fa = bool(cur_s.get("includeFixedAssetsInNetWorth", True))
           cur_s.update(payload["settings"])
           sanitize_spending_category_settings(cur_s)
+          record_settings_mutation(self._vault, old_s, cur_s)
           self._vault["settings"] = cur_s
           if bool(cur_s.get("includeFixedAssetsInNetWorth", True)) != prev_inc_fa:
             sync_fixed_assets_into_vault(self._vault)
@@ -241,18 +309,29 @@ class VaultStore:
           cur_a = dict(self._vault.get("accounts") or {})
           for aid, patch in payload["accounts"].items():
             if isinstance(patch, dict) and aid in cur_a and isinstance(cur_a[aid], dict):
+              changed_meta = False
               for allowed in ("name", "type", "taxBucket"):
-                if allowed in patch:
+                if allowed in patch and cur_a[aid].get(allowed) != patch[allowed]:
                   cur_a[aid][allowed] = patch[allowed]
+                  changed_meta = True
+              if changed_meta:
+                record_account_meta_edit(self._vault, str(aid))
           self._vault["accounts"] = cur_a
         if isinstance(payload.get("balanceHistory"), list):
           self._vault["balanceHistory"] = payload["balanceHistory"]
         if isinstance(payload.get("statements"), list):
           self._vault["statements"] = payload["statements"]
         if isinstance(payload.get("fixedAssets"), list):
-          self._vault["fixedAssets"] = [
-              normalize_fixed_asset(a) for a in payload["fixedAssets"] if isinstance(a, dict)
-          ]
+          now_fa = _now_iso()
+          fa_list = []
+          for a in payload["fixedAssets"]:
+            if isinstance(a, dict):
+              norm = normalize_fixed_asset(a)
+              if not norm.get("updatedAt"):
+                norm["updatedAt"] = now_fa
+              record_fixed_asset_upsert(self._vault, str(norm.get("id") or ""))
+              fa_list.append(norm)
+          self._vault["fixedAssets"] = fa_list
           sync_fixed_assets_into_vault(self._vault)
       self._save_locked()
       return self._rev
@@ -260,6 +339,7 @@ class VaultStore:
   def upsert_fixed_asset(self, raw_asset: dict[str, object]) -> tuple[dict[str, object], int]:
     with self._lock:
       asset = normalize_fixed_asset(raw_asset)
+      asset["updatedAt"] = _now_iso()
       assets = self._vault.setdefault("fixedAssets", [])
       if not isinstance(assets, list):
         assets = []
@@ -272,6 +352,7 @@ class VaultStore:
           break
       if not replaced:
         assets.append(asset)
+      record_fixed_asset_upsert(self._vault, str(asset.get("id") or ""))
       sync_fixed_assets_into_vault(self._vault)
       self._save_locked()
       return (asset, self._rev)
@@ -285,6 +366,7 @@ class VaultStore:
       self._vault["fixedAssets"] = [a for a in assets if not (isinstance(a, dict) and a.get("id") == asset_id)]
       removed = len(self._vault["fixedAssets"]) < before
       if removed:
+        record_fixed_asset_deletion(self._vault, asset_id)
         sync_fixed_assets_into_vault(self._vault)
         self._save_locked()
       return (removed, self._rev)
@@ -315,6 +397,7 @@ class VaultStore:
       ]
       removed = len(self._vault["aiTradingReports"]) < before
       if removed:
+        record_ai_report_deletion(self._vault, rid)
         self._save_locked()
       return (removed, self._rev)
 
@@ -521,12 +604,15 @@ class VaultStore:
         fa_list = self._vault.get("fixedAssets")
         if isinstance(fa_list, list):
           self._vault["fixedAssets"] = [a for a in fa_list if not (isinstance(a, dict) and a.get("id") == aid)]
+        record_fixed_asset_deletion(self._vault, aid)
         sync_fixed_assets_into_vault(self._vault)
         kept_shell = False
       elif remove_account:
         accts.pop(aid, None)
+        record_account_clear_or_delete(self._vault, aid, removed=True)
         kept_shell = False
       else:
+        clear_ts = _now_iso()
         if isinstance(acct, dict):
           acct["currentValue"] = 0.0
           acct["cashValue"] = 0.0
@@ -538,7 +624,8 @@ class VaultStore:
           acct.pop("dayPrevDate", None)
           acct.pop("dayGainSource", None)
           acct.pop("valuationSource", None)
-          acct["clearedAt"] = _now_iso()
+          acct["clearedAt"] = clear_ts
+        record_account_clear_or_delete(self._vault, aid, removed=False, now_iso=clear_ts)
         kept_shell = True
 
       self._save_locked()
@@ -1050,6 +1137,7 @@ class NetWorthServer(ThreadingHTTPServer):
       plaid_mgr: PlaidManager,
       fed_mgr: FedBenchmarkManager,
       ai_mgr: AIConfigManager,
+      gdrive_mgr: GDriveSyncManager,
       quote_fetcher: object = None,
       fixed_asset_fetcher: object = None,
       fixed_asset_stream_opener: object = None,
@@ -1064,12 +1152,14 @@ class NetWorthServer(ThreadingHTTPServer):
     self.plaid_mgr = plaid_mgr
     self.fed_mgr = fed_mgr
     self.ai_mgr = ai_mgr
+    self.gdrive_mgr = gdrive_mgr
     self.quote_fetcher = quote_fetcher
     self.fixed_asset_fetcher = fixed_asset_fetcher
     self.fixed_asset_stream_opener = fixed_asset_stream_opener
     self.android_mode = bool(android_mode)
     self.import_mgr = ImportJobManager(vault_store, self.archive_dir, quote_fetcher=quote_fetcher)
     self.ext_quote_mgr = ExtQuoteAutoSyncManager(vault_store, quote_fetcher=quote_fetcher)
+    self.gdrive_mgr.set_on_vault_merged(self.ext_quote_mgr.sync_from_vault_settings)
 
 
 class NetWorthHandler(BaseHTTPRequestHandler):
@@ -1176,6 +1266,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
           "snaptrade": self.server.snaptrade_mgr.public_status(),
           "plaid": self.server.plaid_mgr.public_status(),
           "ai": self.server.ai_mgr.public_status(),
+          "gdrive": self.server.gdrive_mgr.public_status(),
           "importStatus": self.server.import_mgr.public_status(),
           "extQuotes": self.server.ext_quote_mgr.public_status(),
           "fedBenchmarks": self.server.fed_mgr.public_payload(),
@@ -1198,6 +1289,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
             "snaptrade": self.server.snaptrade_mgr.public_status(),
             "plaid": self.server.plaid_mgr.public_status(),
             "ai": self.server.ai_mgr.public_status(),
+            "gdrive": self.server.gdrive_mgr.public_status(),
             "importStatus": self.server.import_mgr.public_status(),
             "extQuotes": self.server.ext_quote_mgr.public_status(),
             "fedMeta": self.server.fed_mgr.public_meta(),
@@ -1213,6 +1305,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
               "snaptrade": self.server.snaptrade_mgr.public_status(),
               "plaid": self.server.plaid_mgr.public_status(),
               "ai": self.server.ai_mgr.public_status(),
+              "gdrive": self.server.gdrive_mgr.public_status(),
               "importStatus": self.server.import_mgr.public_status(),
               "extQuotes": self.server.ext_quote_mgr.public_status(),
               "fedMeta": self.server.fed_mgr.public_meta(),
@@ -1251,6 +1344,65 @@ class NetWorthHandler(BaseHTTPRequestHandler):
 
     if path == "/api/ai/status":
       self._send_json(HTTPStatus.OK, self.server.ai_mgr.public_status())
+      return
+
+    if path == "/api/gdrive/status":
+      self._send_json(HTTPStatus.OK, self.server.gdrive_mgr.public_status())
+      return
+
+    if path == "/api/gdrive/oauth/callback":
+      err_param = (qs.get("error") or [""])[0].strip()
+      code_param = (qs.get("code") or [""])[0].strip()
+      state_param = (qs.get("state") or [""])[0].strip()
+      title = "Google Drive Connected"
+      subtitle = "Your Google Drive account is linked for end-to-end encrypted sync. You can close this tab and return to MyNetWorth."
+      ok_flag = True
+      if err_param:
+        ok_flag = False
+        title = "Google Sign-In Cancelled"
+        subtitle = f"Google returned error: {err_param}. Return to MyNetWorth and try again."
+      else:
+        try:
+          st = self.server.gdrive_mgr.complete_oauth_callback(
+              code=code_param,
+              state=state_param,
+          )
+          email_note = f" ({st['userEmail']})" if st.get("userEmail") else ""
+          if st.get("ready"):
+            try:
+              self.server.gdrive_mgr.start_sync_async(force=False)
+            except Exception:
+              pass
+            subtitle = f"Connected{email_note}. Background encrypted sync has started — you can close this tab."
+          else:
+            subtitle = f"Connected{email_note}. Return to MyNetWorth and set your Encryption Passphrase to start syncing."
+        except Exception as exc:
+          ok_flag = False
+          title = "Google Drive Connection Error"
+          subtitle = str(exc) or "Could not complete Google Sign-In."
+
+      esc_title = html_lib.escape(title)
+      esc_sub = html_lib.escape(subtitle)
+      accent = "#0284c7" if ok_flag else "#dc2626"
+      android_cta = (
+          "<a href='mynetworth://open?gdrive=connected'>Open MyNetWorth</a>"
+          "<script>setTimeout(function(){window.location.replace('mynetworth://open?gdrive=connected');}, 450);</script>"
+          if (self.server.android_mode and ok_flag)
+          else "<button onclick='window.close()' style='margin-top:14px;padding:10px 18px;border:0;border-radius:8px;background:#0284c7;color:#fff;font-weight:700;cursor:pointer'>Close Tab</button>"
+      )
+      page = (
+          "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+          "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+          f"<title>{esc_title} — MyNetWorth</title>"
+          "<style>body{font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;"
+          "justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#0f172a;padding:24px;text-align:center}"
+          ".card{max-width:420px;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:26px;box-shadow:0 8px 24px rgba(15,23,42,.08)}"
+          f"h2{{margin:0 0 10px;color:{accent}}}"
+          "p{margin:0;line-height:1.5;color:#475569;font-size:14px}"
+          "a{display:inline-block;margin-top:16px;padding:11px 20px;background:#0284c7;color:#fff;text-decoration:none;border-radius:8px;font-weight:700}</style>"
+          f"</head><body><div class='card'><h2>{esc_title}</h2><p>{esc_sub}</p>{android_cta}</div></body></html>"
+      ).encode("utf-8")
+      self._send_bytes(HTTPStatus.OK if ok_flag else HTTPStatus.BAD_REQUEST, "text/html; charset=utf-8", page)
       return
 
     if path == "/api/quotes/status":
@@ -1768,6 +1920,118 @@ class NetWorthHandler(BaseHTTPRequestHandler):
       self._send_json(HTTPStatus.OK, {"ok": True, "ai": st})
       return
 
+    if path == "/api/gdrive/config":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          raise ValueError("Expected JSON object")
+        st = self.server.gdrive_mgr.configure(
+            client_id=payload.get("clientId") if "clientId" in payload else None,
+            client_secret=payload.get("clientSecret") if "clientSecret" in payload else None,
+            passphrase=payload.get("passphrase") if "passphrase" in payload else None,
+            auto_sync_minutes=payload.get("autoSyncMinutes") if "autoSyncMinutes" in payload else None,
+            sync_on_edit=payload.get("syncOnEdit") if "syncOnEdit" in payload else None,
+            sync_configs=payload.get("syncConfigs") if "syncConfigs" in payload else None,
+        )
+        self._send_json(HTTPStatus.OK, {"ok": True, "gdrive": st})
+      except (ValueError, GDriveApiError, GDriveCryptoError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/gdrive/oauth/start":
+      try:
+        port_num = int(self.server.server_address[1])
+        redirect_uri = f"http://127.0.0.1:{port_num}/api/gdrive/oauth/callback"
+        res = self.server.gdrive_mgr.start_oauth(redirect_uri=redirect_uri)
+        self._send_json(HTTPStatus.OK, {
+            "ok": True,
+            "authUrl": res["authUrl"],
+            "redirectUri": res["redirectUri"],
+            "gdrive": res["gdrive"],
+        })
+      except (ValueError, GDriveApiError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {
+            "ok": False,
+            "error": str(exc),
+            "gdrive": self.server.gdrive_mgr.public_status(),
+        })
+      return
+
+    if path == "/api/gdrive/oauth/exchange":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          raise ValueError("Expected JSON object")
+        st = self.server.gdrive_mgr.complete_oauth_callback(
+            code=str(payload.get("code") or ""),
+            state=str(payload.get("state") or ""),
+            manual_exchange=True,
+        )
+        if st.get("ready"):
+          try:
+            self.server.gdrive_mgr.start_sync_async(force=False)
+          except Exception:
+            pass
+        self._send_json(HTTPStatus.OK, {"ok": True, "gdrive": self.server.gdrive_mgr.public_status()})
+      except (ValueError, GDriveApiError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {
+            "ok": False,
+            "error": str(exc),
+            "gdrive": self.server.gdrive_mgr.public_status(),
+        })
+      return
+
+    if path == "/api/gdrive/sync":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        force_sync = bool(payload.get("force", False)) if isinstance(payload, dict) else False
+        qs = parse_qs(urlparse(self.path).query)
+        wait_sync = (qs.get("wait") or ["0"])[0] in ("1", "true", "yes")
+        if wait_sync:
+          summary, rev = self.server.gdrive_mgr.sync_now(force=force_sync)
+          self.server.ext_quote_mgr.sync_from_vault_settings()
+          _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+          self._send_json_with_vault_bytes(
+              HTTPStatus.OK,
+              {
+                  "ok": True,
+                  "syncing": False,
+                  "summary": summary,
+                  "rev": rev,
+                  "gdrive": self.server.gdrive_mgr.public_status(),
+                  "snaptrade": self.server.snaptrade_mgr.public_status(),
+                  "plaid": self.server.plaid_mgr.public_status(),
+                  "ai": self.server.ai_mgr.public_status(),
+              },
+              vault_bytes,
+          )
+        else:
+          started, st = self.server.gdrive_mgr.start_sync_async(force=force_sync)
+          self._send_json(HTTPStatus.ACCEPTED, {
+              "ok": True,
+              "started": started,
+              "syncing": True,
+              "rev": self.server.vault_store.rev(),
+              "gdrive": st,
+          })
+      except (ValueError, GDriveApiError, GDriveCryptoError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {
+            "ok": False,
+            "error": str(exc),
+            "gdrive": self.server.gdrive_mgr.public_status(),
+        })
+      return
+
+    if path == "/api/gdrive/disconnect":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        del_rem = bool(payload.get("deleteRemote", False)) if isinstance(payload, dict) else False
+        st = self.server.gdrive_mgr.disconnect(delete_remote=del_rem)
+        self._send_json(HTTPStatus.OK, {"ok": True, "gdrive": st})
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
     if path == "/api/trading/metrics":
       try:
         payload = json.loads(body.decode("utf-8")) if body else {}
@@ -1985,6 +2249,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
             "snaptradeConfig": self.server.snaptrade_mgr.export_raw_config(),
             "plaidConfig": self.server.plaid_mgr.export_raw_config(),
             "aiConfig": self.server.ai_mgr.export_raw_config(),
+            "gdriveConfig": self.server.gdrive_mgr.export_raw_config(),
         }
         self._send_json(HTTPStatus.OK, {"ok": True, "backup": bundle})
       except Exception as exc:
@@ -2000,6 +2265,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         restored_snaptrade = False
         restored_plaid = False
         restored_ai = False
+        restored_gdrive = False
         vault_obj = payload.get("vault") if isinstance(payload.get("vault"), dict) else (
             payload if "accounts" in payload else None
         )
@@ -2019,8 +2285,12 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         if isinstance(ai_cfg, dict) and ai_cfg.get("provider"):
           self.server.ai_mgr.import_raw_config(ai_cfg)
           restored_ai = True
-        if not (restored_vault or restored_snaptrade or restored_plaid or restored_ai):
-          raise ValueError("Backup JSON does not contain a valid vault, SnapTrade, Plaid, or AI configuration.")
+        gd_cfg = payload.get("gdriveConfig")
+        if isinstance(gd_cfg, dict) and (gd_cfg.get("clientId") or gd_cfg.get("refreshToken")):
+          self.server.gdrive_mgr.import_raw_config(gd_cfg)
+          restored_gdrive = True
+        if not (restored_vault or restored_snaptrade or restored_plaid or restored_ai or restored_gdrive):
+          raise ValueError("Backup JSON does not contain a valid vault, SnapTrade, Plaid, AI, or Google Drive configuration.")
         rev, vault_bytes = self.server.vault_store.snapshot_json_bytes()
         self._send_json_with_vault_bytes(
             HTTPStatus.OK,
@@ -2031,9 +2301,11 @@ class NetWorthHandler(BaseHTTPRequestHandler):
                 "restoredSnapTrade": restored_snaptrade,
                 "restoredPlaid": restored_plaid,
                 "restoredAI": restored_ai,
+                "restoredGDrive": restored_gdrive,
                 "snaptrade": self.server.snaptrade_mgr.public_status(),
                 "plaid": self.server.plaid_mgr.public_status(),
                 "ai": self.server.ai_mgr.public_status(),
+                "gdrive": self.server.gdrive_mgr.public_status(),
             },
             vault_bytes,
         )
@@ -2069,6 +2341,9 @@ def create_server(
     plaid_base_url: str | None = None,
     ai_config_path: Path | None = None,
     ai_invoker: object = None,
+    gdrive_config_path: Path | None = None,
+    gdrive_client: GoogleDriveClient | None = None,
+    gdrive_kdf_iterations: int | None = None,
     fed_cache_path: Path | None = None,
     fed_fetcher: object = None,
     watch_downloads: bool = False,
@@ -2132,6 +2407,23 @@ def create_server(
       ai_invoker=ai_invoker,  # type: ignore[arg-type]
       android_mode=android_mode,
   )
+  eff_gdrive_cfg = gdrive_config_path or (vault_path.resolve().parent / "gdrive_sync_config.json")
+  gd_kwargs: dict[str, object] = {
+      "config_path": eff_gdrive_cfg,
+      "vault_store": store,
+      "backup_dir": vault_path.resolve().parent / "backups",
+      "client": gdrive_client,
+      "config_providers": {
+          "snaptrade": snaptrade_mgr,
+          "plaid": plaid_mgr,
+          "ai": ai_mgr,
+      },
+      "android_mode": android_mode,
+  }
+  if gdrive_kdf_iterations is not None:
+    gd_kwargs["kdf_iterations"] = int(gdrive_kdf_iterations)
+  gdrive_mgr = GDriveSyncManager(**gd_kwargs)  # type: ignore[arg-type]
+  store.add_on_change(gdrive_mgr.notify_local_change)
   return NetWorthServer(
       (host, port),
       html_path=html_path,
@@ -2142,6 +2434,7 @@ def create_server(
       plaid_mgr=plaid_mgr,
       fed_mgr=fed_mgr,
       ai_mgr=ai_mgr,
+      gdrive_mgr=gdrive_mgr,
       quote_fetcher=quote_fetcher,
       fixed_asset_fetcher=fixed_asset_fetcher,
       fixed_asset_stream_opener=fixed_asset_stream_opener,
@@ -2157,6 +2450,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
   p.add_argument("--snaptrade-config", type=Path, default=DEFAULT_SNAPTRADE_CFG, help="SnapTrade local 0600 credentials JSON path")
   p.add_argument("--plaid-config", type=Path, default=DEFAULT_PLAID_CFG, help="Plaid local 0600 credentials JSON path")
   p.add_argument("--ai-config", type=Path, default=DEFAULT_AI_CFG, help="AI provider local 0600 config JSON path")
+  p.add_argument("--gdrive-config", type=Path, default=DEFAULT_GDRIVE_CFG, help="Google Drive encrypted sync local 0600 config JSON path")
   p.add_argument("--imports", type=Path, default=DEFAULT_IMPORTS, help="Watched imports folder")
   p.add_argument("--archive", type=Path, default=DEFAULT_ARCHIVE, help="Archived statement PDF folder")
   p.add_argument("--watch-downloads", action="store_true", help="Also watch ~/Downloads for brokerage/bank CSV & Statement PDF exports")
@@ -2180,6 +2474,7 @@ def main(argv: list[str] | None = None) -> int:
       snaptrade_config_path=args.snaptrade_config,
       plaid_config_path=args.plaid_config,
       ai_config_path=args.ai_config,
+      gdrive_config_path=args.gdrive_config,
       watch_downloads=args.watch_downloads,
       quote_fetcher=fetch_market_quotes,
   )
@@ -2188,6 +2483,7 @@ def main(argv: list[str] | None = None) -> int:
   srv.plaid_mgr.start_auto_sync()
   srv.fed_mgr.start_auto_refresh()
   srv.ext_quote_mgr.start_auto_sync()
+  srv.gdrive_mgr.start_auto_sync()
   threading.Thread(
       target=lambda: srv.vault_store.enrich_market_quotes(fetch_market_quotes, force=False),
       name="startup-quote-enricher",
@@ -2196,11 +2492,13 @@ def main(argv: list[str] | None = None) -> int:
   url = f"http://{args.host}:{srv.server_address[1]}/"
   st_stat = srv.snaptrade_mgr.public_status()
   pl_stat = srv.plaid_mgr.public_status()
+  gd_stat = srv.gdrive_mgr.public_status()
   fed_stat = srv.fed_mgr.public_meta()
   print(f"MyNetWorth running at {url}")
   print(f"  Vault:     {args.vault.resolve()}")
   print(f"  SnapTrade: {'Configured (user=' + st_stat['userId'] + ')' if st_stat['registered'] else 'Not configured (click Sync Accounts in UI)'}")
   print(f"  Plaid:     {'Configured (' + str(pl_stat['linkedItemsCount']) + ' linked bank(s), env=' + pl_stat['env'] + ')' if pl_stat['configured'] else 'Not configured (Plaid Trial tab in Sync Accounts)'}")
+  print(f"  CloudSync: {'Connected (' + (gd_stat['userEmail'] or 'Google Drive') + ')' if gd_stat['ready'] else 'Not configured (Cloud Sync tab in Sync Accounts)'}")
   print(f"  Fed Data:  {fed_stat['scfYear']} SCF + {fed_stat['dfaQuarter']} DFA (auto-checks federalreserve.gov weekly)")
   print(f"  Imports:   {args.imports.resolve()} (auto-watch ON)")
   if srv.watcher.status()["watchDownloads"]:
@@ -2212,6 +2510,7 @@ def main(argv: list[str] | None = None) -> int:
   except KeyboardInterrupt:
     print("\nShutting down MyNetWorth server...")
   finally:
+    srv.gdrive_mgr.stop_auto_sync()
     srv.ext_quote_mgr.stop_auto_sync()
     srv.fed_mgr.stop_auto_refresh()
     srv.plaid_mgr.stop_auto_sync()

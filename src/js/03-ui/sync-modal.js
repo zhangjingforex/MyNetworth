@@ -2,7 +2,7 @@
   let confirmResolver = null;
 
   function switchSyncModalTab(tabName) {
-    APP.syncModalTab = (tabName === "files" || tabName === "plaid") ? tabName : "snaptrade";
+    APP.syncModalTab = (tabName === "files" || tabName === "plaid" || tabName === "cloud") ? tabName : "snaptrade";
     document.querySelectorAll(".sync-mode-tab").forEach((btn) => {
       const act = btn.dataset.syncTab === APP.syncModalTab;
       btn.classList.toggle("active", act);
@@ -11,9 +11,11 @@
     const stTab = document.getElementById("sync-tab-snaptrade");
     const plTab = document.getElementById("sync-tab-plaid");
     const fiTab = document.getElementById("sync-tab-files");
+    const clTab = document.getElementById("sync-tab-cloud");
     if (stTab) stTab.hidden = APP.syncModalTab !== "snaptrade";
     if (plTab) plTab.hidden = APP.syncModalTab !== "plaid";
     if (fiTab) fiTab.hidden = APP.syncModalTab !== "files";
+    if (clTab) clTab.hidden = APP.syncModalTab !== "cloud";
   }
 
   function openModal(id) {
@@ -83,6 +85,7 @@
       quickSyncBtn.addEventListener("click", () => {
         if (APP.snaptrade && APP.snaptrade.registered) runSnapTradeSyncUI();
         if (APP.plaid && APP.plaid.linkedItemsCount > 0) runPlaidSyncUI(false);
+        if (APP.gdrive && APP.gdrive.ready && !APP.gdrive.syncing) runGDriveSyncUI(false);
       });
     }
 
@@ -375,6 +378,146 @@
       });
     }
 
+    // Encrypted Google Drive Cloud Sync Form & Actions
+    const gdForm = document.getElementById("gd-config-form");
+    if (gdForm) {
+      gdForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const saveBtn = document.getElementById("gd-save-btn");
+        const cid = (document.getElementById("gd-client-id").value || "").trim();
+        const csec = (document.getElementById("gd-client-secret").value || "").trim();
+        const pass = (document.getElementById("gd-passphrase").value || "");
+        const syncOnEdit = Boolean((document.getElementById("gd-sync-on-edit") || {}).checked);
+        const syncConfigs = Boolean((document.getElementById("gd-sync-configs") || {}).checked);
+        const autoMins = Number((document.getElementById("gd-auto-minutes") || {}).value || 15);
+        if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = nwTr("Saving…"); }
+        try {
+          const gd = await saveGDriveConfig({
+            clientId: cid,
+            clientSecret: csec || undefined,
+            passphrase: pass || undefined,
+            syncOnEdit,
+            syncConfigs,
+            autoSyncMinutes: autoMins,
+          });
+          document.getElementById("gd-client-secret").value = "";
+          document.getElementById("gd-passphrase").value = "";
+          const hint = gd.ready
+            ? ' Ready to sync — click "Sync with Google Drive Now" in Step 3!'
+            : (gd.connected ? " Set an Encryption Passphrase to start syncing." : ' Now click Step 2 ("Sign in with Google") to link your Google Drive App Data folder.');
+          setGDriveFeedback(`Cloud Sync settings saved locally (0600).${hint}`, "ok");
+          showToast("Cloud Sync settings saved locally!", "ok");
+        } catch (err) {
+          setGDriveFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        } finally {
+          if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = nwTr("Save Cloud Sync Settings"); }
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const gdSignInBtn = document.getElementById("gd-signin-btn");
+    if (gdSignInBtn) {
+      gdSignInBtn.addEventListener("click", async () => {
+        gdSignInBtn.disabled = true;
+        try {
+          const res = await startGDriveOAuth();
+          setGDriveFeedback("Opened Google Sign-In in a new tab. Approve access to MyNetWorth's hidden App Data folder — sync will start automatically once connected.", "ok");
+          window.open(res.authUrl, "_blank", "noopener,noreferrer");
+        } catch (err) {
+          setGDriveFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        } finally {
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const gdManualBtn = document.getElementById("gd-manual-code-btn");
+    const gdManualIn = document.getElementById("gd-manual-code-input");
+    if (gdManualBtn && gdManualIn) {
+      gdManualBtn.addEventListener("click", async () => {
+        const rawCode = (gdManualIn.value || "").trim();
+        if (!rawCode) {
+          setGDriveFeedback("Paste the Google authorization code or full callback URL first.", "err");
+          return;
+        }
+        gdManualBtn.disabled = true;
+        try {
+          const gd = await exchangeGDriveManualCode(rawCode);
+          gdManualIn.value = "";
+          const em = gd.userEmail ? ` (${gd.userEmail})` : "";
+          setGDriveFeedback(`Google Drive connected${em}!`, "ok");
+          showToast(`Google Drive connected${em}!`, "ok");
+        } catch (err) {
+          setGDriveFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        } finally {
+          gdManualBtn.disabled = false;
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const gdSyncBtn = document.getElementById("gd-sync-now-btn");
+    if (gdSyncBtn) gdSyncBtn.addEventListener("click", () => runGDriveSyncUI(true));
+
+    const gdAutoSel = document.getElementById("gd-auto-minutes");
+    if (gdAutoSel) {
+      gdAutoSel.addEventListener("change", async () => {
+        try {
+          const mins = Number(gdAutoSel.value || 0);
+          await saveGDriveConfig({ autoSyncMinutes: mins });
+          showToast(`Cloud auto-sync set to ${fmtIntervalLabel(mins)}`, "info");
+          renderSyncModalState();
+        } catch (err) {
+          showToast(err.message, "err");
+        }
+      });
+    }
+
+    const gdDiscBtn = document.getElementById("gd-disconnect-btn");
+    if (gdDiscBtn) {
+      gdDiscBtn.addEventListener("click", async () => {
+        const yes = await askConfirm(
+          "Disconnect Google Drive Cloud Sync?",
+          "Removes local gdrive_sync_config.json tokens and passphrase. Your local vault.json and any encrypted file on Google Drive remain untouched."
+        );
+        if (!yes) return;
+        await disconnectGDrive(false);
+        document.getElementById("gd-client-id").value = "";
+        document.getElementById("gd-client-secret").value = "";
+        document.getElementById("gd-passphrase").value = "";
+        setGDriveFeedback("Disconnected Google Drive Cloud Sync locally.", "ok");
+        renderSyncModalState();
+      });
+    }
+
+    const gdDelRemBtn = document.getElementById("gd-delete-remote-btn");
+    if (gdDelRemBtn) {
+      gdDelRemBtn.addEventListener("click", async () => {
+        const yes = await askConfirm(
+          "Delete Encrypted Cloud Vault from Google Drive?",
+          "Permanently deletes mynetworth_vault.enc from your Google Drive App Data folder and disconnects this device. Your local vault.json stays intact."
+        );
+        if (!yes) return;
+        try {
+          await disconnectGDrive(true);
+          document.getElementById("gd-client-id").value = "";
+          document.getElementById("gd-client-secret").value = "";
+          document.getElementById("gd-passphrase").value = "";
+          setGDriveFeedback("Deleted cloud copy on Google Drive and disconnected locally.", "ok");
+          showToast("Deleted cloud copy & disconnected Google Drive", "info");
+        } catch (err) {
+          setGDriveFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        } finally {
+          renderSyncModalState();
+        }
+      });
+    }
+
     // Empty-state sample data CTA
     const emptyDemoBtn = document.getElementById("empty-demo-btn");
     if (emptyDemoBtn) emptyDemoBtn.addEventListener("click", () => loadSamplePortfolio());
@@ -534,7 +677,7 @@
           if (!parsed || typeof parsed !== "object") {
             throw new Error("Invalid backup JSON file.");
           }
-          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig || parsed.aiConfig);
+          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig || parsed.aiConfig || parsed.gdriveConfig);
           if (isFullBundle && APP.serverMode) {
             const resp = await fetch("/api/backup/restore", {
               method: "POST",
@@ -554,6 +697,7 @@
             if (data.snaptrade) APP.snaptrade = data.snaptrade;
             if (data.plaid) APP.plaid = data.plaid;
             if (data.ai) APP.ai = data.ai;
+            if (data.gdrive) APP.gdrive = data.gdrive;
             APP.scope = { kind: "all", value: "all", label: "All Accounts" };
             notify("vault-import");
             renderSyncModalState();
@@ -562,6 +706,7 @@
             if (data.restoredSnapTrade) parts.push("SnapTrade");
             if (data.restoredPlaid) parts.push("Plaid");
             if (data.restoredAI) parts.push("AI");
+            if (data.restoredGDrive) parts.push("Google Drive");
             showToast(`Restored full backup (${parts.join(" + ")}) from ${f.name}`, "ok", 5200);
           } else {
             const vaultObj = (isFullBundle && parsed.vault && typeof parsed.vault === "object") ? parsed.vault : parsed;
@@ -766,6 +911,36 @@
     } catch (err) {
       setPlaidFeedback(err.message, "err");
       showToast(err.message, "err", 5200);
+    } finally {
+      renderSyncModalState();
+    }
+  }
+
+  function setGDriveFeedback(msg, kind = "ok") {
+    const fb = document.getElementById("gd-feedback");
+    if (!fb) return;
+    if (!msg) { fb.hidden = true; return; }
+    fb.hidden = false;
+    fb.className = `import-feedback ${kind}`;
+    fb.textContent = nwTr(msg);
+  }
+
+  async function runGDriveSyncUI(force = false) {
+    try {
+      const res = await syncGDriveNow(force);
+      if (res && res.syncing) {
+        const msg = (res.gdrive && res.gdrive.syncProgress && res.gdrive.syncProgress.message)
+          || "Syncing encrypted vault with Google Drive in the background…";
+        setGDriveFeedback(msg, "ok");
+        showToast("Encrypted Cloud Sync started in background", "info", 3000);
+      } else if (res && res.summary) {
+        const msg = formatGDriveSyncSummary(res.summary);
+        setGDriveFeedback(msg, "ok");
+        showToast(msg, "ok", 4500);
+      }
+    } catch (err) {
+      setGDriveFeedback(err.message, "err");
+      showToast(err.message, "err", 5500);
     } finally {
       renderSyncModalState();
     }
@@ -1114,6 +1289,103 @@
       if (plStandNote) plStandNote.hidden = false;
       if (plGrid) plGrid.hidden = true;
       if (plTabPill) { plTabPill.textContent = "Server Only"; plTabPill.classList.remove("active"); }
+    }
+
+    // Encrypted Google Drive Cloud Sync panel state
+    const gdStandNote = document.getElementById("gd-standalone-note");
+    const gdGrid = document.getElementById("gd-server-grid");
+    const gdTabPill = document.getElementById("gd-tab-pill");
+    const gdBadge = document.getElementById("gd-conn-badge");
+    const gdCidIn = document.getElementById("gd-client-id");
+    const gdSyncOnEdit = document.getElementById("gd-sync-on-edit");
+    const gdSyncConfigs = document.getElementById("gd-sync-configs");
+    const gdSignInBtn = document.getElementById("gd-signin-btn");
+    const gdSyncBtn = document.getElementById("gd-sync-now-btn");
+    const gdAutoSel = document.getElementById("gd-auto-minutes");
+    const gdDiscBtn = document.getElementById("gd-disconnect-btn");
+    const gdDelRemBtn = document.getElementById("gd-delete-remote-btn");
+    const gdMetaEmail = document.getElementById("gd-meta-email");
+    const gdMetaCrypto = document.getElementById("gd-meta-crypto");
+    const gdMetaFile = document.getElementById("gd-meta-file");
+    const gdMetaLast = document.getElementById("gd-meta-last");
+
+    if (APP.serverMode) {
+      if (gdStandNote) gdStandNote.hidden = true;
+      if (gdGrid) gdGrid.hidden = false;
+      const gd = APP.gdrive || {};
+      const cfgd = Boolean(gd.configured);
+      const conn = Boolean(gd.connected);
+      const ready = Boolean(gd.ready);
+      const isGdSync = Boolean(gd.syncing);
+      const isOAuthPend = Boolean(gd.oauthPending);
+
+      if (gdCidIn && !gdCidIn.value && gd.clientId) gdCidIn.value = gd.clientId;
+      if (gdSyncOnEdit && gd.syncOnEdit !== undefined) gdSyncOnEdit.checked = Boolean(gd.syncOnEdit);
+      if (gdSyncConfigs && gd.syncConfigs !== undefined) gdSyncConfigs.checked = Boolean(gd.syncConfigs);
+      if (gdSignInBtn) {
+        gdSignInBtn.disabled = !cfgd || isGdSync;
+        gdSignInBtn.textContent = nwTr(conn ? "Reconnect Google Account ↗" : "Sign in with Google ↗");
+      }
+      if (gdSyncBtn) {
+        gdSyncBtn.disabled = !ready || isGdSync;
+        gdSyncBtn.textContent = nwTr(isGdSync ? "Syncing with Google Drive…" : "Sync with Google Drive Now");
+      }
+      if (gdAutoSel) {
+        gdAutoSel.value = String(gd.autoSyncMinutes !== undefined ? gd.autoSyncMinutes : 15);
+        gdAutoSel.disabled = !ready;
+      }
+      if (gdDiscBtn) gdDiscBtn.hidden = !(cfgd || conn || gd.hasPassphrase) || isGdSync;
+      if (gdDelRemBtn) gdDelRemBtn.hidden = !(conn && gd.fileId) || isGdSync;
+
+      if (gdTabPill) {
+        gdTabPill.classList.toggle("busy", isGdSync || isOAuthPend);
+        gdTabPill.classList.toggle("active", ready && !isGdSync && !isOAuthPend);
+        if (isGdSync) gdTabPill.textContent = nwTr("Syncing…");
+        else if (isOAuthPend) gdTabPill.textContent = nwTr("Signing In…");
+        else if (ready) gdTabPill.textContent = nwTr("Encrypted");
+        else if (conn) gdTabPill.textContent = nwTr("Passphrase");
+        else if (cfgd) gdTabPill.textContent = nwTr("Sign In");
+        else gdTabPill.textContent = nwTr("Setup");
+      }
+      if (gdBadge) {
+        gdBadge.classList.toggle("busy", isGdSync || isOAuthPend);
+        gdBadge.classList.toggle("active", ready && !isGdSync);
+        if (isGdSync) gdBadge.textContent = nwTr("Cloud Sync Running");
+        else if (isOAuthPend) gdBadge.textContent = nwTr("Awaiting Google Sign-In");
+        else if (ready) gdBadge.textContent = nwTr("E2EE Connected");
+        else if (conn) gdBadge.textContent = nwTr("Passphrase Required");
+        else if (cfgd) gdBadge.textContent = nwTr("Ready to Sign In");
+        else gdBadge.textContent = nwTr("Not Configured");
+      }
+      if (gdMetaEmail) {
+        gdMetaEmail.textContent = gd.userEmail || (conn ? nwTr("Connected") : "--");
+        gdMetaEmail.title = gd.userEmail || "";
+      }
+      if (gdMetaCrypto) {
+        gdMetaCrypto.textContent = nwTr(gd.hasPassphrase ? "PBKDF2 + E2EE" : "Passphrase Needed");
+      }
+      if (gdMetaFile) {
+        if (gd.fileId) {
+          const kb = gd.remoteSize ? ` • ${(Number(gd.remoteSize) / 1024).toFixed(1)} KB` : "";
+          gdMetaFile.textContent = `mynetworth_vault.enc${kb}`;
+        } else {
+          gdMetaFile.textContent = nwTr(ready ? "Will create on first sync" : "--");
+        }
+      }
+      if (gdMetaLast) {
+        const lastTxt = gd.lastSyncAt ? fmtLocalDateTime(gd.lastSyncAt) : nwTr("Never");
+        const nextTxt = gd.nextAutoSyncAt ? ` • ${nwTr("Next")}: ${fmtLocalDateTime(gd.nextAutoSyncAt)}` : "";
+        gdMetaLast.textContent = `${lastTxt}${nextTxt}`;
+      }
+      if (isGdSync && gd.syncProgress && gd.syncProgress.message) {
+        setGDriveFeedback(gd.syncProgress.message, "ok");
+      } else if (gd.lastError) {
+        setGDriveFeedback(gd.lastError, "err");
+      }
+    } else {
+      if (gdStandNote) gdStandNote.hidden = false;
+      if (gdGrid) gdGrid.hidden = true;
+      if (gdTabPill) { gdTabPill.textContent = nwTr("Server Only"); gdTabPill.classList.remove("active"); }
     }
 
     if (APP.serverMode && APP.watcher) {

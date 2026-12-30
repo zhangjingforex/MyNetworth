@@ -58,6 +58,7 @@
     snaptrade: null,
     plaid: null,
     ai: null,
+    gdrive: null,
     importStatus: null,
     extQuotes: null,
     extQuoteAutoSyncMinutes: 5,
@@ -226,6 +227,9 @@
     "plaid-disconnect",
     "ai-config",
     "ai-analyze-start",
+    "gdrive-config",
+    "gdrive-sync-start",
+    "gdrive-disconnect",
     "ext-quote-config",
   ]);
 
