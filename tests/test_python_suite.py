@@ -6405,6 +6405,150 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
         srv.shutdown()
         srv.server_close()
 
+  def test_57_android_snaptrade_only_todays_change_matches_desktop_after_yesterday_trades(self) -> None:
+    """Regression: when user traded heavily yesterday on Fidelity/Schwab and uploaded Positions CSV
+    only on Desktop (not Android), Android's stale pre-trade yesterday `snaptrade_api` snapshot
+    must self-heal after overnight SnapTrade settlement so Today's Change matches Desktop & Holdings,
+    while never double-counting Cash & Core CDs (e.g. 69355NPP4) or clobbering overnight interest."""
+    from py.market_quotes import enrich_positions_with_quotes
+    from py.server import VaultStore
+
+    quotes = {
+        "ETHD": {"symbol": "ETHD", "price": 50.10, "prevClose": 51.37, "prevCloseSource": "yahoo_1d", "change": -1.27, "changePct": -2.47, "tradeDate": "2026-12-30"},
+        "TSLZ": {"symbol": "TSLZ", "price": 8.15, "prevClose": 8.34, "prevCloseSource": "yahoo_1d", "change": -0.19, "changePct": -2.28, "tradeDate": "2026-12-30"},
+    }
+
+    with tempfile.TemporaryDirectory() as td:
+      p = Path(td)
+      # Android vault state from yesterday (2026-12-29) BEFORE overnight Akoya settlement:
+      #  - FID_IRA: user sold $1.1M SOXX into cash on Dec 29; Android only saw pre-trade Akoya ($56 cash + $1,230,982 invested)!
+      #  - FID_ALLCASH: user sold 100% of shares into $200k cash on Dec 29; Android still saw pre-trade $195k invested!
+      #  - FID_401K: unquoted 401k fund; Android saw stale Dec 29 intraday point, today SnapTrade sends settled non-fallback eodSnapshot!
+      #  - SCH_401K: already synced post-trade on Dec 29 (holds CD 69355NPP4 in cashValue + ETHD/TSLZ), plus +$939.92 overnight interest!
+      android_init = empty_vault()
+      android_init["accounts"] = {
+          "FID_IRA": {
+              "id": "FID_IRA", "snapTradeId": "st_fid_ira", "name": "Trad IRA", "institution": "Fidelity",
+              "institutionFreshness": "delayed", "type": "Traditional IRA", "taxBucket": "tax_deferred",
+              "currentValue": 1231038.24, "cashValue": 56.03, "investedValue": 1230982.21, "asOf": "2026-12-29",
+          },
+          "FID_ALLCASH": {
+              "id": "FID_ALLCASH", "snapTradeId": "st_fid_cash", "name": "All Cash IRA", "institution": "Fidelity",
+              "institutionFreshness": "delayed", "type": "Roth IRA", "taxBucket": "tax_free",
+              "currentValue": 195000.0, "cashValue": 0.0, "investedValue": 195000.0, "asOf": "2026-12-29",
+          },
+          "FID_401K": {
+              "id": "FID_401K", "snapTradeId": "st_fid_401k", "name": "Fidelity 401K", "institution": "Fidelity",
+              "institutionFreshness": "delayed", "type": "401(k)", "taxBucket": "tax_deferred",
+              "currentValue": 530000.0, "cashValue": 0.0, "investedValue": 530000.0, "asOf": "2026-12-29",
+          },
+          "SCH_401K": {
+              "id": "SCH_401K", "snapTradeId": "st_sch_401k", "name": "Schwab 401K", "institution": "Charles Schwab",
+              "institutionFreshness": "realtime", "type": "401(k)", "taxBucket": "tax_deferred",
+              "currentValue": 617625.16, "cashValue": 499714.0, "investedValue": 117911.16, "asOf": "2026-12-29",
+          },
+      }
+      android_init["balanceHistory"] = [
+          {"date": "2026-12-29", "accountId": "FID_IRA", "balance": 1231038.24, "cash": 56.03, "invested": 1230982.21, "source": "snaptrade_api"},
+          {"date": "2026-12-29", "accountId": "FID_ALLCASH", "balance": 195000.0, "cash": 0.0, "invested": 195000.0, "source": "snaptrade_api"},
+          {"date": "2026-12-29", "accountId": "FID_401K", "balance": 530000.0, "cash": 0.0, "invested": 530000.0, "source": "snaptrade_api"},
+          {"date": "2026-12-29", "accountId": "SCH_401K", "balance": 617625.16, "cash": 499714.0, "invested": 117911.16, "source": "snaptrade_api"},
+      ]
+      v_path = p / "android_vault.json"
+      v_path.write_text(json.dumps(android_init), encoding="utf-8")
+      store = VaultStore(v_path)
+
+      # Today (2026-12-30) SnapTrade sync arrives AFTER Fidelity overnight settlement!
+      # Note: FID_IRA has 1000 ETHD + 8000 TSLZ -> prevClose inv = 1000*51.37 + 8000*8.34 = 51370 + 66720 = 118090.0
+      # live inv = 1000*50.10 + 8000*8.15 = 50100 + 65200 = 115300.0 -> true dayGain = -2790.0!
+      # SCH_401K has CD 69355NPP4 ($499,714 in Cash & Core!) + $939.92 cash + 1000 ETHD + 7978.5563 TSLZ (prevClose inv = 117911.16)!
+      parsed_today = {
+          "kind": "snaptrade_api",
+          "filename": "SnapTrade Sync (2026-12-30)",
+          "asOf": "2026-12-30",
+          "accounts": {
+              "FID_IRA": {
+                  "id": "FID_IRA", "snapTradeId": "st_fid_ira", "name": "Trad IRA", "institution": "Fidelity",
+                  "institutionFreshness": "delayed", "type": "Traditional IRA", "taxBucket": "tax_deferred",
+                  "positionsSource": "snaptrade_api",
+                  "currentValue": 1215300.03, "cashValue": 1100000.03, "investedValue": 115300.0,
+                  "dayGain": 0.0, "dayGainSource": "balance_history", "asOf": "2026-12-30",
+              },
+              "FID_ALLCASH": {
+                  "id": "FID_ALLCASH", "snapTradeId": "st_fid_cash", "name": "All Cash IRA", "institution": "Fidelity",
+                  "institutionFreshness": "delayed", "type": "Roth IRA", "taxBucket": "tax_free",
+                  "positionsSource": "snaptrade_api",
+                  "currentValue": 200000.0, "cashValue": 200000.0, "investedValue": 0.0,
+                  "dayGain": 0.0, "dayGainSource": "balance_history", "asOf": "2026-12-30",
+              },
+              "FID_401K": {
+                  "id": "FID_401K", "snapTradeId": "st_fid_401k", "name": "Fidelity 401K", "institution": "Fidelity",
+                  "institutionFreshness": "delayed", "type": "401(k)", "taxBucket": "tax_deferred",
+                  "positionsSource": "snaptrade_api",
+                  "currentValue": 536704.74, "cashValue": 0.0, "investedValue": 536704.74,
+                  "dayGain": 0.0, "dayGainSource": "balance_history", "asOf": "2026-12-30",
+              },
+              "SCH_401K": {
+                  "id": "SCH_401K", "snapTradeId": "st_sch_401k", "name": "Schwab 401K", "institution": "Charles Schwab",
+                  "institutionFreshness": "realtime", "type": "401(k)", "taxBucket": "tax_deferred",
+                  "positionsSource": "snaptrade_api",
+                  "currentValue": 615779.56, "cashValue": 500653.92, "investedValue": 115125.64,
+                  "dayGain": 0.0, "dayGainSource": "balance_history", "asOf": "2026-12-30",
+              },
+          },
+          "positions": [
+              {"accountId": "FID_IRA", "symbol": "ETHD", "quantity": 1000.0, "lastPrice": 51.37, "currentValue": 51370.0, "costBasis": 51000.0, "assetClass": "Crypto & Digital", "isCoreCash": False, "asOf": "2026-12-30"},
+              {"accountId": "FID_IRA", "symbol": "TSLZ", "quantity": 8000.0, "lastPrice": 8.34, "currentValue": 66720.0, "costBasis": 66000.0, "assetClass": "US Equities", "isCoreCash": False, "asOf": "2026-12-30"},
+              {"accountId": "FID_IRA", "symbol": "SPAXX", "quantity": 1100000.03, "lastPrice": 1.0, "currentValue": 1100000.03, "assetClass": "Cash & Core", "isCoreCash": True, "asOf": "2026-12-30"},
+              {"accountId": "FID_ALLCASH", "symbol": "SPAXX", "quantity": 200000.0, "lastPrice": 1.0, "currentValue": 200000.0, "assetClass": "Cash & Core", "isCoreCash": True, "asOf": "2026-12-30"},
+              {"accountId": "SCH_401K", "symbol": "69355NPP4", "description": "PNC BANK 4.8%27CD", "quantity": 5000.0, "lastPrice": 99.9428, "prevClose": 99.9428, "currentValue": 499714.0, "assetClass": "Cash & Core", "isCoreCash": False, "asOf": "2026-12-30"},
+              {"accountId": "SCH_401K", "symbol": "ETHD", "quantity": 1000.0, "lastPrice": 50.10, "currentValue": 50100.0, "costBasis": 51000.0, "assetClass": "Crypto & Digital", "isCoreCash": False, "asOf": "2026-12-30"},
+              {"accountId": "SCH_401K", "symbol": "TSLZ", "quantity": 7978.5563, "lastPrice": 8.15, "currentValue": 65025.23, "costBasis": 66000.0, "assetClass": "US Equities", "isCoreCash": False, "asOf": "2026-12-30"},
+          ],
+          "transactions": [
+              {"id": "tx_fid_sell_1", "date": "2026-12-29", "accountId": "FID_IRA", "category": "trade_sell", "action": "SELL", "symbol": "SOXX", "quantity": -7906.0, "amount": 1100000.0},
+              {"id": "tx_fid_allcash", "date": "2026-12-29", "accountId": "FID_ALLCASH", "category": "trade_sell", "action": "SELL", "symbol": "SOXX", "quantity": -1400.0, "amount": 200000.0},
+              {"id": "tx_sch_sell_1", "date": "2026-12-29", "accountId": "SCH_401K", "category": "trade_sell", "action": "SELL", "symbol": "SOXX", "quantity": -3680.0, "amount": 518697.27},
+          ],
+          "orders": [],
+          "balanceHistory": [
+              {"date": "2026-12-30", "accountId": "FID_IRA", "balance": 1218090.03, "cash": 1100000.03, "invested": 118090.0, "source": "snaptrade_api"},
+              {"date": "2026-12-30", "accountId": "FID_ALLCASH", "balance": 200000.0, "cash": 200000.0, "invested": 0.0, "source": "snaptrade_api"},
+              {"date": "2026-12-29", "accountId": "FID_401K", "balance": 536656.86, "source": "snaptrade_api", "eodSnapshot": True},
+              {"date": "2026-12-30", "accountId": "FID_401K", "balance": 536704.74, "cash": 0.0, "invested": 536704.74, "source": "snaptrade_api"},
+              {"date": "2026-12-30", "accountId": "SCH_401K", "balance": 615779.56, "cash": 500653.92, "invested": 115125.64, "source": "snaptrade_api"},
+          ],
+      }
+      # Re-align FID_IRA pre-quote currentValue to match broker prices before ingest (just like SnapTrade sync)
+      parsed_today["accounts"]["FID_IRA"]["currentValue"] = 1218090.03
+      parsed_today["accounts"]["FID_IRA"]["investedValue"] = 118090.0
+      enrich_positions_with_quotes(parsed_today["positions"], transactions=parsed_today["transactions"], fetcher=lambda s: quotes, force=True)
+
+      store.ingest_parsed(parsed_today)
+      _, v_after = store.snapshot()
+
+      # 1. FID_IRA yesterday calibrated from stale $1,231,038.24 -> exact post-trade $1,218,090.03; Today's Change == -$2,790.00!
+      fid_prev = next(pt for pt in v_after["balanceHistory"] if pt["accountId"] == "FID_IRA" and pt["date"] == "2026-12-29")
+      self.assertAlmostEqual(fid_prev["balance"], 1218090.03, places=2)
+      self.assertTrue(fid_prev.get("prevCloseCalibrated"))
+      self.assertAlmostEqual(v_after["accounts"]["FID_IRA"]["dayGain"], -2790.0, places=2)
+
+      # 2. FID_ALLCASH yesterday calibrated from stale $195,000 -> $200,000; Today's Change == $0.00!
+      ac_prev = next(pt for pt in v_after["balanceHistory"] if pt["accountId"] == "FID_ALLCASH" and pt["date"] == "2026-12-29")
+      self.assertAlmostEqual(ac_prev["balance"], 200000.0, places=2)
+      self.assertAlmostEqual(v_after["accounts"]["FID_ALLCASH"]["dayGain"], 0.0, places=2)
+
+      # 3. FID_401K settled non-fallback eodSnapshot superseded stale delayed Dec 29 intraday point -> +$47.88!
+      f4_prev = next(pt for pt in v_after["balanceHistory"] if pt["accountId"] == "FID_401K" and pt["date"] == "2026-12-29")
+      self.assertAlmostEqual(f4_prev["balance"], 536656.86, places=2)
+      self.assertAlmostEqual(v_after["accounts"]["FID_401K"]["dayGain"], 47.88, places=2)
+
+      # 4. SCH_401K (already post-trade on Dec 29 with CD 69355NPP4 in cashValue): NEVER double-counted CD, preserves +$939.92 cash interest!
+      sch_prev = next(pt for pt in v_after["balanceHistory"] if pt["accountId"] == "SCH_401K" and pt["date"] == "2026-12-29")
+      self.assertAlmostEqual(sch_prev["balance"], 617625.16, places=2)
+      self.assertFalse(sch_prev.get("prevCloseCalibrated"))
+      self.assertAlmostEqual(v_after["accounts"]["SCH_401K"]["dayGain"], -1845.60, places=2)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

@@ -3657,6 +3657,35 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
     _bal_priority = _bal_point_priority
 
     is_bal_import = kind in ("balances_csv", "empower_balances_wide_csv")
+    snap_as_of_d = str(parsed.get("asOf") or "")[:10] if kind == "snaptrade_api" else ""
+    traded_aid_dates: set[tuple[str, str]] = set()
+    if kind == "snaptrade_api":
+      for src_o in (vault.get("orders") or [], parsed.get("orders") or []):
+        for o in src_o:
+          if not isinstance(o, dict):
+            continue
+          if str(o.get("status") or "").upper() not in ("EXECUTED", "FILLED", "PARTIALLY_FILLED"):
+            continue
+          if str(o.get("action") or "").upper() not in ("BUY", "BUY_TO_OPEN", "SELL", "SELL_TO_CLOSE", "SELL_SHORT", "BUY_TO_COVER"):
+            continue
+          o_aid = acct_map.get(str(o.get("accountId") or ""), str(o.get("accountId") or ""))
+          o_d = str(o.get("timeUpdated") or o.get("timePlaced") or "")[:10]
+          if o_aid and o_d:
+            traded_aid_dates.add((o_aid, o_d))
+      for src_t in (vault.get("transactions") or [], parsed.get("transactions") or []):
+        for t in src_t:
+          if not isinstance(t, dict) or t.get("isSweep"):
+            continue
+          if str(t.get("category") or "") not in (
+              "trade_buy", "trade_sell", "trade_short", "trade_cover",
+              "reinvestment", "corporate_action", "transfer_in", "transfer_out",
+          ):
+            continue
+          t_aid = acct_map.get(str(t.get("accountId") or ""), str(t.get("accountId") or ""))
+          t_d = str(t.get("date") or "")[:10]
+          if t_aid and t_d:
+            traded_aid_dates.add((t_aid, t_d))
+
     for pt in new_bal:
       pt_copy = dict(pt)
       pt_copy["accountId"] = acct_map.get(pt["accountId"], pt["accountId"])
@@ -3700,9 +3729,27 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
               and new_bal_val > max(abs(prev_bal) * 5.0, 1_000_000.0)
           ):
             continue
+        # On delayed-feed accounts (Fidelity Akoya) or any account that traded on a past date,
+        # yesterday's intraday `snaptrade_api` snapshot was captured BEFORE overnight settlement
+        # or market close; allow today's authoritative settled non-fallback `eodSnapshot` to
+        # supersede that stale `snaptrade_api` point (never touches positions_csv/statement/manual).
+        acct_meta_eod = existing_accts.get(pt_copy["accountId"]) or {}
+        eod_supersedes_stale_intraday = (
+            kind == "snaptrade_api"
+            and snap_as_of_d
+            and str(pt_copy.get("date") or "") < snap_as_of_d
+            and pt_copy.get("source") == "snaptrade_api"
+            and bool(pt_copy.get("eodSnapshot"))
+            and not bool(pt_copy.get("eodFallback"))
+            and prev.get("source") == "snaptrade_api"
+            and (
+                str(acct_meta_eod.get("institutionFreshness") or "").lower() == "delayed"
+                or (pt_copy["accountId"], str(pt_copy.get("date") or "")) in traded_aid_dates
+            )
+        )
         p_new = _bal_priority(pt_copy)
         p_old = _bal_priority(prev)
-        if p_new >= p_old:
+        if p_new >= p_old or eod_supersedes_stale_intraday:
           by_key[key] = pt_copy
         elif is_bal_import:
           skipped_dup += 1

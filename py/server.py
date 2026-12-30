@@ -156,8 +156,16 @@ class VaultStore:
           base["settings"] = merged_settings
         self._vault = base
         rep = repair_snaptrade_vault_anomalies(self._vault)
-        if any(rep.values()):
-          self._save_locked()
+        rec = reconcile_stale_position_prices(
+            self._vault.get("accounts") or {},
+            self._vault.get("positions") or [],
+            self._vault.get("balanceHistory") or [],
+            orders=self._vault.get("orders") or [],
+            transactions=self._vault.get("transactions") or [],
+            price_snapshots=self._vault.setdefault("priceSnapshots", {}),
+        )
+        if any(rep.values()) or rec["positionsAdjusted"] or rec["accountsAdjusted"]:
+          self._save_locked(notify_change=False)
           return
     except Exception:
       self._vault = empty_vault()
@@ -270,6 +278,14 @@ class VaultStore:
                 if ebase > 0.0 and qty_c > 1e-8:
                   p_cur["extGain"] = round(qty_c * (epx - ebase), 2)
         repair_snaptrade_vault_anomalies(self._vault)
+        reconcile_stale_position_prices(
+            self._vault.get("accounts") or {},
+            self._vault.get("positions") or [],
+            self._vault.get("balanceHistory") or [],
+            orders=self._vault.get("orders") or [],
+            transactions=self._vault.get("transactions") or [],
+            price_snapshots=self._vault.setdefault("priceSnapshots", {}),
+        )
       elif parsed.get("kind") in ("plaid_api", "positions_csv"):
         merged_dups = deduplicate_cross_provider_accounts(self._vault)
         if merged_dups:

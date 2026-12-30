@@ -1531,7 +1531,7 @@ def reconcile_stale_position_prices(
     acct_deltas[aid] = round(acct_deltas.get(aid, 0.0) + delta_val, 2)
     pos_adjusted += 1
 
-  if not acct_deltas and not quoted_aids:
+  if not acct_deltas and not quoted_aids and not balance_history:
     return {"positionsAdjusted": pos_adjusted, "accountsAdjusted": 0}
 
   # Index balanceHistory by accountId for O(1) today/yesterday update & dayGain recomputation
@@ -1543,7 +1543,35 @@ def reconcile_stale_position_prices(
         bh_by_aid.setdefault(aid, []).append(pt)
 
   traded_aids_by_date = _collect_traded_accounts_by_date(orders, transactions)
-  candidate_aids = sorted(set(acct_deltas.keys()) | quoted_aids)
+  # Track explicit non-trade, non-sweep cash flows (deposits/withdrawals/dividends/interest) per (accountId, date)
+  cash_flow_by_aid_date: dict[tuple[str, str], float] = {}
+  for t in transactions or []:
+    if not isinstance(t, dict) or t.get("isSweep"):
+      continue
+    cat = str(t.get("category") or "")
+    if cat not in ("deposit", "withdrawal", "transfer_in", "transfer_out", "dividend", "interest", "fee"):
+      continue
+    t_aid = str(t.get("accountId") or "")
+    t_d = str(t.get("date") or "")[:10]
+    if t_aid and t_d:
+      cash_flow_by_aid_date[(t_aid, t_d)] = round(
+          cash_flow_by_aid_date.get((t_aid, t_d), 0.0) + float(t.get("amount") or 0.0), 2
+      )
+
+  # Also include SnapTrade accounts that rotated 100% into cash yesterday so their stale
+  # pre-trade yesterday balanceHistory point can be calibrated even with zero equity holdings today.
+  all_cash_after_trade_aids: set[str] = set()
+  for aid, acct in accounts.items():
+    if isinstance(acct, dict) and acct.get("snapTradeId") and acct.get("positionsSource") != "positions_csv":
+      if bh_by_aid.get(aid) and not any(
+          not p.get("isCoreCash") and p.get("assetClass") != "Cash & Core"
+          for p in pos_by_aid.get(aid, [])
+      ):
+        all_cash_after_trade_aids.add(aid)
+
+  candidate_aids = sorted(set(acct_deltas.keys()) | quoted_aids | all_cash_after_trade_aids)
+  if not candidate_aids:
+    return {"positionsAdjusted": pos_adjusted, "accountsAdjusted": 0}
 
   accts_adjusted = 0
   for aid in candidate_aids:
@@ -1624,21 +1652,19 @@ def reconcile_stale_position_prices(
             p.pop("todayBuyAvgPrice", None)
             pos_adjusted += 1
 
-    # Pass 2b: Calibrate stale intraday yesterday balanceHistory point to exact official
-    # prior-day close (`sum(qty * prevClose)`) when zero trades occurred today.
+    # Pass 2b: Calibrate stale intraday or pre-settlement yesterday `snaptrade_api`
+    # balanceHistory point to exact official prior-day close when zero trades occurred today.
     if (
         not is_pos_csv
         and best_prev is not None
         and best_d
         and 1 <= gap_days <= 4
         and best_prev.get("source") == "snaptrade_api"
-        and not best_prev.get("eodSnapshot")
-        and best_prev.get("cash") is not None
-        and best_prev.get("invested") is not None
         and (aid, as_of) not in traded_aids_by_date
         and not any(float(p.get("todayBuyQty") or 0.0) > 1e-8 for p in acct_pos)
     ):
-      non_cash = [p for p in acct_pos if not p.get("isCoreCash")]
+      # Exclude Cash & Core holdings (e.g., brokered CDs like 69355NPP4) already included in acct["cashValue"]
+      non_cash = [p for p in acct_pos if not p.get("isCoreCash") and p.get("assetClass") != "Cash & Core"]
       quoted_pos = [p for p in non_cash if is_quotable_position(p) and p.get("dayGainSource") == "market_quote"]
       has_unpriced_quotable = any(
           is_quotable_position(p) and float(p.get("prevClose") or 0.0) <= 0.0 for p in non_cash
@@ -1648,23 +1674,90 @@ def reconcile_stale_position_prices(
           and (not p.get("quotePrevDate") or str(p.get("quotePrevDate"))[:10] == best_d)
           for p in quoted_pos
       )
-      if all_today_quotes and not has_unpriced_quotable:
-        expected_prev_inv = 0.0
-        for p in non_cash:
-          q = float(p.get("quantity") or 0.0)
-          pc = float(p.get("prevClose") or 0.0)
-          if q > 1e-8 and pc > 0.0:
-            expected_prev_inv += q * pc
-          else:
-            expected_prev_inv += float(p.get("currentValue") or 0.0)
-        expected_prev_inv = round(expected_prev_inv, 2)
-        old_prev_inv = float(best_prev.get("invested") or 0.0)
-        old_prev_cash = float(best_prev.get("cash") or 0.0)
-        old_prev_bal = float(best_prev.get("balance") or 0.0)
+      expected_prev_inv = 0.0
+      for p in non_cash:
+        q = float(p.get("quantity") or 0.0)
+        pc = float(p.get("prevClose") or 0.0)
+        if is_quotable_position(p) and p.get("dayGainSource") == "market_quote" and q > 1e-8 and pc > 0.0:
+          expected_prev_inv += q * pc
+        else:
+          expected_prev_inv += float(p.get("currentValue") or 0.0)
+      expected_prev_inv = round(expected_prev_inv, 2)
+
+      has_cash_inv_split = best_prev.get("cash") is not None and best_prev.get("invested") is not None
+      old_prev_inv = float(best_prev.get("invested") or 0.0)
+      old_prev_cash = float(best_prev.get("cash") or 0.0)
+      old_prev_bal = float(best_prev.get("balance") or 0.0)
+      today_cash = float(acct.get("cashValue") or 0.0)
+      today_cash_flow = float(cash_flow_by_aid_date.get((aid, as_of), 0.0))
+      expected_prev_cash = round(today_cash - today_cash_flow, 2)
+
+      yesterday_traded = (aid, best_d) in traded_aids_by_date
+      is_delayed_inst = (
+          str(acct.get("institutionFreshness") or "").strip().lower() == "delayed"
+          or str(acct.get("institution") or "").strip().lower() == "fidelity"
+      )
+      cash_delta = round(today_cash - old_prev_cash, 2)
+      inv_delta = round(expected_prev_inv - old_prev_inv, 2)
+      # Delayed Akoya (Fidelity) never reports today's intraday trades; an equal-and-opposite
+      # cash <-> invested swing from yesterday's pre-settlement snapshot is guaranteed to be
+      # yesterday's overnight-settled trade even if /transactions lagged behind /positions.
+      delayed_pretrade_swap = (
+          is_delayed_inst
+          and has_cash_inv_split
+          and not best_prev.get("eodSnapshot")
+          and abs(cash_delta) > 50.0
+          and abs(inv_delta) > 50.0
+          and abs(cash_delta + inv_delta) <= 0.20 * max(abs(cash_delta), abs(inv_delta))
+      )
+      sold_all_to_cash_yest = (
+          len(non_cash) == 0
+          and (yesterday_traded or delayed_pretrade_swap)
+          and (
+              (has_cash_inv_split and old_prev_inv > 100.0)
+              or (not has_cash_inv_split and abs(expected_prev_cash - old_prev_bal) > 0.05)
+          )
+      )
+      # Allow calibration on:
+      #  - any non-eodSnapshot intraday/raw point, OR
+      #  - any eodFallback estimate, OR
+      #  - a delayed-institution (Fidelity Akoya) pre-settlement eodSnapshot when yesterday had trades.
+      can_calibrate_post_trade_pt = (
+          not best_prev.get("eodSnapshot")
+          or bool(best_prev.get("eodFallback"))
+          or (is_delayed_inst and yesterday_traded)
+      )
+
+      if can_calibrate_post_trade_pt and (yesterday_traded or delayed_pretrade_swap) and (
+          (all_today_quotes and not has_unpriced_quotable) or sold_all_to_cash_yest
+      ):
+        expected_prev_total = round(expected_prev_cash + expected_prev_inv, 2)
+        should_calibrate_post_trade = False
+        if has_cash_inv_split:
+          # Only update if yesterday's snapshot was captured pre-trade (invested differs from
+          # post-trade holdings at yesterday's close, or cash/invested swapped on delayed Akoya).
+          # Leaves already-post-trade snapshots (e.g. Schwab 401k with overnight cash interest) intact!
+          inv_mismatch = abs(inv_delta) > max(1.0, 0.002 * max(old_prev_inv, expected_prev_inv, 1.0))
+          if (inv_mismatch or delayed_pretrade_swap) and abs(expected_prev_total - old_prev_bal) > 0.05:
+            should_calibrate_post_trade = True
+        else:
+          # Covers eodFallback, raw /balanceHistory, and pre-settlement delayed Akoya eodSnapshot
+          if old_prev_bal > 0.0 and 0.50 <= (expected_prev_total / old_prev_bal) <= 2.0 and abs(expected_prev_total - old_prev_bal) > 0.05:
+            should_calibrate_post_trade = True
+        if should_calibrate_post_trade:
+          best_prev["cash"] = expected_prev_cash
+          best_prev["invested"] = expected_prev_inv
+          best_prev["balance"] = expected_prev_total
+          best_prev["prevCloseCalibrated"] = True
+          acct_touched = True
+      elif (
+          not best_prev.get("eodSnapshot")
+          and has_cash_inv_split
+          and all_today_quotes
+          and not has_unpriced_quotable
+      ):
         if old_prev_inv > 0.0 and 0.70 <= (expected_prev_inv / old_prev_inv) <= 1.40:
-          inv_delta = round(expected_prev_inv - old_prev_inv, 2)
           if abs(inv_delta) > 0.05:
-            cash_delta = float(acct.get("cashValue") or 0.0) - old_prev_cash
             looks_like_unrecorded_trade = (
                 abs(cash_delta) > 50.0 and abs(cash_delta + inv_delta) <= 0.25 * abs(inv_delta)
             )
