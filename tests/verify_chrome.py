@@ -3870,6 +3870,132 @@ def main() -> int:
         srv_gd.shutdown()
         srv_gd.server_close()
 
+    # 32. Direct Home Wi-Fi Encrypted LAN Sync E2E (Two-Way Merge Desktop <-> Android + ZH + Mobile 0px Overflow)
+    with tempfile.TemporaryDirectory(prefix="nw_wifi_e2e_") as td_wf:
+      from py.state_schema import empty_vault
+
+      tdp_wf = Path(td_wf)
+      host_v = empty_vault()
+      host_v["updatedAt"] = "2026-12-30T18:00:00Z"
+      host_v["accounts"]["WF_HOST_1"] = {
+          "id": "WF_HOST_1", "name": "Home Desktop Roth", "institution": "Fidelity",
+          "type": "Roth IRA", "taxBucket": "tax_free", "maskedNumber": "****7777",
+          "currentValue": 310000.0, "cashValue": 310000.0, "investedValue": 0.0,
+          "asOf": "2026-12-30",
+      }
+      host_v["balanceHistory"] = [
+          {"date": "2026-12-30", "accountId": "WF_HOST_1", "balance": 310000.0, "cash": 310000.0, "source": "snaptrade_api"},
+      ]
+      host_v["settings"]["spendingCategoryOverrides"] = {"tx_host": "Dining"}
+      (tdp_wf / "host_vault.json").write_text(json.dumps(host_v), encoding="utf-8")
+
+      cli_v = empty_vault()
+      cli_v["updatedAt"] = "2026-12-30T18:05:00Z"
+      cli_v["accounts"]["WF_MOB_1"] = {
+          "id": "WF_MOB_1", "name": "Android Checking", "institution": "Bank of America",
+          "type": "Checking", "taxBucket": "cash", "maskedNumber": "****1234",
+          "currentValue": 40000.0, "cashValue": 40000.0, "investedValue": 0.0,
+          "asOf": "2026-12-30",
+      }
+      cli_v["balanceHistory"] = [
+          {"date": "2026-12-30", "accountId": "WF_MOB_1", "balance": 40000.0, "cash": 40000.0, "source": "plaid_api"},
+      ]
+      cli_v["settings"]["holdingClassOverrides"] = {"VOO": "US Index & ETFs"}
+      (tdp_wf / "cli_vault.json").write_text(json.dumps(cli_v), encoding="utf-8")
+
+      srv_wf_host = create_server(
+          host="127.0.0.1", port=0, html_path=html_path,
+          vault_path=tdp_wf / "host_vault.json", imports_dir=tdp_wf / "h_imp", archive_dir=tdp_wf / "h_arch",
+          snaptrade_config_path=tdp_wf / "h_st.json", plaid_config_path=tdp_wf / "h_pl.json",
+          ai_config_path=tdp_wf / "h_ai.json", gdrive_config_path=tdp_wf / "h_gd.json",
+          wifi_config_path=tdp_wf / "h_wf.json", wifi_bind_host="127.0.0.1",
+          wifi_enable_discovery_socket=False, wifi_kdf_iterations=10_000,
+          quote_fetcher=None,
+      )
+      srv_wf_cli = create_server(
+          host="127.0.0.1", port=0, html_path=html_path,
+          vault_path=tdp_wf / "cli_vault.json", imports_dir=tdp_wf / "c_imp", archive_dir=tdp_wf / "c_arch",
+          snaptrade_config_path=tdp_wf / "c_st.json", plaid_config_path=tdp_wf / "c_pl.json",
+          ai_config_path=tdp_wf / "c_ai.json", gdrive_config_path=tdp_wf / "c_gd.json",
+          wifi_config_path=tdp_wf / "c_wf.json", wifi_bind_host="127.0.0.1",
+          wifi_enable_discovery_socket=False, wifi_kdf_iterations=10_000,
+          quote_fetcher=None, android_mode=True,
+      )
+      threading.Thread(target=srv_wf_host.serve_forever, daemon=True).start()
+      threading.Thread(target=srv_wf_cli.serve_forever, daemon=True).start()
+      try:
+        wf_host_st = srv_wf_host.wifi_mgr.configure(
+            device_name="Home Desktop", host_enabled=True, port=0, passphrase="WIFI-E2E-PAIR-KEY",
+        )
+        lan_port = int(wf_host_st["port"])
+        assert wf_host_st["hostListening"] and lan_port > 0, wf_host_st
+
+        cli_url = f"http://127.0.0.1:{srv_wf_cli.server_address[1]}/"
+        cdp.call("Page.navigate", {"url": cli_url})
+        wait_ms(700)
+        cdp.eval("document.getElementById('open-sync-btn').click()")
+        wait_ms(150)
+        cdp.eval("document.querySelector('.sync-mode-tab[data-sync-tab=\"wifi\"]').click()")
+        wait_ms(150)
+        # Paste 1-line mnw-wifi:// Pairing Code into Peer input & click Set Peer
+        pair_code = f"mnw-wifi://127.0.0.1:{lan_port}#WIFI-E2E-PAIR-KEY"
+        cdp.eval(f"""(() => {{
+          document.getElementById('wf-peer-url').value = {json.dumps(pair_code)};
+          document.getElementById('wf-save-peer-btn').click();
+        }})()""")
+        wait_ms(350)
+        # Click Test Connection & Sync over Home Wi-Fi Now
+        cdp.eval("document.getElementById('wf-ping-btn').click()")
+        wait_ms(300)
+        cdp.eval("document.getElementById('wf-sync-now-btn').click()")
+
+        for _ in range(25):
+          wait_ms(220)
+          st_wf = cdp.eval("window.__MYNETWORTH__.getState()")
+          if st_wf.get("accountCount") == 2 and st_wf.get("wifiSync") and st_wf["wifiSync"].get("lastSyncAt"):
+            break
+        wf_ui = cdp.eval("""(() => {
+          const st = window.__MYNETWORTH__.getState();
+          return {
+            accountCount: st.accountCount,
+            totalNetWorth: st.totalNetWorth,
+            wifiSync: st.wifiSync,
+            spendOv: st.spendCategoryOverrides,
+            holdOv: st.holdingClassOverrides,
+            badge: (document.getElementById('wf-conn-badge') || {}).textContent || '',
+          };
+        })()""")
+        assert wf_ui["accountCount"] == 2, wf_ui
+        assert abs(wf_ui["totalNetWorth"] - 350000.0) < 1.0, wf_ui
+        assert wf_ui["spendOv"].get("tx_host") == "Dining", wf_ui
+        assert wf_ui["holdOv"].get("VOO") == "US Index & ETFs", wf_ui
+        # Host Desktop ALSO received Android's $40k account & holdingClassOverrides!
+        _, host_after = srv_wf_host.vault_store.snapshot()
+        assert len(host_after["accounts"]) == 2 and "WF_MOB_1" in host_after["accounts"], host_after["accounts"].keys()
+        assert host_after["settings"]["holdingClassOverrides"].get("VOO") == "US Index & ETFs"
+
+        # Verify Chinese UI & Mobile 0px horizontal overflow on Home Wi-Fi Sync tab
+        cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+        wait_ms(180)
+        zh_wf_tab = cdp.eval("document.querySelector('.sync-mode-tab[data-sync-tab=\"wifi\"]').textContent")
+        assert "家庭 Wi-Fi" in zh_wf_tab, zh_wf_tab
+        cdp.call("Emulation.setDeviceMetricsOverride", {
+            "width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True,
+        })
+        wait_ms(160)
+        ovf_wf = cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
+        assert ovf_wf <= 1, f"Mobile horizontal overflow on Home Wi-Fi Sync tab: {ovf_wf}px"
+        cdp.call("Emulation.clearDeviceMetricsOverride")
+        cdp.eval("window.__MYNETWORTH__.setLang('en')")
+        print(f"[PASS] 32. Direct Home Wi-Fi Encrypted Sync E2E OK (both devices merged NW=${wf_ui['totalNetWorth']:,.2f}, accts=2, zh + mobile 0px overflow)")
+      finally:
+        srv_wf_host.wifi_mgr.stop_auto_sync()
+        srv_wf_cli.wifi_mgr.stop_auto_sync()
+        srv_wf_host.shutdown()
+        srv_wf_host.server_close()
+        srv_wf_cli.shutdown()
+        srv_wf_cli.server_close()
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

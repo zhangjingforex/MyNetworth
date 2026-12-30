@@ -535,14 +535,21 @@
     return APP.plaid;
   }
 
+  function _apiErrorMessage(resp, res, fallback) {
+    if (resp && resp.status === 404) {
+      return "Local MyNetWorth backend is running an older version. Close and relaunch the MyNetWorth app to activate Cloud & Wi-Fi Sync.";
+    }
+    return (res && res.error) || fallback;
+  }
+
   async function saveGDriveConfig(payload) {
     const resp = await fetch("/api/gdrive/config", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload || {}),
     });
-    const res = await resp.json();
-    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to save Google Drive settings");
+    const res = await resp.json().catch(() => ({}));
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to save Google Drive settings"));
     if (res.gdrive) APP.gdrive = res.gdrive;
     notify("gdrive-config");
     return APP.gdrive;
@@ -554,9 +561,9 @@
       headers: { "Content-Type": "application/json" },
       body: "{}",
     });
-    const res = await resp.json();
+    const res = await resp.json().catch(() => ({}));
     if (res && res.gdrive) APP.gdrive = res.gdrive;
-    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to start Google Sign-In");
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to start Google Sign-In"));
     notify("gdrive-config");
     wasGDriveOAuthPending = true;
     scheduleFastPoll(1800);
@@ -569,9 +576,9 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code: String(code || "").trim() }),
     });
-    const res = await resp.json();
+    const res = await resp.json().catch(() => ({}));
     if (res && res.gdrive) APP.gdrive = res.gdrive;
-    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to complete Google Sign-In");
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to complete Google Sign-In"));
     notify("gdrive-config");
     if (APP.gdrive && APP.gdrive.syncing) {
       wasGDriveSyncing = true;
@@ -586,9 +593,9 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ force: Boolean(force) }),
     });
-    const res = await resp.json();
+    const res = await resp.json().catch(() => ({}));
     if (res && res.gdrive) APP.gdrive = res.gdrive;
-    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Google Drive sync failed");
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Google Drive sync failed"));
     if (res.vault) {
       APP.vault = res.vault;
       APP.serverRev = res.rev || APP.serverRev;
@@ -607,11 +614,105 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ deleteRemote: Boolean(deleteRemote) }),
     });
-    const res = await resp.json();
+    const res = await resp.json().catch(() => ({}));
     if (res && res.gdrive) APP.gdrive = res.gdrive;
-    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to disconnect Google Drive");
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to disconnect Google Drive"));
     notify("gdrive-disconnect");
     return APP.gdrive;
+  }
+
+  async function saveWifiSyncConfig(payload) {
+    const resp = await fetch("/api/wifi-sync/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to save Home Wi-Fi Sync settings"));
+    if (res.wifiSync) APP.wifiSync = res.wifiSync;
+    notify("wifi-config");
+    return APP.wifiSync;
+  }
+
+  async function generateWifiSyncKey() {
+    const resp = await fetch("/api/wifi-sync/generate-key", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to generate pairing key"));
+    return String(res.passphrase || "");
+  }
+
+  async function fetchWifiPairingCode() {
+    const resp = await fetch("/api/wifi-sync/pairing-code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to build pairing code"));
+    return res;
+  }
+
+  async function discoverWifiPeers() {
+    const resp = await fetch("/api/wifi-sync/discover", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ timeoutSec: 1.2 }),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Home Wi-Fi scan failed"));
+    if (res.wifiSync) APP.wifiSync = res.wifiSync;
+    return Array.isArray(res.peers) ? res.peers : [];
+  }
+
+  async function pingWifiPeer(peerUrl) {
+    const resp = await fetch("/api/wifi-sync/ping", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(peerUrl ? { peerUrl } : {}),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (res && res.wifiSync) APP.wifiSync = res.wifiSync;
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Peer connection test failed"));
+    notify("wifi-config");
+    return res;
+  }
+
+  async function syncWifiPeerNow(peerUrl = "") {
+    const resp = await fetch("/api/wifi-sync/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(peerUrl ? { peerUrl } : {}),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (res && res.wifiSync) APP.wifiSync = res.wifiSync;
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Home Wi-Fi sync failed"));
+    if (res.vault) {
+      APP.vault = res.vault;
+      APP.serverRev = res.rev || APP.serverRev;
+    }
+    notify("wifi-sync-start");
+    if (APP.wifiSync && APP.wifiSync.syncing) {
+      wasWifiSyncing = true;
+      scheduleFastPoll(800);
+    }
+    return res;
+  }
+
+  async function disconnectWifiSync() {
+    const resp = await fetch("/api/wifi-sync/disconnect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (res && res.wifiSync) APP.wifiSync = res.wifiSync;
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to reset Home Wi-Fi Sync"));
+    notify("wifi-disconnect");
+    return APP.wifiSync;
   }
 
   async function saveAiConfigApi(payload) {
@@ -959,10 +1060,24 @@
   let wasPlaidLinking = false;
   let wasGDriveSyncing = false;
   let wasGDriveOAuthPending = false;
+  let wasWifiSyncing = false;
   let wasImporting = false;
   let wasAiAnalyzing = false;
   let lastAiJobKind = "analyze";
   let pollInFlight = false;
+
+  function formatWifiSyncSummary(ws) {
+    if (!ws || typeof ws !== "object") return "Home Wi-Fi sync complete.";
+    const act = ws.action || "";
+    const peer = ws.peerName || ws.peerUrl || "peer";
+    const accts = Number(ws.accountsCount || 0);
+    const txs = Number(ws.transactionsCount || 0);
+    if (act === "up_to_date") return `Already up to date with ${peer} (${accts} account(s)).`;
+    if (act === "merged_both") return `Merged changes both ways with ${peer} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    if (act === "pulled") return `Pulled encrypted updates from ${peer} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    if (act === "pushed") return `Pushed encrypted updates to ${peer} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    return `Home Wi-Fi sync complete with ${peer} (${accts} account(s)).`;
+  }
 
   function formatGDriveSyncSummary(gs) {
     if (!gs || typeof gs !== "object") return "Cloud sync complete.";
@@ -991,6 +1106,7 @@
       const prevGDriveSyncing = wasGDriveSyncing || Boolean(APP.gdrive && APP.gdrive.syncing);
       const prevGDriveConnected = Boolean(APP.gdrive && APP.gdrive.connected);
       const prevGDriveOAuthPending = wasGDriveOAuthPending || Boolean(APP.gdrive && APP.gdrive.oauthPending);
+      const prevWifiSyncing = wasWifiSyncing || Boolean(APP.wifiSync && APP.wifiSync.syncing);
       const prevImporting = wasImporting || Boolean(APP.importStatus && APP.importStatus.importing);
       const prevAiAnalyzing = wasAiAnalyzing || Boolean(APP.ai && APP.ai.analyzing);
       APP.watcher = data.watcher || APP.watcher;
@@ -998,6 +1114,7 @@
       APP.plaid = data.plaid || APP.plaid;
       APP.ai = data.ai || APP.ai;
       APP.gdrive = data.gdrive || APP.gdrive;
+      APP.wifiSync = data.wifiSync || APP.wifiSync;
       APP.importStatus = data.importStatus || APP.importStatus;
       if (data.extQuotes) {
         const prevExtNext = APP.extQuotes ? APP.extQuotes.nextSyncAt : null;
@@ -1031,6 +1148,7 @@
       const nowGDriveSyncing = Boolean(APP.gdrive && APP.gdrive.syncing);
       const nowGDriveConnected = Boolean(APP.gdrive && APP.gdrive.connected);
       const nowGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
+      const nowWifiSyncing = Boolean(APP.wifiSync && APP.wifiSync.syncing);
       const nowImporting = Boolean(APP.importStatus && APP.importStatus.importing);
       const nowAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
       wasSnapSyncing = nowSyncing;
@@ -1038,6 +1156,7 @@
       wasPlaidLinking = nowPlaidLinking;
       wasGDriveSyncing = nowGDriveSyncing;
       wasGDriveOAuthPending = nowGDriveOAuthPending;
+      wasWifiSyncing = nowWifiSyncing;
       wasImporting = nowImporting;
       wasAiAnalyzing = nowAiAnalyzing;
 
@@ -1099,7 +1218,11 @@
         }
         notify("server-sync");
         if (typeof renderSyncModalState === "function") renderSyncModalState();
-        if (prevGDriveSyncing && !nowGDriveSyncing && APP.gdrive && APP.gdrive.lastSummary) {
+        if (prevWifiSyncing && !nowWifiSyncing && APP.wifiSync && APP.wifiSync.lastSummary) {
+          const wfMsg = formatWifiSyncSummary(APP.wifiSync.lastSummary);
+          showToast(wfMsg, "ok", 4600);
+          if (typeof setWifiSyncFeedback === "function") setWifiSyncFeedback(wfMsg, "ok");
+        } else if (prevGDriveSyncing && !nowGDriveSyncing && APP.gdrive && APP.gdrive.lastSummary) {
           const gdMsg = formatGDriveSyncSummary(APP.gdrive.lastSummary);
           showToast(gdMsg, "ok", 4800);
           if (typeof setGDriveFeedback === "function") setGDriveFeedback(gdMsg, "ok");
@@ -1189,6 +1312,17 @@
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
+      } else if (prevWifiSyncing && !nowWifiSyncing) {
+        if (APP.wifiSync && APP.wifiSync.lastError) {
+          showToast(`Home Wi-Fi sync failed: ${APP.wifiSync.lastError}`, "err", 6000);
+          if (typeof setWifiSyncFeedback === "function") setWifiSyncFeedback(APP.wifiSync.lastError, "err");
+        } else if (APP.wifiSync && APP.wifiSync.lastSummary) {
+          const wfMsg = formatWifiSyncSummary(APP.wifiSync.lastSummary);
+          showToast(wfMsg, "ok", 4200);
+          if (typeof setWifiSyncFeedback === "function") setWifiSyncFeedback(wfMsg, "ok");
+        }
+        renderHeaderAndStatus();
+        if (typeof renderSyncModalState === "function") renderSyncModalState();
       } else if (prevGDriveSyncing && !nowGDriveSyncing) {
         if (APP.gdrive && APP.gdrive.lastError) {
           showToast(`Cloud sync failed: ${APP.gdrive.lastError}`, "err", 6500);
@@ -1200,7 +1334,7 @@
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
-      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowGDriveSyncing || nowGDriveOAuthPending || nowImporting || nowAiAnalyzing) {
+      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowGDriveSyncing || nowGDriveOAuthPending || nowWifiSyncing || nowImporting || nowAiAnalyzing) {
         // Live progress update without triggering heavy chart recompute
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
@@ -1209,7 +1343,7 @@
 
       if (nowImporting) {
         scheduleFastPoll(300);
-      } else if (nowSyncing || nowPlaidSyncing || nowGDriveSyncing || nowAiAnalyzing) {
+      } else if (nowSyncing || nowPlaidSyncing || nowGDriveSyncing || nowWifiSyncing || nowAiAnalyzing) {
         scheduleFastPoll(1000);
       } else if (nowPlaidLinking || nowGDriveOAuthPending) {
         scheduleFastPoll(2200);
@@ -1238,16 +1372,18 @@
     wasPlaidLinking = Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
     wasGDriveSyncing = Boolean(APP.gdrive && APP.gdrive.syncing);
     wasGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
+    wasWifiSyncing = Boolean(APP.wifiSync && APP.wifiSync.syncing);
     wasImporting = Boolean(APP.importStatus && APP.importStatus.importing);
     wasAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
     if (wasImporting) scheduleFastPoll(300);
-    else if (wasSnapSyncing || wasPlaidSyncing || wasGDriveSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
+    else if (wasSnapSyncing || wasPlaidSyncing || wasGDriveSyncing || wasWifiSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
     else if (wasPlaidLinking || wasGDriveOAuthPending) scheduleFastPoll(2200);
     pollTimer = setInterval(() => {
       const busy = Boolean(
         (APP.snaptrade && APP.snaptrade.syncing)
         || (APP.plaid && (APP.plaid.syncing || (APP.plaid.pendingLink && APP.plaid.pendingLink.active)))
         || (APP.gdrive && (APP.gdrive.syncing || APP.gdrive.oauthPending))
+        || (APP.wifiSync && APP.wifiSync.syncing)
         || (APP.importStatus && APP.importStatus.importing)
         || (APP.ai && APP.ai.analyzing)
       );

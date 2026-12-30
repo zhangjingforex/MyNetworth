@@ -59,6 +59,7 @@
     plaid: null,
     ai: null,
     gdrive: null,
+    wifiSync: null,
     importStatus: null,
     extQuotes: null,
     extQuoteAutoSyncMinutes: 5,
@@ -230,6 +231,9 @@
     "gdrive-config",
     "gdrive-sync-start",
     "gdrive-disconnect",
+    "wifi-config",
+    "wifi-sync-start",
+    "wifi-disconnect",
     "ext-quote-config",
   ]);
 

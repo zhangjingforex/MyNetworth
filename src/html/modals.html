@@ -22,6 +22,10 @@
           <span>CSV / PDF &amp; Watcher</span>
           <span class="watcher-pill" id="files-tab-pill" hidden>Ready</span>
         </button>
+        <button type="button" class="sync-mode-tab" data-sync-tab="wifi" role="tab" aria-selected="false">
+          <span>Home Wi-Fi Sync</span>
+          <span class="watcher-pill" id="wf-tab-pill">Off</span>
+        </button>
         <button type="button" class="sync-mode-tab" data-sync-tab="cloud" role="tab" aria-selected="false">
           <span>Cloud Sync (Google Drive)</span>
           <span class="watcher-pill" id="gd-tab-pill">Setup</span>
@@ -442,7 +446,150 @@
         </div>
       </div>
 
-      <!-- TAB 4: END-TO-END ENCRYPTED GOOGLE DRIVE CLOUD SYNC (DESKTOP <-> ANDROID) -->
+      <!-- TAB 4: DIRECT HOME WI-FI ENCRYPTED LAN SYNC (ZERO CLOUD, DESKTOP <-> ANDROID) -->
+      <div class="modal-body" id="sync-tab-wifi" hidden>
+        <div id="wf-standalone-note" class="standalone-callout" hidden>
+          <strong>Local server required for Direct Home Wi-Fi Sync:</strong> Start the standalone Desktop App, Android App, or local loopback server to sync directly over your home Wi-Fi:
+          <pre class="cmd-snippet">python3 mynetworth_app.py</pre>
+        </div>
+
+        <div class="sync-grid" id="wf-server-grid">
+          <!-- Left: Step 1 (This Device Host Listener & Shared Pairing Passphrase) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">1</span>
+                <h3>This Device &amp; Pairing Passphrase</h3>
+              </div>
+              <p class="sync-help">Zero cloud, zero Google account, zero internet required. Syncs directly between Desktop and Android over your home Wi-Fi with full client-side encryption (<code>MNWENC1</code>) and the same conflict-free field-level merge.</p>
+              <form class="form-stack" id="wf-config-form">
+                <div class="form-row-2">
+                  <label class="field">
+                    <span>This Device Name</span>
+                    <input type="text" id="wf-device-name" placeholder="My Desktop / Android Phone" autocomplete="off">
+                  </label>
+                  <label class="field">
+                    <span>LAN Sync Port</span>
+                    <input type="number" id="wf-port" value="8785" min="1024" max="65535">
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Shared Pairing Passphrase (Same on Both Devices)</span>
+                  <div class="st-btn-row" style="gap:6px">
+                    <input type="password" id="wf-passphrase" placeholder="Min 6 chars — leave blank if already saved" autocomplete="off" style="flex:1;min-width:140px">
+                    <button type="button" class="btn-secondary btn-sm" id="wf-gen-key-btn" title="Generate a strong random pairing key">Generate Key</button>
+                  </div>
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="wf-host-enabled">
+                  <span>Allow incoming encrypted Wi-Fi sync on Home LAN (enable on Desktop host)</span>
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="wf-sync-on-edit" checked>
+                  <span>Auto-push encrypted changes to paired peer after local edits</span>
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="wf-sync-configs">
+                  <span>Also sync SnapTrade / Plaid / AI API keys (must be checked on both devices)</span>
+                </label>
+                <div class="st-btn-row">
+                  <button type="submit" class="btn-primary btn-sm" id="wf-save-btn">Save Wi-Fi Sync Settings</button>
+                  <button type="button" class="btn-danger btn-sm" id="wf-disconnect-btn" hidden>Reset / Disable</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="sync-section" id="wf-host-card" hidden>
+              <div class="sync-step-head">
+                <h3>This Device LAN Pairing Info</h3>
+                <span class="watcher-pill active" id="wf-host-pill">Listening</span>
+              </div>
+              <p class="sync-help">On your other device (e.g. Android phone on the same Wi-Fi), tap <strong>Scan Home Wi-Fi</strong> or paste this 1-line Pairing Code into Step 2:</p>
+              <div class="st-meta-grid" style="margin-bottom:8px">
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Home LAN Address</span>
+                  <span class="st-meta-v mono" id="wf-host-lan-url">--</span>
+                </div>
+              </div>
+              <div class="st-btn-row">
+                <button type="button" class="btn-secondary btn-sm" id="wf-copy-pairing-btn">Copy Pairing Code</button>
+                <button type="button" class="btn-secondary btn-sm" id="wf-copy-addr-btn">Copy LAN Address</button>
+              </div>
+              <input type="text" id="wf-pairing-preview" readonly hidden style="margin-top:8px;width:100%;font-family:var(--font-mono);font-size:11.5px">
+            </div>
+          </div>
+
+          <!-- Right: Step 2 (Discover / Pair Peer + Two-Way Sync) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">2</span>
+                <h3>Pair &amp; Sync on Home Wi-Fi</h3>
+                <span class="watcher-pill" id="wf-conn-badge">Off</span>
+              </div>
+              <p class="sync-help">Scan your home Wi-Fi for your Desktop/Android peer, or paste its LAN address (<code>192.168.x.x:8785</code>) or full <code>mnw-wifi://</code> Pairing Code below.</p>
+
+              <div class="st-btn-row" style="margin-bottom:8px">
+                <button type="button" class="btn-secondary btn-sm" id="wf-discover-btn">Scan Home Wi-Fi</button>
+                <button type="button" class="btn-secondary btn-sm" id="wf-ping-btn">Test Connection</button>
+              </div>
+              <div class="pl-items-list" id="wf-discovered-list" style="margin-bottom:8px"></div>
+
+              <label class="field" style="margin-bottom:8px">
+                <span>Peer LAN Address or Pairing Code</span>
+                <div class="st-btn-row" style="gap:6px">
+                  <input type="text" id="wf-peer-url" placeholder="192.168.1.42:8785 or mnw-wifi://..." autocomplete="off" style="flex:1;min-width:150px">
+                  <button type="button" class="btn-secondary btn-sm" id="wf-save-peer-btn">Set Peer</button>
+                </div>
+              </label>
+
+              <div class="st-sync-box">
+                <button type="button" class="btn-primary st-sync-cta-full" id="wf-sync-now-btn" disabled>Sync over Home Wi-Fi Now</button>
+                <label class="field st-auto-field">
+                  <span>Auto-Sync Interval (Quietly skips when away from home Wi-Fi)</span>
+                  <select id="wf-auto-minutes" disabled>
+                    <option value="0">Manual only</option>
+                    <option value="5">Every 5 minutes</option>
+                    <option value="15" selected>Every 15 minutes</option>
+                    <option value="30">Every 30 minutes</option>
+                    <option value="60">Every 1 hour</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="import-feedback" id="wf-feedback" hidden></div>
+
+              <div class="st-meta-grid">
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">Host Listener</span>
+                  <span class="st-meta-v mono" id="wf-meta-local">Off</span>
+                </div>
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">Encryption</span>
+                  <span class="st-meta-v mono" id="wf-meta-crypto">Not Set</span>
+                </div>
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Paired Peer</span>
+                  <span class="st-meta-v mono" id="wf-meta-peer">--</span>
+                </div>
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Last Wi-Fi Sync</span>
+                  <span class="st-meta-v mono" id="wf-meta-last">Never</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <h3>Security &amp; Conflict-Free LAN Merge</h3>
+              </div>
+              <p class="sync-help">Your main dashboard remains strictly local-only on <code>127.0.0.1</code>. Only encrypted <code>MNWENC1</code> ciphertext ever travels over Wi-Fi, protected by PBKDF2-HMAC-SHA256 + Encrypt-then-MAC and per-IP brute-force rate limiting. Simultaneous Desktop and Android edits merge losslessly in one round-trip with rolling pre-merge backups saved in <code>backups/</code>.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 5: END-TO-END ENCRYPTED GOOGLE DRIVE CLOUD SYNC (DESKTOP <-> ANDROID) -->
       <div class="modal-body" id="sync-tab-cloud" hidden>
         <div id="gd-standalone-note" class="standalone-callout" hidden>
           <strong>Local server required for Encrypted Cloud Sync:</strong> Start the standalone Desktop App, Android App, or local loopback server to enable two-way encrypted Google Drive sync:

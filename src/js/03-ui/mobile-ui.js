@@ -160,14 +160,18 @@
     }
     if (
       source === "resume"
-      && APP.gdrive
-      && APP.gdrive.ready
-      && !APP.gdrive.syncing
       && (Date.now() - lastResumeCloudSyncMs > 60000)
-      && typeof syncGDriveNow === "function"
     ) {
-      lastResumeCloudSyncMs = Date.now();
-      syncGDriveNow(false).catch(() => {});
+      let triggered = false;
+      if (APP.wifiSync && APP.wifiSync.peerReady && !APP.wifiSync.syncing && typeof syncWifiPeerNow === "function") {
+        syncWifiPeerNow().catch(() => {});
+        triggered = true;
+      }
+      if (APP.gdrive && APP.gdrive.ready && !APP.gdrive.syncing && typeof syncGDriveNow === "function") {
+        syncGDriveNow(false).catch(() => {});
+        triggered = true;
+      }
+      if (triggered) lastResumeCloudSyncMs = Date.now();
     }
   };
 

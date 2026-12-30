@@ -2,7 +2,7 @@
   let confirmResolver = null;
 
   function switchSyncModalTab(tabName) {
-    APP.syncModalTab = (tabName === "files" || tabName === "plaid" || tabName === "cloud") ? tabName : "snaptrade";
+    APP.syncModalTab = (tabName === "files" || tabName === "plaid" || tabName === "cloud" || tabName === "wifi") ? tabName : "snaptrade";
     document.querySelectorAll(".sync-mode-tab").forEach((btn) => {
       const act = btn.dataset.syncTab === APP.syncModalTab;
       btn.classList.toggle("active", act);
@@ -11,10 +11,12 @@
     const stTab = document.getElementById("sync-tab-snaptrade");
     const plTab = document.getElementById("sync-tab-plaid");
     const fiTab = document.getElementById("sync-tab-files");
+    const wfTab = document.getElementById("sync-tab-wifi");
     const clTab = document.getElementById("sync-tab-cloud");
     if (stTab) stTab.hidden = APP.syncModalTab !== "snaptrade";
     if (plTab) plTab.hidden = APP.syncModalTab !== "plaid";
     if (fiTab) fiTab.hidden = APP.syncModalTab !== "files";
+    if (wfTab) wfTab.hidden = APP.syncModalTab !== "wifi";
     if (clTab) clTab.hidden = APP.syncModalTab !== "cloud";
   }
 
@@ -85,6 +87,7 @@
       quickSyncBtn.addEventListener("click", () => {
         if (APP.snaptrade && APP.snaptrade.registered) runSnapTradeSyncUI();
         if (APP.plaid && APP.plaid.linkedItemsCount > 0) runPlaidSyncUI(false);
+        if (APP.wifiSync && APP.wifiSync.peerReady && !APP.wifiSync.syncing) runWifiSyncUI();
         if (APP.gdrive && APP.gdrive.ready && !APP.gdrive.syncing) runGDriveSyncUI(false);
       });
     }
@@ -375,6 +378,251 @@
             renderSyncModalState();
           }
         }
+      });
+    }
+
+    // Direct Home Wi-Fi Encrypted LAN Sync Form & Actions
+    const wfForm = document.getElementById("wf-config-form");
+    if (wfForm) {
+      wfForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const saveBtn = document.getElementById("wf-save-btn");
+        const deviceName = (document.getElementById("wf-device-name").value || "").trim();
+        const port = Number(document.getElementById("wf-port").value || 8785);
+        const pass = document.getElementById("wf-passphrase").value || "";
+        const hostEnabled = Boolean((document.getElementById("wf-host-enabled") || {}).checked);
+        const syncOnEdit = Boolean((document.getElementById("wf-sync-on-edit") || {}).checked);
+        const syncConfigs = Boolean((document.getElementById("wf-sync-configs") || {}).checked);
+        const autoMins = Number((document.getElementById("wf-auto-minutes") || {}).value || 15);
+        const peerRaw = (document.getElementById("wf-peer-url").value || "").trim();
+        if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = nwTr("Saving…"); }
+        try {
+          const wf = await saveWifiSyncConfig({
+            deviceName: deviceName || undefined,
+            port,
+            passphrase: pass || undefined,
+            hostEnabled,
+            syncOnEdit,
+            syncConfigs,
+            autoSyncMinutes: autoMins,
+            peerUrl: peerRaw || undefined,
+          });
+          document.getElementById("wf-passphrase").value = "";
+          if (wf.hostError) {
+            setWifiSyncFeedback(wf.hostError, "err");
+            showToast(wf.hostError, "err", 5200);
+          } else {
+            const hint = wf.hostListening
+              ? ` Listening on ${(wf.lanUrls && wf.lanUrls[0]) || `port ${wf.port}`}. Pair from your other device using Scan Home Wi-Fi or Copy Pairing Code.`
+              : (wf.peerReady ? ' Peer ready — click "Sync over Home Wi-Fi Now"!' : " Settings saved locally (0600).");
+            setWifiSyncFeedback(`Home Wi-Fi Sync saved.${hint}`, "ok");
+            showToast("Home Wi-Fi Sync settings saved!", "ok");
+          }
+        } catch (err) {
+          setWifiSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        } finally {
+          if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = nwTr("Save Wi-Fi Sync Settings"); }
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const wfGenBtn = document.getElementById("wf-gen-key-btn");
+    if (wfGenBtn) {
+      wfGenBtn.addEventListener("click", async () => {
+        try {
+          const key = await generateWifiSyncKey();
+          const inp = document.getElementById("wf-passphrase");
+          if (inp && key) {
+            inp.type = "text";
+            inp.value = key;
+            inp.select();
+          }
+          setWifiSyncFeedback("Generated a strong pairing key — click 'Save Wi-Fi Sync Settings' to activate it, then copy the Pairing Code to your other device.", "ok");
+        } catch (err) {
+          setWifiSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        }
+      });
+    }
+
+    const wfCopyPairBtn = document.getElementById("wf-copy-pairing-btn");
+    if (wfCopyPairBtn) {
+      wfCopyPairBtn.addEventListener("click", async () => {
+        try {
+          const info = await fetchWifiPairingCode();
+          const preview = document.getElementById("wf-pairing-preview");
+          if (preview) {
+            preview.hidden = false;
+            preview.value = info.pairingCode || "";
+            preview.select();
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText && info.pairingCode) {
+            await navigator.clipboard.writeText(info.pairingCode).catch(() => {});
+          }
+          showToast("Copied Home Wi-Fi Pairing Code (paste into Step 2 on your other device)", "ok", 4200);
+        } catch (err) {
+          setWifiSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 4800);
+        }
+      });
+    }
+
+    const wfCopyAddrBtn = document.getElementById("wf-copy-addr-btn");
+    if (wfCopyAddrBtn) {
+      wfCopyAddrBtn.addEventListener("click", async () => {
+        const wf = APP.wifiSync || {};
+        const addr = (wf.lanUrls && wf.lanUrls[0]) || "";
+        if (!addr) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(addr).catch(() => {});
+        }
+        showToast(`Copied LAN address: ${addr}`, "ok", 3000);
+      });
+    }
+
+    const wfDiscoverBtn = document.getElementById("wf-discover-btn");
+    const wfDiscList = document.getElementById("wf-discovered-list");
+    if (wfDiscoverBtn) {
+      wfDiscoverBtn.addEventListener("click", async () => {
+        wfDiscoverBtn.disabled = true;
+        wfDiscoverBtn.textContent = nwTr("Scanning Wi-Fi…");
+        try {
+          const peers = await discoverWifiPeers();
+          if (wfDiscList) {
+            clearEl(wfDiscList);
+            if (!peers.length) {
+              setWifiSyncFeedback("No MyNetWorth peers answered LAN broadcast. Make sure Host mode is enabled on your Desktop/peer on the same Wi-Fi, or paste its LAN IP:Port / Pairing Code manually.", "ok");
+            } else {
+              for (const pr of peers) {
+                wfDiscList.appendChild(el("div", { class: "pl-item-row" }, [
+                  el("div", { class: "pl-item-info" }, [
+                    el("span", { class: "pl-item-name", text: pr.deviceName || pr.ip }),
+                    el("span", { class: "pl-item-meta mono", text: `${pr.url} • ${pr.platform || "desktop"}` }),
+                  ]),
+                  el("div", { class: "pl-item-actions" }, [
+                    el("button", {
+                      type: "button",
+                      class: "btn-primary btn-sm",
+                      "data-wf-select-url": pr.url,
+                      "data-wf-select-name": pr.deviceName || pr.ip,
+                      text: nwTr("Select"),
+                    }),
+                  ]),
+                ]));
+              }
+              setWifiSyncFeedback(`Found ${peers.length} MyNetWorth device(s) on your home Wi-Fi! Click Select to pair.`, "ok");
+            }
+          }
+        } catch (err) {
+          setWifiSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 5000);
+        } finally {
+          wfDiscoverBtn.disabled = false;
+          wfDiscoverBtn.textContent = nwTr("Scan Home Wi-Fi");
+        }
+      });
+    }
+
+    if (wfDiscList) {
+      wfDiscList.addEventListener("click", async (e) => {
+        const selBtn = e.target.closest("[data-wf-select-url]");
+        if (!selBtn) return;
+        const url = selBtn.dataset.wfSelectUrl || "";
+        const nm = selBtn.dataset.wfSelectName || url;
+        const inp = document.getElementById("wf-peer-url");
+        if (inp) inp.value = url;
+        try {
+          await saveWifiSyncConfig({ peerUrl: url });
+          setWifiSyncFeedback(`Paired with ${nm} (${url}). Make sure both devices share the same Pairing Passphrase, then click 'Sync over Home Wi-Fi Now'!`, "ok");
+          showToast(`Selected peer: ${nm}`, "ok");
+        } catch (err) {
+          setWifiSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 4800);
+        } finally {
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const wfSavePeerBtn = document.getElementById("wf-save-peer-btn");
+    if (wfSavePeerBtn) {
+      wfSavePeerBtn.addEventListener("click", async () => {
+        const raw = (document.getElementById("wf-peer-url").value || "").trim();
+        if (!raw) {
+          setWifiSyncFeedback("Enter a peer LAN address (e.g. 192.168.1.42:8785) or paste a mnw-wifi:// Pairing Code.", "err");
+          return;
+        }
+        wfSavePeerBtn.disabled = true;
+        try {
+          const wf = await saveWifiSyncConfig({ peerUrl: raw });
+          if (wf.peerUrl) document.getElementById("wf-peer-url").value = wf.peerUrl;
+          const pwNote = raw.toLowerCase().startsWith("mnw-wifi://") ? " (Pairing Passphrase imported automatically!)" : "";
+          setWifiSyncFeedback(`Peer saved: ${wf.peerUrl}${pwNote}. Click 'Sync over Home Wi-Fi Now' to merge!`, "ok");
+          showToast(`Home Wi-Fi peer saved: ${wf.peerUrl}`, "ok");
+        } catch (err) {
+          setWifiSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 5000);
+        } finally {
+          wfSavePeerBtn.disabled = false;
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const wfPingBtn = document.getElementById("wf-ping-btn");
+    if (wfPingBtn) {
+      wfPingBtn.addEventListener("click", async () => {
+        const raw = (document.getElementById("wf-peer-url").value || "").trim();
+        wfPingBtn.disabled = true;
+        try {
+          const res = await pingWifiPeer(raw);
+          setWifiSyncFeedback(`Connected to ${res.deviceName} (${res.peerUrl}) on Home Wi-Fi!`, "ok");
+          showToast(`Reachable: ${res.deviceName}`, "ok");
+        } catch (err) {
+          setWifiSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        } finally {
+          wfPingBtn.disabled = false;
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const wfSyncBtn = document.getElementById("wf-sync-now-btn");
+    if (wfSyncBtn) wfSyncBtn.addEventListener("click", () => runWifiSyncUI());
+
+    const wfAutoSel = document.getElementById("wf-auto-minutes");
+    if (wfAutoSel) {
+      wfAutoSel.addEventListener("change", async () => {
+        try {
+          const mins = Number(wfAutoSel.value || 0);
+          await saveWifiSyncConfig({ autoSyncMinutes: mins });
+          showToast(`Home Wi-Fi auto-sync set to ${fmtIntervalLabel(mins)}`, "info");
+          renderSyncModalState();
+        } catch (err) {
+          showToast(err.message, "err");
+        }
+      });
+    }
+
+    const wfDiscBtn = document.getElementById("wf-disconnect-btn");
+    if (wfDiscBtn) {
+      wfDiscBtn.addEventListener("click", async () => {
+        const yes = await askConfirm(
+          "Reset & Disable Home Wi-Fi Sync?",
+          "Stops the local LAN sync listener and removes local wifi_sync_config.json settings and pairing key. Your local vault.json remains untouched."
+        );
+        if (!yes) return;
+        await disconnectWifiSync();
+        document.getElementById("wf-passphrase").value = "";
+        document.getElementById("wf-peer-url").value = "";
+        const preview = document.getElementById("wf-pairing-preview");
+        if (preview) { preview.value = ""; preview.hidden = true; }
+        if (wfDiscList) clearEl(wfDiscList);
+        setWifiSyncFeedback("Home Wi-Fi Sync disabled and local pairing config cleared.", "ok");
+        renderSyncModalState();
       });
     }
 
@@ -677,7 +925,7 @@
           if (!parsed || typeof parsed !== "object") {
             throw new Error("Invalid backup JSON file.");
           }
-          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig || parsed.aiConfig || parsed.gdriveConfig);
+          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig || parsed.aiConfig || parsed.gdriveConfig || parsed.wifiSyncConfig);
           if (isFullBundle && APP.serverMode) {
             const resp = await fetch("/api/backup/restore", {
               method: "POST",
@@ -698,6 +946,7 @@
             if (data.plaid) APP.plaid = data.plaid;
             if (data.ai) APP.ai = data.ai;
             if (data.gdrive) APP.gdrive = data.gdrive;
+            if (data.wifiSync) APP.wifiSync = data.wifiSync;
             APP.scope = { kind: "all", value: "all", label: "All Accounts" };
             notify("vault-import");
             renderSyncModalState();
@@ -707,6 +956,7 @@
             if (data.restoredPlaid) parts.push("Plaid");
             if (data.restoredAI) parts.push("AI");
             if (data.restoredGDrive) parts.push("Google Drive");
+            if (data.restoredWifiSync) parts.push("Home Wi-Fi Sync");
             showToast(`Restored full backup (${parts.join(" + ")}) from ${f.name}`, "ok", 5200);
           } else {
             const vaultObj = (isFullBundle && parsed.vault && typeof parsed.vault === "object") ? parsed.vault : parsed;
@@ -911,6 +1161,37 @@
     } catch (err) {
       setPlaidFeedback(err.message, "err");
       showToast(err.message, "err", 5200);
+    } finally {
+      renderSyncModalState();
+    }
+  }
+
+  function setWifiSyncFeedback(msg, kind = "ok") {
+    const fb = document.getElementById("wf-feedback");
+    if (!fb) return;
+    if (!msg) { fb.hidden = true; return; }
+    fb.hidden = false;
+    fb.className = `import-feedback ${kind}`;
+    fb.textContent = nwTr(msg);
+  }
+
+  async function runWifiSyncUI() {
+    try {
+      const rawPeer = (document.getElementById("wf-peer-url") || {}).value || "";
+      const res = await syncWifiPeerNow(rawPeer.trim());
+      if (res && res.syncing) {
+        const msg = (res.wifiSync && res.wifiSync.syncProgress && res.wifiSync.syncProgress.message)
+          || "Syncing encrypted vault over Home Wi-Fi in the background…";
+        setWifiSyncFeedback(msg, "ok");
+        showToast("Encrypted Home Wi-Fi Sync started", "info", 2800);
+      } else if (res && res.summary) {
+        const msg = formatWifiSyncSummary(res.summary);
+        setWifiSyncFeedback(msg, "ok");
+        showToast(msg, "ok", 4500);
+      }
+    } catch (err) {
+      setWifiSyncFeedback(err.message, "err");
+      showToast(err.message, "err", 5500);
     } finally {
       renderSyncModalState();
     }
@@ -1289,6 +1570,113 @@
       if (plStandNote) plStandNote.hidden = false;
       if (plGrid) plGrid.hidden = true;
       if (plTabPill) { plTabPill.textContent = "Server Only"; plTabPill.classList.remove("active"); }
+    }
+
+    // Direct Home Wi-Fi Sync panel state
+    const wfStandNote = document.getElementById("wf-standalone-note");
+    const wfGrid = document.getElementById("wf-server-grid");
+    const wfTabPill = document.getElementById("wf-tab-pill");
+    const wfBadge = document.getElementById("wf-conn-badge");
+    const wfDevName = document.getElementById("wf-device-name");
+    const wfPortIn = document.getElementById("wf-port");
+    const wfHostChk = document.getElementById("wf-host-enabled");
+    const wfOnEditChk = document.getElementById("wf-sync-on-edit");
+    const wfCfgChk = document.getElementById("wf-sync-configs");
+    const wfHostCard = document.getElementById("wf-host-card");
+    const wfHostLan = document.getElementById("wf-host-lan-url");
+    const wfHostPill = document.getElementById("wf-host-pill");
+    const wfPeerIn = document.getElementById("wf-peer-url");
+    const wfSyncBtn = document.getElementById("wf-sync-now-btn");
+    const wfAutoSel = document.getElementById("wf-auto-minutes");
+    const wfDiscBtn = document.getElementById("wf-disconnect-btn");
+    const wfMetaLocal = document.getElementById("wf-meta-local");
+    const wfMetaCrypto = document.getElementById("wf-meta-crypto");
+    const wfMetaPeer = document.getElementById("wf-meta-peer");
+    const wfMetaLast = document.getElementById("wf-meta-last");
+
+    if (APP.serverMode) {
+      if (wfStandNote) wfStandNote.hidden = true;
+      if (wfGrid) wfGrid.hidden = false;
+      const wf = APP.wifiSync || {};
+      const isWfSync = Boolean(wf.syncing);
+      const hostList = Boolean(wf.hostListening);
+      const hostEn = Boolean(wf.hostEnabled);
+      const peerRdy = Boolean(wf.peerReady);
+      const hasPass = Boolean(wf.hasPassphrase);
+      const hasAny = Boolean(hostEn || hasPass || wf.peerUrl);
+
+      if (wfDevName && !wfDevName.value && wf.deviceName) wfDevName.value = wf.deviceName;
+      if (wfPortIn && document.activeElement !== wfPortIn && wf.port) wfPortIn.value = String(wf.port);
+      if (wfHostChk) wfHostChk.checked = hostEn;
+      if (wfOnEditChk && wf.syncOnEdit !== undefined) wfOnEditChk.checked = Boolean(wf.syncOnEdit);
+      if (wfCfgChk && wf.syncConfigs !== undefined) wfCfgChk.checked = Boolean(wf.syncConfigs);
+      if (wfPeerIn && !wfPeerIn.value && wf.peerUrl) wfPeerIn.value = wf.peerUrl;
+
+      if (wfHostCard) wfHostCard.hidden = !(hostList && hasPass);
+      if (wfHostLan) {
+        const urls = Array.isArray(wf.lanUrls) ? wf.lanUrls : [];
+        wfHostLan.textContent = urls.length ? urls.join(" • ") : `port ${wf.port || 8785}`;
+      }
+      if (wfHostPill) {
+        wfHostPill.textContent = nwTr(hostList ? `Listening :${wf.port || 8785}` : "Off");
+      }
+      if (wfSyncBtn) {
+        wfSyncBtn.disabled = !peerRdy || isWfSync;
+        wfSyncBtn.textContent = nwTr(isWfSync ? "Syncing over Home Wi-Fi…" : "Sync over Home Wi-Fi Now");
+      }
+      if (wfAutoSel) {
+        wfAutoSel.value = String(wf.autoSyncMinutes !== undefined ? wf.autoSyncMinutes : 15);
+        wfAutoSel.disabled = !peerRdy;
+      }
+      if (wfDiscBtn) wfDiscBtn.hidden = !hasAny || isWfSync;
+
+      if (wfTabPill) {
+        wfTabPill.classList.toggle("busy", isWfSync);
+        wfTabPill.classList.toggle("active", (peerRdy || (hostList && hasPass)) && !isWfSync);
+        if (isWfSync) wfTabPill.textContent = nwTr("Syncing…");
+        else if (hostList && peerRdy) wfTabPill.textContent = nwTr("Host + Peer");
+        else if (hostList && hasPass) wfTabPill.textContent = nwTr("Host ON");
+        else if (peerRdy) wfTabPill.textContent = nwTr("Paired");
+        else wfTabPill.textContent = nwTr("Off");
+      }
+      if (wfBadge) {
+        wfBadge.classList.toggle("busy", isWfSync);
+        wfBadge.classList.toggle("active", (peerRdy || (hostList && hasPass)) && !isWfSync);
+        if (isWfSync) wfBadge.textContent = nwTr("Wi-Fi Sync Running");
+        else if (wf.hostError) wfBadge.textContent = nwTr("Port Error");
+        else if (hostList && peerRdy) wfBadge.textContent = nwTr("Host + Peer Ready");
+        else if (hostList && hasPass) wfBadge.textContent = nwTr("Host Listening");
+        else if (peerRdy) wfBadge.textContent = nwTr("Peer Paired");
+        else if (hasPass) wfBadge.textContent = nwTr("Ready to Pair");
+        else wfBadge.textContent = nwTr("Off");
+      }
+      if (wfMetaLocal) {
+        wfMetaLocal.textContent = hostList
+          ? ((wf.lanIps && wf.lanIps[0]) ? `${wf.lanIps[0]}:${wf.port}` : `:${wf.port}`)
+          : nwTr("Off");
+      }
+      if (wfMetaCrypto) {
+        wfMetaCrypto.textContent = nwTr(hasPass ? "MNWENC1 E2EE" : "Passphrase Needed");
+      }
+      if (wfMetaPeer) {
+        wfMetaPeer.textContent = wf.peerUrl ? (wf.peerName ? `${wf.peerName} (${wf.peerUrl})` : wf.peerUrl) : "--";
+      }
+      if (wfMetaLast) {
+        const lastTxt = wf.lastSyncAt ? fmtLocalDateTime(wf.lastSyncAt) : nwTr("Never");
+        const nextTxt = wf.nextAutoSyncAt ? ` • ${nwTr("Next")}: ${fmtLocalDateTime(wf.nextAutoSyncAt)}` : "";
+        wfMetaLast.textContent = `${lastTxt}${nextTxt}`;
+      }
+      if (isWfSync && wf.syncProgress && wf.syncProgress.message) {
+        setWifiSyncFeedback(wf.syncProgress.message, "ok");
+      } else if (wf.hostError) {
+        setWifiSyncFeedback(wf.hostError, "err");
+      } else if (wf.lastError) {
+        setWifiSyncFeedback(wf.lastError, "err");
+      }
+    } else {
+      if (wfStandNote) wfStandNote.hidden = false;
+      if (wfGrid) wfGrid.hidden = true;
+      if (wfTabPill) { wfTabPill.textContent = nwTr("Server Only"); wfTabPill.classList.remove("active"); }
     }
 
     // Encrypted Google Drive Cloud Sync panel state

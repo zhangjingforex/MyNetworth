@@ -9057,6 +9057,10 @@
           <span>CSV / PDF &amp; Watcher</span>
           <span class="watcher-pill" id="files-tab-pill" hidden>Ready</span>
         </button>
+        <button type="button" class="sync-mode-tab" data-sync-tab="wifi" role="tab" aria-selected="false">
+          <span>Home Wi-Fi Sync</span>
+          <span class="watcher-pill" id="wf-tab-pill">Off</span>
+        </button>
         <button type="button" class="sync-mode-tab" data-sync-tab="cloud" role="tab" aria-selected="false">
           <span>Cloud Sync (Google Drive)</span>
           <span class="watcher-pill" id="gd-tab-pill">Setup</span>
@@ -9477,7 +9481,150 @@
         </div>
       </div>
 
-      <!-- TAB 4: END-TO-END ENCRYPTED GOOGLE DRIVE CLOUD SYNC (DESKTOP <-> ANDROID) -->
+      <!-- TAB 4: DIRECT HOME WI-FI ENCRYPTED LAN SYNC (ZERO CLOUD, DESKTOP <-> ANDROID) -->
+      <div class="modal-body" id="sync-tab-wifi" hidden>
+        <div id="wf-standalone-note" class="standalone-callout" hidden>
+          <strong>Local server required for Direct Home Wi-Fi Sync:</strong> Start the standalone Desktop App, Android App, or local loopback server to sync directly over your home Wi-Fi:
+          <pre class="cmd-snippet">python3 mynetworth_app.py</pre>
+        </div>
+
+        <div class="sync-grid" id="wf-server-grid">
+          <!-- Left: Step 1 (This Device Host Listener & Shared Pairing Passphrase) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">1</span>
+                <h3>This Device &amp; Pairing Passphrase</h3>
+              </div>
+              <p class="sync-help">Zero cloud, zero Google account, zero internet required. Syncs directly between Desktop and Android over your home Wi-Fi with full client-side encryption (<code>MNWENC1</code>) and the same conflict-free field-level merge.</p>
+              <form class="form-stack" id="wf-config-form">
+                <div class="form-row-2">
+                  <label class="field">
+                    <span>This Device Name</span>
+                    <input type="text" id="wf-device-name" placeholder="My Desktop / Android Phone" autocomplete="off">
+                  </label>
+                  <label class="field">
+                    <span>LAN Sync Port</span>
+                    <input type="number" id="wf-port" value="8785" min="1024" max="65535">
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Shared Pairing Passphrase (Same on Both Devices)</span>
+                  <div class="st-btn-row" style="gap:6px">
+                    <input type="password" id="wf-passphrase" placeholder="Min 6 chars — leave blank if already saved" autocomplete="off" style="flex:1;min-width:140px">
+                    <button type="button" class="btn-secondary btn-sm" id="wf-gen-key-btn" title="Generate a strong random pairing key">Generate Key</button>
+                  </div>
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="wf-host-enabled">
+                  <span>Allow incoming encrypted Wi-Fi sync on Home LAN (enable on Desktop host)</span>
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="wf-sync-on-edit" checked>
+                  <span>Auto-push encrypted changes to paired peer after local edits</span>
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="wf-sync-configs">
+                  <span>Also sync SnapTrade / Plaid / AI API keys (must be checked on both devices)</span>
+                </label>
+                <div class="st-btn-row">
+                  <button type="submit" class="btn-primary btn-sm" id="wf-save-btn">Save Wi-Fi Sync Settings</button>
+                  <button type="button" class="btn-danger btn-sm" id="wf-disconnect-btn" hidden>Reset / Disable</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="sync-section" id="wf-host-card" hidden>
+              <div class="sync-step-head">
+                <h3>This Device LAN Pairing Info</h3>
+                <span class="watcher-pill active" id="wf-host-pill">Listening</span>
+              </div>
+              <p class="sync-help">On your other device (e.g. Android phone on the same Wi-Fi), tap <strong>Scan Home Wi-Fi</strong> or paste this 1-line Pairing Code into Step 2:</p>
+              <div class="st-meta-grid" style="margin-bottom:8px">
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Home LAN Address</span>
+                  <span class="st-meta-v mono" id="wf-host-lan-url">--</span>
+                </div>
+              </div>
+              <div class="st-btn-row">
+                <button type="button" class="btn-secondary btn-sm" id="wf-copy-pairing-btn">Copy Pairing Code</button>
+                <button type="button" class="btn-secondary btn-sm" id="wf-copy-addr-btn">Copy LAN Address</button>
+              </div>
+              <input type="text" id="wf-pairing-preview" readonly hidden style="margin-top:8px;width:100%;font-family:var(--font-mono);font-size:11.5px">
+            </div>
+          </div>
+
+          <!-- Right: Step 2 (Discover / Pair Peer + Two-Way Sync) -->
+          <div class="sync-col">
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <span class="step-num">2</span>
+                <h3>Pair &amp; Sync on Home Wi-Fi</h3>
+                <span class="watcher-pill" id="wf-conn-badge">Off</span>
+              </div>
+              <p class="sync-help">Scan your home Wi-Fi for your Desktop/Android peer, or paste its LAN address (<code>192.168.x.x:8785</code>) or full <code>mnw-wifi://</code> Pairing Code below.</p>
+
+              <div class="st-btn-row" style="margin-bottom:8px">
+                <button type="button" class="btn-secondary btn-sm" id="wf-discover-btn">Scan Home Wi-Fi</button>
+                <button type="button" class="btn-secondary btn-sm" id="wf-ping-btn">Test Connection</button>
+              </div>
+              <div class="pl-items-list" id="wf-discovered-list" style="margin-bottom:8px"></div>
+
+              <label class="field" style="margin-bottom:8px">
+                <span>Peer LAN Address or Pairing Code</span>
+                <div class="st-btn-row" style="gap:6px">
+                  <input type="text" id="wf-peer-url" placeholder="192.168.1.42:8785 or mnw-wifi://..." autocomplete="off" style="flex:1;min-width:150px">
+                  <button type="button" class="btn-secondary btn-sm" id="wf-save-peer-btn">Set Peer</button>
+                </div>
+              </label>
+
+              <div class="st-sync-box">
+                <button type="button" class="btn-primary st-sync-cta-full" id="wf-sync-now-btn" disabled>Sync over Home Wi-Fi Now</button>
+                <label class="field st-auto-field">
+                  <span>Auto-Sync Interval (Quietly skips when away from home Wi-Fi)</span>
+                  <select id="wf-auto-minutes" disabled>
+                    <option value="0">Manual only</option>
+                    <option value="5">Every 5 minutes</option>
+                    <option value="15" selected>Every 15 minutes</option>
+                    <option value="30">Every 30 minutes</option>
+                    <option value="60">Every 1 hour</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="import-feedback" id="wf-feedback" hidden></div>
+
+              <div class="st-meta-grid">
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">Host Listener</span>
+                  <span class="st-meta-v mono" id="wf-meta-local">Off</span>
+                </div>
+                <div class="st-meta-cell">
+                  <span class="st-meta-k">Encryption</span>
+                  <span class="st-meta-v mono" id="wf-meta-crypto">Not Set</span>
+                </div>
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Paired Peer</span>
+                  <span class="st-meta-v mono" id="wf-meta-peer">--</span>
+                </div>
+                <div class="st-meta-cell st-meta-wide">
+                  <span class="st-meta-k">Last Wi-Fi Sync</span>
+                  <span class="st-meta-v mono" id="wf-meta-last">Never</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sync-section">
+              <div class="sync-step-head">
+                <h3>Security &amp; Conflict-Free LAN Merge</h3>
+              </div>
+              <p class="sync-help">Your main dashboard remains strictly local-only on <code>127.0.0.1</code>. Only encrypted <code>MNWENC1</code> ciphertext ever travels over Wi-Fi, protected by PBKDF2-HMAC-SHA256 + Encrypt-then-MAC and per-IP brute-force rate limiting. Simultaneous Desktop and Android edits merge losslessly in one round-trip with rolling pre-merge backups saved in <code>backups/</code>.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 5: END-TO-END ENCRYPTED GOOGLE DRIVE CLOUD SYNC (DESKTOP <-> ANDROID) -->
       <div class="modal-body" id="sync-tab-cloud" hidden>
         <div id="gd-standalone-note" class="standalone-callout" hidden>
           <strong>Local server required for Encrypted Cloud Sync:</strong> Start the standalone Desktop App, Android App, or local loopback server to enable two-way encrypted Google Drive sync:
@@ -11365,6 +11512,67 @@
     "Sync Connected Accounts (SnapTrade, Plaid OAuth, Google Drive Cloud Sync) or Import CSV & PDFs (Shortcut: I)": "同步账户（SnapTrade、Plaid、Google Drive 云同步）或导入 CSV / PDF（快捷键：I）",
     "Local server required for Encrypted Cloud Sync:": "加密云同步需在本地服务模式运行：",
     "Start the standalone Desktop App, Android App, or local loopback server to enable two-way encrypted Google Drive sync:": "请启动独立桌面应用、安卓应用或本地服务以开启双向加密 Google Drive 云同步：",
+    "Local MyNetWorth backend is running an older version. Close and relaunch the MyNetWorth app to activate Cloud & Wi-Fi Sync.": "当前后台运行的本地 MyNetWorth 服务是旧版本，请完全关闭并重新打开 MyNetWorth 应用以启用云同步与家庭 Wi-Fi 同步。",
+    "Home Wi-Fi Sync": "家庭 Wi-Fi 直连同步",
+    "Local server required for Direct Home Wi-Fi Sync:": "家庭 Wi-Fi 直连同步需在本地服务模式运行：",
+    "Start the standalone Desktop App, Android App, or local loopback server to sync directly over your home Wi-Fi:": "请启动独立桌面应用、安卓应用或本地服务以开启家庭局域网加密直连同步：",
+    "This Device & Pairing Passphrase": "本机设置与配对口令",
+    "Zero cloud, zero Google account, zero internet required. Syncs directly between Desktop and Android over your home Wi-Fi with full client-side encryption (": "无需云端、无需 Google 账号、无需外网。在家庭 Wi-Fi 局域网内通过端到端加密 (",
+    ") and the same conflict-free field-level merge.": ") 直接在桌面端与安卓端之间无冲突双向同步。",
+    "This Device Name": "本机设备名称",
+    "LAN Sync Port": "局域网同步端口",
+    "Shared Pairing Passphrase (Same on Both Devices)": "共享配对口令（两台设备需保持一致）",
+    "Min 6 chars — leave blank if already saved": "至少 6 位字符 — 如已保存可留空",
+    "Generate Key": "生成密钥",
+    "Allow incoming encrypted Wi-Fi sync on Home LAN (enable on Desktop host)": "允许家庭局域网内其他设备加密连入（建议在桌面主机开启）",
+    "Auto-push encrypted changes to paired peer after local edits": "本地修改后自动加密推送给已配对设备",
+    "Also sync SnapTrade / Plaid / AI API keys (must be checked on both devices)": "同时加密同步 SnapTrade / Plaid / AI 接口密钥（需两端同时勾选）",
+    "Save Wi-Fi Sync Settings": "保存 Wi-Fi 同步设置",
+    "Reset / Disable": "重置并关闭",
+    "This Device LAN Pairing Info": "本机局域网配对信息",
+    "Listening": "监听中",
+    "On your other device (e.g. Android phone on the same Wi-Fi), tap": "在同一家庭 Wi-Fi 下的另一台设备（如 Android 手机）点击",
+    "or paste this 1-line Pairing Code into Step 2:": "，或将此单行配对码粘贴到步骤 2：",
+    "Home LAN Address": "家庭局域网地址",
+    "Copy Pairing Code": "复制配对码",
+    "Copy LAN Address": "复制局域网地址",
+    "Pair & Sync on Home Wi-Fi": "配对并在家庭 Wi-Fi 同步",
+    "Scan your home Wi-Fi for your Desktop/Android peer, or paste its LAN address (": "扫描同一家庭 Wi-Fi 下的桌面端/手机端设备，或在下方粘贴其局域网地址 (",
+    ") or full": ") 或完整的",
+    "Pairing Code below.": "配对码。",
+    "Scan Home Wi-Fi": "扫描家庭 Wi-Fi",
+    "Scanning Wi-Fi…": "正在扫描 Wi-Fi…",
+    "Test Connection": "测试连接",
+    "Select": "选择",
+    "Peer LAN Address or Pairing Code": "对方局域网地址或配对码",
+    "Set Peer": "保存对方地址",
+    "Sync over Home Wi-Fi Now": "立即通过家庭 Wi-Fi 同步",
+    "Syncing over Home Wi-Fi…": "正在通过家庭 Wi-Fi 同步…",
+    "Auto-Sync Interval (Quietly skips when away from home Wi-Fi)": "自动同步间隔（离开家庭 Wi-Fi 时静默跳过）",
+    "Host Listener": "主机监听",
+    "Paired Peer": "已配对设备",
+    "Last Wi-Fi Sync": "上次 Wi-Fi 同步",
+    "Security & Conflict-Free LAN Merge": "安全加密与局域网无冲突合并",
+    "Your main dashboard remains strictly local-only on": "主面板仍严格仅监听本机",
+    ". Only encrypted": "。家庭 Wi-Fi 中仅传输",
+    "ciphertext ever travels over Wi-Fi, protected by PBKDF2-HMAC-SHA256 + Encrypt-then-MAC and per-IP brute-force rate limiting. Simultaneous Desktop and Android edits merge losslessly in one round-trip with rolling pre-merge backups saved in": "端到端密文，内置 PBKDF2-HMAC-SHA256 + Encrypt-then-MAC 校验与防暴力破解限流；桌面端与安卓端并发编辑单次往返无损合并，并在",
+    "Host ON": "主机已开",
+    "Host + Peer": "主机+配对",
+    "Paired": "已配对",
+    "Host Listening": "主机监听中",
+    "Host + Peer Ready": "主机与配对就绪",
+    "Peer Paired": "已配对对方",
+    "Ready to Pair": "待配对",
+    "Wi-Fi Sync Running": "Wi-Fi 同步中",
+    "Wi-Fi Syncing…": "Wi-Fi 同步中…",
+    "Wi-Fi Sync ON": "Wi-Fi 同步已开",
+    "Port Error": "端口占用错误",
+    "MNWENC1 E2EE": "MNWENC1 端到端加密",
+    "Home Wi-Fi Sync settings saved!": "家庭 Wi-Fi 同步设置已保存！",
+    "Encrypted Home Wi-Fi Sync started": "已在后台启动家庭 Wi-Fi 加密同步",
+    "Home Wi-Fi Sync disabled and local pairing config cleared.": "已关闭家庭 Wi-Fi 同步并清除本地配对配置。",
+    "Copied Home Wi-Fi Pairing Code (paste into Step 2 on your other device)": "已复制家庭 Wi-Fi 配对码（可直接粘贴到另一设备的步骤 2）",
+    "Sync Connected Accounts (SnapTrade, Plaid OAuth, Home Wi-Fi, Google Drive) or Import CSV & PDFs (Shortcut: I)": "同步账户（SnapTrade、Plaid、家庭 Wi-Fi、Google Drive）或导入 CSV / PDF（快捷键：I）",
   };
 
   // Dynamic phrase patterns for templated UI strings (applied only when isZh() is true)
@@ -11450,10 +11658,11 @@
     [/^(\d+) accounts • (\d+) positions • (\d+) activity rows • (\d+) statements$/, "$1 个账户 • $2 项持仓 • $3 条流水 • $4 份对账单"],
     [/^Updated (.+)$/, "更新于 $1"],
     [/^Local time \((.+)\)$/, "本地时间 ($1)"],
-    [/^Local Server • (.+)$/, (_, rest) => `本地服务 • ${rest.replace("SnapTrade + Plaid Connected", "SnapTrade + Plaid 已连接").replace("SnapTrade Connected", "SnapTrade 已连接").replace("Plaid Connected", "Plaid 已连接").replace("Cloud Sync ON", "云同步已开").replace("Watcher + ~/Downloads", "监听 + ~/Downloads").replace("Watcher ON", "自动监听已开")}`],
-    [/^On-Device Engine • (.+)$/, (_, rest) => `本地独立引擎 • ${rest.replace("SnapTrade + Plaid Connected", "SnapTrade + Plaid 已连接").replace("SnapTrade Connected", "SnapTrade 已连接").replace("Plaid Connected", "Plaid 已连接").replace("Cloud Sync ON", "云同步已开")}`],
+    [/^Local Server • (.+)$/, (_, rest) => `本地服务 • ${rest.replace("SnapTrade + Plaid Connected", "SnapTrade + Plaid 已连接").replace("SnapTrade Connected", "SnapTrade 已连接").replace("Plaid Connected", "Plaid 已连接").replace("Wi-Fi Sync ON", "Wi-Fi 同步已开").replace("Cloud Sync ON", "云同步已开").replace("Watcher + ~/Downloads", "监听 + ~/Downloads").replace("Watcher ON", "自动监听已开")}`],
+    [/^On-Device Engine • (.+)$/, (_, rest) => `本地独立引擎 • ${rest.replace("SnapTrade + Plaid Connected", "SnapTrade + Plaid 已连接").replace("SnapTrade Connected", "SnapTrade 已连接").replace("Plaid Connected", "Plaid 已连接").replace("Wi-Fi Sync ON", "Wi-Fi 同步已开").replace("Cloud Sync ON", "云同步已开")}`],
     [/^Background Sync: (.+)$/, "后台同步：$1"],
     [/^Background Plaid Sync: (.+)$/, "Plaid 后台同步：$1"],
+    [/^Home Wi-Fi Sync: (.+)$/, (_, m) => `家庭 Wi-Fi 同步：${nwTr(m)}`],
     [/^Encrypted Cloud Sync: (.+)$/, (_, m) => `加密云同步：${nwTr(m)}`],
     [/^Background Import(?:\s*\((\d+%)\))?: (.+)$/, (_, pct, msg) => `后台导入${pct ? ` (${pct})` : ""}：${msg}`],
     [/^Importing (\d+%)…$/, "导入中 $1…"],
@@ -11574,6 +11783,20 @@
     [/^Pulled & merged encrypted updates from Google Drive \((\d+) account\(s\), ([\d,]+) txs\)\.$/, "已从 Google Drive 拉取并合并加密更新（$1 个账户，$2 条流水）。"],
     [/^Pushed encrypted updates to Google Drive \((\d+) account\(s\), ([\d,]+) txs\)\.$/, "已将加密更新推送至 Google Drive（$1 个账户，$2 条流水）。"],
     [/^Google Drive sync complete \((\d+) account\(s\)\)\.$/, "Google Drive 同步完成（$1 个账户）。"],
+    [/^Listening :(\d+)$/, "监听端口 :$1"],
+    [/^Home Wi-Fi auto-sync set to (.+)$/, (_, iv) => `家庭 Wi-Fi 自动同步已设为 ${nwTr(iv)}`],
+    [/^Home Wi-Fi sync failed: (.+)$/, "家庭 Wi-Fi 同步失败：$1"],
+    [/^Already up to date with (.+) \((\d+) account\(s\)\)\.$/, "与 $1 数据已是最新（$2 个账户）。"],
+    [/^Merged changes both ways with (.+) \((\d+) account\(s\), ([\d,]+) txs\)\.$/, "已与 $1 完成双向无冲突合并（$2 个账户，$3 条流水）。"],
+    [/^Pulled encrypted updates from (.+) \((\d+) account\(s\), ([\d,]+) txs\)\.$/, "已从 $1 拉取加密更新（$2 个账户，$3 条流水）。"],
+    [/^Pushed encrypted updates to (.+) \((\d+) account\(s\), ([\d,]+) txs\)\.$/, "已向 $1 推送加密更新（$2 个账户，$3 条流水）。"],
+    [/^Home Wi-Fi sync complete with (.+) \((\d+) account\(s\)\)\.$/, "与 $1 的家庭 Wi-Fi 同步已完成（$2 个账户）。"],
+    [/^Found (\d+) MyNetWorth device\(s\) on your home Wi-Fi! Click Select to pair\.$/, "在家庭 Wi-Fi 发现 $1 台 MyNetWorth 设备！点击“选择”即可配对。"],
+    [/^Connected to (.+) \((.+)\) on Home Wi-Fi!$/, "已成功连通家庭 Wi-Fi 上的 $1 ($2)！"],
+    [/^Copied LAN address: (.+)$/, "已复制局域网地址：$1"],
+    [/^Selected peer: (.+)$/, "已选择对方设备：$1"],
+    [/^Reachable: (.+)$/, "设备在线可达：$1"],
+    [/^Home Wi-Fi peer saved: (.+)$/, "已保存对方局域网地址：$1"],
   ];
 
   function nwTr(raw) {
@@ -12177,6 +12400,7 @@
     plaid: null,
     ai: null,
     gdrive: null,
+    wifiSync: null,
     importStatus: null,
     extQuotes: null,
     extQuoteAutoSyncMinutes: 5,
@@ -12348,6 +12572,9 @@
     "gdrive-config",
     "gdrive-sync-start",
     "gdrive-disconnect",
+    "wifi-config",
+    "wifi-sync-start",
+    "wifi-disconnect",
     "ext-quote-config",
   ]);
 
@@ -13000,14 +13227,21 @@
     return APP.plaid;
   }
 
+  function _apiErrorMessage(resp, res, fallback) {
+    if (resp && resp.status === 404) {
+      return "Local MyNetWorth backend is running an older version. Close and relaunch the MyNetWorth app to activate Cloud & Wi-Fi Sync.";
+    }
+    return (res && res.error) || fallback;
+  }
+
   async function saveGDriveConfig(payload) {
     const resp = await fetch("/api/gdrive/config", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload || {}),
     });
-    const res = await resp.json();
-    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to save Google Drive settings");
+    const res = await resp.json().catch(() => ({}));
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to save Google Drive settings"));
     if (res.gdrive) APP.gdrive = res.gdrive;
     notify("gdrive-config");
     return APP.gdrive;
@@ -13019,9 +13253,9 @@
       headers: { "Content-Type": "application/json" },
       body: "{}",
     });
-    const res = await resp.json();
+    const res = await resp.json().catch(() => ({}));
     if (res && res.gdrive) APP.gdrive = res.gdrive;
-    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to start Google Sign-In");
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to start Google Sign-In"));
     notify("gdrive-config");
     wasGDriveOAuthPending = true;
     scheduleFastPoll(1800);
@@ -13034,9 +13268,9 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code: String(code || "").trim() }),
     });
-    const res = await resp.json();
+    const res = await resp.json().catch(() => ({}));
     if (res && res.gdrive) APP.gdrive = res.gdrive;
-    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to complete Google Sign-In");
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to complete Google Sign-In"));
     notify("gdrive-config");
     if (APP.gdrive && APP.gdrive.syncing) {
       wasGDriveSyncing = true;
@@ -13051,9 +13285,9 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ force: Boolean(force) }),
     });
-    const res = await resp.json();
+    const res = await resp.json().catch(() => ({}));
     if (res && res.gdrive) APP.gdrive = res.gdrive;
-    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Google Drive sync failed");
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Google Drive sync failed"));
     if (res.vault) {
       APP.vault = res.vault;
       APP.serverRev = res.rev || APP.serverRev;
@@ -13072,11 +13306,105 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ deleteRemote: Boolean(deleteRemote) }),
     });
-    const res = await resp.json();
+    const res = await resp.json().catch(() => ({}));
     if (res && res.gdrive) APP.gdrive = res.gdrive;
-    if (!resp.ok || !res.ok) throw new Error((res && res.error) || "Failed to disconnect Google Drive");
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to disconnect Google Drive"));
     notify("gdrive-disconnect");
     return APP.gdrive;
+  }
+
+  async function saveWifiSyncConfig(payload) {
+    const resp = await fetch("/api/wifi-sync/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to save Home Wi-Fi Sync settings"));
+    if (res.wifiSync) APP.wifiSync = res.wifiSync;
+    notify("wifi-config");
+    return APP.wifiSync;
+  }
+
+  async function generateWifiSyncKey() {
+    const resp = await fetch("/api/wifi-sync/generate-key", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to generate pairing key"));
+    return String(res.passphrase || "");
+  }
+
+  async function fetchWifiPairingCode() {
+    const resp = await fetch("/api/wifi-sync/pairing-code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to build pairing code"));
+    return res;
+  }
+
+  async function discoverWifiPeers() {
+    const resp = await fetch("/api/wifi-sync/discover", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ timeoutSec: 1.2 }),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Home Wi-Fi scan failed"));
+    if (res.wifiSync) APP.wifiSync = res.wifiSync;
+    return Array.isArray(res.peers) ? res.peers : [];
+  }
+
+  async function pingWifiPeer(peerUrl) {
+    const resp = await fetch("/api/wifi-sync/ping", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(peerUrl ? { peerUrl } : {}),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (res && res.wifiSync) APP.wifiSync = res.wifiSync;
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Peer connection test failed"));
+    notify("wifi-config");
+    return res;
+  }
+
+  async function syncWifiPeerNow(peerUrl = "") {
+    const resp = await fetch("/api/wifi-sync/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(peerUrl ? { peerUrl } : {}),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (res && res.wifiSync) APP.wifiSync = res.wifiSync;
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Home Wi-Fi sync failed"));
+    if (res.vault) {
+      APP.vault = res.vault;
+      APP.serverRev = res.rev || APP.serverRev;
+    }
+    notify("wifi-sync-start");
+    if (APP.wifiSync && APP.wifiSync.syncing) {
+      wasWifiSyncing = true;
+      scheduleFastPoll(800);
+    }
+    return res;
+  }
+
+  async function disconnectWifiSync() {
+    const resp = await fetch("/api/wifi-sync/disconnect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (res && res.wifiSync) APP.wifiSync = res.wifiSync;
+    if (!resp.ok || !res.ok) throw new Error(_apiErrorMessage(resp, res, "Failed to reset Home Wi-Fi Sync"));
+    notify("wifi-disconnect");
+    return APP.wifiSync;
   }
 
   async function saveAiConfigApi(payload) {
@@ -13424,10 +13752,24 @@
   let wasPlaidLinking = false;
   let wasGDriveSyncing = false;
   let wasGDriveOAuthPending = false;
+  let wasWifiSyncing = false;
   let wasImporting = false;
   let wasAiAnalyzing = false;
   let lastAiJobKind = "analyze";
   let pollInFlight = false;
+
+  function formatWifiSyncSummary(ws) {
+    if (!ws || typeof ws !== "object") return "Home Wi-Fi sync complete.";
+    const act = ws.action || "";
+    const peer = ws.peerName || ws.peerUrl || "peer";
+    const accts = Number(ws.accountsCount || 0);
+    const txs = Number(ws.transactionsCount || 0);
+    if (act === "up_to_date") return `Already up to date with ${peer} (${accts} account(s)).`;
+    if (act === "merged_both") return `Merged changes both ways with ${peer} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    if (act === "pulled") return `Pulled encrypted updates from ${peer} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    if (act === "pushed") return `Pushed encrypted updates to ${peer} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
+    return `Home Wi-Fi sync complete with ${peer} (${accts} account(s)).`;
+  }
 
   function formatGDriveSyncSummary(gs) {
     if (!gs || typeof gs !== "object") return "Cloud sync complete.";
@@ -13456,6 +13798,7 @@
       const prevGDriveSyncing = wasGDriveSyncing || Boolean(APP.gdrive && APP.gdrive.syncing);
       const prevGDriveConnected = Boolean(APP.gdrive && APP.gdrive.connected);
       const prevGDriveOAuthPending = wasGDriveOAuthPending || Boolean(APP.gdrive && APP.gdrive.oauthPending);
+      const prevWifiSyncing = wasWifiSyncing || Boolean(APP.wifiSync && APP.wifiSync.syncing);
       const prevImporting = wasImporting || Boolean(APP.importStatus && APP.importStatus.importing);
       const prevAiAnalyzing = wasAiAnalyzing || Boolean(APP.ai && APP.ai.analyzing);
       APP.watcher = data.watcher || APP.watcher;
@@ -13463,6 +13806,7 @@
       APP.plaid = data.plaid || APP.plaid;
       APP.ai = data.ai || APP.ai;
       APP.gdrive = data.gdrive || APP.gdrive;
+      APP.wifiSync = data.wifiSync || APP.wifiSync;
       APP.importStatus = data.importStatus || APP.importStatus;
       if (data.extQuotes) {
         const prevExtNext = APP.extQuotes ? APP.extQuotes.nextSyncAt : null;
@@ -13496,6 +13840,7 @@
       const nowGDriveSyncing = Boolean(APP.gdrive && APP.gdrive.syncing);
       const nowGDriveConnected = Boolean(APP.gdrive && APP.gdrive.connected);
       const nowGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
+      const nowWifiSyncing = Boolean(APP.wifiSync && APP.wifiSync.syncing);
       const nowImporting = Boolean(APP.importStatus && APP.importStatus.importing);
       const nowAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
       wasSnapSyncing = nowSyncing;
@@ -13503,6 +13848,7 @@
       wasPlaidLinking = nowPlaidLinking;
       wasGDriveSyncing = nowGDriveSyncing;
       wasGDriveOAuthPending = nowGDriveOAuthPending;
+      wasWifiSyncing = nowWifiSyncing;
       wasImporting = nowImporting;
       wasAiAnalyzing = nowAiAnalyzing;
 
@@ -13564,7 +13910,11 @@
         }
         notify("server-sync");
         if (typeof renderSyncModalState === "function") renderSyncModalState();
-        if (prevGDriveSyncing && !nowGDriveSyncing && APP.gdrive && APP.gdrive.lastSummary) {
+        if (prevWifiSyncing && !nowWifiSyncing && APP.wifiSync && APP.wifiSync.lastSummary) {
+          const wfMsg = formatWifiSyncSummary(APP.wifiSync.lastSummary);
+          showToast(wfMsg, "ok", 4600);
+          if (typeof setWifiSyncFeedback === "function") setWifiSyncFeedback(wfMsg, "ok");
+        } else if (prevGDriveSyncing && !nowGDriveSyncing && APP.gdrive && APP.gdrive.lastSummary) {
           const gdMsg = formatGDriveSyncSummary(APP.gdrive.lastSummary);
           showToast(gdMsg, "ok", 4800);
           if (typeof setGDriveFeedback === "function") setGDriveFeedback(gdMsg, "ok");
@@ -13654,6 +14004,17 @@
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
+      } else if (prevWifiSyncing && !nowWifiSyncing) {
+        if (APP.wifiSync && APP.wifiSync.lastError) {
+          showToast(`Home Wi-Fi sync failed: ${APP.wifiSync.lastError}`, "err", 6000);
+          if (typeof setWifiSyncFeedback === "function") setWifiSyncFeedback(APP.wifiSync.lastError, "err");
+        } else if (APP.wifiSync && APP.wifiSync.lastSummary) {
+          const wfMsg = formatWifiSyncSummary(APP.wifiSync.lastSummary);
+          showToast(wfMsg, "ok", 4200);
+          if (typeof setWifiSyncFeedback === "function") setWifiSyncFeedback(wfMsg, "ok");
+        }
+        renderHeaderAndStatus();
+        if (typeof renderSyncModalState === "function") renderSyncModalState();
       } else if (prevGDriveSyncing && !nowGDriveSyncing) {
         if (APP.gdrive && APP.gdrive.lastError) {
           showToast(`Cloud sync failed: ${APP.gdrive.lastError}`, "err", 6500);
@@ -13665,7 +14026,7 @@
         }
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
-      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowGDriveSyncing || nowGDriveOAuthPending || nowImporting || nowAiAnalyzing) {
+      } else if (nowSyncing || nowPlaidSyncing || nowPlaidLinking || nowGDriveSyncing || nowGDriveOAuthPending || nowWifiSyncing || nowImporting || nowAiAnalyzing) {
         // Live progress update without triggering heavy chart recompute
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
@@ -13674,7 +14035,7 @@
 
       if (nowImporting) {
         scheduleFastPoll(300);
-      } else if (nowSyncing || nowPlaidSyncing || nowGDriveSyncing || nowAiAnalyzing) {
+      } else if (nowSyncing || nowPlaidSyncing || nowGDriveSyncing || nowWifiSyncing || nowAiAnalyzing) {
         scheduleFastPoll(1000);
       } else if (nowPlaidLinking || nowGDriveOAuthPending) {
         scheduleFastPoll(2200);
@@ -13703,16 +14064,18 @@
     wasPlaidLinking = Boolean(APP.plaid && APP.plaid.pendingLink && APP.plaid.pendingLink.active);
     wasGDriveSyncing = Boolean(APP.gdrive && APP.gdrive.syncing);
     wasGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
+    wasWifiSyncing = Boolean(APP.wifiSync && APP.wifiSync.syncing);
     wasImporting = Boolean(APP.importStatus && APP.importStatus.importing);
     wasAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
     if (wasImporting) scheduleFastPoll(300);
-    else if (wasSnapSyncing || wasPlaidSyncing || wasGDriveSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
+    else if (wasSnapSyncing || wasPlaidSyncing || wasGDriveSyncing || wasWifiSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
     else if (wasPlaidLinking || wasGDriveOAuthPending) scheduleFastPoll(2200);
     pollTimer = setInterval(() => {
       const busy = Boolean(
         (APP.snaptrade && APP.snaptrade.syncing)
         || (APP.plaid && (APP.plaid.syncing || (APP.plaid.pendingLink && APP.plaid.pendingLink.active)))
         || (APP.gdrive && (APP.gdrive.syncing || APP.gdrive.oauthPending))
+        || (APP.wifiSync && APP.wifiSync.syncing)
         || (APP.importStatus && APP.importStatus.importing)
         || (APP.ai && APP.ai.analyzing)
       );
@@ -28371,16 +28734,19 @@
     const plSyncing = Boolean(APP.serverMode && APP.plaid && APP.plaid.syncing);
     const gdReady = Boolean(APP.serverMode && APP.gdrive && APP.gdrive.ready);
     const gdSyncing = Boolean(APP.serverMode && APP.gdrive && APP.gdrive.syncing);
+    const wfReady = Boolean(APP.serverMode && APP.wifiSync && APP.wifiSync.ready);
+    const wfSyncing = Boolean(APP.serverMode && APP.wifiSync && APP.wifiSync.syncing);
     const prog = (APP.snaptrade && APP.snaptrade.syncProgress) || null;
     const plProg = (APP.plaid && APP.plaid.syncProgress) || null;
     const gdProg = (APP.gdrive && APP.gdrive.syncProgress) || null;
+    const wfProg = (APP.wifiSync && APP.wifiSync.syncProgress) || null;
     const impSt = APP.importStatus || null;
     const isImporting = Boolean(impSt && impSt.importing);
-    const isBusy = stSyncing || plSyncing || gdSyncing || isImporting;
+    const isBusy = stSyncing || plSyncing || gdSyncing || wfSyncing || isImporting;
 
     if (syncDot) {
       syncDot.classList.toggle("syncing", isBusy);
-      syncDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked || gdReady));
+      syncDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked || gdReady || wfReady));
     }
     if (syncBtn) {
       const span = syncBtn.querySelector("span:last-child");
@@ -28392,6 +28758,8 @@
           span.textContent = nwTr(`Syncing ${prog.completedAccounts}/${prog.totalAccounts}…`);
         } else if (plSyncing) {
           span.textContent = nwTr("Syncing Plaid…");
+        } else if (wfSyncing) {
+          span.textContent = nwTr("Wi-Fi Syncing…");
         } else if (gdSyncing) {
           span.textContent = nwTr("Cloud Syncing…");
         } else if (stSyncing) {
@@ -28403,17 +28771,18 @@
       if (isImporting && impSt.message) syncBtn.title = nwTr(impSt.message);
       else if (stSyncing && prog && prog.message) syncBtn.title = nwTr(prog.message);
       else if (plSyncing && plProg && plProg.message) syncBtn.title = nwTr(plProg.message);
+      else if (wfSyncing && wfProg && wfProg.message) syncBtn.title = nwTr(wfProg.message);
       else if (gdSyncing && gdProg && gdProg.message) syncBtn.title = nwTr(gdProg.message);
-      else syncBtn.title = nwTr("Sync Connected Accounts (SnapTrade, Plaid OAuth, Google Drive Cloud Sync) or Import CSV & PDFs (Shortcut: I)");
+      else syncBtn.title = nwTr("Sync Connected Accounts (SnapTrade, Plaid OAuth, Home Wi-Fi, Google Drive) or Import CSV & PDFs (Shortcut: I)");
     }
     if (quickSyncBtn) {
-      quickSyncBtn.hidden = !(stRegistered || plLinked || gdReady);
-      quickSyncBtn.classList.toggle("spinning", stSyncing || plSyncing || gdSyncing);
-      quickSyncBtn.disabled = stSyncing || plSyncing || gdSyncing;
+      quickSyncBtn.hidden = !(stRegistered || plLinked || gdReady || (APP.wifiSync && APP.wifiSync.peerReady));
+      quickSyncBtn.classList.toggle("spinning", stSyncing || plSyncing || gdSyncing || wfSyncing);
+      quickSyncBtn.disabled = stSyncing || plSyncing || gdSyncing || wfSyncing;
     }
     if (modeDot) {
       modeDot.classList.toggle("syncing", isBusy);
-      modeDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked || gdReady));
+      modeDot.classList.toggle("live", !isBusy && (watcherRunning || stRegistered || plLinked || gdReady || wfReady));
     }
     if (modeTxt) {
       if (APP.analyticsPending) {
@@ -28426,6 +28795,8 @@
           modeTxt.textContent = nwTr(`Background Sync: ${prog.message}`);
         } else if (plSyncing && plProg && plProg.message) {
           modeTxt.textContent = nwTr(`Background Plaid Sync: ${plProg.message}`);
+        } else if (wfSyncing && wfProg && wfProg.message) {
+          modeTxt.textContent = nwTr(`Home Wi-Fi Sync: ${wfProg.message}`);
         } else if (gdSyncing && gdProg && gdProg.message) {
           modeTxt.textContent = nwTr(`Encrypted Cloud Sync: ${gdProg.message}`);
         } else {
@@ -28433,6 +28804,7 @@
           if (stRegistered && plLinked) parts.push("SnapTrade + Plaid Connected");
           else if (stRegistered) parts.push("SnapTrade Connected");
           else if (plLinked) parts.push("Plaid Connected");
+          if (wfReady) parts.push("Wi-Fi Sync ON");
           if (gdReady) parts.push("Cloud Sync ON");
           if (watcherRunning && !APP.androidMode) parts.push(APP.watcher.watchDownloads ? "Watcher + ~/Downloads" : "Watcher ON");
           modeTxt.textContent = nwTr(parts.join(" • "));
@@ -35137,7 +35509,7 @@
   let confirmResolver = null;
 
   function switchSyncModalTab(tabName) {
-    APP.syncModalTab = (tabName === "files" || tabName === "plaid" || tabName === "cloud") ? tabName : "snaptrade";
+    APP.syncModalTab = (tabName === "files" || tabName === "plaid" || tabName === "cloud" || tabName === "wifi") ? tabName : "snaptrade";
     document.querySelectorAll(".sync-mode-tab").forEach((btn) => {
       const act = btn.dataset.syncTab === APP.syncModalTab;
       btn.classList.toggle("active", act);
@@ -35146,10 +35518,12 @@
     const stTab = document.getElementById("sync-tab-snaptrade");
     const plTab = document.getElementById("sync-tab-plaid");
     const fiTab = document.getElementById("sync-tab-files");
+    const wfTab = document.getElementById("sync-tab-wifi");
     const clTab = document.getElementById("sync-tab-cloud");
     if (stTab) stTab.hidden = APP.syncModalTab !== "snaptrade";
     if (plTab) plTab.hidden = APP.syncModalTab !== "plaid";
     if (fiTab) fiTab.hidden = APP.syncModalTab !== "files";
+    if (wfTab) wfTab.hidden = APP.syncModalTab !== "wifi";
     if (clTab) clTab.hidden = APP.syncModalTab !== "cloud";
   }
 
@@ -35220,6 +35594,7 @@
       quickSyncBtn.addEventListener("click", () => {
         if (APP.snaptrade && APP.snaptrade.registered) runSnapTradeSyncUI();
         if (APP.plaid && APP.plaid.linkedItemsCount > 0) runPlaidSyncUI(false);
+        if (APP.wifiSync && APP.wifiSync.peerReady && !APP.wifiSync.syncing) runWifiSyncUI();
         if (APP.gdrive && APP.gdrive.ready && !APP.gdrive.syncing) runGDriveSyncUI(false);
       });
     }
@@ -35510,6 +35885,251 @@
             renderSyncModalState();
           }
         }
+      });
+    }
+
+    // Direct Home Wi-Fi Encrypted LAN Sync Form & Actions
+    const wfForm = document.getElementById("wf-config-form");
+    if (wfForm) {
+      wfForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const saveBtn = document.getElementById("wf-save-btn");
+        const deviceName = (document.getElementById("wf-device-name").value || "").trim();
+        const port = Number(document.getElementById("wf-port").value || 8785);
+        const pass = document.getElementById("wf-passphrase").value || "";
+        const hostEnabled = Boolean((document.getElementById("wf-host-enabled") || {}).checked);
+        const syncOnEdit = Boolean((document.getElementById("wf-sync-on-edit") || {}).checked);
+        const syncConfigs = Boolean((document.getElementById("wf-sync-configs") || {}).checked);
+        const autoMins = Number((document.getElementById("wf-auto-minutes") || {}).value || 15);
+        const peerRaw = (document.getElementById("wf-peer-url").value || "").trim();
+        if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = nwTr("Saving…"); }
+        try {
+          const wf = await saveWifiSyncConfig({
+            deviceName: deviceName || undefined,
+            port,
+            passphrase: pass || undefined,
+            hostEnabled,
+            syncOnEdit,
+            syncConfigs,
+            autoSyncMinutes: autoMins,
+            peerUrl: peerRaw || undefined,
+          });
+          document.getElementById("wf-passphrase").value = "";
+          if (wf.hostError) {
+            setWifiSyncFeedback(wf.hostError, "err");
+            showToast(wf.hostError, "err", 5200);
+          } else {
+            const hint = wf.hostListening
+              ? ` Listening on ${(wf.lanUrls && wf.lanUrls[0]) || `port ${wf.port}`}. Pair from your other device using Scan Home Wi-Fi or Copy Pairing Code.`
+              : (wf.peerReady ? ' Peer ready — click "Sync over Home Wi-Fi Now"!' : " Settings saved locally (0600).");
+            setWifiSyncFeedback(`Home Wi-Fi Sync saved.${hint}`, "ok");
+            showToast("Home Wi-Fi Sync settings saved!", "ok");
+          }
+        } catch (err) {
+          setWifiSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        } finally {
+          if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = nwTr("Save Wi-Fi Sync Settings"); }
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const wfGenBtn = document.getElementById("wf-gen-key-btn");
+    if (wfGenBtn) {
+      wfGenBtn.addEventListener("click", async () => {
+        try {
+          const key = await generateWifiSyncKey();
+          const inp = document.getElementById("wf-passphrase");
+          if (inp && key) {
+            inp.type = "text";
+            inp.value = key;
+            inp.select();
+          }
+          setWifiSyncFeedback("Generated a strong pairing key — click 'Save Wi-Fi Sync Settings' to activate it, then copy the Pairing Code to your other device.", "ok");
+        } catch (err) {
+          setWifiSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        }
+      });
+    }
+
+    const wfCopyPairBtn = document.getElementById("wf-copy-pairing-btn");
+    if (wfCopyPairBtn) {
+      wfCopyPairBtn.addEventListener("click", async () => {
+        try {
+          const info = await fetchWifiPairingCode();
+          const preview = document.getElementById("wf-pairing-preview");
+          if (preview) {
+            preview.hidden = false;
+            preview.value = info.pairingCode || "";
+            preview.select();
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText && info.pairingCode) {
+            await navigator.clipboard.writeText(info.pairingCode).catch(() => {});
+          }
+          showToast("Copied Home Wi-Fi Pairing Code (paste into Step 2 on your other device)", "ok", 4200);
+        } catch (err) {
+          setWifiSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 4800);
+        }
+      });
+    }
+
+    const wfCopyAddrBtn = document.getElementById("wf-copy-addr-btn");
+    if (wfCopyAddrBtn) {
+      wfCopyAddrBtn.addEventListener("click", async () => {
+        const wf = APP.wifiSync || {};
+        const addr = (wf.lanUrls && wf.lanUrls[0]) || "";
+        if (!addr) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(addr).catch(() => {});
+        }
+        showToast(`Copied LAN address: ${addr}`, "ok", 3000);
+      });
+    }
+
+    const wfDiscoverBtn = document.getElementById("wf-discover-btn");
+    const wfDiscList = document.getElementById("wf-discovered-list");
+    if (wfDiscoverBtn) {
+      wfDiscoverBtn.addEventListener("click", async () => {
+        wfDiscoverBtn.disabled = true;
+        wfDiscoverBtn.textContent = nwTr("Scanning Wi-Fi…");
+        try {
+          const peers = await discoverWifiPeers();
+          if (wfDiscList) {
+            clearEl(wfDiscList);
+            if (!peers.length) {
+              setWifiSyncFeedback("No MyNetWorth peers answered LAN broadcast. Make sure Host mode is enabled on your Desktop/peer on the same Wi-Fi, or paste its LAN IP:Port / Pairing Code manually.", "ok");
+            } else {
+              for (const pr of peers) {
+                wfDiscList.appendChild(el("div", { class: "pl-item-row" }, [
+                  el("div", { class: "pl-item-info" }, [
+                    el("span", { class: "pl-item-name", text: pr.deviceName || pr.ip }),
+                    el("span", { class: "pl-item-meta mono", text: `${pr.url} • ${pr.platform || "desktop"}` }),
+                  ]),
+                  el("div", { class: "pl-item-actions" }, [
+                    el("button", {
+                      type: "button",
+                      class: "btn-primary btn-sm",
+                      "data-wf-select-url": pr.url,
+                      "data-wf-select-name": pr.deviceName || pr.ip,
+                      text: nwTr("Select"),
+                    }),
+                  ]),
+                ]));
+              }
+              setWifiSyncFeedback(`Found ${peers.length} MyNetWorth device(s) on your home Wi-Fi! Click Select to pair.`, "ok");
+            }
+          }
+        } catch (err) {
+          setWifiSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 5000);
+        } finally {
+          wfDiscoverBtn.disabled = false;
+          wfDiscoverBtn.textContent = nwTr("Scan Home Wi-Fi");
+        }
+      });
+    }
+
+    if (wfDiscList) {
+      wfDiscList.addEventListener("click", async (e) => {
+        const selBtn = e.target.closest("[data-wf-select-url]");
+        if (!selBtn) return;
+        const url = selBtn.dataset.wfSelectUrl || "";
+        const nm = selBtn.dataset.wfSelectName || url;
+        const inp = document.getElementById("wf-peer-url");
+        if (inp) inp.value = url;
+        try {
+          await saveWifiSyncConfig({ peerUrl: url });
+          setWifiSyncFeedback(`Paired with ${nm} (${url}). Make sure both devices share the same Pairing Passphrase, then click 'Sync over Home Wi-Fi Now'!`, "ok");
+          showToast(`Selected peer: ${nm}`, "ok");
+        } catch (err) {
+          setWifiSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 4800);
+        } finally {
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const wfSavePeerBtn = document.getElementById("wf-save-peer-btn");
+    if (wfSavePeerBtn) {
+      wfSavePeerBtn.addEventListener("click", async () => {
+        const raw = (document.getElementById("wf-peer-url").value || "").trim();
+        if (!raw) {
+          setWifiSyncFeedback("Enter a peer LAN address (e.g. 192.168.1.42:8785) or paste a mnw-wifi:// Pairing Code.", "err");
+          return;
+        }
+        wfSavePeerBtn.disabled = true;
+        try {
+          const wf = await saveWifiSyncConfig({ peerUrl: raw });
+          if (wf.peerUrl) document.getElementById("wf-peer-url").value = wf.peerUrl;
+          const pwNote = raw.toLowerCase().startsWith("mnw-wifi://") ? " (Pairing Passphrase imported automatically!)" : "";
+          setWifiSyncFeedback(`Peer saved: ${wf.peerUrl}${pwNote}. Click 'Sync over Home Wi-Fi Now' to merge!`, "ok");
+          showToast(`Home Wi-Fi peer saved: ${wf.peerUrl}`, "ok");
+        } catch (err) {
+          setWifiSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 5000);
+        } finally {
+          wfSavePeerBtn.disabled = false;
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const wfPingBtn = document.getElementById("wf-ping-btn");
+    if (wfPingBtn) {
+      wfPingBtn.addEventListener("click", async () => {
+        const raw = (document.getElementById("wf-peer-url").value || "").trim();
+        wfPingBtn.disabled = true;
+        try {
+          const res = await pingWifiPeer(raw);
+          setWifiSyncFeedback(`Connected to ${res.deviceName} (${res.peerUrl}) on Home Wi-Fi!`, "ok");
+          showToast(`Reachable: ${res.deviceName}`, "ok");
+        } catch (err) {
+          setWifiSyncFeedback(err.message, "err");
+          showToast(err.message, "err", 5200);
+        } finally {
+          wfPingBtn.disabled = false;
+          renderSyncModalState();
+        }
+      });
+    }
+
+    const wfSyncBtn = document.getElementById("wf-sync-now-btn");
+    if (wfSyncBtn) wfSyncBtn.addEventListener("click", () => runWifiSyncUI());
+
+    const wfAutoSel = document.getElementById("wf-auto-minutes");
+    if (wfAutoSel) {
+      wfAutoSel.addEventListener("change", async () => {
+        try {
+          const mins = Number(wfAutoSel.value || 0);
+          await saveWifiSyncConfig({ autoSyncMinutes: mins });
+          showToast(`Home Wi-Fi auto-sync set to ${fmtIntervalLabel(mins)}`, "info");
+          renderSyncModalState();
+        } catch (err) {
+          showToast(err.message, "err");
+        }
+      });
+    }
+
+    const wfDiscBtn = document.getElementById("wf-disconnect-btn");
+    if (wfDiscBtn) {
+      wfDiscBtn.addEventListener("click", async () => {
+        const yes = await askConfirm(
+          "Reset & Disable Home Wi-Fi Sync?",
+          "Stops the local LAN sync listener and removes local wifi_sync_config.json settings and pairing key. Your local vault.json remains untouched."
+        );
+        if (!yes) return;
+        await disconnectWifiSync();
+        document.getElementById("wf-passphrase").value = "";
+        document.getElementById("wf-peer-url").value = "";
+        const preview = document.getElementById("wf-pairing-preview");
+        if (preview) { preview.value = ""; preview.hidden = true; }
+        if (wfDiscList) clearEl(wfDiscList);
+        setWifiSyncFeedback("Home Wi-Fi Sync disabled and local pairing config cleared.", "ok");
+        renderSyncModalState();
       });
     }
 
@@ -35812,7 +36432,7 @@
           if (!parsed || typeof parsed !== "object") {
             throw new Error("Invalid backup JSON file.");
           }
-          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig || parsed.aiConfig || parsed.gdriveConfig);
+          const isFullBundle = parsed.bundleType === "mynetworth_full_backup_v1" || Boolean(parsed.snaptradeConfig || parsed.plaidConfig || parsed.aiConfig || parsed.gdriveConfig || parsed.wifiSyncConfig);
           if (isFullBundle && APP.serverMode) {
             const resp = await fetch("/api/backup/restore", {
               method: "POST",
@@ -35833,6 +36453,7 @@
             if (data.plaid) APP.plaid = data.plaid;
             if (data.ai) APP.ai = data.ai;
             if (data.gdrive) APP.gdrive = data.gdrive;
+            if (data.wifiSync) APP.wifiSync = data.wifiSync;
             APP.scope = { kind: "all", value: "all", label: "All Accounts" };
             notify("vault-import");
             renderSyncModalState();
@@ -35842,6 +36463,7 @@
             if (data.restoredPlaid) parts.push("Plaid");
             if (data.restoredAI) parts.push("AI");
             if (data.restoredGDrive) parts.push("Google Drive");
+            if (data.restoredWifiSync) parts.push("Home Wi-Fi Sync");
             showToast(`Restored full backup (${parts.join(" + ")}) from ${f.name}`, "ok", 5200);
           } else {
             const vaultObj = (isFullBundle && parsed.vault && typeof parsed.vault === "object") ? parsed.vault : parsed;
@@ -36046,6 +36668,37 @@
     } catch (err) {
       setPlaidFeedback(err.message, "err");
       showToast(err.message, "err", 5200);
+    } finally {
+      renderSyncModalState();
+    }
+  }
+
+  function setWifiSyncFeedback(msg, kind = "ok") {
+    const fb = document.getElementById("wf-feedback");
+    if (!fb) return;
+    if (!msg) { fb.hidden = true; return; }
+    fb.hidden = false;
+    fb.className = `import-feedback ${kind}`;
+    fb.textContent = nwTr(msg);
+  }
+
+  async function runWifiSyncUI() {
+    try {
+      const rawPeer = (document.getElementById("wf-peer-url") || {}).value || "";
+      const res = await syncWifiPeerNow(rawPeer.trim());
+      if (res && res.syncing) {
+        const msg = (res.wifiSync && res.wifiSync.syncProgress && res.wifiSync.syncProgress.message)
+          || "Syncing encrypted vault over Home Wi-Fi in the background…";
+        setWifiSyncFeedback(msg, "ok");
+        showToast("Encrypted Home Wi-Fi Sync started", "info", 2800);
+      } else if (res && res.summary) {
+        const msg = formatWifiSyncSummary(res.summary);
+        setWifiSyncFeedback(msg, "ok");
+        showToast(msg, "ok", 4500);
+      }
+    } catch (err) {
+      setWifiSyncFeedback(err.message, "err");
+      showToast(err.message, "err", 5500);
     } finally {
       renderSyncModalState();
     }
@@ -36426,6 +37079,113 @@
       if (plTabPill) { plTabPill.textContent = "Server Only"; plTabPill.classList.remove("active"); }
     }
 
+    // Direct Home Wi-Fi Sync panel state
+    const wfStandNote = document.getElementById("wf-standalone-note");
+    const wfGrid = document.getElementById("wf-server-grid");
+    const wfTabPill = document.getElementById("wf-tab-pill");
+    const wfBadge = document.getElementById("wf-conn-badge");
+    const wfDevName = document.getElementById("wf-device-name");
+    const wfPortIn = document.getElementById("wf-port");
+    const wfHostChk = document.getElementById("wf-host-enabled");
+    const wfOnEditChk = document.getElementById("wf-sync-on-edit");
+    const wfCfgChk = document.getElementById("wf-sync-configs");
+    const wfHostCard = document.getElementById("wf-host-card");
+    const wfHostLan = document.getElementById("wf-host-lan-url");
+    const wfHostPill = document.getElementById("wf-host-pill");
+    const wfPeerIn = document.getElementById("wf-peer-url");
+    const wfSyncBtn = document.getElementById("wf-sync-now-btn");
+    const wfAutoSel = document.getElementById("wf-auto-minutes");
+    const wfDiscBtn = document.getElementById("wf-disconnect-btn");
+    const wfMetaLocal = document.getElementById("wf-meta-local");
+    const wfMetaCrypto = document.getElementById("wf-meta-crypto");
+    const wfMetaPeer = document.getElementById("wf-meta-peer");
+    const wfMetaLast = document.getElementById("wf-meta-last");
+
+    if (APP.serverMode) {
+      if (wfStandNote) wfStandNote.hidden = true;
+      if (wfGrid) wfGrid.hidden = false;
+      const wf = APP.wifiSync || {};
+      const isWfSync = Boolean(wf.syncing);
+      const hostList = Boolean(wf.hostListening);
+      const hostEn = Boolean(wf.hostEnabled);
+      const peerRdy = Boolean(wf.peerReady);
+      const hasPass = Boolean(wf.hasPassphrase);
+      const hasAny = Boolean(hostEn || hasPass || wf.peerUrl);
+
+      if (wfDevName && !wfDevName.value && wf.deviceName) wfDevName.value = wf.deviceName;
+      if (wfPortIn && document.activeElement !== wfPortIn && wf.port) wfPortIn.value = String(wf.port);
+      if (wfHostChk) wfHostChk.checked = hostEn;
+      if (wfOnEditChk && wf.syncOnEdit !== undefined) wfOnEditChk.checked = Boolean(wf.syncOnEdit);
+      if (wfCfgChk && wf.syncConfigs !== undefined) wfCfgChk.checked = Boolean(wf.syncConfigs);
+      if (wfPeerIn && !wfPeerIn.value && wf.peerUrl) wfPeerIn.value = wf.peerUrl;
+
+      if (wfHostCard) wfHostCard.hidden = !(hostList && hasPass);
+      if (wfHostLan) {
+        const urls = Array.isArray(wf.lanUrls) ? wf.lanUrls : [];
+        wfHostLan.textContent = urls.length ? urls.join(" • ") : `port ${wf.port || 8785}`;
+      }
+      if (wfHostPill) {
+        wfHostPill.textContent = nwTr(hostList ? `Listening :${wf.port || 8785}` : "Off");
+      }
+      if (wfSyncBtn) {
+        wfSyncBtn.disabled = !peerRdy || isWfSync;
+        wfSyncBtn.textContent = nwTr(isWfSync ? "Syncing over Home Wi-Fi…" : "Sync over Home Wi-Fi Now");
+      }
+      if (wfAutoSel) {
+        wfAutoSel.value = String(wf.autoSyncMinutes !== undefined ? wf.autoSyncMinutes : 15);
+        wfAutoSel.disabled = !peerRdy;
+      }
+      if (wfDiscBtn) wfDiscBtn.hidden = !hasAny || isWfSync;
+
+      if (wfTabPill) {
+        wfTabPill.classList.toggle("busy", isWfSync);
+        wfTabPill.classList.toggle("active", (peerRdy || (hostList && hasPass)) && !isWfSync);
+        if (isWfSync) wfTabPill.textContent = nwTr("Syncing…");
+        else if (hostList && peerRdy) wfTabPill.textContent = nwTr("Host + Peer");
+        else if (hostList && hasPass) wfTabPill.textContent = nwTr("Host ON");
+        else if (peerRdy) wfTabPill.textContent = nwTr("Paired");
+        else wfTabPill.textContent = nwTr("Off");
+      }
+      if (wfBadge) {
+        wfBadge.classList.toggle("busy", isWfSync);
+        wfBadge.classList.toggle("active", (peerRdy || (hostList && hasPass)) && !isWfSync);
+        if (isWfSync) wfBadge.textContent = nwTr("Wi-Fi Sync Running");
+        else if (wf.hostError) wfBadge.textContent = nwTr("Port Error");
+        else if (hostList && peerRdy) wfBadge.textContent = nwTr("Host + Peer Ready");
+        else if (hostList && hasPass) wfBadge.textContent = nwTr("Host Listening");
+        else if (peerRdy) wfBadge.textContent = nwTr("Peer Paired");
+        else if (hasPass) wfBadge.textContent = nwTr("Ready to Pair");
+        else wfBadge.textContent = nwTr("Off");
+      }
+      if (wfMetaLocal) {
+        wfMetaLocal.textContent = hostList
+          ? ((wf.lanIps && wf.lanIps[0]) ? `${wf.lanIps[0]}:${wf.port}` : `:${wf.port}`)
+          : nwTr("Off");
+      }
+      if (wfMetaCrypto) {
+        wfMetaCrypto.textContent = nwTr(hasPass ? "MNWENC1 E2EE" : "Passphrase Needed");
+      }
+      if (wfMetaPeer) {
+        wfMetaPeer.textContent = wf.peerUrl ? (wf.peerName ? `${wf.peerName} (${wf.peerUrl})` : wf.peerUrl) : "--";
+      }
+      if (wfMetaLast) {
+        const lastTxt = wf.lastSyncAt ? fmtLocalDateTime(wf.lastSyncAt) : nwTr("Never");
+        const nextTxt = wf.nextAutoSyncAt ? ` • ${nwTr("Next")}: ${fmtLocalDateTime(wf.nextAutoSyncAt)}` : "";
+        wfMetaLast.textContent = `${lastTxt}${nextTxt}`;
+      }
+      if (isWfSync && wf.syncProgress && wf.syncProgress.message) {
+        setWifiSyncFeedback(wf.syncProgress.message, "ok");
+      } else if (wf.hostError) {
+        setWifiSyncFeedback(wf.hostError, "err");
+      } else if (wf.lastError) {
+        setWifiSyncFeedback(wf.lastError, "err");
+      }
+    } else {
+      if (wfStandNote) wfStandNote.hidden = false;
+      if (wfGrid) wfGrid.hidden = true;
+      if (wfTabPill) { wfTabPill.textContent = nwTr("Server Only"); wfTabPill.classList.remove("active"); }
+    }
+
     // Encrypted Google Drive Cloud Sync panel state
     const gdStandNote = document.getElementById("gd-standalone-note");
     const gdGrid = document.getElementById("gd-server-grid");
@@ -36770,14 +37530,18 @@
     }
     if (
       source === "resume"
-      && APP.gdrive
-      && APP.gdrive.ready
-      && !APP.gdrive.syncing
       && (Date.now() - lastResumeCloudSyncMs > 60000)
-      && typeof syncGDriveNow === "function"
     ) {
-      lastResumeCloudSyncMs = Date.now();
-      syncGDriveNow(false).catch(() => {});
+      let triggered = false;
+      if (APP.wifiSync && APP.wifiSync.peerReady && !APP.wifiSync.syncing && typeof syncWifiPeerNow === "function") {
+        syncWifiPeerNow().catch(() => {});
+        triggered = true;
+      }
+      if (APP.gdrive && APP.gdrive.ready && !APP.gdrive.syncing && typeof syncGDriveNow === "function") {
+        syncGDriveNow(false).catch(() => {});
+        triggered = true;
+      }
+      if (triggered) lastResumeCloudSyncMs = Date.now();
     }
   };
 
@@ -37061,6 +37825,7 @@
       reason === "snaptrade-config" || reason === "snaptrade-sync-start" || reason === "snaptrade-disconnect"
       || reason === "plaid-config" || reason === "plaid-sync-start" || reason === "plaid-disconnect"
       || reason === "gdrive-config" || reason === "gdrive-sync-start" || reason === "gdrive-disconnect"
+      || reason === "wifi-config" || reason === "wifi-sync-start" || reason === "wifi-disconnect"
     ) {
       renderHeaderAndStatus();
       if (typeof renderSyncModalState === "function") renderSyncModalState();
@@ -37186,6 +37951,7 @@
       APP.plaid = srvBoot.plaid || null;
       APP.ai = srvBoot.ai || null;
       APP.gdrive = srvBoot.gdrive || null;
+      APP.wifiSync = srvBoot.wifiSync || null;
       APP.importStatus = srvBoot.importStatus || null;
       APP.extQuotes = srvBoot.extQuotes || null;
       APP.fedBenchmarks = srvBoot.fedBenchmarks || (SCHEMA && SCHEMA.fedBenchmarks) || null;
@@ -37383,6 +38149,7 @@
         plaid: APP.plaid,
         ai: APP.ai,
         gdrive: APP.gdrive,
+        wifiSync: APP.wifiSync,
         aiReportCount: (APP.vault.aiTradingReports || []).length,
         trTab: APP.trTab,
         ovWinState: { networth: APP.ovNwWin, alloc: APP.ovAllocWin },

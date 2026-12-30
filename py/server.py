@@ -72,6 +72,7 @@ from py.snaptrade_client import (
 from py.state_schema import empty_vault, sanitize_spending_category_settings
 from py.trading_analysis import build_ai_trading_prompt, compute_trading_analysis_metrics
 from py.watcher import FidelityFolderWatcher
+from py.wifi_sync import WifiSyncError, WifiSyncManager, generate_pairing_passphrase
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_HTML = PROJECT_DIR / "networth_dashboard.html"
@@ -80,6 +81,7 @@ DEFAULT_SNAPTRADE_CFG = PROJECT_DIR / "snaptrade_config.json"
 DEFAULT_PLAID_CFG = PROJECT_DIR / "plaid_config.json"
 DEFAULT_AI_CFG = PROJECT_DIR / "ai_config.json"
 DEFAULT_GDRIVE_CFG = PROJECT_DIR / "gdrive_sync_config.json"
+DEFAULT_WIFI_CFG = PROJECT_DIR / "wifi_sync_config.json"
 DEFAULT_FED_CACHE = PROJECT_DIR / "fed_benchmarks.json"
 DEFAULT_IMPORTS = PROJECT_DIR / "imports"
 DEFAULT_ARCHIVE = PROJECT_DIR / "statements_archive"
@@ -1154,6 +1156,7 @@ class NetWorthServer(ThreadingHTTPServer):
       fed_mgr: FedBenchmarkManager,
       ai_mgr: AIConfigManager,
       gdrive_mgr: GDriveSyncManager,
+      wifi_mgr: WifiSyncManager,
       quote_fetcher: object = None,
       fixed_asset_fetcher: object = None,
       fixed_asset_stream_opener: object = None,
@@ -1169,6 +1172,7 @@ class NetWorthServer(ThreadingHTTPServer):
     self.fed_mgr = fed_mgr
     self.ai_mgr = ai_mgr
     self.gdrive_mgr = gdrive_mgr
+    self.wifi_mgr = wifi_mgr
     self.quote_fetcher = quote_fetcher
     self.fixed_asset_fetcher = fixed_asset_fetcher
     self.fixed_asset_stream_opener = fixed_asset_stream_opener
@@ -1176,6 +1180,7 @@ class NetWorthServer(ThreadingHTTPServer):
     self.import_mgr = ImportJobManager(vault_store, self.archive_dir, quote_fetcher=quote_fetcher)
     self.ext_quote_mgr = ExtQuoteAutoSyncManager(vault_store, quote_fetcher=quote_fetcher)
     self.gdrive_mgr.set_on_vault_merged(self.ext_quote_mgr.sync_from_vault_settings)
+    self.wifi_mgr.set_on_vault_merged(self.ext_quote_mgr.sync_from_vault_settings)
 
 
 class NetWorthHandler(BaseHTTPRequestHandler):
@@ -1283,6 +1288,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
           "plaid": self.server.plaid_mgr.public_status(),
           "ai": self.server.ai_mgr.public_status(),
           "gdrive": self.server.gdrive_mgr.public_status(),
+          "wifiSync": self.server.wifi_mgr.public_status(),
           "importStatus": self.server.import_mgr.public_status(),
           "extQuotes": self.server.ext_quote_mgr.public_status(),
           "fedBenchmarks": self.server.fed_mgr.public_payload(),
@@ -1306,6 +1312,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
             "plaid": self.server.plaid_mgr.public_status(),
             "ai": self.server.ai_mgr.public_status(),
             "gdrive": self.server.gdrive_mgr.public_status(),
+            "wifiSync": self.server.wifi_mgr.public_status(),
             "importStatus": self.server.import_mgr.public_status(),
             "extQuotes": self.server.ext_quote_mgr.public_status(),
             "fedMeta": self.server.fed_mgr.public_meta(),
@@ -1322,6 +1329,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
               "plaid": self.server.plaid_mgr.public_status(),
               "ai": self.server.ai_mgr.public_status(),
               "gdrive": self.server.gdrive_mgr.public_status(),
+              "wifiSync": self.server.wifi_mgr.public_status(),
               "importStatus": self.server.import_mgr.public_status(),
               "extQuotes": self.server.ext_quote_mgr.public_status(),
               "fedMeta": self.server.fed_mgr.public_meta(),
@@ -1364,6 +1372,10 @@ class NetWorthHandler(BaseHTTPRequestHandler):
 
     if path == "/api/gdrive/status":
       self._send_json(HTTPStatus.OK, self.server.gdrive_mgr.public_status())
+      return
+
+    if path == "/api/wifi-sync/status":
+      self._send_json(HTTPStatus.OK, self.server.wifi_mgr.public_status())
       return
 
     if path == "/api/gdrive/oauth/callback":
@@ -2048,6 +2060,111 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
       return
 
+    if path == "/api/wifi-sync/config":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          raise ValueError("Expected JSON object")
+        st = self.server.wifi_mgr.configure(
+            device_name=payload.get("deviceName") if "deviceName" in payload else None,
+            host_enabled=payload.get("hostEnabled") if "hostEnabled" in payload else None,
+            port=payload.get("port") if "port" in payload else None,
+            passphrase=payload.get("passphrase") if "passphrase" in payload else None,
+            peer_url=payload.get("peerUrl") if "peerUrl" in payload else None,
+            auto_sync_minutes=payload.get("autoSyncMinutes") if "autoSyncMinutes" in payload else None,
+            sync_on_edit=payload.get("syncOnEdit") if "syncOnEdit" in payload else None,
+            sync_configs=payload.get("syncConfigs") if "syncConfigs" in payload else None,
+        )
+        self._send_json(HTTPStatus.OK, {"ok": True, "wifiSync": st})
+      except (ValueError, WifiSyncError, GDriveCryptoError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/wifi-sync/generate-key":
+      self._send_json(HTTPStatus.OK, {"ok": True, "passphrase": generate_pairing_passphrase()})
+      return
+
+    if path == "/api/wifi-sync/pairing-code":
+      try:
+        info = self.server.wifi_mgr.build_pairing_code()
+        self._send_json(HTTPStatus.OK, {"ok": True, **info})
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/wifi-sync/discover":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        t_sec = float(payload.get("timeoutSec", 1.2)) if isinstance(payload, dict) else 1.2
+        peers = self.server.wifi_mgr.discover_peers(timeout_sec=max(0.2, min(4.0, t_sec)))
+        self._send_json(HTTPStatus.OK, {"ok": True, "peers": peers, "wifiSync": self.server.wifi_mgr.public_status()})
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
+    if path == "/api/wifi-sync/ping":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        peer_url = payload.get("peerUrl") if isinstance(payload, dict) else None
+        res = self.server.wifi_mgr.ping_peer(peer_url)
+        self._send_json(HTTPStatus.OK, {**res, "wifiSync": self.server.wifi_mgr.public_status()})
+      except (ValueError, WifiSyncError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {
+            "ok": False,
+            "error": str(exc),
+            "wifiSync": self.server.wifi_mgr.public_status(),
+        })
+      return
+
+    if path == "/api/wifi-sync/sync":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        peer_url = payload.get("peerUrl") if isinstance(payload, dict) else None
+        qs = parse_qs(urlparse(self.path).query)
+        wait_sync = (qs.get("wait") or ["0"])[0] in ("1", "true", "yes")
+        if wait_sync:
+          summary, rev = self.server.wifi_mgr.sync_with_peer_now(peer_url=peer_url)
+          self.server.ext_quote_mgr.sync_from_vault_settings()
+          _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
+          self._send_json_with_vault_bytes(
+              HTTPStatus.OK,
+              {
+                  "ok": True,
+                  "syncing": False,
+                  "summary": summary,
+                  "rev": rev,
+                  "wifiSync": self.server.wifi_mgr.public_status(),
+                  "snaptrade": self.server.snaptrade_mgr.public_status(),
+                  "plaid": self.server.plaid_mgr.public_status(),
+                  "ai": self.server.ai_mgr.public_status(),
+              },
+              vault_bytes,
+          )
+        else:
+          started, st = self.server.wifi_mgr.start_sync_async(peer_url=peer_url)
+          self._send_json(HTTPStatus.ACCEPTED, {
+              "ok": True,
+              "started": started,
+              "syncing": True,
+              "rev": self.server.vault_store.rev(),
+              "wifiSync": st,
+          })
+      except (ValueError, WifiSyncError, GDriveCryptoError) as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {
+            "ok": False,
+            "error": str(exc),
+            "wifiSync": self.server.wifi_mgr.public_status(),
+        })
+      return
+
+    if path == "/api/wifi-sync/disconnect":
+      try:
+        st = self.server.wifi_mgr.disconnect()
+        self._send_json(HTTPStatus.OK, {"ok": True, "wifiSync": st})
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+      return
+
     if path == "/api/trading/metrics":
       try:
         payload = json.loads(body.decode("utf-8")) if body else {}
@@ -2266,6 +2383,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
             "plaidConfig": self.server.plaid_mgr.export_raw_config(),
             "aiConfig": self.server.ai_mgr.export_raw_config(),
             "gdriveConfig": self.server.gdrive_mgr.export_raw_config(),
+            "wifiSyncConfig": self.server.wifi_mgr.export_raw_config(),
         }
         self._send_json(HTTPStatus.OK, {"ok": True, "backup": bundle})
       except Exception as exc:
@@ -2282,6 +2400,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         restored_plaid = False
         restored_ai = False
         restored_gdrive = False
+        restored_wifi = False
         vault_obj = payload.get("vault") if isinstance(payload.get("vault"), dict) else (
             payload if "accounts" in payload else None
         )
@@ -2305,8 +2424,12 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         if isinstance(gd_cfg, dict) and (gd_cfg.get("clientId") or gd_cfg.get("refreshToken")):
           self.server.gdrive_mgr.import_raw_config(gd_cfg)
           restored_gdrive = True
-        if not (restored_vault or restored_snaptrade or restored_plaid or restored_ai or restored_gdrive):
-          raise ValueError("Backup JSON does not contain a valid vault, SnapTrade, Plaid, AI, or Google Drive configuration.")
+        wf_cfg = payload.get("wifiSyncConfig")
+        if isinstance(wf_cfg, dict) and (wf_cfg.get("passphrase") or wf_cfg.get("peerUrl") or wf_cfg.get("hostEnabled")):
+          self.server.wifi_mgr.import_raw_config(wf_cfg)
+          restored_wifi = True
+        if not (restored_vault or restored_snaptrade or restored_plaid or restored_ai or restored_gdrive or restored_wifi):
+          raise ValueError("Backup JSON does not contain a valid vault, SnapTrade, Plaid, AI, Google Drive, or Home Wi-Fi configuration.")
         rev, vault_bytes = self.server.vault_store.snapshot_json_bytes()
         self._send_json_with_vault_bytes(
             HTTPStatus.OK,
@@ -2318,10 +2441,12 @@ class NetWorthHandler(BaseHTTPRequestHandler):
                 "restoredPlaid": restored_plaid,
                 "restoredAI": restored_ai,
                 "restoredGDrive": restored_gdrive,
+                "restoredWifiSync": restored_wifi,
                 "snaptrade": self.server.snaptrade_mgr.public_status(),
                 "plaid": self.server.plaid_mgr.public_status(),
                 "ai": self.server.ai_mgr.public_status(),
                 "gdrive": self.server.gdrive_mgr.public_status(),
+                "wifiSync": self.server.wifi_mgr.public_status(),
             },
             vault_bytes,
         )
@@ -2360,6 +2485,11 @@ def create_server(
     gdrive_config_path: Path | None = None,
     gdrive_client: GoogleDriveClient | None = None,
     gdrive_kdf_iterations: int | None = None,
+    wifi_config_path: Path | None = None,
+    wifi_bind_host: str = "0.0.0.0",
+    wifi_discovery_port: int | None = None,
+    wifi_enable_discovery_socket: bool = True,
+    wifi_kdf_iterations: int | None = None,
     fed_cache_path: Path | None = None,
     fed_fetcher: object = None,
     watch_downloads: bool = False,
@@ -2439,7 +2569,27 @@ def create_server(
   if gdrive_kdf_iterations is not None:
     gd_kwargs["kdf_iterations"] = int(gdrive_kdf_iterations)
   gdrive_mgr = GDriveSyncManager(**gd_kwargs)  # type: ignore[arg-type]
+  eff_wifi_cfg = wifi_config_path or (vault_path.resolve().parent / "wifi_sync_config.json")
+  wf_kwargs: dict[str, object] = {
+      "config_path": eff_wifi_cfg,
+      "vault_store": store,
+      "backup_dir": vault_path.resolve().parent / "backups",
+      "config_providers": {
+          "snaptrade": snaptrade_mgr,
+          "plaid": plaid_mgr,
+          "ai": ai_mgr,
+      },
+      "android_mode": android_mode,
+      "bind_host": wifi_bind_host,
+      "enable_discovery_socket": wifi_enable_discovery_socket,
+  }
+  if wifi_discovery_port is not None:
+    wf_kwargs["discovery_port"] = int(wifi_discovery_port)
+  if wifi_kdf_iterations is not None:
+    wf_kwargs["kdf_iterations"] = int(wifi_kdf_iterations)
+  wifi_mgr = WifiSyncManager(**wf_kwargs)  # type: ignore[arg-type]
   store.add_on_change(gdrive_mgr.notify_local_change)
+  store.add_on_change(wifi_mgr.notify_local_change)
   return NetWorthServer(
       (host, port),
       html_path=html_path,
@@ -2451,6 +2601,7 @@ def create_server(
       fed_mgr=fed_mgr,
       ai_mgr=ai_mgr,
       gdrive_mgr=gdrive_mgr,
+      wifi_mgr=wifi_mgr,
       quote_fetcher=quote_fetcher,
       fixed_asset_fetcher=fixed_asset_fetcher,
       fixed_asset_stream_opener=fixed_asset_stream_opener,
@@ -2467,6 +2618,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
   p.add_argument("--plaid-config", type=Path, default=DEFAULT_PLAID_CFG, help="Plaid local 0600 credentials JSON path")
   p.add_argument("--ai-config", type=Path, default=DEFAULT_AI_CFG, help="AI provider local 0600 config JSON path")
   p.add_argument("--gdrive-config", type=Path, default=DEFAULT_GDRIVE_CFG, help="Google Drive encrypted sync local 0600 config JSON path")
+  p.add_argument("--wifi-config", type=Path, default=DEFAULT_WIFI_CFG, help="Direct Home Wi-Fi encrypted sync local 0600 config JSON path")
   p.add_argument("--imports", type=Path, default=DEFAULT_IMPORTS, help="Watched imports folder")
   p.add_argument("--archive", type=Path, default=DEFAULT_ARCHIVE, help="Archived statement PDF folder")
   p.add_argument("--watch-downloads", action="store_true", help="Also watch ~/Downloads for brokerage/bank CSV & Statement PDF exports")
@@ -2491,6 +2643,7 @@ def main(argv: list[str] | None = None) -> int:
       plaid_config_path=args.plaid_config,
       ai_config_path=args.ai_config,
       gdrive_config_path=args.gdrive_config,
+      wifi_config_path=args.wifi_config,
       watch_downloads=args.watch_downloads,
       quote_fetcher=fetch_market_quotes,
   )
@@ -2500,6 +2653,7 @@ def main(argv: list[str] | None = None) -> int:
   srv.fed_mgr.start_auto_refresh()
   srv.ext_quote_mgr.start_auto_sync()
   srv.gdrive_mgr.start_auto_sync()
+  srv.wifi_mgr.start_auto_sync()
   threading.Thread(
       target=lambda: srv.vault_store.enrich_market_quotes(fetch_market_quotes, force=False),
       name="startup-quote-enricher",
@@ -2509,12 +2663,14 @@ def main(argv: list[str] | None = None) -> int:
   st_stat = srv.snaptrade_mgr.public_status()
   pl_stat = srv.plaid_mgr.public_status()
   gd_stat = srv.gdrive_mgr.public_status()
+  wf_stat = srv.wifi_mgr.public_status()
   fed_stat = srv.fed_mgr.public_meta()
   print(f"MyNetWorth running at {url}")
   print(f"  Vault:     {args.vault.resolve()}")
   print(f"  SnapTrade: {'Configured (user=' + st_stat['userId'] + ')' if st_stat['registered'] else 'Not configured (click Sync Accounts in UI)'}")
   print(f"  Plaid:     {'Configured (' + str(pl_stat['linkedItemsCount']) + ' linked bank(s), env=' + pl_stat['env'] + ')' if pl_stat['configured'] else 'Not configured (Plaid Trial tab in Sync Accounts)'}")
   print(f"  CloudSync: {'Connected (' + (gd_stat['userEmail'] or 'Google Drive') + ')' if gd_stat['ready'] else 'Not configured (Cloud Sync tab in Sync Accounts)'}")
+  print(f"  WiFiSync:  {'Listening on ' + ', '.join(wf_stat['lanUrls'][:2]) if wf_stat['hostListening'] else ('Peer ' + wf_stat['peerUrl'] if wf_stat['peerReady'] else 'Off (Home Wi-Fi Sync tab in Sync Accounts)')}")
   print(f"  Fed Data:  {fed_stat['scfYear']} SCF + {fed_stat['dfaQuarter']} DFA (auto-checks federalreserve.gov weekly)")
   print(f"  Imports:   {args.imports.resolve()} (auto-watch ON)")
   if srv.watcher.status()["watchDownloads"]:
@@ -2526,6 +2682,7 @@ def main(argv: list[str] | None = None) -> int:
   except KeyboardInterrupt:
     print("\nShutting down MyNetWorth server...")
   finally:
+    srv.wifi_mgr.stop_auto_sync()
     srv.gdrive_mgr.stop_auto_sync()
     srv.ext_quote_mgr.stop_auto_sync()
     srv.fed_mgr.stop_auto_refresh()

@@ -6549,6 +6549,254 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
       self.assertFalse(sch_prev.get("prevCloseCalibrated"))
       self.assertAlmostEqual(v_after["accounts"]["SCH_401K"]["dayGain"], -1845.60, places=2)
 
+  def test_58_wifi_sync_two_device_encrypted_merge_rate_limit_and_udp_discovery(self) -> None:
+    import socket as _sock
+    from py.server import VaultStore
+    from py.wifi_sync import (
+        WifiSyncError,
+        WifiSyncManager,
+        discover_lan_peers,
+        generate_pairing_passphrase,
+        parse_peer_input,
+    )
+
+    # 1. Pairing URL / address parsing
+    self.assertEqual(parse_peer_input("192.168.1.42"), ("http://192.168.1.42:8785", None))
+    self.assertEqual(parse_peer_input("192.168.1.42:9001"), ("http://192.168.1.42:9001", None))
+    self.assertEqual(
+        parse_peer_input("mnw-wifi://192.168.1.42:8785#ABCD-1234-EFGH-5678"),
+        ("http://192.168.1.42:8785", "ABCD-1234-EFGH-5678"),
+    )
+    gen_key = generate_pairing_passphrase()
+    self.assertEqual(len(gen_key), 19)  # XXXX-XXXX-XXXX-XXXX
+
+    # Pick an ephemeral free UDP port for isolated discovery test
+    with _sock.socket(_sock.AF_INET, _sock.SOCK_DGRAM) as tmp_u:
+      tmp_u.bind(("127.0.0.1", 0))
+      udp_port = tmp_u.getsockname()[1]
+
+    class _CfgStub:
+      def __init__(self, init=None):
+        self.cfg = init
+      def export_raw_config(self):
+        return json.loads(json.dumps(self.cfg)) if self.cfg else None
+      def import_raw_config(self, raw):
+        self.cfg = json.loads(json.dumps(raw))
+
+    with tempfile.TemporaryDirectory() as td:
+      p = Path(td)
+      # Desktop host vault
+      store_desk = VaultStore(p / "desk" / "vault.json")
+      store_desk.replace_or_update({
+          "replaceFull": True,
+          "vault": {
+              **empty_vault(),
+              "updatedAt": "2026-12-30T18:00:00Z",
+              "accounts": {
+                  "DESK_FID": {
+                      "id": "DESK_FID", "name": "Desktop Roth", "institution": "Fidelity",
+                      "type": "Roth IRA", "taxBucket": "tax_free", "currentValue": 200000.0, "asOf": "2026-12-30",
+                  },
+              },
+              "settings": {**empty_vault()["settings"], "spendingCategoryOverrides": {"tx_d": "Travel"}},
+          },
+      })
+      st_desk = _CfgStub({"clientId": "st_desk_id", "consumerKey": "st_desk_key", "updatedAt": "2026-12-30T10:00:00Z"})
+      pl_desk = _CfgStub(None)
+      mgr_desk = WifiSyncManager(
+          config_path=p / "desk" / "wifi_sync_config.json",
+          vault_store=store_desk,
+          backup_dir=p / "desk" / "backups",
+          config_providers={"snaptrade": st_desk, "plaid": pl_desk},
+          kdf_iterations=10_000,
+          bind_host="127.0.0.1",
+          discovery_port=udp_port,
+          enable_discovery_socket=True,
+      )
+
+      # Android client vault
+      store_mob = VaultStore(p / "mob" / "vault.json")
+      store_mob.replace_or_update({
+          "replaceFull": True,
+          "vault": {
+              **empty_vault(),
+              "updatedAt": "2026-12-30T18:05:00Z",
+              "accounts": {
+                  "MOB_BOA": {
+                      "id": "MOB_BOA", "name": "Mobile BoA", "institution": "Bank of America",
+                      "type": "Checking", "taxBucket": "cash", "currentValue": 25000.0, "asOf": "2026-12-30",
+                  },
+              },
+              "settings": {**empty_vault()["settings"], "holdingClassOverrides": {"ETHT": "Crypto"}},
+          },
+      })
+      st_mob = _CfgStub(None)
+      pl_mob = _CfgStub({"clientId": "pl_mob_id", "secret": "pl_mob_sec", "items": [{"itemId": "it_1", "lastSyncAt": "2026-12-30T12:00:00Z"}], "updatedAt": "2026-12-30T12:00:00Z"})
+      mgr_mob = WifiSyncManager(
+          config_path=p / "mob" / "wifi_sync_config.json",
+          vault_store=store_mob,
+          backup_dir=p / "mob" / "backups",
+          config_providers={"snaptrade": st_mob, "plaid": pl_mob},
+          kdf_iterations=10_000,
+          android_mode=True,
+          bind_host="127.0.0.1",
+          discovery_port=udp_port,
+          enable_discovery_socket=False,
+      )
+
+      try:
+        # Enable host on Desktop with ephemeral TCP port (0)
+        st_d = mgr_desk.configure(
+            device_name="Jing Desktop",
+            host_enabled=True,
+            port=0,
+            passphrase="HOME-WIFI-SECRET-99",
+            sync_configs=True,
+        )
+        self.assertTrue(st_d["hostListening"])
+        host_port = mgr_desk.actual_listen_port()
+        self.assertGreater(host_port, 0)
+        # Verify 0600 file perms & passphrase redaction
+        self.assertEqual((p / "desk" / "wifi_sync_config.json").stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("HOME-WIFI-SECRET-99", json.dumps(st_d))
+
+        # Verify UDP discovery replies with Desktop peer
+        found_peers = discover_lan_peers(
+            timeout_sec=0.5,
+            discovery_port=udp_port,
+            self_device_id=mgr_mob.public_status()["deviceId"],
+            broadcast_targets=["127.0.0.1"],
+        )
+        self.assertEqual(len(found_peers), 1)
+        self.assertEqual(found_peers[0]["deviceName"], "Jing Desktop")
+        self.assertEqual(found_peers[0]["port"], host_port)
+
+        # Verify /wifi-sync/ping returns safe metadata only
+        ping_res = mgr_mob.ping_peer(f"127.0.0.1:{host_port}")
+        self.assertEqual(ping_res["deviceName"], "Jing Desktop")
+        self.assertNotIn("Desktop Roth", json.dumps(ping_res))
+
+        # Verify wrong passphrase rejected with HTTP 403, and 5 failures trigger HTTP 429 rate-limit!
+        mgr_mob.configure(peer_url=f"127.0.0.1:{host_port}", passphrase="WRONG-PASSWORD", sync_configs=True)
+        for _ in range(5):
+          with self.assertRaises(WifiSyncError) as ctx_err:
+            mgr_mob.sync_with_peer_now()
+          self.assertEqual(ctx_err.exception.status, 403)
+        with self.assertRaises(WifiSyncError) as ctx_rl:
+          mgr_mob.sync_with_peer_now()
+        self.assertEqual(ctx_rl.exception.status, 429)
+
+        # Clear rate limit window for clean valid-passphrase sync test
+        mgr_desk._auth_failures.clear()
+
+        # Pair Android with 1-line mnw-wifi:// pairing code (imports passphrase automatically!)
+        mgr_mob.configure(peer_url=f"mnw-wifi://127.0.0.1:{host_port}#HOME-WIFI-SECRET-99", sync_configs=True)
+        summary, _ = mgr_mob.sync_with_peer_now()
+        self.assertEqual(summary["action"], "merged_both")
+        self.assertEqual(summary["accountsCount"], 2)
+
+        # BOTH Desktop AND Android now hold the exact merged 2-account vault + BOTH overrides + BOTH encrypted API configs!
+        _, v_d_after = store_desk.snapshot()
+        _, v_m_after = store_mob.snapshot()
+        for v_chk in (v_d_after, v_m_after):
+          self.assertIn("DESK_FID", v_chk["accounts"])
+          self.assertIn("MOB_BOA", v_chk["accounts"])
+          self.assertEqual(v_chk["settings"]["spendingCategoryOverrides"]["tx_d"], "Travel")
+          self.assertEqual(v_chk["settings"]["holdingClassOverrides"]["ETHT"], "Crypto")
+        self.assertEqual(st_mob.cfg["clientId"], "st_desk_id")
+        self.assertEqual(pl_desk.cfg["clientId"], "pl_mob_id")
+
+        # Rolling pre-merge safety backups created on BOTH devices with 0600 permissions
+        self.assertGreaterEqual(len(list((p / "desk" / "backups").glob("pre_wifi_sync_*.json"))), 1)
+        self.assertGreaterEqual(len(list((p / "mob" / "backups").glob("pre_wifi_sync_*.json"))), 1)
+      finally:
+        mgr_desk.stop_auto_sync()
+        mgr_mob.stop_auto_sync()
+
+  def test_59_wifi_sync_http_endpoints_and_backup_roundtrip(self) -> None:
+    with tempfile.TemporaryDirectory() as td:
+      p = Path(td)
+      srv_host = create_server(
+          host="127.0.0.1", port=0, html_path=ROOT / "networth_dashboard.html",
+          vault_path=p / "h" / "vault.json", imports_dir=p / "h" / "imp", archive_dir=p / "h" / "arch",
+          snaptrade_config_path=p / "h" / "st.json", plaid_config_path=p / "h" / "pl.json",
+          ai_config_path=p / "h" / "ai.json", gdrive_config_path=p / "h" / "gd.json",
+          wifi_config_path=p / "h" / "wf.json", wifi_bind_host="127.0.0.1",
+          wifi_enable_discovery_socket=False, wifi_kdf_iterations=10_000,
+          quote_fetcher=None,
+      )
+      srv_cli = create_server(
+          host="127.0.0.1", port=0, html_path=ROOT / "networth_dashboard.html",
+          vault_path=p / "c" / "vault.json", imports_dir=p / "c" / "imp", archive_dir=p / "c" / "arch",
+          snaptrade_config_path=p / "c" / "st.json", plaid_config_path=p / "c" / "pl.json",
+          ai_config_path=p / "c" / "ai.json", gdrive_config_path=p / "c" / "gd.json",
+          wifi_config_path=p / "c" / "wf.json", wifi_bind_host="127.0.0.1",
+          wifi_enable_discovery_socket=False, wifi_kdf_iterations=10_000,
+          quote_fetcher=None, android_mode=True,
+      )
+      threading.Thread(target=srv_host.serve_forever, daemon=True).start()
+      threading.Thread(target=srv_cli.serve_forever, daemon=True).start()
+      h_base = f"http://127.0.0.1:{srv_host.server_address[1]}"
+      c_base = f"http://127.0.0.1:{srv_cli.server_address[1]}"
+
+      def _post(url: str, payload: dict) -> dict:
+        req = urllib.request.Request(
+            url, data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=15) as r:
+          return json.loads(r.read().decode("utf-8"))
+
+      try:
+        # Populate host vault
+        srv_host.vault_store.replace_or_update({
+            "replaceFull": True,
+            "vault": {
+                **empty_vault(),
+                "accounts": {"H1": {"id": "H1", "name": "Host IRA", "institution": "Fidelity", "type": "Roth IRA", "taxBucket": "tax_free", "currentValue": 150000.0, "asOf": "2026-12-30"}},
+            },
+        })
+        # Generate key & enable Host on ephemeral port 0
+        key_res = _post(f"{h_base}/api/wifi-sync/generate-key", {})
+        key_val = key_res["passphrase"]
+        cfg_h = _post(f"{h_base}/api/wifi-sync/config", {
+            "deviceName": "Home PC", "hostEnabled": True, "port": 0, "passphrase": key_val,
+        })
+        self.assertTrue(cfg_h["ok"] and cfg_h["wifiSync"]["hostListening"])
+        self.assertNotIn(key_val, json.dumps(cfg_h))
+        lan_port = cfg_h["wifiSync"]["port"]
+
+        pair_info = _post(f"{h_base}/api/wifi-sync/pairing-code", {})
+        self.assertTrue(pair_info["pairingCode"].startswith("mnw-wifi://"))
+
+        # Pair Android client using mnw-wifi://127.0.0.1:<port>#<key>
+        cfg_c = _post(f"{c_base}/api/wifi-sync/config", {
+            "peerUrl": f"mnw-wifi://127.0.0.1:{lan_port}#{key_val}",
+        })
+        self.assertTrue(cfg_c["ok"] and cfg_c["wifiSync"]["peerReady"])
+
+        ping_c = _post(f"{c_base}/api/wifi-sync/ping", {})
+        self.assertTrue(ping_c["ok"] and ping_c["deviceName"] == "Home PC")
+
+        sync_c = _post(f"{c_base}/api/wifi-sync/sync?wait=1", {})
+        self.assertTrue(sync_c["ok"])
+        self.assertIn("H1", sync_c["vault"]["accounts"])
+
+        # Full backup export includes wifiSyncConfig
+        bak = _post(f"{c_base}/api/backup/export", {})
+        self.assertEqual(bak["backup"]["wifiSyncConfig"]["peerUrl"], f"http://127.0.0.1:{lan_port}")
+
+        # Disconnect stops listener cleanly
+        disc_h = _post(f"{h_base}/api/wifi-sync/disconnect", {})
+        self.assertFalse(disc_h["wifiSync"]["hostListening"])
+      finally:
+        srv_host.wifi_mgr.stop_auto_sync()
+        srv_cli.wifi_mgr.stop_auto_sync()
+        srv_host.shutdown()
+        srv_host.server_close()
+        srv_cli.shutdown()
+        srv_cli.server_close()
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

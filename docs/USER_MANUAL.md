@@ -180,6 +180,13 @@ Keep your **Desktop App** and **Standalone Android App** automatically in sync u
    - Atomic Compare-And-Swap (`headRevisionId` / `version`) retries protect against simultaneous uploads, and a rolling local pre-merge safety backup is saved in `backups/` before applying remote changes.
 5. **Automatic Triggers:** Syncs automatically on startup, on Android app resume, after local edits (debounced), and on your chosen periodic schedule (5 min / 15 min / 30 min / 1 hr / 6 hr).
 
+### 3.5 Direct Home Wi-Fi Sync (Zero Cloud — Desktop ↔ Android LAN)
+
+Prefer zero cloud accounts and zero Google Cloud setup? Use **Tab 4: Home Wi-Fi Sync** to sync directly over your local Wi-Fi network (or Tailscale/WireGuard VPN):
+1. **Enable Host Mode on Desktop:** Open **Sync Accounts → Home Wi-Fi Sync**, click **Generate Key** (or type a shared Pairing Passphrase), check **Allow incoming encrypted Wi-Fi sync on Home LAN**, and click **Save Wi-Fi Sync Settings**.
+2. **Pair Your Phone (1 Tap or 1 Paste):** On Android (connected to the same home Wi-Fi), open **Sync Accounts → Home Wi-Fi Sync** and either tap **Scan Home Wi-Fi** (automatic UDP discovery on port `48785`) and enter the same Pairing Passphrase, or click **Copy Pairing Code** on Desktop and paste the `mnw-wifi://IP:8785#KEY` string into **Peer LAN Address or Pairing Code** on Android.
+3. **End-to-End Encrypted & Conflict-Free:** Your main dashboard remains strictly bound to `127.0.0.1`. Only authenticated `MNWENC1` ciphertext travels over LAN on port `8785` (with per-IP brute-force rate limiting), performing the exact same field-level conflict-free merge in one round-trip with rolling pre-merge backups in `backups/`. Auto-sync runs quietly in the background and silently skips when your phone is away from home Wi-Fi.
+
 ---
 
 ## 4. Special Handling for Fidelity Accounts (Essential Guide)

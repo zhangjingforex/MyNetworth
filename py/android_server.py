@@ -80,6 +80,7 @@ def start_embedded_server(
         plaid_config_path=base_dir / "plaid_config.json",
         ai_config_path=base_dir / "ai_config.json",
         gdrive_config_path=base_dir / "gdrive_sync_config.json",
+        wifi_config_path=base_dir / "wifi_sync_config.json",
         fed_cache_path=base_dir / "fed_benchmarks.json",
         watch_downloads=False,
         quote_fetcher=fetch_market_quotes,
@@ -92,6 +93,7 @@ def start_embedded_server(
       srv.fed_mgr.start_auto_refresh()
       srv.ext_quote_mgr.start_auto_sync()
       srv.gdrive_mgr.start_auto_sync()
+      srv.wifi_mgr.start_auto_sync()
       threading.Thread(
           target=lambda: srv.vault_store.enrich_market_quotes(fetch_market_quotes, force=False),
           name="android-startup-quote-enricher",
@@ -124,6 +126,10 @@ def stop_embedded_server() -> None:
     _SERVER_THREAD = None
     _SERVER_PORT = 0
   if srv is not None:
+    try:
+      srv.wifi_mgr.stop_auto_sync()
+    except Exception:
+      pass
     try:
       srv.gdrive_mgr.stop_auto_sync()
     except Exception:
