@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import webbrowser
 
 from py.ai_client import AIApiError, AIConfigManager
+from py.app_updater import AndroidAppUpdateManager, DEFAULT_GITHUB_REPO, GitHubReleaseUpdaterClient
 from py.builder import build_html
 from py.fed_benchmarks import FedBenchmarkManager
 from py.fidelity_parser import (
@@ -1160,6 +1161,7 @@ class NetWorthServer(ThreadingHTTPServer):
       gdrive_mgr: GDriveSyncManager,
       wifi_mgr: WifiSyncManager,
       github_mgr: GitHubSyncManager,
+      app_updater: AndroidAppUpdateManager | None = None,
       quote_fetcher: object = None,
       fixed_asset_fetcher: object = None,
       fixed_asset_stream_opener: object = None,
@@ -1177,6 +1179,10 @@ class NetWorthServer(ThreadingHTTPServer):
     self.gdrive_mgr = gdrive_mgr
     self.wifi_mgr = wifi_mgr
     self.github_mgr = github_mgr
+    self.app_updater = app_updater or AndroidAppUpdateManager(
+        updates_dir=vault_store.path.resolve().parent / "updates",
+        android_mode=android_mode,
+    )
     self.quote_fetcher = quote_fetcher
     self.fixed_asset_fetcher = fixed_asset_fetcher
     self.fixed_asset_stream_opener = fixed_asset_stream_opener
@@ -1295,6 +1301,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
           "gdrive": self.server.gdrive_mgr.public_status(),
           "wifiSync": self.server.wifi_mgr.public_status(),
           "githubSync": self.server.github_mgr.public_status(),
+          "appUpdate": self.server.app_updater.public_status(),
           "importStatus": self.server.import_mgr.public_status(),
           "extQuotes": self.server.ext_quote_mgr.public_status(),
           "fedBenchmarks": self.server.fed_mgr.public_payload(),
@@ -1320,6 +1327,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
             "gdrive": self.server.gdrive_mgr.public_status(),
             "wifiSync": self.server.wifi_mgr.public_status(),
             "githubSync": self.server.github_mgr.public_status(),
+            "appUpdate": self.server.app_updater.public_status(),
             "importStatus": self.server.import_mgr.public_status(),
             "extQuotes": self.server.ext_quote_mgr.public_status(),
             "fedMeta": self.server.fed_mgr.public_meta(),
@@ -1338,6 +1346,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
               "gdrive": self.server.gdrive_mgr.public_status(),
               "wifiSync": self.server.wifi_mgr.public_status(),
               "githubSync": self.server.github_mgr.public_status(),
+              "appUpdate": self.server.app_updater.public_status(),
               "importStatus": self.server.import_mgr.public_status(),
               "extQuotes": self.server.ext_quote_mgr.public_status(),
               "fedMeta": self.server.fed_mgr.public_meta(),
@@ -1447,6 +1456,10 @@ class NetWorthHandler(BaseHTTPRequestHandler):
 
     if path == "/api/quotes/status":
       self._send_json(HTTPStatus.OK, self.server.ext_quote_mgr.public_status())
+      return
+
+    if path == "/api/android/update/status":
+      self._send_json(HTTPStatus.OK, {"ok": True, "appUpdate": self.server.app_updater.public_status()})
       return
 
     if path.startswith("/api/statements/"):
@@ -2546,6 +2559,52 @@ class NetWorthHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
       return
 
+    if path == "/api/android/update/check":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+          payload = {}
+        v_code = int(payload.get("versionCode") or 0)
+        v_name = str(payload.get("versionName") or "").strip()
+        qs = parse_qs(urlparse(self.path).query)
+        run_async = (qs.get("async") or ["0"])[0] in ("1", "true", "yes")
+        if run_async:
+          st = self.server.app_updater.start_check_async(version_code=v_code, version_name=v_name)
+          self._send_json(HTTPStatus.ACCEPTED, {"ok": True, "appUpdate": st})
+        else:
+          st = self.server.app_updater.check_for_update(version_code=v_code, version_name=v_name)
+          self._send_json(HTTPStatus.OK, {"ok": True, "appUpdate": st})
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {
+            "ok": False,
+            "error": str(exc),
+            "appUpdate": self.server.app_updater.public_status(),
+        })
+      return
+
+    if path == "/api/android/update/download":
+      try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        if isinstance(payload, dict):
+          v_code = int(payload.get("versionCode") or 0)
+          v_name = str(payload.get("versionName") or "").strip()
+          if v_code or v_name:
+            self.server.app_updater.set_installed_version(version_code=v_code, version_name=v_name)
+        st = self.server.app_updater.start_download_async()
+        self._send_json(HTTPStatus.ACCEPTED, {"ok": True, "appUpdate": st})
+      except Exception as exc:
+        self._send_json(HTTPStatus.BAD_REQUEST, {
+            "ok": False,
+            "error": str(exc),
+            "appUpdate": self.server.app_updater.public_status(),
+        })
+      return
+
+    if path == "/api/android/update/cancel":
+      st = self.server.app_updater.cancel_download()
+      self._send_json(HTTPStatus.OK, {"ok": True, "appUpdate": st})
+      return
+
     if path == "/api/reset":
       rev = self.server.vault_store.reset()
       _, vault = self.server.vault_store.snapshot()
@@ -2593,6 +2652,10 @@ def create_server(
     fixed_asset_fetcher: object = None,
     fixed_asset_stream_opener: object = None,
     android_mode: bool = False,
+    app_version_code: int = 0,
+    app_version_name: str = "",
+    app_update_repo: str = DEFAULT_GITHUB_REPO,
+    app_update_client: GitHubReleaseUpdaterClient | None = None,
 ) -> NetWorthServer:
   store = VaultStore(vault_path)
   _, init_vault = store.snapshot()
@@ -2699,6 +2762,14 @@ def create_server(
   if github_kdf_iterations is not None:
     gh_kwargs["kdf_iterations"] = int(github_kdf_iterations)
   github_mgr = GitHubSyncManager(**gh_kwargs)  # type: ignore[arg-type]
+  app_updater = AndroidAppUpdateManager(
+      updates_dir=vault_path.resolve().parent / "updates",
+      repo=app_update_repo,
+      current_version_code=app_version_code,
+      current_version_name=app_version_name,
+      android_mode=android_mode,
+      client=app_update_client,
+  )
   store.add_on_change(gdrive_mgr.notify_local_change)
   store.add_on_change(wifi_mgr.notify_local_change)
   store.add_on_change(github_mgr.notify_local_change)
@@ -2715,6 +2786,7 @@ def create_server(
       gdrive_mgr=gdrive_mgr,
       wifi_mgr=wifi_mgr,
       github_mgr=github_mgr,
+      app_updater=app_updater,
       quote_fetcher=quote_fetcher,
       fixed_asset_fetcher=fixed_asset_fetcher,
       fixed_asset_stream_opener=fixed_asset_stream_opener,

@@ -6,8 +6,24 @@
   .mobile-drawer-backdrop,
   .mobile-sheet-backdrop,
   .rail-mobile-close,
-  .rail-mobile-all-btn {
+  .rail-mobile-all-btn,
+  .android-update-banner {
     display: none;
+  }
+
+  body.is-android-app .android-update-banner:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 11px;
+    margin-bottom: 8px;
+    border: 1px solid var(--accent-border);
+    border-radius: 10px;
+    background: var(--accent-soft);
+    color: var(--text);
+    min-width: 0;
+    max-width: 100%;
   }
 
   .rail-sub-row {
@@ -1267,6 +1283,205 @@
       font-weight: 700;
       color: var(--muted);
       flex-shrink: 0;
+    }
+
+    /* Android In-App GitHub APK Update Banner & Card */
+    .android-update-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 11px;
+      margin-bottom: 8px;
+      border: 1px solid var(--accent-border);
+      border-radius: 10px;
+      background: var(--accent-soft);
+      color: var(--text);
+      min-width: 0;
+      max-width: 100%;
+    }
+    .android-update-banner[hidden] {
+      display: none !important;
+    }
+    .aub-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .aub-badge {
+      flex-shrink: 0;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #ffffff;
+    }
+    .aub-text {
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .aub-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .aub-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .aub-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .aub-dismiss {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1;
+      padding: 4px 6px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .m-update-card {
+      margin-top: 6px;
+      padding: 11px 12px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface-alt, var(--surface));
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      min-width: 0;
+    }
+    .m-update-card.has-update {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+    .m-upd-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .m-upd-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+    .m-upd-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .m-upd-ver-pill {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .m-upd-state-pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .m-upd-state-pill.avail {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .m-upd-state-pill.ready {
+      background: var(--pos);
+      border-color: var(--pos);
+      color: #ffffff;
+    }
+    .m-upd-state-pill.err {
+      background: var(--neg-soft, rgba(220,38,38,0.12));
+      border-color: var(--neg);
+      color: var(--neg);
+    }
+    .m-upd-status {
+      font-size: 12px;
+      line-height: 1.35;
+      color: var(--text);
+      word-break: break-word;
+    }
+    .m-upd-notes {
+      font-size: 11px;
+      line-height: 1.35;
+      color: var(--muted);
+      word-break: break-word;
+    }
+    .m-upd-progress-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .m-upd-progress-track {
+      flex: 1 1 auto;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--border);
+      overflow: hidden;
+    }
+    .m-upd-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.2s ease;
+    }
+    .m-upd-progress-lbl {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text);
+      min-width: 34px;
+      text-align: right;
+    }
+    .m-upd-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .m-upd-actions .btn-sm {
+      flex: 1 1 auto;
+      min-height: 36px;
+      font-size: 12px;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .m-upd-gh-link {
+      flex: 0 0 auto !important;
+      padding: 0 11px;
     }
 
     /* 9. Full-Width Bottom-Sheet Modals on Mobile */

@@ -83,6 +83,10 @@
       if (typeof renderSyncModalState === "function") renderSyncModalState();
       return;
     }
+    if (reason === "app-update") {
+      if (typeof renderAndroidUpdateUI === "function") renderAndroidUpdateUI();
+      return;
+    }
     if (reason === "ai-config" || reason === "ai-analyze-start") {
       if (typeof renderTradingAiReportAndStatus === "function") renderTradingAiReportAndStatus();
       return;
@@ -205,6 +209,7 @@
       APP.gdrive = srvBoot.gdrive || null;
       APP.wifiSync = srvBoot.wifiSync || null;
       APP.githubSync = srvBoot.githubSync || null;
+      APP.appUpdate = srvBoot.appUpdate || null;
       APP.importStatus = srvBoot.importStatus || null;
       APP.extQuotes = srvBoot.extQuotes || null;
       APP.fedBenchmarks = srvBoot.fedBenchmarks || (SCHEMA && SCHEMA.fedBenchmarks) || null;
@@ -404,6 +409,7 @@
         gdrive: APP.gdrive,
         wifiSync: APP.wifiSync,
         githubSync: APP.githubSync,
+        appUpdate: APP.appUpdate,
         aiReportCount: (APP.vault.aiTradingReports || []).length,
         trTab: APP.trTab,
         ovWinState: { networth: APP.ovNwWin, alloc: APP.ovAllocWin },

@@ -1274,6 +1274,26 @@
     "Downloading & decrypting GitHub vault…": "正在下载并解密 GitHub 加密账本…",
     "Concurrent push detected on GitHub — re-merging…": "检测到 GitHub 并发推送 — 正在重新合并…",
     "GitHub encrypted sync complete.": "GitHub 加密同步完成。",
+    "Android App Update": "Android 应用更新",
+    "New Android APK available": "发现新版 Android APK",
+    "Tap Update to download & install from GitHub.": "点击“更新”从 GitHub 下载并安装新版本。",
+    "Check GitHub for newer Android APK builds.": "检查 GitHub 上是否有新版 Android APK。",
+    "Checking GitHub for newer Android APK…": "正在检查 GitHub 最新 Android APK…",
+    "Check for Updates": "检查更新",
+    "Download & Install": "下载并安装",
+    "Install APK": "安装 APK",
+    "Install": "安装",
+    "Update": "更新",
+    "Ready to Install": "可安装",
+    "Up to Date": "已是最新",
+    "Error": "出错",
+    "No downloaded APK ready to install yet.": "尚未下载待安装的 APK 文件。",
+    "Enable 'Install unknown apps' for MyNetWorth — installation will resume automatically.": "请为 MyNetWorth 开启“安装未知应用”权限，开启后将自动继续安装。",
+    "Opening Android installer… Tap Update to upgrade in place.": "正在打开 Android 安装器… 点击“更新”即可保留数据原地升级。",
+    "Install permission granted — launching Android installer…": "已授予安装权限 — 正在启动 Android 安装器…",
+    "Install permission not enabled. Tap Install APK again after enabling it in Settings.": "尚未开启安装权限，请在系统设置开启后再次点击“安装 APK”。",
+    "No Android APK releases published on GitHub yet.": "GitHub 尚未发布 Android APK 发行版。",
+    "APK download cancelled.": "已取消 APK 下载。",
   };
 
   // Dynamic phrase patterns for templated UI strings (applied only when isZh() is true)
@@ -1509,6 +1529,11 @@
     [/^GitHub sync complete \((\d+) account\(s\)\)\.$/, "GitHub 同步完成（$1 个账户）。"],
     [/^Created private GitHub repo (.+)!$/, "已成功创建 GitHub 私有仓库 $1！"],
     [/^Verified private GitHub repo (.+)!$/, "已验证 GitHub 私有仓库 $1！"],
+    [/^New Android APK available: v(.+)$/, "发现新版 Android APK：v$1"],
+    [/^MyNetWorth is up to date \(v(.+)\)\.$/, "MyNetWorth 已是最新版本（v$1）。"],
+    [/^Update check failed: (.+)$/, "检查更新失败：$1"],
+    [/^APK download failed: (.+)$/, "APK 下载失败：$1"],
+    [/^APK v(.+) downloaded and verified!$/, "APK v$1 已下载并完成 SHA-256 校验！"],
   ];
 
   function nwTr(raw) {

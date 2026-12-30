@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Strictly scoped to verified downloaded APK updates only (never exposes vault.json or secrets) -->
+    <files-path
+        name="mynetworth_updates"
+        path="mynetworth_data/updates/" />
+</paths>

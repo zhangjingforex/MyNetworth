@@ -7061,6 +7061,328 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
         srv.shutdown()
         srv.server_close()
 
+  def test_62_android_app_updater_github_releases_sha256_tamper_and_fallback(self) -> None:
+    """Verify AndroidAppUpdateManager release parsing, version comparison, SHA-256 verification,
+    tamper/magic/host rejection, cached APK reuse, and GitHub Actions fallback."""
+    import hashlib
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    from py.app_updater import (
+        AndroidAppUpdateManager,
+        AppUpdateError,
+        GitHubReleaseUpdaterClient,
+        is_newer_version,
+        parse_version_tuple,
+    )
+
+    self.assertEqual(parse_version_tuple("android-v1.0.53"), (1, 0, 53))
+    self.assertTrue(is_newer_version(52, "1.0.52", 53, "1.0.53"))
+    self.assertFalse(is_newer_version(53, "1.0.53", 53, "1.0.53"))
+    self.assertFalse(is_newer_version(54, "1.0.54", 53, "1.0.53"))
+    self.assertTrue(is_newer_version(0, "1.0.52", 0, "1.0.53"))
+
+    apk_bytes = b"PK\x03\x04" + (b"MYNETWORTH_ANDROID_APK_PAYLOAD_" * 256)
+    apk_sha256 = hashlib.sha256(apk_bytes).hexdigest()
+    mode = {"scenario": "release", "tamper": False, "bad_magic": False}
+
+    class _MockGitHubHandler(BaseHTTPRequestHandler):
+      def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        pass
+
+      def _send(self, code: int, ctype: str, body: bytes) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+      def do_GET(self) -> None:  # noqa: N802
+        base_u = f"http://127.0.0.1:{self.server.server_address[1]}"
+        if self.path.startswith("/repos/testowner/MyNetworth/releases"):
+          if mode["scenario"] == "actions_only":
+            self._send(200, "application/json", b"[]")
+            return
+          releases = [
+              {
+                  "tag_name": "android-v1.0.40",
+                  "name": "MyNetWorth Standalone Android v1.0.40",
+                  "draft": False,
+                  "published_at": "2026-12-20T00:00:00Z",
+                  "html_url": "https://github.com/testowner/MyNetworth/releases/tag/android-v1.0.40",
+                  "assets": [
+                      {"name": "MyNetWorth-v1.0.40-release.apk", "size": 10000, "browser_download_url": f"{base_u}/dl/old.apk"},
+                  ],
+              },
+              {
+                  "tag_name": "android-latest",
+                  "name": "MyNetWorth Standalone Android v1.0.60",
+                  "draft": False,
+                  "published_at": "2026-12-30T23:55:00Z",
+                  "html_url": "https://github.com/testowner/MyNetworth/releases/tag/android-latest",
+                  "body": "Latest signed release APK",
+                  "assets": [
+                      {"name": "android-update.json", "size": 400, "browser_download_url": f"{base_u}/dl/android-update.json"},
+                      {"name": "MyNetWorth.apk", "size": len(apk_bytes), "browser_download_url": f"{base_u}/dl/MyNetWorth.apk"},
+                  ],
+              },
+          ]
+          self._send(200, "application/json", json.dumps(releases).encode("utf-8"))
+          return
+        if self.path == "/dl/android-update.json":
+          manifest = {
+              "versionCode": 60,
+              "versionName": "1.0.60",
+              "commit": "abc1234",
+              "commitMessage": "Add in-app Android APK updater",
+              "publishedAt": "2026-12-30T23:55:00Z",
+              "signedRelease": True,
+              "apkName": "MyNetWorth.apk",
+              "apkSize": len(apk_bytes),
+              "sha256": apk_sha256,
+              "tag": "android-latest",
+              "downloadUrl": f"{base_u}/dl/MyNetWorth.apk",
+              "releaseUrl": "https://github.com/testowner/MyNetworth/releases/tag/android-latest",
+          }
+          self._send(200, "application/json", json.dumps(manifest).encode("utf-8"))
+          return
+        if self.path == "/dl/MyNetWorth.apk":
+          if mode["bad_magic"]:
+            self._send(200, "application/octet-stream", b"NOT_A_ZIP_FILE_AT_ALL" * 100)
+          elif mode["tamper"]:
+            self._send(200, "application/octet-stream", apk_bytes[:-4] + b"XXXX")
+          else:
+            self._send(200, "application/octet-stream", apk_bytes)
+          return
+        if self.path.startswith("/repos/testowner/MyNetworth/actions/workflows/android-apk.yml/runs"):
+          runs = {
+              "workflow_runs": [{
+                  "run_number": 65,
+                  "html_url": "https://github.com/testowner/MyNetworth/actions/runs/999",
+                  "head_sha": "deadbeef1234",
+                  "updated_at": "2026-12-30T23:59:00Z",
+                  "head_commit": {"message": "CI build 65"},
+              }]
+          }
+          self._send(200, "application/json", json.dumps(runs).encode("utf-8"))
+          return
+        self._send(404, "application/json", b'{"message":"Not Found"}')
+
+    gh_srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockGitHubHandler)
+    threading.Thread(target=gh_srv.serve_forever, daemon=True).start()
+    gh_base = f"http://127.0.0.1:{gh_srv.server_address[1]}"
+
+    try:
+      with tempfile.TemporaryDirectory() as td:
+        upd_dir = Path(td) / "updates"
+        client = GitHubReleaseUpdaterClient(api_base=gh_base)
+
+        # Untrusted non-GitHub HTTPS host must be rejected
+        with self.assertRaises(AppUpdateError):
+          client.download_apk_to_file("https://evil.example.com/fake.apk", upd_dir / "bad.apk")
+
+        mgr = AndroidAppUpdateManager(
+            updates_dir=upd_dir,
+            repo="testowner/MyNetworth",
+            current_version_code=52,
+            current_version_name="1.0.52",
+            android_mode=True,
+            client=client,
+        )
+
+        # 1. Check selects highest release (v1.0.60 over v1.0.40) and marks updateAvailable=True
+        st = mgr.check_for_update()
+        self.assertTrue(st["updateAvailable"])
+        self.assertEqual(st["latestVersionCode"], 60)
+        self.assertEqual(st["latestVersionName"], "1.0.60")
+        self.assertEqual(st["apkSha256"], apk_sha256)
+        self.assertTrue(st["signedRelease"])
+        self.assertEqual(st["source"], "release")
+
+        # 2. Tampered SHA-256 download must fail & remove tmp file
+        mode["tamper"] = True
+        mgr.start_download_async()
+        for _ in range(50):
+          if not mgr.public_status()["downloading"]:
+            break
+          time.sleep(0.05)
+        st_bad = mgr.public_status()
+        self.assertIn("SHA-256", st_bad["lastError"])
+        self.assertEqual(st_bad["downloadedApkPath"], "")
+
+        # 3. Non-APK/ZIP magic bytes must be rejected
+        mode["tamper"] = False
+        mode["bad_magic"] = True
+        mgr.start_download_async()
+        for _ in range(50):
+          if not mgr.public_status()["downloading"]:
+            break
+          time.sleep(0.05)
+        self.assertIn("not a valid", mgr.public_status()["lastError"].lower())
+
+        # 4. Valid download verifies SHA-256, saves verified APK, and reuses cache on next check
+        mode["bad_magic"] = False
+        mgr.start_download_async()
+        for _ in range(50):
+          if not mgr.public_status()["downloading"]:
+            break
+          time.sleep(0.05)
+        st_ok = mgr.public_status()
+        self.assertEqual(st_ok["lastError"], "")
+        self.assertEqual(st_ok["downloadProgress"], 100)
+        self.assertTrue(Path(st_ok["downloadedApkPath"]).is_file())
+        self.assertEqual(Path(st_ok["downloadedApkPath"]).read_bytes(), apk_bytes)
+
+        # Updating installed version to 60 flips updateAvailable to False
+        st_up = mgr.set_installed_version(60, "1.0.60")
+        self.assertFalse(st_up["updateAvailable"])
+
+        # 5. Actions-only fallback when zero GitHub Releases exist
+        mode["scenario"] = "actions_only"
+        mgr2 = AndroidAppUpdateManager(
+            updates_dir=upd_dir,
+            repo="testowner/MyNetworth",
+            current_version_code=52,
+            current_version_name="1.0.52",
+            android_mode=True,
+            client=client,
+        )
+        st_act = mgr2.check_for_update()
+        self.assertTrue(st_act["updateAvailable"])
+        self.assertEqual(st_act["source"], "actions_only")
+        self.assertEqual(st_act["latestVersionCode"], 65)
+        self.assertEqual(st_act["latestVersionName"], "1.0.65")
+    finally:
+      gh_srv.shutdown()
+      gh_srv.server_close()
+
+  def test_63_android_app_updater_http_endpoints_manifest_and_workflow(self) -> None:
+    """Verify /api/android/update/* HTTP endpoints, AndroidManifest FileProvider & install
+    permission, MainActivity bridge, EmbeddedServerManager version passing, and CI workflow."""
+    import hashlib
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    import urllib.request
+    from py.app_updater import GitHubReleaseUpdaterClient
+    from py.server import create_server
+
+    # 1. Verify native Android configuration & GitHub Actions auto-release workflow
+    manifest_xml = (ROOT / "android/app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+    self.assertIn("android.permission.REQUEST_INSTALL_PACKAGES", manifest_xml)
+    self.assertIn("androidx.core.content.FileProvider", manifest_xml)
+    self.assertIn("@xml/file_paths", manifest_xml)
+
+    file_paths_xml = (ROOT / "android/app/src/main/res/xml/file_paths.xml").read_text(encoding="utf-8")
+    self.assertIn("mynetworth_data/updates/", file_paths_xml)
+
+    main_kt = (ROOT / "android/app/src/main/java/com/mynetworth/app/MainActivity.kt").read_text(encoding="utf-8")
+    for sym in ("fun getAppVersionCode()", "fun canInstallPackages()", "fun installApk(", "ACTION_MANAGE_UNKNOWN_APP_SOURCES", "FileProvider.getUriForFile"):
+      self.assertIn(sym, main_kt)
+
+    emb_kt = (ROOT / "android/app/src/main/java/com/mynetworth/app/EmbeddedServerManager.kt").read_text(encoding="utf-8")
+    self.assertIn("getPackageVersion", emb_kt)
+
+    wf_yml = (ROOT / ".github/workflows/android-apk.yml").read_text(encoding="utf-8")
+    self.assertIn("android-update.json", wf_yml)
+    self.assertIn("android-latest", wf_yml)
+
+    # 2. Verify HTTP endpoints end-to-end
+    apk_bytes = b"PK\x03\x04" + (b"HTTP_APK_DATA" * 300)
+    apk_sha = hashlib.sha256(apk_bytes).hexdigest()
+
+    class _MiniGh(BaseHTTPRequestHandler):
+      def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        pass
+
+      def do_GET(self) -> None:  # noqa: N802
+        bu = f"http://127.0.0.1:{self.server.server_address[1]}"
+        if "/releases" in self.path:
+          body = json.dumps([{
+              "tag_name": "android-latest",
+              "name": "MyNetWorth Android v1.0.77",
+              "draft": False,
+              "published_at": "2026-12-30T23:59:00Z",
+              "html_url": "https://github.com/zhangjingforex/MyNetworth/releases/tag/android-latest",
+              "assets": [
+                  {"name": "android-update.json", "browser_download_url": f"{bu}/manifest.json"},
+                  {"name": "MyNetWorth.apk", "size": len(apk_bytes), "browser_download_url": f"{bu}/MyNetWorth.apk"},
+              ],
+          }]).encode("utf-8")
+          ctype = "application/json"
+        elif self.path == "/manifest.json":
+          body = json.dumps({
+              "versionCode": 77, "versionName": "1.0.77", "sha256": apk_sha,
+              "apkSize": len(apk_bytes), "downloadUrl": f"{bu}/MyNetWorth.apk",
+              "commit": "1234567", "commitMessage": "Release 77",
+          }).encode("utf-8")
+          ctype = "application/json"
+        else:
+          body = apk_bytes
+          ctype = "application/octet-stream"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    gh_srv = ThreadingHTTPServer(("127.0.0.1", 0), _MiniGh)
+    threading.Thread(target=gh_srv.serve_forever, daemon=True).start()
+    gh_base = f"http://127.0.0.1:{gh_srv.server_address[1]}"
+
+    with tempfile.TemporaryDirectory() as td:
+      p = Path(td)
+      srv = create_server(
+          host="127.0.0.1", port=0, html_path=ROOT / "networth_dashboard.html",
+          vault_path=p / "vault.json", imports_dir=p / "imp", archive_dir=p / "arch",
+          snaptrade_config_path=p / "st.json", plaid_config_path=p / "pl.json",
+          ai_config_path=p / "ai.json", gdrive_config_path=p / "gd.json",
+          wifi_config_path=p / "wf.json", wifi_enable_discovery_socket=False,
+          github_config_path=p / "gh.json",
+          android_mode=True,
+          app_version_code=52,
+          app_version_name="1.0.52",
+          app_update_client=GitHubReleaseUpdaterClient(api_base=gh_base),
+          quote_fetcher=None,
+      )
+      threading.Thread(target=srv.serve_forever, daemon=True).start()
+      base = f"http://127.0.0.1:{srv.server_address[1]}"
+      try:
+        with urllib.request.urlopen(f"{base}/api/android/update/status", timeout=5) as r:
+          st0 = json.loads(r.read().decode("utf-8"))
+        self.assertTrue(st0["ok"] and st0["appUpdate"]["supported"])
+        self.assertEqual(st0["appUpdate"]["currentVersionCode"], 52)
+
+        req = urllib.request.Request(
+            f"{base}/api/android/update/check",
+            data=b"{}", headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=10) as r:
+          st1 = json.loads(r.read().decode("utf-8"))
+        self.assertTrue(st1["ok"] and st1["appUpdate"]["updateAvailable"])
+        self.assertEqual(st1["appUpdate"]["latestVersionCode"], 77)
+
+        req_dl = urllib.request.Request(
+            f"{base}/api/android/update/download",
+            data=b"{}", headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with urllib.request.urlopen(req_dl, timeout=10) as r:
+          st2 = json.loads(r.read().decode("utf-8"))
+        self.assertTrue(st2["ok"])
+
+        for _ in range(50):
+          with urllib.request.urlopen(f"{base}/api/android/update/status", timeout=5) as r:
+            cur = json.loads(r.read().decode("utf-8"))["appUpdate"]
+          if not cur["downloading"] and cur["downloadedApkPath"]:
+            break
+          time.sleep(0.05)
+        self.assertEqual(cur["downloadProgress"], 100)
+        self.assertTrue(Path(cur["downloadedApkPath"]).is_file())
+        self.assertEqual(Path(cur["downloadedApkPath"]).read_bytes(), apk_bytes)
+      finally:
+        srv.shutdown()
+        srv.server_close()
+        gh_srv.shutdown()
+        gh_srv.server_close()
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

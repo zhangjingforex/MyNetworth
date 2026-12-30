@@ -107,9 +107,10 @@ On ChromeOS with Linux (Crostini) enabled:
 
 The Android app (`com.mynetworth.app`, Android 8.0+ / API 26+, `arm64-v8a` & `x86_64`) requires **no desktop computer or external server** — everything runs on-device in private app storage (`filesDir/mynetworth_data/`).
 
-**Option A — Download Pre-Built APK from GitHub Actions (Easiest):**
-1. Open your repository on GitHub → **Actions** → **Build Android APK** → select the latest run → download `MyNetWorth-Android-APK-v*`.
-2. Unzip and tap `MyNetWorth.apk` on your Android phone (allow **Install unknown apps** if prompted).
+**Option A — In-App 1-Tap GitHub Updater (Easiest for Upgrades) or Pre-Built APK from GitHub Releases:**
+1. **First install:** Open your repository on GitHub → **Releases** (`android-latest`, automatically updated on every `main` build) → download **`MyNetWorth.apk`** (or download the artifact from **Actions → Build Android APK**).
+2. Tap `MyNetWorth.apk` on your Android phone (allow **Install unknown apps** if prompted).
+3. **Future updates directly inside the Android App:** MyNetWorth automatically checks GitHub Releases for newer APK versions (every 6 hours on launch/resume) and displays an unobtrusive **Update** banner when a newer build is ready. You can also open **More → Android App Update → Check for Updates** anytime, tap **Download & Install**, and MyNetWorth streams the APK, verifies its **SHA-256 checksum** against `android-update.json`, and hands it straight to Android's package installer for an in-place upgrade that preserves all your data and keys.
 
 **Option B — Build Locally:**
 ```bash
@@ -427,6 +428,7 @@ MyNetWorth Android adapts the full desktop engine to touch-first mobile ergonomi
 - **5-Tab Material Bottom Navigation Bar:** **Overview**, **Holdings**, **Spending**, **Accounts** (opens slide-over Accounts drawer with badge count), and **More** (opens Material bottom sheet for Trading, Cash Flow, Wealth Flow, Fixed Assets, Retirement, Statements, plus quick toggles for **Privacy Mode**, **Hide Account Names**, Theme, EN/中文 Language, and Sync & Import).
 - **Touch-Scrubbing Charts & PNG Snapshots:** Drag your finger across any HTML5 Canvas chart to scrub daily Net Worth, Drawdown, or P&L values with haptic feedback, or tap `📷` on any of the 11 charts to save a high-resolution PNG via Android's Save-As picker (`ACTION_CREATE_DOCUMENT`).
 - **Two-Way Encrypted Sync with Desktop:** Configure **Home Wi-Fi Sync** (1-tap LAN scan or paste pairing code), **GitHub Private Repo Sync** (works on cellular / anywhere), or **Google Drive Cloud Sync** directly on your phone. Android automatically pulls and merges changes whenever you return to the app (`onResume`), pushes local edits after a short debounce, and runs your configured periodic auto-sync.
+- **In-App GitHub APK Auto-Updater:** Automatically checks GitHub Releases (`android-latest`) for newer APK builds and shows an update banner + **More → Android App Update** card with current build number, commit notes, live download progress bar, **SHA-256 integrity verification**, and 1-tap native Android `FileProvider` package installation (preserving all vault data and sync keys).
 - **Direct On-Device Brokerage & Bank Sync:** Configure SnapTrade and Plaid Trial directly on your phone; completing OAuth deep-links straight back into the app (`mynetworth://open`) and triggers an immediate sync.
 - **Native File Picker & Backups:** Import Fidelity CSVs, Empower CSVs, or Fidelity PDF statements directly from Android Downloads/Files (`ACTION_OPEN_DOCUMENT`), and save **Vault JSON** or **Full Backup (Data + Keys)** to any phone folder (`ACTION_CREATE_DOCUMENT`).
 - **System Back Navigation:** Android's Back gesture/button closes open modals, bottom sheets, drawers, or returns to Overview cleanly.

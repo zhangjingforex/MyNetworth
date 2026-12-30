@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Message
+import android.provider.Settings
 import android.util.Base64
 import android.util.TypedValue
 import android.view.Gravity
@@ -33,10 +34,13 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -58,8 +62,26 @@ class MainActivity : AppCompatActivity() {
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingSave: PendingSave? = null
     private var pendingResumeSource: String? = null
+    private var pendingInstallApkPath: String? = null
     private var pageLoaded = false
     private val ioExecutor = Executors.newSingleThreadExecutor()
+
+    private val installPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val granted = canInstallPackagesInternal()
+        val pendingPath = pendingInstallApkPath
+        pendingInstallApkPath = null
+        if (granted && !pendingPath.isNullOrBlank()) {
+            triggerApkInstallerUi(pendingPath)
+        }
+        if (pageLoaded) {
+            webView.evaluateJavascript(
+                "window.__mnwOnInstallPermissionResult && window.__mnwOnInstallPermissionResult(${if (granted) "true" else "false"});",
+                null
+            )
+        }
+    }
 
     private val openFileLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -403,6 +425,50 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun canInstallPackagesInternal(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    private fun resolveVerifiedUpdateApk(apkPath: String): File? {
+        return try {
+            val updatesDir = File(File(filesDir, "mynetworth_data"), "updates").canonicalFile
+            val candidate = File(apkPath).canonicalFile
+            if (!candidate.path.startsWith(updatesDir.path + File.separator)) return null
+            if (!candidate.isFile || !candidate.name.endsWith(".apk", ignoreCase = true)) return null
+            candidate
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun triggerApkInstallerUi(apkPath: String): Boolean {
+        val apkFile = resolveVerifiedUpdateApk(apkPath) ?: return false
+        return try {
+            val contentUri = FileProvider.getUriForFile(
+                this,
+                "${packageName}.fileprovider",
+                apkFile
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (err: Exception) {
+            Toast.makeText(
+                this,
+                "Could not open Android package installer: ${err.message ?: err.javaClass.simpleName}",
+                Toast.LENGTH_LONG
+            ).show()
+            false
+        }
+    }
+
     private fun applySystemBarAppearance(theme: String) {
         val nightMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -466,6 +532,86 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
                 "1.0.0"
             }
+        }
+
+        @JavascriptInterface
+        fun getAppVersionCode(): Long {
+            return try {
+                val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    packageManager.getPackageInfo(
+                        packageName,
+                        PackageManager.PackageInfoFlags.of(0)
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    packageManager.getPackageInfo(packageName, 0)
+                }
+                PackageInfoCompat.getLongVersionCode(pkgInfo)
+            } catch (_: Exception) {
+                1L
+            }
+        }
+
+        @JavascriptInterface
+        fun canInstallPackages(): Boolean = canInstallPackagesInternal()
+
+        @JavascriptInterface
+        fun openInstallPermissionSettings() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            runOnUiThread {
+                try {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                    installPermissionLauncher.launch(intent)
+                } catch (_: Exception) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Enable 'Install unknown apps' for MyNetWorth in Android Settings",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun installApk(apkPath: String): String {
+            val apkFile = resolveVerifiedUpdateApk(apkPath)
+                ?: return JSONObject()
+                    .put("ok", false)
+                    .put("error", "Invalid or missing APK file in app updates folder.")
+                    .toString()
+
+            if (!canInstallPackagesInternal() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                pendingInstallApkPath = apkFile.absolutePath
+                runOnUiThread {
+                    try {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")
+                        )
+                        installPermissionLauncher.launch(intent)
+                    } catch (_: Exception) {
+                        pendingInstallApkPath = null
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Please allow 'Install unknown apps' for MyNetWorth in Android Settings.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+                return JSONObject()
+                    .put("ok", true)
+                    .put("status", "permission_required")
+                    .toString()
+            }
+
+            runOnUiThread { triggerApkInstallerUi(apkFile.absolutePath) }
+            return JSONObject()
+                .put("ok", true)
+                .put("status", "installing")
+                .toString()
         }
     }
 }

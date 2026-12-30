@@ -1,4 +1,19 @@
   <main class="main-col" id="main-col">
+    <!-- Standalone Android In-App GitHub APK Update Banner (Android only, shown when a newer APK is on GitHub) -->
+    <div class="android-update-banner" id="android-update-banner" hidden role="status" aria-live="polite">
+      <div class="aub-left">
+        <span class="aub-badge" id="aub-badge">UPDATE</span>
+        <div class="aub-text">
+          <div class="aub-title" id="aub-title">New Android APK available</div>
+          <div class="aub-sub" id="aub-sub">Tap Update to download &amp; install from GitHub.</div>
+        </div>
+      </div>
+      <div class="aub-actions">
+        <button type="button" class="btn-primary btn-xs" id="aub-update-btn">Update</button>
+        <button type="button" class="aub-dismiss" id="aub-dismiss-btn" aria-label="Dismiss update notice">✕</button>
+      </div>
+    </div>
+
     <!-- Compact KPI Ribbon -->
     <section class="kpi-strip" id="kpi-strip" aria-label="Portfolio Key Metrics">
       <div class="kpi-card kpi-primary">

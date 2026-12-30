@@ -5850,8 +5850,24 @@
   .mobile-drawer-backdrop,
   .mobile-sheet-backdrop,
   .rail-mobile-close,
-  .rail-mobile-all-btn {
+  .rail-mobile-all-btn,
+  .android-update-banner {
     display: none;
+  }
+
+  body.is-android-app .android-update-banner:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 11px;
+    margin-bottom: 8px;
+    border: 1px solid var(--accent-border);
+    border-radius: 10px;
+    background: var(--accent-soft);
+    color: var(--text);
+    min-width: 0;
+    max-width: 100%;
   }
 
   .rail-sub-row {
@@ -7113,6 +7129,205 @@
       flex-shrink: 0;
     }
 
+    /* Android In-App GitHub APK Update Banner & Card */
+    .android-update-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 11px;
+      margin-bottom: 8px;
+      border: 1px solid var(--accent-border);
+      border-radius: 10px;
+      background: var(--accent-soft);
+      color: var(--text);
+      min-width: 0;
+      max-width: 100%;
+    }
+    .android-update-banner[hidden] {
+      display: none !important;
+    }
+    .aub-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .aub-badge {
+      flex-shrink: 0;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #ffffff;
+    }
+    .aub-text {
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .aub-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .aub-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .aub-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .aub-dismiss {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1;
+      padding: 4px 6px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .m-update-card {
+      margin-top: 6px;
+      padding: 11px 12px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface-alt, var(--surface));
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      min-width: 0;
+    }
+    .m-update-card.has-update {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+    .m-upd-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .m-upd-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+    .m-upd-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .m-upd-ver-pill {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .m-upd-state-pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .m-upd-state-pill.avail {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .m-upd-state-pill.ready {
+      background: var(--pos);
+      border-color: var(--pos);
+      color: #ffffff;
+    }
+    .m-upd-state-pill.err {
+      background: var(--neg-soft, rgba(220,38,38,0.12));
+      border-color: var(--neg);
+      color: var(--neg);
+    }
+    .m-upd-status {
+      font-size: 12px;
+      line-height: 1.35;
+      color: var(--text);
+      word-break: break-word;
+    }
+    .m-upd-notes {
+      font-size: 11px;
+      line-height: 1.35;
+      color: var(--muted);
+      word-break: break-word;
+    }
+    .m-upd-progress-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .m-upd-progress-track {
+      flex: 1 1 auto;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--border);
+      overflow: hidden;
+    }
+    .m-upd-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.2s ease;
+    }
+    .m-upd-progress-lbl {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text);
+      min-width: 34px;
+      text-align: right;
+    }
+    .m-upd-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .m-upd-actions .btn-sm {
+      flex: 1 1 auto;
+      min-height: 36px;
+      font-size: 12px;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .m-upd-gh-link {
+      flex: 0 0 auto !important;
+      padding: 0 11px;
+    }
+
     /* 9. Full-Width Bottom-Sheet Modals on Mobile */
     .modal-backdrop {
       align-items: flex-end;
@@ -7387,6 +7602,21 @@
   </header>
   <div class="workspace">
   <main class="main-col" id="main-col">
+    <!-- Standalone Android In-App GitHub APK Update Banner (Android only, shown when a newer APK is on GitHub) -->
+    <div class="android-update-banner" id="android-update-banner" hidden role="status" aria-live="polite">
+      <div class="aub-left">
+        <span class="aub-badge" id="aub-badge">UPDATE</span>
+        <div class="aub-text">
+          <div class="aub-title" id="aub-title">New Android APK available</div>
+          <div class="aub-sub" id="aub-sub">Tap Update to download &amp; install from GitHub.</div>
+        </div>
+      </div>
+      <div class="aub-actions">
+        <button type="button" class="btn-primary btn-xs" id="aub-update-btn">Update</button>
+        <button type="button" class="aub-dismiss" id="aub-dismiss-btn" aria-label="Dismiss update notice">✕</button>
+      </div>
+    </div>
+
     <!-- Compact KPI Ribbon -->
     <section class="kpi-strip" id="kpi-strip" aria-label="Portfolio Key Metrics">
       <div class="kpi-card kpi-primary">
@@ -9029,6 +9259,32 @@
             <span class="m-quick-k">Sync &amp; Import</span>
             <span class="m-quick-v">API / CSV</span>
           </button>
+        </div>
+
+        <!-- Android App Update Card (visible in standalone Android APK) -->
+        <div class="m-update-card" id="m-app-update-card" hidden>
+          <div class="m-upd-head">
+            <div class="m-upd-title-wrap">
+              <span class="m-upd-title">Android App Update</span>
+              <span class="m-upd-ver-pill" id="m-upd-cur-ver">v1.0.0</span>
+            </div>
+            <span class="m-upd-state-pill" id="m-upd-state-pill">GitHub</span>
+          </div>
+          <div class="m-upd-status" id="m-upd-status">Check GitHub for newer Android APK builds.</div>
+          <div class="m-upd-notes" id="m-upd-notes" hidden></div>
+          <div class="m-upd-progress-wrap" id="m-upd-progress-wrap" hidden>
+            <div class="m-upd-progress-track">
+              <div class="m-upd-progress-fill" id="m-upd-progress-fill" style="width:0%"></div>
+            </div>
+            <span class="m-upd-progress-lbl" id="m-upd-progress-lbl">0%</span>
+          </div>
+          <div class="m-upd-actions">
+            <button type="button" class="btn-secondary btn-sm" id="m-upd-check-btn">Check for Updates</button>
+            <button type="button" class="btn-primary btn-sm" id="m-upd-download-btn" hidden>Download &amp; Install</button>
+            <button type="button" class="btn-primary btn-sm" id="m-upd-install-btn" hidden>Install APK</button>
+            <button type="button" class="btn-secondary btn-sm" id="m-upd-cancel-btn" hidden>Cancel</button>
+            <a class="btn-secondary btn-sm m-upd-gh-link" id="m-upd-github-link" href="https://github.com/zhangjingforex/MyNetworth/releases" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          </div>
         </div>
       </div>
     </div>
@@ -11745,6 +12001,26 @@
     "Downloading & decrypting GitHub vault…": "正在下载并解密 GitHub 加密账本…",
     "Concurrent push detected on GitHub — re-merging…": "检测到 GitHub 并发推送 — 正在重新合并…",
     "GitHub encrypted sync complete.": "GitHub 加密同步完成。",
+    "Android App Update": "Android 应用更新",
+    "New Android APK available": "发现新版 Android APK",
+    "Tap Update to download & install from GitHub.": "点击“更新”从 GitHub 下载并安装新版本。",
+    "Check GitHub for newer Android APK builds.": "检查 GitHub 上是否有新版 Android APK。",
+    "Checking GitHub for newer Android APK…": "正在检查 GitHub 最新 Android APK…",
+    "Check for Updates": "检查更新",
+    "Download & Install": "下载并安装",
+    "Install APK": "安装 APK",
+    "Install": "安装",
+    "Update": "更新",
+    "Ready to Install": "可安装",
+    "Up to Date": "已是最新",
+    "Error": "出错",
+    "No downloaded APK ready to install yet.": "尚未下载待安装的 APK 文件。",
+    "Enable 'Install unknown apps' for MyNetWorth — installation will resume automatically.": "请为 MyNetWorth 开启“安装未知应用”权限，开启后将自动继续安装。",
+    "Opening Android installer… Tap Update to upgrade in place.": "正在打开 Android 安装器… 点击“更新”即可保留数据原地升级。",
+    "Install permission granted — launching Android installer…": "已授予安装权限 — 正在启动 Android 安装器…",
+    "Install permission not enabled. Tap Install APK again after enabling it in Settings.": "尚未开启安装权限，请在系统设置开启后再次点击“安装 APK”。",
+    "No Android APK releases published on GitHub yet.": "GitHub 尚未发布 Android APK 发行版。",
+    "APK download cancelled.": "已取消 APK 下载。",
   };
 
   // Dynamic phrase patterns for templated UI strings (applied only when isZh() is true)
@@ -11980,6 +12256,11 @@
     [/^GitHub sync complete \((\d+) account\(s\)\)\.$/, "GitHub 同步完成（$1 个账户）。"],
     [/^Created private GitHub repo (.+)!$/, "已成功创建 GitHub 私有仓库 $1！"],
     [/^Verified private GitHub repo (.+)!$/, "已验证 GitHub 私有仓库 $1！"],
+    [/^New Android APK available: v(.+)$/, "发现新版 Android APK：v$1"],
+    [/^MyNetWorth is up to date \(v(.+)\)\.$/, "MyNetWorth 已是最新版本（v$1）。"],
+    [/^Update check failed: (.+)$/, "检查更新失败：$1"],
+    [/^APK download failed: (.+)$/, "APK 下载失败：$1"],
+    [/^APK v(.+) downloaded and verified!$/, "APK v$1 已下载并完成 SHA-256 校验！"],
   ];
 
   function nwTr(raw) {
@@ -12585,6 +12866,7 @@
     gdrive: null,
     wifiSync: null,
     githubSync: null,
+    appUpdate: null,
     importStatus: null,
     extQuotes: null,
     extQuoteAutoSyncMinutes: 5,
@@ -12762,6 +13044,7 @@
     "github-config",
     "github-sync-start",
     "github-disconnect",
+    "app-update",
     "ext-quote-config",
   ]);
 
@@ -13988,10 +14271,143 @@
   let wasGDriveOAuthPending = false;
   let wasWifiSyncing = false;
   let wasGitHubSyncing = false;
+  let wasAppUpdateChecking = false;
+  let wasAppUpdateDownloading = false;
+  let appUpdateSilentCheck = false;
+  let appUpdateAutoInstallPending = false;
   let wasImporting = false;
   let wasAiAnalyzing = false;
   let lastAiJobKind = "analyze";
   let pollInFlight = false;
+
+  function getInstalledAndroidVersionInfo() {
+    let versionCode = Number((APP.appUpdate && APP.appUpdate.currentVersionCode) || 0);
+    let versionName = String((APP.appUpdate && APP.appUpdate.currentVersionName) || "").trim();
+    try {
+      if (typeof window !== "undefined" && window.MyNetWorthAndroid) {
+        if (typeof window.MyNetWorthAndroid.getAppVersionCode === "function") {
+          const c = Number(window.MyNetWorthAndroid.getAppVersionCode());
+          if (Number.isFinite(c) && c > 0) versionCode = c;
+        }
+        if (typeof window.MyNetWorthAndroid.getAppVersion === "function") {
+          const v = String(window.MyNetWorthAndroid.getAppVersion() || "").trim();
+          if (v) versionName = v;
+        }
+      }
+    } catch (_) {}
+    return { versionCode, versionName };
+  }
+
+  function triggerAndroidApkInstall(apkPath) {
+    const p = String(apkPath || (APP.appUpdate && APP.appUpdate.downloadedApkPath) || "").trim();
+    if (!p) {
+      showToast("No downloaded APK ready to install yet.", "err", 3800);
+      return { ok: false, error: "No downloaded APK path." };
+    }
+    try {
+      if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.installApk === "function") {
+        const raw = window.MyNetWorthAndroid.installApk(p);
+        const parsed = typeof raw === "string" ? JSON.parse(raw || "{}") : (raw || {});
+        if (parsed && parsed.ok) {
+          if (parsed.status === "permission_required") {
+            showToast("Enable 'Install unknown apps' for MyNetWorth — installation will resume automatically.", "info", 5600);
+          } else {
+            showToast("Opening Android installer… Tap Update to upgrade in place.", "ok", 4800);
+          }
+          return parsed;
+        }
+        const err = (parsed && parsed.error) || "Could not launch Android package installer.";
+        showToast(err, "err", 5200);
+        return { ok: false, error: err };
+      }
+    } catch (err) {
+      const msg = (err && err.message) || "Could not launch Android package installer.";
+      showToast(msg, "err", 5200);
+      return { ok: false, error: msg };
+    }
+    // Fallback outside native Android bridge: open GitHub release page
+    const relUrl = (APP.appUpdate && (APP.appUpdate.downloadUrl || APP.appUpdate.releaseUrl)) || "";
+    if (relUrl) window.open(relUrl, "_blank", "noopener,noreferrer");
+    return { ok: false, error: "Android installer bridge unavailable." };
+  }
+
+  async function checkAndroidAppUpdate({ silent = false, asyncMode = true } = {}) {
+    if (!APP.serverMode) return null;
+    appUpdateSilentCheck = Boolean(silent);
+    const ver = getInstalledAndroidVersionInfo();
+    const url = asyncMode ? "/api/android/update/check?async=1" : "/api/android/update/check";
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(ver),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (data && data.appUpdate) {
+      APP.appUpdate = data.appUpdate;
+      wasAppUpdateChecking = Boolean(data.appUpdate.checking);
+      notify("app-update");
+    }
+    if (!resp.ok) {
+      throw new Error((data && data.error) || `Update check failed (HTTP ${resp.status})`);
+    }
+    if (wasAppUpdateChecking) {
+      scheduleFastPoll(450);
+    } else if (!silent && APP.appUpdate) {
+      if (APP.appUpdate.lastError) {
+        showToast(`Update check failed: ${APP.appUpdate.lastError}`, "err", 5200);
+      } else if (APP.appUpdate.updateAvailable) {
+        showToast(`New Android APK available: v${APP.appUpdate.latestVersionName}`, "ok", 4600);
+      } else {
+        showToast(`MyNetWorth is up to date (v${ver.versionName || APP.appUpdate.latestVersionName || "1.0.0"}).`, "ok", 3400);
+      }
+    }
+    return data.appUpdate || null;
+  }
+
+  async function downloadAndroidAppUpdate({ autoInstall = true } = {}) {
+    if (!APP.serverMode) return null;
+    const ver = getInstalledAndroidVersionInfo();
+    appUpdateAutoInstallPending = Boolean(autoInstall);
+    const resp = await fetch("/api/android/update/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(ver),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (data && data.appUpdate) {
+      APP.appUpdate = data.appUpdate;
+      wasAppUpdateDownloading = Boolean(data.appUpdate.downloading);
+      notify("app-update");
+    }
+    if (!resp.ok) {
+      appUpdateAutoInstallPending = false;
+      throw new Error((data && data.error) || `APK download failed (HTTP ${resp.status})`);
+    }
+    if (wasAppUpdateDownloading) {
+      scheduleFastPoll(350);
+    } else if (APP.appUpdate && APP.appUpdate.downloadedApkPath && appUpdateAutoInstallPending) {
+      appUpdateAutoInstallPending = false;
+      triggerAndroidApkInstall(APP.appUpdate.downloadedApkPath);
+    }
+    return data.appUpdate || null;
+  }
+
+  async function cancelAndroidAppUpdateDownload() {
+    if (!APP.serverMode) return null;
+    appUpdateAutoInstallPending = false;
+    const resp = await fetch("/api/android/update/cancel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (data && data.appUpdate) {
+      APP.appUpdate = data.appUpdate;
+      wasAppUpdateDownloading = Boolean(data.appUpdate.downloading);
+      notify("app-update");
+    }
+    return data.appUpdate || null;
+  }
 
   function formatGitHubSyncSummary(gs) {
     if (!gs || typeof gs !== "object") return "GitHub sync complete.";
@@ -14049,6 +14465,8 @@
       const prevGDriveOAuthPending = wasGDriveOAuthPending || Boolean(APP.gdrive && APP.gdrive.oauthPending);
       const prevWifiSyncing = wasWifiSyncing || Boolean(APP.wifiSync && APP.wifiSync.syncing);
       const prevGitHubSyncing = wasGitHubSyncing || Boolean(APP.githubSync && APP.githubSync.syncing);
+      const prevAppUpdChecking = wasAppUpdateChecking || Boolean(APP.appUpdate && APP.appUpdate.checking);
+      const prevAppUpdDownloading = wasAppUpdateDownloading || Boolean(APP.appUpdate && APP.appUpdate.downloading);
       const prevImporting = wasImporting || Boolean(APP.importStatus && APP.importStatus.importing);
       const prevAiAnalyzing = wasAiAnalyzing || Boolean(APP.ai && APP.ai.analyzing);
       APP.watcher = data.watcher || APP.watcher;
@@ -14058,6 +14476,7 @@
       APP.gdrive = data.gdrive || APP.gdrive;
       APP.wifiSync = data.wifiSync || APP.wifiSync;
       APP.githubSync = data.githubSync || APP.githubSync;
+      if (data.appUpdate) APP.appUpdate = data.appUpdate;
       APP.importStatus = data.importStatus || APP.importStatus;
       if (data.extQuotes) {
         const prevExtNext = APP.extQuotes ? APP.extQuotes.nextSyncAt : null;
@@ -14093,6 +14512,8 @@
       const nowGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
       const nowWifiSyncing = Boolean(APP.wifiSync && APP.wifiSync.syncing);
       const nowGitHubSyncing = Boolean(APP.githubSync && APP.githubSync.syncing);
+      const nowAppUpdChecking = Boolean(APP.appUpdate && APP.appUpdate.checking);
+      const nowAppUpdDownloading = Boolean(APP.appUpdate && APP.appUpdate.downloading);
       const nowImporting = Boolean(APP.importStatus && APP.importStatus.importing);
       const nowAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
       wasSnapSyncing = nowSyncing;
@@ -14102,8 +14523,40 @@
       wasGDriveOAuthPending = nowGDriveOAuthPending;
       wasWifiSyncing = nowWifiSyncing;
       wasGitHubSyncing = nowGitHubSyncing;
+      wasAppUpdateChecking = nowAppUpdChecking;
+      wasAppUpdateDownloading = nowAppUpdDownloading;
       wasImporting = nowImporting;
       wasAiAnalyzing = nowAiAnalyzing;
+
+      if (prevAppUpdChecking && !nowAppUpdChecking && APP.appUpdate) {
+        const wasSilent = appUpdateSilentCheck;
+        appUpdateSilentCheck = false;
+        if (typeof renderAndroidUpdateUI === "function") renderAndroidUpdateUI();
+        if (!wasSilent) {
+          if (APP.appUpdate.lastError) {
+            showToast(`Update check failed: ${APP.appUpdate.lastError}`, "err", 5200);
+          } else if (APP.appUpdate.updateAvailable) {
+            showToast(`New Android APK available: v${APP.appUpdate.latestVersionName}`, "ok", 4600);
+          } else {
+            showToast(`MyNetWorth is up to date (v${APP.appUpdate.currentVersionName || APP.appUpdate.latestVersionName || "1.0.0"}).`, "ok", 3400);
+          }
+        }
+      } else if (prevAppUpdDownloading && !nowAppUpdDownloading && APP.appUpdate) {
+        const wantInstall = appUpdateAutoInstallPending;
+        appUpdateAutoInstallPending = false;
+        if (typeof renderAndroidUpdateUI === "function") renderAndroidUpdateUI();
+        if (APP.appUpdate.lastError) {
+          showToast(`APK download failed: ${APP.appUpdate.lastError}`, "err", 5800);
+        } else if (APP.appUpdate.downloadedApkPath) {
+          if (wantInstall) {
+            triggerAndroidApkInstall(APP.appUpdate.downloadedApkPath);
+          } else {
+            showToast(`APK v${APP.appUpdate.downloadedVersionName || APP.appUpdate.latestVersionName} downloaded and verified!`, "ok", 4500);
+          }
+        }
+      } else if (nowAppUpdChecking || nowAppUpdDownloading) {
+        if (typeof renderAndroidUpdateUI === "function") renderAndroidUpdateUI();
+      }
 
       if ((prevGDriveOAuthPending || !prevGDriveConnected) && nowGDriveConnected && !prevGDriveConnected) {
         const em = (APP.gdrive && APP.gdrive.userEmail) ? ` (${APP.gdrive.userEmail})` : "";
@@ -14301,8 +14754,10 @@
         if (nowAiAnalyzing && typeof renderTradingAiReportAndStatus === "function") renderTradingAiReportAndStatus();
       }
 
-      if (nowImporting) {
+      if (nowImporting || nowAppUpdDownloading) {
         scheduleFastPoll(300);
+      } else if (nowAppUpdChecking) {
+        scheduleFastPoll(500);
       } else if (nowSyncing || nowPlaidSyncing || nowGDriveSyncing || nowWifiSyncing || nowGitHubSyncing || nowAiAnalyzing) {
         scheduleFastPoll(1000);
       } else if (nowPlaidLinking || nowGDriveOAuthPending) {
@@ -14334,9 +14789,12 @@
     wasGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
     wasWifiSyncing = Boolean(APP.wifiSync && APP.wifiSync.syncing);
     wasGitHubSyncing = Boolean(APP.githubSync && APP.githubSync.syncing);
+    wasAppUpdateChecking = Boolean(APP.appUpdate && APP.appUpdate.checking);
+    wasAppUpdateDownloading = Boolean(APP.appUpdate && APP.appUpdate.downloading);
     wasImporting = Boolean(APP.importStatus && APP.importStatus.importing);
     wasAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
-    if (wasImporting) scheduleFastPoll(300);
+    if (wasImporting || wasAppUpdateDownloading) scheduleFastPoll(300);
+    else if (wasAppUpdateChecking) scheduleFastPoll(500);
     else if (wasSnapSyncing || wasPlaidSyncing || wasGDriveSyncing || wasWifiSyncing || wasGitHubSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
     else if (wasPlaidLinking || wasGDriveOAuthPending) scheduleFastPoll(2200);
     pollTimer = setInterval(() => {
@@ -14346,6 +14804,7 @@
         || (APP.gdrive && (APP.gdrive.syncing || APP.gdrive.oauthPending))
         || (APP.wifiSync && APP.wifiSync.syncing)
         || (APP.githubSync && APP.githubSync.syncing)
+        || (APP.appUpdate && (APP.appUpdate.checking || APP.appUpdate.downloading))
         || (APP.importStatus && APP.importStatus.importing)
         || (APP.ai && APP.ai.analyzing)
       );
@@ -37978,7 +38437,8 @@
     });
 
     const moreDot = document.getElementById("m-nav-more-dot");
-    if (moreDot) moreDot.hidden = !MOBILE_SECONDARY_VIEWS.has(v);
+    const hasAppUpd = Boolean(isAndroidApp() && APP.appUpdate && APP.appUpdate.updateAvailable);
+    if (moreDot) moreDot.hidden = !(MOBILE_SECONDARY_VIEWS.has(v) || hasAppUpd);
 
     const badge = document.getElementById("m-nav-acct-badge");
     if (badge && APP.derived) {
@@ -38023,7 +38483,252 @@
     const langV = document.getElementById("m-quick-lang-val");
     if (langK) langK.textContent = isZh() ? "语言" : "Language";
     if (langV) langV.textContent = isZh() ? "简体中文" : "English";
+
+    renderAndroidUpdateUI();
   }
+
+  const LS_DISMISSED_APK_CODE = "mynetworth.dismissedApkVerCode.v1";
+  const LS_LAST_APK_CHECK_MS = "mynetworth.lastApkCheckMs.v1";
+  const APK_AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+  function _readDismissedApkCode() {
+    try {
+      return Number(localStorage.getItem(LS_DISMISSED_APK_CODE) || "0") || 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function _saveDismissedApkCode(code) {
+    try {
+      localStorage.setItem(LS_DISMISSED_APK_CODE, String(Number(code || 0)));
+    } catch (_) {}
+  }
+
+  function _fmtMb(bytes) {
+    const b = Number(bytes || 0);
+    if (!Number.isFinite(b) || b <= 0) return "";
+    return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function renderAndroidUpdateUI() {
+    const androidOn = isAndroidApp();
+    const banner = document.getElementById("android-update-banner");
+    const card = document.getElementById("m-app-update-card");
+    const upd = APP.appUpdate || null;
+    const verInfo = typeof getInstalledAndroidVersionInfo === "function"
+      ? getInstalledAndroidVersionInfo()
+      : { versionCode: 0, versionName: "" };
+
+    const moreDot = document.getElementById("m-nav-more-dot");
+    if (moreDot) {
+      const hasUpd = Boolean(androidOn && upd && upd.updateAvailable);
+      moreDot.hidden = !(MOBILE_SECONDARY_VIEWS.has(APP.activeView || "overview") || hasUpd);
+    }
+
+    if (!androidOn) {
+      if (banner) banner.hidden = true;
+      if (card) card.hidden = true;
+      return;
+    }
+
+    const curName = verInfo.versionName || (upd && upd.currentVersionName) || "1.0.0";
+    const curCode = verInfo.versionCode || (upd && upd.currentVersionCode) || 0;
+    const latestName = (upd && upd.latestVersionName) || "";
+    const latestCode = Number((upd && upd.latestVersionCode) || 0);
+    const avail = Boolean(upd && upd.updateAvailable);
+    const checking = Boolean(upd && upd.checking);
+    const downloading = Boolean(upd && upd.downloading);
+    const pct = Math.max(0, Math.min(100, Number((upd && upd.downloadProgress) || 0)));
+    const dlUrl = (upd && upd.downloadUrl) || "";
+    const relUrl = (upd && upd.releaseUrl) || "https://github.com/zhangjingforex/MyNetworth/releases";
+    const readyApk = Boolean(
+      upd && upd.downloadedApkPath
+      && (!latestCode || !upd.downloadedVersionCode || Number(upd.downloadedVersionCode) === latestCode)
+    );
+
+    // 1. Top Android Update Banner (shown only when a newer APK is detected and not dismissed)
+    if (banner) {
+      const dismissedCode = _readDismissedApkCode();
+      const showBanner = avail && (latestCode <= 0 || dismissedCode !== latestCode);
+      banner.hidden = !showBanner;
+      if (showBanner) {
+        const bBadge = document.getElementById("aub-badge");
+        const bTitle = document.getElementById("aub-title");
+        const bSub = document.getElementById("aub-sub");
+        const bBtn = document.getElementById("aub-update-btn");
+        if (bBadge) bBadge.textContent = isZh() ? "新版本" : "UPDATE";
+        if (bTitle) {
+          bTitle.textContent = isZh()
+            ? `发现新版 Android APK：v${latestName}`
+            : `New Android APK available: v${latestName}`;
+        }
+        if (bSub) {
+          if (downloading) {
+            bSub.textContent = isZh() ? `正在下载更新… ${pct}%` : `Downloading update… ${pct}%`;
+          } else if (readyApk) {
+            bSub.textContent = isZh() ? "已校验完成，点击立即安装升级" : "Verified & ready — tap Update to install";
+          } else {
+            const szTxt = upd && upd.apkSize ? ` • ${_fmtMb(upd.apkSize)}` : "";
+            bSub.textContent = isZh()
+              ? `当前 v${curName} → 新版 v${latestName}${szTxt}`
+              : `Installed v${curName} → v${latestName}${szTxt}`;
+          }
+        }
+        if (bBtn) {
+          bBtn.disabled = downloading;
+          bBtn.textContent = downloading
+            ? `${pct}%`
+            : (readyApk ? nwTr("Install") : nwTr("Update"));
+        }
+      }
+    }
+
+    // 2. Android App Update Card inside More bottom sheet
+    if (!card) return;
+    card.hidden = false;
+    card.classList.toggle("has-update", avail);
+
+    const curVerEl = document.getElementById("m-upd-cur-ver");
+    const statePill = document.getElementById("m-upd-state-pill");
+    const statusEl = document.getElementById("m-upd-status");
+    const notesEl = document.getElementById("m-upd-notes");
+    const progWrap = document.getElementById("m-upd-progress-wrap");
+    const progFill = document.getElementById("m-upd-progress-fill");
+    const progLbl = document.getElementById("m-upd-progress-lbl");
+    const checkBtn = document.getElementById("m-upd-check-btn");
+    const dlBtn = document.getElementById("m-upd-download-btn");
+    const instBtn = document.getElementById("m-upd-install-btn");
+    const cancelBtn = document.getElementById("m-upd-cancel-btn");
+    const ghLink = document.getElementById("m-upd-github-link");
+
+    if (curVerEl) {
+      curVerEl.textContent = curCode > 0 ? `v${curName} (#${curCode})` : `v${curName}`;
+    }
+    if (ghLink) ghLink.href = relUrl;
+
+    if (statePill) {
+      statePill.className = "m-upd-state-pill";
+      if (downloading) {
+        statePill.classList.add("avail");
+        statePill.textContent = isZh() ? `下载中 ${pct}%` : `Downloading ${pct}%`;
+      } else if (checking) {
+        statePill.textContent = nwTr("Checking…");
+      } else if (upd && upd.lastError) {
+        statePill.classList.add("err");
+        statePill.textContent = nwTr("Error");
+      } else if (readyApk && avail) {
+        statePill.classList.add("ready");
+        statePill.textContent = nwTr("Ready to Install");
+      } else if (avail) {
+        statePill.classList.add("avail");
+        statePill.textContent = `v${latestName}`;
+      } else if (upd && upd.lastCheckedAt) {
+        statePill.textContent = nwTr("Up to Date");
+      } else {
+        statePill.textContent = "GitHub";
+      }
+    }
+
+    if (statusEl) {
+      if (downloading) {
+        const dlMb = _fmtMb(upd && upd.downloadedBytes);
+        const totMb = _fmtMb((upd && upd.totalBytes) || (upd && upd.apkSize));
+        const byteStr = dlMb && totMb ? ` (${dlMb} / ${totMb})` : (dlMb ? ` (${dlMb})` : "");
+        statusEl.textContent = isZh()
+          ? `正在从 GitHub 下载 v${latestName}… ${pct}%${byteStr}`
+          : `Downloading v${latestName} from GitHub… ${pct}%${byteStr}`;
+      } else if (checking) {
+        statusEl.textContent = nwTr("Checking GitHub for newer Android APK…");
+      } else if (upd && upd.lastError) {
+        statusEl.textContent = nwTr(upd.lastError);
+      } else if (readyApk && avail) {
+        statusEl.textContent = isZh()
+          ? `APK v${latestName} 已下载并通过 SHA-256 校验，可原地无损升级。`
+          : `APK v${latestName} downloaded & SHA-256 verified — ready to upgrade in place.`;
+      } else if (avail) {
+        const szTxt = upd && upd.apkSize ? ` (${_fmtMb(upd.apkSize)})` : "";
+        if (dlUrl) {
+          statusEl.textContent = isZh()
+            ? `GitHub 上有新版 v${latestName}${szTxt}，支持一键下载并原地保留数据升级。`
+            : `Newer build v${latestName}${szTxt} is available on GitHub — upgrades in place without losing data.`;
+        } else {
+          statusEl.textContent = isZh()
+            ? `GitHub Actions 已构建新版 v${latestName}，请点击 GitHub ↗ 下载安装。`
+            : `New CI build v${latestName} is on GitHub Actions — tap GitHub ↗ to download.`;
+        }
+      } else if (upd && upd.lastCheckedAt) {
+        statusEl.textContent = isZh()
+          ? `当前已是最新版本（v${curName}）。`
+          : `You are on the latest version (v${curName}).`;
+      } else {
+        statusEl.textContent = nwTr("Check GitHub for newer Android APK builds.");
+      }
+    }
+
+    if (notesEl) {
+      const msg = (upd && upd.latestCommitMessage) || "";
+      const sha = (upd && upd.latestCommit) || "";
+      const pub = (upd && upd.publishedAt) ? String(upd.publishedAt).slice(0, 10) : "";
+      const parts = [];
+      if (sha) parts.push(sha);
+      if (pub) parts.push(pub);
+      if (msg) parts.push(msg);
+      const line = parts.join(" • ");
+      notesEl.hidden = !line;
+      notesEl.textContent = line;
+    }
+
+    if (progWrap) {
+      progWrap.hidden = !downloading;
+      if (progFill) progFill.style.width = `${pct}%`;
+      if (progLbl) progLbl.textContent = `${pct}%`;
+    }
+
+    if (checkBtn) {
+      checkBtn.hidden = downloading;
+      checkBtn.disabled = checking;
+      checkBtn.textContent = checking ? nwTr("Checking…") : nwTr("Check for Updates");
+    }
+    if (dlBtn) {
+      dlBtn.hidden = !(avail && dlUrl && !downloading && !readyApk);
+      dlBtn.textContent = isZh()
+        ? `下载并安装 v${latestName}`
+        : `Download & Install v${latestName}`;
+    }
+    if (instBtn) {
+      instBtn.hidden = !(readyApk && !downloading);
+      instBtn.textContent = isZh()
+        ? `立即安装 v${(upd && upd.downloadedVersionName) || latestName}`
+        : `Install v${(upd && upd.downloadedVersionName) || latestName}`;
+    }
+    if (cancelBtn) {
+      cancelBtn.hidden = !downloading;
+      cancelBtn.textContent = nwTr("Cancel");
+    }
+  }
+
+  function maybeAutoCheckAndroidUpdate() {
+    if (!isAndroidApp() || !APP.serverMode || typeof checkAndroidAppUpdate !== "function") return;
+    let lastMs = 0;
+    try {
+      lastMs = Number(localStorage.getItem(LS_LAST_APK_CHECK_MS) || "0") || 0;
+    } catch (_) {}
+    if (Date.now() - lastMs < APK_AUTO_CHECK_INTERVAL_MS) return;
+    try {
+      localStorage.setItem(LS_LAST_APK_CHECK_MS, String(Date.now()));
+    } catch (_) {}
+    checkAndroidAppUpdate({ silent: true, asyncMode: true }).catch(() => {});
+  }
+
+  window.__mnwOnInstallPermissionResult = function (granted) {
+    if (granted) {
+      showToast(nwTr("Install permission granted — launching Android installer…"), "ok", 3600);
+    } else {
+      showToast(nwTr("Install permission not enabled. Tap Install APK again after enabling it in Settings."), "info", 4800);
+    }
+    renderAndroidUpdateUI();
+  };
 
   // Called by MainActivity.onResume / onNewIntent (e.g. returning from SnapTrade/Plaid/Google Drive OAuth browser)
   let lastResumeCloudSyncMs = 0;
@@ -38064,6 +38769,9 @@
       }
       if (triggered) lastResumeCloudSyncMs = Date.now();
     }
+    if (source === "resume") {
+      maybeAutoCheckAndroidUpdate();
+    }
   };
 
   // Android system Back button / gesture stack unwinding
@@ -38100,6 +38808,7 @@
 
   function syncMobileChrome() {
     syncMobileNavActive();
+    renderAndroidUpdateUI();
     if (isMobileMoreSheetOpen()) syncMobileMoreSheetState();
   }
 
@@ -38251,6 +38960,85 @@
       });
     }
 
+    // Android In-App GitHub APK Update Banner & More Sheet Controls
+    const aubUpdateBtn = document.getElementById("aub-update-btn");
+    if (aubUpdateBtn) {
+      aubUpdateBtn.addEventListener("click", () => {
+        androidHapticTick();
+        const upd = APP.appUpdate || {};
+        if (upd.downloadedApkPath && typeof triggerAndroidApkInstall === "function") {
+          triggerAndroidApkInstall(upd.downloadedApkPath);
+          return;
+        }
+        openMobileMoreSheet();
+        if (upd.downloadUrl && !upd.downloading && typeof downloadAndroidAppUpdate === "function") {
+          downloadAndroidAppUpdate({ autoInstall: true }).catch((err) => {
+            showToast(`APK download failed: ${(err && err.message) || err}`, "err", 5200);
+          });
+        }
+      });
+    }
+
+    const aubDismissBtn = document.getElementById("aub-dismiss-btn");
+    if (aubDismissBtn) {
+      aubDismissBtn.addEventListener("click", () => {
+        const code = Number((APP.appUpdate && APP.appUpdate.latestVersionCode) || 0);
+        if (code > 0) _saveDismissedApkCode(code);
+        const banner = document.getElementById("android-update-banner");
+        if (banner) banner.hidden = true;
+      });
+    }
+
+    const updCheckBtn = document.getElementById("m-upd-check-btn");
+    if (updCheckBtn) {
+      updCheckBtn.addEventListener("click", () => {
+        androidHapticTick();
+        if (typeof checkAndroidAppUpdate !== "function") return;
+        try { localStorage.setItem(LS_LAST_APK_CHECK_MS, String(Date.now())); } catch (_) {}
+        checkAndroidAppUpdate({ silent: false, asyncMode: true }).catch((err) => {
+          showToast(`Update check failed: ${(err && err.message) || err}`, "err", 5200);
+        });
+      });
+    }
+
+    const updDlBtn = document.getElementById("m-upd-download-btn");
+    if (updDlBtn) {
+      updDlBtn.addEventListener("click", () => {
+        androidHapticTick();
+        if (typeof downloadAndroidAppUpdate !== "function") return;
+        downloadAndroidAppUpdate({ autoInstall: true }).catch((err) => {
+          showToast(`APK download failed: ${(err && err.message) || err}`, "err", 5200);
+        });
+      });
+    }
+
+    const updInstBtn = document.getElementById("m-upd-install-btn");
+    if (updInstBtn) {
+      updInstBtn.addEventListener("click", () => {
+        androidHapticTick();
+        if (typeof triggerAndroidApkInstall !== "function") return;
+        triggerAndroidApkInstall(APP.appUpdate && APP.appUpdate.downloadedApkPath);
+      });
+    }
+
+    const updCancelBtn = document.getElementById("m-upd-cancel-btn");
+    if (updCancelBtn) {
+      updCancelBtn.addEventListener("click", () => {
+        androidHapticTick();
+        if (typeof cancelAndroidAppUpdateDownload === "function") {
+          cancelAndroidAppUpdateDownload().catch(() => {});
+        }
+      });
+    }
+
+    // Delayed silent auto-check on Android app launch (throttled to every 6 hours)
+    setTimeout(() => {
+      if (isAndroidApp() && APP.serverMode) {
+        renderAndroidUpdateUI();
+        maybeAutoCheckAndroidUpdate();
+      }
+    }, 1800);
+
     // Redraw active canvas cleanly after mobile orientation / viewport resize
     let resizeTimer = null;
     window.addEventListener("resize", () => {
@@ -38351,6 +39139,10 @@
     ) {
       renderHeaderAndStatus();
       if (typeof renderSyncModalState === "function") renderSyncModalState();
+      return;
+    }
+    if (reason === "app-update") {
+      if (typeof renderAndroidUpdateUI === "function") renderAndroidUpdateUI();
       return;
     }
     if (reason === "ai-config" || reason === "ai-analyze-start") {
@@ -38475,6 +39267,7 @@
       APP.gdrive = srvBoot.gdrive || null;
       APP.wifiSync = srvBoot.wifiSync || null;
       APP.githubSync = srvBoot.githubSync || null;
+      APP.appUpdate = srvBoot.appUpdate || null;
       APP.importStatus = srvBoot.importStatus || null;
       APP.extQuotes = srvBoot.extQuotes || null;
       APP.fedBenchmarks = srvBoot.fedBenchmarks || (SCHEMA && SCHEMA.fedBenchmarks) || null;
@@ -38674,6 +39467,7 @@
         gdrive: APP.gdrive,
         wifiSync: APP.wifiSync,
         githubSync: APP.githubSync,
+        appUpdate: APP.appUpdate,
         aiReportCount: (APP.vault.aiTradingReports || []).length,
         trTab: APP.trTab,
         ovWinState: { networth: APP.ovNwWin, alloc: APP.ovAllocWin },

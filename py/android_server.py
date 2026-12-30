@@ -48,6 +48,8 @@ _SERVER_PORT: int = 0
 def start_embedded_server(
     data_dir: str,
     html_path: str,
+    app_version_code: int = 0,
+    app_version_name: str = "",
     *,
     start_background_jobs: bool = True,
 ) -> int:
@@ -86,6 +88,8 @@ def start_embedded_server(
         watch_downloads=False,
         quote_fetcher=fetch_market_quotes,
         android_mode=True,
+        app_version_code=int(app_version_code or 0),
+        app_version_name=str(app_version_name or ""),
     )
 
     if start_background_jobs:

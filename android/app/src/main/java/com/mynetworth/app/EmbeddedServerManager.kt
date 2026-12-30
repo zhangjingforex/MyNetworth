@@ -37,10 +37,13 @@ object EmbeddedServerManager {
             }
             val py = Python.getInstance()
             val mod = py.getModule("android_server")
+            val (verCode, verName) = getPackageVersion(appCtx)
             val port = mod.callAttr(
                 "start_embedded_server",
                 dataDir.absolutePath,
-                htmlFile.absolutePath
+                htmlFile.absolutePath,
+                verCode,
+                verName
             ).toInt()
             if (port <= 0) {
                 throw IllegalStateException("On-device engine failed to bind a local port.")
@@ -74,6 +77,23 @@ object EmbeddedServerManager {
         } catch (_: Exception) {
         }
         return outFile
+    }
+
+    private fun getPackageVersion(context: Context): Pair<Long, String> {
+        return try {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            Pair(PackageInfoCompat.getLongVersionCode(info), info.versionName ?: "1.0.0")
+        } catch (_: Exception) {
+            Pair(1L, "1.0.0")
+        }
     }
 
     private fun getPackageStamp(context: Context): String {

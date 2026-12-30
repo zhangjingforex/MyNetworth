@@ -4129,6 +4129,163 @@ def main() -> int:
         srv_gh.shutdown()
         srv_gh.server_close()
 
+    # 34. Standalone Android In-App GitHub APK Auto-Update E2E (Check -> Banner -> Download -> SHA-256 -> Install -> ZH -> Mobile 0px)
+    with tempfile.TemporaryDirectory() as td_apk:
+      import hashlib as _hl2
+      from http.server import BaseHTTPRequestHandler as _BHRH, ThreadingHTTPServer as _THS
+      from py.app_updater import GitHubReleaseUpdaterClient
+
+      tdp_apk = Path(td_apk)
+      fake_apk_bytes = b"PK\x03\x04" + (b"E2E_ANDROID_APK_VERIFIED_CONTENT_" * 400)
+      fake_apk_sha = _hl2.sha256(fake_apk_bytes).hexdigest()
+
+      class _E2EApkGhHandler(_BHRH):
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+          pass
+
+        def do_GET(self) -> None:  # noqa: N802
+          bu = f"http://127.0.0.1:{self.server.server_address[1]}"
+          if "/releases" in self.path:
+            payload = json.dumps([{
+                "tag_name": "android-latest",
+                "name": "MyNetWorth Standalone Android v1.0.99",
+                "draft": False,
+                "published_at": "2026-12-30T23:59:00Z",
+                "html_url": "https://github.com/zhangjingforex/MyNetworth/releases/tag/android-latest",
+                "assets": [
+                    {"name": "android-update.json", "browser_download_url": f"{bu}/android-update.json"},
+                    {"name": "MyNetWorth.apk", "size": len(fake_apk_bytes), "browser_download_url": f"{bu}/MyNetWorth.apk"},
+                ],
+            }]).encode("utf-8")
+            ctype = "application/json"
+          elif self.path == "/android-update.json":
+            payload = json.dumps({
+                "versionCode": 99,
+                "versionName": "1.0.99",
+                "commit": "f00ba77",
+                "commitMessage": "Add in-app GitHub APK updater",
+                "publishedAt": "2026-12-30T23:59:00Z",
+                "signedRelease": True,
+                "apkName": "MyNetWorth.apk",
+                "apkSize": len(fake_apk_bytes),
+                "sha256": fake_apk_sha,
+                "downloadUrl": f"{bu}/MyNetWorth.apk",
+                "releaseUrl": "https://github.com/zhangjingforex/MyNetworth/releases/tag/android-latest",
+            }).encode("utf-8")
+            ctype = "application/json"
+          else:
+            payload = fake_apk_bytes
+            ctype = "application/octet-stream"
+          self.send_response(200)
+          self.send_header("Content-Type", ctype)
+          self.send_header("Content-Length", str(len(payload)))
+          self.end_headers()
+          self.wfile.write(payload)
+
+      mock_gh_apk = _THS(("127.0.0.1", 0), _E2EApkGhHandler)
+      threading.Thread(target=mock_gh_apk.serve_forever, daemon=True).start()
+      mock_gh_base = f"http://127.0.0.1:{mock_gh_apk.server_address[1]}"
+
+      srv_apk = create_server(
+          host="127.0.0.1", port=0, html_path=html_path,
+          vault_path=tdp_apk / "vault.json", imports_dir=tdp_apk / "imp", archive_dir=tdp_apk / "arch",
+          snaptrade_config_path=tdp_apk / "st.json", plaid_config_path=tdp_apk / "pl.json",
+          ai_config_path=tdp_apk / "ai.json", gdrive_config_path=tdp_apk / "gd.json",
+          wifi_config_path=tdp_apk / "wf.json", wifi_enable_discovery_socket=False,
+          github_config_path=tdp_apk / "gh.json",
+          android_mode=True,
+          app_version_code=52,
+          app_version_name="1.0.52",
+          app_update_client=GitHubReleaseUpdaterClient(api_base=mock_gh_base),
+          quote_fetcher=None,
+      )
+      threading.Thread(target=srv_apk.serve_forever, daemon=True).start()
+      apk_url = f"http://127.0.0.1:{srv_apk.server_address[1]}/"
+      try:
+        cdp.call("Emulation.setDeviceMetricsOverride", {
+            "width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True,
+        })
+        cdp.call("Page.navigate", {"url": apk_url})
+        wait_ms(700)
+        # Attach mock native Android bridge and clear auto-check throttle
+        cdp.eval("""(() => {
+          localStorage.removeItem('mynetworth.lastApkCheckMs.v1');
+          localStorage.removeItem('mynetworth.dismissedApkVerCode.v1');
+          window.__installedApkPaths = [];
+          window.MyNetWorthAndroid = {
+            getAppVersion: () => '1.0.52',
+            getAppVersionCode: () => 52,
+            canInstallPackages: () => true,
+            vibrateTick: () => {},
+            setSystemBarTheme: () => {},
+            installApk: (p) => {
+              window.__installedApkPaths.push(String(p || ''));
+              return JSON.stringify({ ok: true, status: 'installing' });
+            },
+          };
+        })()""")
+        # Open More sheet and trigger Check for Updates
+        cdp.eval("document.getElementById('m-nav-more-btn').click()")
+        wait_ms(180)
+        cdp.eval("document.getElementById('m-upd-check-btn').click()")
+        for _ in range(25):
+          wait_ms(180)
+          st_u = cdp.eval("window.__MYNETWORTH__.getState().appUpdate")
+          if st_u and not st_u.get("checking") and st_u.get("updateAvailable"):
+            break
+        chk_ui = cdp.eval("""(() => {
+          const b = document.getElementById('android-update-banner');
+          const c = document.getElementById('m-app-update-card');
+          return {
+            bannerVisible: Boolean(b && !b.hidden),
+            bannerTitle: (document.getElementById('aub-title') || {}).textContent || '',
+            cardVisible: Boolean(c && !c.hidden),
+            curVer: (document.getElementById('m-upd-cur-ver') || {}).textContent || '',
+            dlBtnVisible: Boolean(document.getElementById('m-upd-download-btn') && !document.getElementById('m-upd-download-btn').hidden),
+            notes: (document.getElementById('m-upd-notes') || {}).textContent || '',
+          };
+        })()""")
+        assert chk_ui["bannerVisible"] and "1.0.99" in chk_ui["bannerTitle"], chk_ui
+        assert chk_ui["cardVisible"] and "1.0.52" in chk_ui["curVer"] and chk_ui["dlBtnVisible"], chk_ui
+        assert "f00ba77" in chk_ui["notes"], chk_ui
+
+        # Tap Download & Install -> downloads, verifies SHA-256, and auto-calls MyNetWorthAndroid.installApk()
+        cdp.eval("document.getElementById('m-upd-download-btn').click()")
+        for _ in range(30):
+          wait_ms(180)
+          installed_list = cdp.eval("window.__installedApkPaths || []")
+          if installed_list:
+            break
+        dl_ui = cdp.eval("""(() => ({
+          installed: window.__installedApkPaths || [],
+          appUpdate: window.__MYNETWORTH__.getState().appUpdate,
+          instBtnVisible: Boolean(document.getElementById('m-upd-install-btn') && !document.getElementById('m-upd-install-btn').hidden),
+        }))()""")
+        assert len(dl_ui["installed"]) >= 1, dl_ui
+        assert Path(dl_ui["installed"][0]).is_file(), dl_ui
+        assert Path(dl_ui["installed"][0]).read_bytes() == fake_apk_bytes
+        assert dl_ui["instBtnVisible"], dl_ui
+
+        # Verify Chinese translation & 0px mobile horizontal overflow
+        cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+        wait_ms(180)
+        zh_apk = cdp.eval("""(() => ({
+          title: (document.querySelector('#m-app-update-card .m-upd-title') || {}).textContent || '',
+          status: (document.getElementById('m-upd-status') || {}).textContent || '',
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+        }))()""")
+        assert "更新" in zh_apk["title"] and "SHA-256" in zh_apk["status"], zh_apk
+        assert zh_apk["overflow"] <= 1, f"Mobile overflow on Android update UI: {zh_apk['overflow']}px"
+
+        cdp.eval("window.__MYNETWORTH__.setLang('en'); delete window.MyNetWorthAndroid;")
+        cdp.call("Emulation.clearDeviceMetricsOverride")
+        print(f"[PASS] 34. Standalone Android In-App GitHub APK Auto-Update E2E OK (v1.0.52->v1.0.99, SHA-256 verified, installApk invoked, zh + mobile 0px overflow)")
+      finally:
+        srv_apk.shutdown()
+        srv_apk.server_close()
+        mock_gh_apk.shutdown()
+        mock_gh_apk.server_close()
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

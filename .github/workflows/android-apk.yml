@@ -113,38 +113,105 @@ jobs:
             gradle assembleDebug -PversionCode="${{ steps.ver.outputs.code }}" -PversionName="${{ steps.ver.outputs.name }}" --no-daemon --stacktrace
           fi
 
-      - name: Stage APK outputs & verify signing certificate
+      - name: Stage APK outputs, generate update manifest & verify signing certificate
         shell: bash
         run: |
           mkdir -p dist-apk
+          VNAME="${{ steps.ver.outputs.name }}"
+          VCODE="${{ steps.ver.outputs.code }}"
           if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk "dist-apk/MyNetWorth-v${{ steps.ver.outputs.name }}-release.apk"
+            SIGNED_REL="true"
+            VER_APK="MyNetWorth-v${VNAME}-release.apk"
+            cp android/app/build/outputs/apk/release/app-release.apk "dist-apk/${VER_APK}"
             cp android/app/build/outputs/apk/release/app-release.apk "dist-apk/MyNetWorth.apk"
           else
-            cp android/app/build/outputs/apk/debug/app-debug.apk "dist-apk/MyNetWorth-v${{ steps.ver.outputs.name }}-debug.apk"
+            SIGNED_REL="false"
+            VER_APK="MyNetWorth-v${VNAME}-debug.apk"
+            cp android/app/build/outputs/apk/debug/app-debug.apk "dist-apk/${VER_APK}"
             cp android/app/build/outputs/apk/debug/app-debug.apk "dist-apk/MyNetWorth.apk"
           fi
+          if [ "${{ github.event_name }}" = "release" ]; then
+            REL_TAG="${{ github.ref_name }}"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.create_release }}" = "true" ]; then
+            REL_TAG="android-v${VNAME}"
+          else
+            REL_TAG="android-latest"
+          fi
+          APK_SHA256="$(sha256sum dist-apk/MyNetWorth.apk | awk '{print $1}')"
+          APK_SIZE="$(stat -c%s dist-apk/MyNetWorth.apk)"
+          COMMIT_MSG="$(git log -1 --pretty=%s)"
+          PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          python3 - "$VCODE" "$VNAME" "$GITHUB_SHA" "$COMMIT_MSG" "$PUBLISHED_AT" "$SIGNED_REL" "$VER_APK" "$APK_SIZE" "$APK_SHA256" "$GITHUB_REPOSITORY" "$REL_TAG" <<'PYEOF'
+          import json, pathlib, sys
+          vcode, vname, sha, msg, pub, signed, ver_apk, size, sha256, repo, tag = sys.argv[1:]
+          manifest = {
+              "versionCode": int(vcode),
+              "versionName": vname,
+              "commit": sha[:7],
+              "commitMessage": msg[:240],
+              "publishedAt": pub,
+              "signedRelease": signed == "true",
+              "apkName": "MyNetWorth.apk",
+              "versionedApkName": ver_apk,
+              "apkSize": int(size),
+              "sha256": sha256,
+              "repo": repo,
+              "tag": tag,
+              "downloadUrl": f"https://github.com/{repo}/releases/download/{tag}/MyNetWorth.apk",
+              "releaseUrl": f"https://github.com/{repo}/releases/tag/{tag}",
+          }
+          pathlib.Path("dist-apk/android-update.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          PYEOF
           ls -lh dist-apk/
+          cat dist-apk/android-update.json
           keytool -printcert -jarfile dist-apk/MyNetWorth.apk | grep -E "Owner:|Valid from:|SHA256:" || true
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: MyNetWorth-Android-APK-v${{ steps.ver.outputs.name }}
-          path: dist-apk/*.apk
+          path: dist-apk/*
           retention-days: 90
 
-      - name: Publish GitHub Release (on tag or manual trigger)
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.create_release) || github.event_name == 'release' }}
+      - name: Publish GitHub Release (automatic rolling android-latest on main push, plus tag/manual releases)
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.create_release) || github.event_name == 'release' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="android-v${{ steps.ver.outputs.name }}"
+          VNAME="${{ steps.ver.outputs.name }}"
+          VCODE="${{ steps.ver.outputs.code }}"
+          COMMIT_MSG="$(git log -1 --pretty=%s)"
+          NOTES="Automated standalone Android APK build for MyNetWorth **v${VNAME}** (Build #${VCODE}, commit \`${GITHUB_SHA::7}\`: ${COMMIT_MSG}) with embedded Python 3.12 engine — zero desktop server required. Update directly inside the Android app (**More → App Update**) or download **MyNetWorth.apk** on Android 8.0+."
           if [ "${{ github.event_name }}" = "release" ]; then
-            gh release upload "${{ github.ref_name }}" dist-apk/*.apk --clobber
+            gh release upload "${{ github.ref_name }}" dist-apk/*.apk dist-apk/android-update.json --clobber
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.create_release }}" = "true" ]; then
+            TAG="android-v${VNAME}"
+            gh release create "$TAG" dist-apk/*.apk dist-apk/android-update.json \
+              --title "MyNetWorth Standalone Android v${VNAME}" \
+              --notes "$NOTES" \
+              --latest || gh release upload "$TAG" dist-apk/*.apk dist-apk/android-update.json --clobber
           else
-            gh release create "$TAG" dist-apk/*.apk \
-              --title "MyNetWorth Standalone Android v${{ steps.ver.outputs.name }}" \
-              --notes "Automated standalone Android APK build for MyNetWorth (commit ${GITHUB_SHA::7}) with embedded Python 3.12 engine — zero desktop server required. Download **MyNetWorth.apk** and install on Android 8.0+ (enable 'Install unknown apps' if prompted)." \
-              --latest || gh release upload "$TAG" dist-apk/*.apk --clobber
+            TAG="android-latest"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -f "$TAG" "$GITHUB_SHA"
+            git push -f origin "refs/tags/${TAG}"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              # Remove previous versioned APK assets so rolling release stays tidy
+              for OLD_ASSET in $(gh release view "$TAG" --json assets --jq '.assets[].name' | grep -E '^MyNetWorth-v.*\.apk$' || true); do
+                gh release delete-asset "$TAG" "$OLD_ASSET" -y || true
+              done
+              gh release upload "$TAG" dist-apk/*.apk dist-apk/android-update.json --clobber
+              gh release edit "$TAG" \
+                --title "MyNetWorth Standalone Android v${VNAME}" \
+                --notes "$NOTES" \
+                --latest
+            else
+              gh release create "$TAG" dist-apk/*.apk dist-apk/android-update.json \
+                --title "MyNetWorth Standalone Android v${VNAME}" \
+                --notes "$NOTES" \
+                --latest
+            fi
           fi

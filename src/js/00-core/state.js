@@ -61,6 +61,7 @@
     gdrive: null,
     wifiSync: null,
     githubSync: null,
+    appUpdate: null,
     importStatus: null,
     extQuotes: null,
     extQuoteAutoSyncMinutes: 5,
@@ -238,6 +239,7 @@
     "github-config",
     "github-sync-start",
     "github-disconnect",
+    "app-update",
     "ext-quote-config",
   ]);
 

@@ -107,9 +107,10 @@ python3 desktop/install_desktop_launcher.py
 
 Android 版（`com.mynetworth.app`，支持 Android 8.0+ / API 26+，`arm64-v8a` 与 `x86_64`）**完全不依赖电脑或外部服务器**，所有数据与密钥均保存在手机应用私有目录（`filesDir/mynetworth_data/`）。
 
-**方式 A — 从 GitHub Actions 下载成品 APK（最简单）：**
-1. 打开 GitHub 仓库 → **Actions** → **Build Android APK** → 点击最新一次构建 → 下载 `MyNetWorth-Android-APK-v*`。
-2. 解压后在手机上点击 `MyNetWorth.apk` 安装（如提示请允许“安装未知应用”）。
+**方式 A — 应用内一键从 GitHub 检查更新（升级最省心）或从 GitHub Releases 下载 APK：**
+1. **首次安装：** 打开 GitHub 仓库 → **Releases**（每次 `main` 构建均自动更新 `android-latest` 发行版）→ 直接下载 **`MyNetWorth.apk`**（或从 **Actions → Build Android APK** 下载）。
+2. 在手机上点击 `MyNetWorth.apk` 安装（如提示请允许“安装未知应用”）。
+3. **后续应用内一键检测与升级：** Android 版会自动定时检查 GitHub Releases 是否有更新版本（每 6 小时检查一次），发现新版时在顶部弹出 **更新** 提示条；您也可以随时点击底部 **更多 → Android 应用更新 → 检查更新**，点击 **下载并安装**，应用会自动流式下载 APK、对照 `android-update.json` 完成 **SHA-256 完整性校验**，并自动唤起 Android 安装器原地保留全部数据与密钥无损升级。
 
 **方式 B — 本地自行编译：**
 ```bash
@@ -425,6 +426,7 @@ Android 版针对手机触控进行了全面重构（竖屏与紧凑横屏均保
 - **底部 5 栏 Material 导航：** **总览**、**持仓**、**收支**、**账户**（呼出侧滑账户抽屉并带账户数量角标）与 **更多**（呼出底部抽屉切换交易、现金流、资金流、固定资产、退休规划、对账单，以及 **隐私模式**、**隐藏账户名称**、主题、中英文切换与同步导入快捷开关）。
 - **触控滑动查数与高清图表快照：** 手指在任意 HTML5 Canvas 图表上左右滑动即可查看每日净资产、回撤或盈亏并带触觉反馈；点击全部 11 张图表上的 `📷` 按钮可通过 Android 原生“另存为”选择器保存高清 PNG 图片。
 - **与桌面端双向加密自动同步：** 支持在手机端直接配置 **家庭 Wi-Fi 直连同步**（一键局域网扫描或粘贴配对码）、**GitHub 私有仓库加密同步**（外出流量同样可用）或 **Google Drive 云同步**；每次切回 App 前台（`onResume`）自动拉取合并最新变动，本地编辑后自动防抖推送。
+- **应用内 GitHub APK 自动检查与一键升级：** 自动检测 GitHub Releases（`android-latest`）新版 APK，顶部弹出更新提示条并在 **更多 → Android 应用更新** 卡片展示当前版本号、提交摘要、实时下载进度条，完成 **SHA-256 完整性校验** 后直接通过系统 `FileProvider` 唤起 Android 安装器原地保留数据升级。
 - **手机端直接完成券商与银行 OAuth 同步：** 在手机上直接配置 SnapTrade 与 Plaid Trial，官方 OAuth 完成后通过深链接（`mynetworth://open`）自动跳回 App 并开始同步。
 - **原生文件选择与备份：** 支持通过 Android 系统文档选择器导入 Fidelity CSV、Empower CSV 及月度 PDF 对账单，并可将 **Vault JSON** 或 **完整备份（数据 + 密钥）** 保存到手机任意目录。
 - **系统返回手势支持：** 手机返回键/手势会逐级关闭弹窗、底部抽屉、账户抽屉或回到总览页。

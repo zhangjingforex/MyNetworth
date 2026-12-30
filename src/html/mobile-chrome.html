@@ -146,6 +146,32 @@
             <span class="m-quick-v">API / CSV</span>
           </button>
         </div>
+
+        <!-- Android App Update Card (visible in standalone Android APK) -->
+        <div class="m-update-card" id="m-app-update-card" hidden>
+          <div class="m-upd-head">
+            <div class="m-upd-title-wrap">
+              <span class="m-upd-title">Android App Update</span>
+              <span class="m-upd-ver-pill" id="m-upd-cur-ver">v1.0.0</span>
+            </div>
+            <span class="m-upd-state-pill" id="m-upd-state-pill">GitHub</span>
+          </div>
+          <div class="m-upd-status" id="m-upd-status">Check GitHub for newer Android APK builds.</div>
+          <div class="m-upd-notes" id="m-upd-notes" hidden></div>
+          <div class="m-upd-progress-wrap" id="m-upd-progress-wrap" hidden>
+            <div class="m-upd-progress-track">
+              <div class="m-upd-progress-fill" id="m-upd-progress-fill" style="width:0%"></div>
+            </div>
+            <span class="m-upd-progress-lbl" id="m-upd-progress-lbl">0%</span>
+          </div>
+          <div class="m-upd-actions">
+            <button type="button" class="btn-secondary btn-sm" id="m-upd-check-btn">Check for Updates</button>
+            <button type="button" class="btn-primary btn-sm" id="m-upd-download-btn" hidden>Download &amp; Install</button>
+            <button type="button" class="btn-primary btn-sm" id="m-upd-install-btn" hidden>Install APK</button>
+            <button type="button" class="btn-secondary btn-sm" id="m-upd-cancel-btn" hidden>Cancel</button>
+            <a class="btn-secondary btn-sm m-upd-gh-link" id="m-upd-github-link" href="https://github.com/zhangjingforex/MyNetworth/releases" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          </div>
+        </div>
       </div>
     </div>
   </div>

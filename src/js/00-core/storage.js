@@ -1109,10 +1109,143 @@
   let wasGDriveOAuthPending = false;
   let wasWifiSyncing = false;
   let wasGitHubSyncing = false;
+  let wasAppUpdateChecking = false;
+  let wasAppUpdateDownloading = false;
+  let appUpdateSilentCheck = false;
+  let appUpdateAutoInstallPending = false;
   let wasImporting = false;
   let wasAiAnalyzing = false;
   let lastAiJobKind = "analyze";
   let pollInFlight = false;
+
+  function getInstalledAndroidVersionInfo() {
+    let versionCode = Number((APP.appUpdate && APP.appUpdate.currentVersionCode) || 0);
+    let versionName = String((APP.appUpdate && APP.appUpdate.currentVersionName) || "").trim();
+    try {
+      if (typeof window !== "undefined" && window.MyNetWorthAndroid) {
+        if (typeof window.MyNetWorthAndroid.getAppVersionCode === "function") {
+          const c = Number(window.MyNetWorthAndroid.getAppVersionCode());
+          if (Number.isFinite(c) && c > 0) versionCode = c;
+        }
+        if (typeof window.MyNetWorthAndroid.getAppVersion === "function") {
+          const v = String(window.MyNetWorthAndroid.getAppVersion() || "").trim();
+          if (v) versionName = v;
+        }
+      }
+    } catch (_) {}
+    return { versionCode, versionName };
+  }
+
+  function triggerAndroidApkInstall(apkPath) {
+    const p = String(apkPath || (APP.appUpdate && APP.appUpdate.downloadedApkPath) || "").trim();
+    if (!p) {
+      showToast("No downloaded APK ready to install yet.", "err", 3800);
+      return { ok: false, error: "No downloaded APK path." };
+    }
+    try {
+      if (typeof window !== "undefined" && window.MyNetWorthAndroid && typeof window.MyNetWorthAndroid.installApk === "function") {
+        const raw = window.MyNetWorthAndroid.installApk(p);
+        const parsed = typeof raw === "string" ? JSON.parse(raw || "{}") : (raw || {});
+        if (parsed && parsed.ok) {
+          if (parsed.status === "permission_required") {
+            showToast("Enable 'Install unknown apps' for MyNetWorth — installation will resume automatically.", "info", 5600);
+          } else {
+            showToast("Opening Android installer… Tap Update to upgrade in place.", "ok", 4800);
+          }
+          return parsed;
+        }
+        const err = (parsed && parsed.error) || "Could not launch Android package installer.";
+        showToast(err, "err", 5200);
+        return { ok: false, error: err };
+      }
+    } catch (err) {
+      const msg = (err && err.message) || "Could not launch Android package installer.";
+      showToast(msg, "err", 5200);
+      return { ok: false, error: msg };
+    }
+    // Fallback outside native Android bridge: open GitHub release page
+    const relUrl = (APP.appUpdate && (APP.appUpdate.downloadUrl || APP.appUpdate.releaseUrl)) || "";
+    if (relUrl) window.open(relUrl, "_blank", "noopener,noreferrer");
+    return { ok: false, error: "Android installer bridge unavailable." };
+  }
+
+  async function checkAndroidAppUpdate({ silent = false, asyncMode = true } = {}) {
+    if (!APP.serverMode) return null;
+    appUpdateSilentCheck = Boolean(silent);
+    const ver = getInstalledAndroidVersionInfo();
+    const url = asyncMode ? "/api/android/update/check?async=1" : "/api/android/update/check";
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(ver),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (data && data.appUpdate) {
+      APP.appUpdate = data.appUpdate;
+      wasAppUpdateChecking = Boolean(data.appUpdate.checking);
+      notify("app-update");
+    }
+    if (!resp.ok) {
+      throw new Error((data && data.error) || `Update check failed (HTTP ${resp.status})`);
+    }
+    if (wasAppUpdateChecking) {
+      scheduleFastPoll(450);
+    } else if (!silent && APP.appUpdate) {
+      if (APP.appUpdate.lastError) {
+        showToast(`Update check failed: ${APP.appUpdate.lastError}`, "err", 5200);
+      } else if (APP.appUpdate.updateAvailable) {
+        showToast(`New Android APK available: v${APP.appUpdate.latestVersionName}`, "ok", 4600);
+      } else {
+        showToast(`MyNetWorth is up to date (v${ver.versionName || APP.appUpdate.latestVersionName || "1.0.0"}).`, "ok", 3400);
+      }
+    }
+    return data.appUpdate || null;
+  }
+
+  async function downloadAndroidAppUpdate({ autoInstall = true } = {}) {
+    if (!APP.serverMode) return null;
+    const ver = getInstalledAndroidVersionInfo();
+    appUpdateAutoInstallPending = Boolean(autoInstall);
+    const resp = await fetch("/api/android/update/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(ver),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (data && data.appUpdate) {
+      APP.appUpdate = data.appUpdate;
+      wasAppUpdateDownloading = Boolean(data.appUpdate.downloading);
+      notify("app-update");
+    }
+    if (!resp.ok) {
+      appUpdateAutoInstallPending = false;
+      throw new Error((data && data.error) || `APK download failed (HTTP ${resp.status})`);
+    }
+    if (wasAppUpdateDownloading) {
+      scheduleFastPoll(350);
+    } else if (APP.appUpdate && APP.appUpdate.downloadedApkPath && appUpdateAutoInstallPending) {
+      appUpdateAutoInstallPending = false;
+      triggerAndroidApkInstall(APP.appUpdate.downloadedApkPath);
+    }
+    return data.appUpdate || null;
+  }
+
+  async function cancelAndroidAppUpdateDownload() {
+    if (!APP.serverMode) return null;
+    appUpdateAutoInstallPending = false;
+    const resp = await fetch("/api/android/update/cancel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (data && data.appUpdate) {
+      APP.appUpdate = data.appUpdate;
+      wasAppUpdateDownloading = Boolean(data.appUpdate.downloading);
+      notify("app-update");
+    }
+    return data.appUpdate || null;
+  }
 
   function formatGitHubSyncSummary(gs) {
     if (!gs || typeof gs !== "object") return "GitHub sync complete.";
@@ -1170,6 +1303,8 @@
       const prevGDriveOAuthPending = wasGDriveOAuthPending || Boolean(APP.gdrive && APP.gdrive.oauthPending);
       const prevWifiSyncing = wasWifiSyncing || Boolean(APP.wifiSync && APP.wifiSync.syncing);
       const prevGitHubSyncing = wasGitHubSyncing || Boolean(APP.githubSync && APP.githubSync.syncing);
+      const prevAppUpdChecking = wasAppUpdateChecking || Boolean(APP.appUpdate && APP.appUpdate.checking);
+      const prevAppUpdDownloading = wasAppUpdateDownloading || Boolean(APP.appUpdate && APP.appUpdate.downloading);
       const prevImporting = wasImporting || Boolean(APP.importStatus && APP.importStatus.importing);
       const prevAiAnalyzing = wasAiAnalyzing || Boolean(APP.ai && APP.ai.analyzing);
       APP.watcher = data.watcher || APP.watcher;
@@ -1179,6 +1314,7 @@
       APP.gdrive = data.gdrive || APP.gdrive;
       APP.wifiSync = data.wifiSync || APP.wifiSync;
       APP.githubSync = data.githubSync || APP.githubSync;
+      if (data.appUpdate) APP.appUpdate = data.appUpdate;
       APP.importStatus = data.importStatus || APP.importStatus;
       if (data.extQuotes) {
         const prevExtNext = APP.extQuotes ? APP.extQuotes.nextSyncAt : null;
@@ -1214,6 +1350,8 @@
       const nowGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
       const nowWifiSyncing = Boolean(APP.wifiSync && APP.wifiSync.syncing);
       const nowGitHubSyncing = Boolean(APP.githubSync && APP.githubSync.syncing);
+      const nowAppUpdChecking = Boolean(APP.appUpdate && APP.appUpdate.checking);
+      const nowAppUpdDownloading = Boolean(APP.appUpdate && APP.appUpdate.downloading);
       const nowImporting = Boolean(APP.importStatus && APP.importStatus.importing);
       const nowAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
       wasSnapSyncing = nowSyncing;
@@ -1223,8 +1361,40 @@
       wasGDriveOAuthPending = nowGDriveOAuthPending;
       wasWifiSyncing = nowWifiSyncing;
       wasGitHubSyncing = nowGitHubSyncing;
+      wasAppUpdateChecking = nowAppUpdChecking;
+      wasAppUpdateDownloading = nowAppUpdDownloading;
       wasImporting = nowImporting;
       wasAiAnalyzing = nowAiAnalyzing;
+
+      if (prevAppUpdChecking && !nowAppUpdChecking && APP.appUpdate) {
+        const wasSilent = appUpdateSilentCheck;
+        appUpdateSilentCheck = false;
+        if (typeof renderAndroidUpdateUI === "function") renderAndroidUpdateUI();
+        if (!wasSilent) {
+          if (APP.appUpdate.lastError) {
+            showToast(`Update check failed: ${APP.appUpdate.lastError}`, "err", 5200);
+          } else if (APP.appUpdate.updateAvailable) {
+            showToast(`New Android APK available: v${APP.appUpdate.latestVersionName}`, "ok", 4600);
+          } else {
+            showToast(`MyNetWorth is up to date (v${APP.appUpdate.currentVersionName || APP.appUpdate.latestVersionName || "1.0.0"}).`, "ok", 3400);
+          }
+        }
+      } else if (prevAppUpdDownloading && !nowAppUpdDownloading && APP.appUpdate) {
+        const wantInstall = appUpdateAutoInstallPending;
+        appUpdateAutoInstallPending = false;
+        if (typeof renderAndroidUpdateUI === "function") renderAndroidUpdateUI();
+        if (APP.appUpdate.lastError) {
+          showToast(`APK download failed: ${APP.appUpdate.lastError}`, "err", 5800);
+        } else if (APP.appUpdate.downloadedApkPath) {
+          if (wantInstall) {
+            triggerAndroidApkInstall(APP.appUpdate.downloadedApkPath);
+          } else {
+            showToast(`APK v${APP.appUpdate.downloadedVersionName || APP.appUpdate.latestVersionName} downloaded and verified!`, "ok", 4500);
+          }
+        }
+      } else if (nowAppUpdChecking || nowAppUpdDownloading) {
+        if (typeof renderAndroidUpdateUI === "function") renderAndroidUpdateUI();
+      }
 
       if ((prevGDriveOAuthPending || !prevGDriveConnected) && nowGDriveConnected && !prevGDriveConnected) {
         const em = (APP.gdrive && APP.gdrive.userEmail) ? ` (${APP.gdrive.userEmail})` : "";
@@ -1422,8 +1592,10 @@
         if (nowAiAnalyzing && typeof renderTradingAiReportAndStatus === "function") renderTradingAiReportAndStatus();
       }
 
-      if (nowImporting) {
+      if (nowImporting || nowAppUpdDownloading) {
         scheduleFastPoll(300);
+      } else if (nowAppUpdChecking) {
+        scheduleFastPoll(500);
       } else if (nowSyncing || nowPlaidSyncing || nowGDriveSyncing || nowWifiSyncing || nowGitHubSyncing || nowAiAnalyzing) {
         scheduleFastPoll(1000);
       } else if (nowPlaidLinking || nowGDriveOAuthPending) {
@@ -1455,9 +1627,12 @@
     wasGDriveOAuthPending = Boolean(APP.gdrive && APP.gdrive.oauthPending);
     wasWifiSyncing = Boolean(APP.wifiSync && APP.wifiSync.syncing);
     wasGitHubSyncing = Boolean(APP.githubSync && APP.githubSync.syncing);
+    wasAppUpdateChecking = Boolean(APP.appUpdate && APP.appUpdate.checking);
+    wasAppUpdateDownloading = Boolean(APP.appUpdate && APP.appUpdate.downloading);
     wasImporting = Boolean(APP.importStatus && APP.importStatus.importing);
     wasAiAnalyzing = Boolean(APP.ai && APP.ai.analyzing);
-    if (wasImporting) scheduleFastPoll(300);
+    if (wasImporting || wasAppUpdateDownloading) scheduleFastPoll(300);
+    else if (wasAppUpdateChecking) scheduleFastPoll(500);
     else if (wasSnapSyncing || wasPlaidSyncing || wasGDriveSyncing || wasWifiSyncing || wasGitHubSyncing || wasAiAnalyzing) scheduleFastPoll(1000);
     else if (wasPlaidLinking || wasGDriveOAuthPending) scheduleFastPoll(2200);
     pollTimer = setInterval(() => {
@@ -1467,6 +1642,7 @@
         || (APP.gdrive && (APP.gdrive.syncing || APP.gdrive.oauthPending))
         || (APP.wifiSync && APP.wifiSync.syncing)
         || (APP.githubSync && APP.githubSync.syncing)
+        || (APP.appUpdate && (APP.appUpdate.checking || APP.appUpdate.downloading))
         || (APP.importStatus && APP.importStatus.importing)
         || (APP.ai && APP.ai.analyzing)
       );
