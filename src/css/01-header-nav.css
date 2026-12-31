@@ -1,38 +1,22 @@
   .topbar {
     display: flex;
-    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    height: 44px;
+    padding: 0 10px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
+    flex-wrap: nowrap;
     z-index: 30;
-  }
-
-  .topbar-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .topbar-primary {
-    height: 44px;
-    padding: 0 12px;
-  }
-
-  .topbar-nav-row {
-    min-height: 36px;
-    padding: 3px 12px 4px;
-    border-top: 1px solid var(--border);
-    background: var(--bg);
   }
 
   .topbar-left,
   .topbar-right {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     min-width: 0;
   }
 
@@ -48,8 +32,8 @@
   .brand {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    padding-right: 4px;
+    gap: 6px;
+    padding-right: 2px;
     flex-shrink: 0;
     user-select: none;
   }
@@ -60,46 +44,47 @@
 
   .brand-title {
     margin: 0;
-    font-size: 14.5px;
+    font-size: 13.5px;
     font-weight: 700;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.02em;
     color: var(--text);
   }
 
   .demo-pill {
     display: inline-flex;
     align-items: center;
-    height: 18px;
-    padding: 0 6px;
+    height: 17px;
+    padding: 0 5px;
     border-radius: 4px;
     background: var(--warn-soft);
     border: 1px solid rgba(217, 119, 6, 0.4);
     color: var(--warn);
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 700;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.03em;
   }
 
   .acct-picker-wrap {
     position: relative;
-    flex-shrink: 0;
+    flex-shrink: 1;
+    min-width: 0;
   }
 
   .acct-btn {
     appearance: none;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    height: 32px;
-    padding: 0 9px;
+    gap: 5px;
+    height: 29px;
+    padding: 0 8px;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm);
     background: var(--bg);
     color: var(--text);
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-    max-width: 210px;
+    max-width: 172px;
     transition: background 0.1s ease, border-color 0.1s ease;
   }
   .acct-btn:hover,
@@ -243,7 +228,7 @@
   .view-tabs {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: 1px;
     padding: 2px;
     border-radius: var(--radius-sm);
     background: var(--surface-2);
@@ -257,14 +242,15 @@
 
   .view-tab {
     appearance: none;
-    height: 27px;
-    padding: 0 10px;
+    height: 26px;
+    padding: 0 7px;
     border: 1px solid transparent;
     border-radius: 4px;
     background: transparent;
     color: var(--muted);
-    font-size: 12.2px;
+    font-size: 11.5px;
     font-weight: 600;
+    letter-spacing: -0.01em;
     cursor: pointer;
     white-space: nowrap;
     flex-shrink: 0;
@@ -293,14 +279,14 @@
 
   .tf-btn {
     appearance: none;
-    height: 28px;
-    padding: 0 7px;
+    height: 27px;
+    padding: 0 5.5px;
     border: 0;
     border-right: 1px solid var(--border);
     background: transparent;
     color: var(--muted);
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: 10.5px;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
@@ -321,13 +307,14 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: var(--bg);
     color: var(--text-2);
     cursor: pointer;
+    flex-shrink: 0;
     transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease;
   }
   .icon-btn:hover {
@@ -345,9 +332,9 @@
 
   .lang-btn {
     width: auto;
-    min-width: 34px;
-    padding: 0 7px;
-    font-size: 11.5px;
+    min-width: 30px;
+    padding: 0 6px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: -0.01em;
     white-space: nowrap;
@@ -362,17 +349,18 @@
     appearance: none;
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    height: 32px;
-    padding: 0 12px;
+    gap: 5px;
+    height: 28px;
+    padding: 0 9px;
     border: 1px solid var(--accent);
     border-radius: var(--radius-sm);
     background: var(--accent);
     color: #ffffff;
-    font-size: 12.5px;
+    font-size: 11.5px;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
+    flex-shrink: 0;
     transition: background 0.12s ease;
   }
   .sync-cta:hover {
@@ -409,41 +397,161 @@
     animation: nw-spin 0.9s linear infinite;
   }
 
-  @media (max-width: 1140px) {
-    .topbar-primary {
-      padding: 0 9px;
+  @media (max-width: 1500px) {
+    .topbar {
       gap: 6px;
-    }
-    .topbar-nav-row {
-      padding: 3px 9px 4px;
-      gap: 6px;
+      padding: 0 8px;
     }
     .topbar-left,
     .topbar-right {
-      gap: 5px;
+      gap: 4px;
     }
-    .view-tab {
-      height: 26px;
-      padding: 0 7px;
+    .brand {
+      gap: 4px;
+      padding-right: 0;
+    }
+    .brand-title {
+      font-size: 13px;
+    }
+    .acct-btn {
+      max-width: 138px;
+      height: 27px;
+      padding: 0 6px;
       font-size: 11.5px;
-    }
-    .tf-btn {
-      height: 26px;
-      padding: 0 5px;
-      font-size: 10.5px;
-    }
-  }
-
-  @media (max-width: 980px) {
-    .topbar-nav-row {
-      flex-wrap: wrap;
-      row-gap: 4px;
+      gap: 4px;
     }
     .view-tab {
+      height: 25px;
       padding: 0 6px;
       font-size: 11.2px;
     }
+    .tf-btn {
+      height: 26px;
+      padding: 0 4.5px;
+      font-size: 10px;
+    }
+    .icon-btn {
+      width: 26px;
+      height: 26px;
+    }
+    .lang-btn {
+      min-width: 28px;
+      padding: 0 5px;
+      font-size: 10.5px;
+    }
+    .sync-cta {
+      height: 26px;
+      padding: 0 8px;
+      font-size: 11px;
+      gap: 4px;
+    }
+  }
+
+  @media (max-width: 1340px) {
+    .topbar {
+      gap: 4px;
+      padding: 0 6px;
+    }
+    .topbar-left,
+    .topbar-right {
+      gap: 3px;
+    }
+    .brand-title {
+      font-size: 12px;
+    }
+    .demo-pill {
+      padding: 0 4px;
+      font-size: 9px;
+    }
     .acct-btn {
-      max-width: 170px;
+      max-width: 116px;
+      height: 26px;
+      padding: 0 5px;
+      font-size: 10.8px;
+      gap: 3px;
+    }
+    .view-tabs {
+      gap: 0;
+      padding: 1px;
+    }
+    .view-tab {
+      height: 24px;
+      padding: 0 4.5px;
+      font-size: 10.6px;
+    }
+    .tf-btn {
+      height: 25px;
+      padding: 0 3.5px;
+      font-size: 9.8px;
+    }
+    .icon-btn {
+      width: 25px;
+      height: 25px;
+    }
+    .icon-btn svg {
+      width: 14px;
+      height: 14px;
+    }
+    .lang-btn {
+      min-width: 25px;
+      padding: 0 4px;
+      font-size: 10px;
+    }
+    .sync-cta {
+      height: 25px;
+      padding: 0 7px;
+      font-size: 10.5px;
+      gap: 4px;
+    }
+  }
+
+  @media (max-width: 1180px) {
+    .brand-title {
+      display: none;
+    }
+    .demo-pill {
+      display: none !important;
+    }
+    .acct-btn {
+      max-width: 104px;
+      padding: 0 5px;
+      font-size: 10.5px;
+    }
+    .view-tab {
+      padding: 0 4px;
+      font-size: 10.2px;
+    }
+    .tf-btn {
+      padding: 0 3px;
+      font-size: 9.4px;
+    }
+    .icon-btn {
+      width: 24px;
+      height: 24px;
+    }
+    .sync-cta {
+      padding: 0 6px;
+      font-size: 10.2px;
+    }
+  }
+
+  @media (max-width: 1060px) {
+    .acct-btn-count,
+    .sync-cta span:last-child {
+      display: none;
+    }
+    .acct-btn {
+      max-width: 88px;
+    }
+    .view-tab {
+      padding: 0 3.5px;
+      font-size: 10px;
+    }
+    .tf-btn {
+      padding: 0 2.5px;
+      font-size: 9px;
+    }
+    .sync-cta {
+      padding: 0 7px;
     }
   }
