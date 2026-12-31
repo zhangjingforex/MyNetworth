@@ -34,7 +34,7 @@ MyNetWorth is a **100% local, zero-dependency, bilingual (English / 简体中文
 5. [Complete Guide to All 9 Dashboard Views](#5-complete-guide-to-all-9-dashboard-views)
    - [5.1 Overview (Net Worth, Custom Period/Accounts & Next-Day Estimate)](#51-overview-net-worth-custom-periodaccounts--next-day-estimate)
    - [5.2 Accounts & Wealth Flow Diagrams](#52-accounts--wealth-flow-diagrams)
-   - [5.3 Holdings (Click-to-Flip, Double-Click Maximize, Today's Profit & Class Overrides)](#53-holdings-click-to-flip-double-click-maximize-todays-profit--class-overrides)
+   - [5.3 Holdings (Pop-Up Details, Portfolio Weight, Today's Profit & Class Overrides)](#53-holdings-pop-up-details-portfolio-weight-todays-profit--class-overrides)
    - [5.4 Trading & AI Risk Analysis (Monthly %, All Tickers & Tax-Bucket Drill-Down)](#54-trading--ai-risk-analysis-monthly--all-tickers--tax-bucket-drill-down)
    - [5.5 Cash Flow & Passive Income](#55-cash-flow--passive-income)
    - [5.6 Spending & Income (Per-Institution Filter & Category Rules)](#56-spending--income-per-institution-filter--category-rules)
@@ -252,7 +252,7 @@ Whenever you place intraday trades or initiate pending cash transfers in Fidelit
    - On **Desktop with Downloads Watcher enabled**, simply saving the file into `~/Downloads` ingests it automatically within seconds;
    - On **Android**, tap **Sync Accounts → CSV / PDF → Choose Files** and pick the downloaded CSV in Android's file picker.
 
-![Fidelity Intraday CSV Active Banner & Click-to-Flip Holdings Map (English)](screenshots/03-fidelity-holdings-en.png)
+![Fidelity Intraday CSV Active Banner & Holdings Map (English)](screenshots/03-fidelity-holdings-en.png)
 
 Look at the **Holdings Freshness Banner** directly above the Holdings Map:
 - **Amber notice (Default when Fidelity is connected via SnapTrade):**
@@ -348,12 +348,12 @@ Press `2` (or tap **More → Wealth Flow** on Android) to inspect four interacti
 3. **Capital Growth Flow:** `Starting Balance + Contributions + Dividends/Interest + Market Gain → Accounts → Invested vs Cash`
 4. **Account-Asset Network Graph:** Draggable node-link graph highlighting shared tickers across accounts.
 
-### 5.3 Holdings (Click-to-Flip, Double-Click Maximize, Today's Profit & Class Overrides)
+### 5.3 Holdings (Pop-Up Details, Portfolio Weight, Today's Profit & Class Overrides)
 
 Press `3` to open **Holdings**:
 - **Squarified Holdings Map:** Color by **Total Return %**, **Day Return %**, **Ext. Return %**, or **Asset Class**; toggle **Combine same ticker across accounts**.
   - **Upper-Left Portfolio Weight Badge:** Each tile shows its exact `%` weight of the scoped portfolio in the upper-left corner.
-  - **Click-to-Flip In-Place Details & Double-Click to Maximize:** Click any symbol tile to flip **only that tile** in-place (no floating hover popups covering neighbor tiles!) to inspect Market Value, Portfolio Weight, **Open Time & Open Price**, Total P&L, Prev Close, **Today's Profit**, After-Hours price/Est. Next-Day P&L, and Asset Class. **Double-click** any symbol tile to maximize it across the entire Holdings Map chart area (click to flip details at full resolution, and **double-click again** or press `Esc` to return to the full Holdings Map). Click again (or press `Esc`) to flip back.
+  - **Interactive Symbol Pop-Up Window:** Hover over any symbol tile on Desktop (or tap any tile on Android/touch, tap again or press `Esc` to dismiss) to open a crisp floating pop-up window showing Market Value, Portfolio Weight, **Open Time & Open Price**, Total P&L, Prev Close / Today's Basis, **Today's Profit**, After-Hours price/Est. Next-Day P&L, and Asset Class.
 - **Accurate "Today's Profit" Calculation:** Uses **whichever price is newer** between yesterday's 4:00 PM ET close (`prevClose`) and the position's open/execution price (`openPrice`), with exact blended calculation when you add shares intraday to an existing overnight position.
 - **Manual Asset Class Overrides:** Click the Asset Class badge on any row in the **Positions Ledger** to reclassify a holding (built-in classes or a **Custom Asset Class** name), apply to either that single account or **all accounts holding that ticker + future syncs**, and manage saved rules via **Class Overrides (N)**. Overrides update Holdings, Asset Allocation, and Flow charts immediately.
 
@@ -440,7 +440,7 @@ MyNetWorth Android adapts the full desktop engine to touch-first mobile ergonomi
 
 ### Header & Panel Tools
 - **Account Scope Picker (`All Accounts`):** Filter the entire app to a single institution, tax bucket, or individual account.
-- **Bilingual Toggle (`中文` / `EN`):** Instantly switches all UI labels, Canvas charts, Holdings flip cards, mobile navigation, and AI trading analysis between English and 简体中文.
+- **Bilingual Toggle (`中文` / `EN`):** Instantly switches all UI labels, Canvas charts, Holdings detail pop-ups, mobile navigation, and AI trading analysis between English and 简体中文.
 - **Hide Account Names Switch (`N` / ID-badge icon in top bar, or More → Quick Controls on Android):** Independently toggles whether financial account names display as generic **`Account Type ••••`** (default ON — e.g., `Roth IRA ••••`, `Traditional IRA #1 ••••`, `HSA ••••`) or reveal your **real account names** whenever you need to check which specific account is which. Persists across reloads.
 - **Privacy Mode (`P` / 👁 icon):** Master privacy shield that masks all dollar amounts (`$••••`), share quantities (`•••`), account names (even if the Hide Account Names switch is off), last-4 account digits (`••••`), and fixed-asset names/street addresses across both DOM tables/modals and HTML5 Canvas charts/PNG snapshots while keeping percentages and chart geometry intact.
 - **Theme Switcher:** Cycles `System / Light / Dark`.
@@ -472,7 +472,7 @@ Need to wipe and re-pull just one broken or stale account without touching any o
 | `I` | Open **Sync & Import Accounts** modal |
 | `P` | Toggle **Privacy Mode** (mask all `$` amounts, quantities, account names & numbers) |
 | `N` | Toggle **Hide Account Names** (switch between `Account Type ••••` and real account names) |
-| `Esc` | Close open modals, popovers, flipped Holdings tiles, or restore a maximized Holdings tile |
+| `Esc` | Close open modals, popovers, or pinned Holdings Map pop-ups |
 
 ---
 

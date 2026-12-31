@@ -327,9 +327,6 @@
     "Vehicle": "车辆",
     "Fixed Asset": "固定资产",
 
-    "Click to flip details • Double-click to return": "单击翻转详情 • 双击返回全图",
-    "⤡ Double-click to return": "⤡ 双击返回全图",
-    "⤡ Restore": "⤡ 返回",
     // Trading & Orders View
     "Realized P&L & Trading Performance": "已实现盈亏与交易表现",
     "Cumulative P&L": "累计盈亏",

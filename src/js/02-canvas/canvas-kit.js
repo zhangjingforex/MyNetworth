@@ -264,15 +264,16 @@
       const vw = ctx.measureText(r.v).width;
       maxW = Math.max(maxW, kw + vw + 26);
     }
-    const boxW = Math.min(320, Math.max(150, maxW + padX * 2));
+    const maxBoxW = Math.min(360, Math.max(150, canvasW - 16));
+    const boxW = Math.min(maxBoxW, Math.max(150, maxW + padX * 2));
     const boxH = padY * 2 + 18 + tRows.length * lineH;
 
     let bx = anchorX + 14;
     if (bx + boxW > canvasW - 8) bx = anchorX - boxW - 14;
     if (bx < 8) bx = 8;
     let by = anchorY - boxH / 2;
-    if (by < 8) by = 8;
     if (by + boxH > canvasH - 8) by = canvasH - boxH - 8;
+    if (by < 8) by = 8;
 
     ctx.shadowColor = "rgba(15, 23, 42, 0.16)";
     ctx.shadowBlur = 14;
