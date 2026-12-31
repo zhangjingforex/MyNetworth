@@ -243,8 +243,23 @@
     pinnedIdx: -1,
     mx: 0,
     my: 0,
+    lastPopupBox: null,
     _escBound: false,
     _lastScopeKey: "",
+
+    _isPanelMaximized() {
+      if (APP.panelWinState && APP.panelWinState["hld-map-panel"] === "maximized") return true;
+      const panelEl = document.getElementById("hld-map-panel");
+      return Boolean(panelEl && panelEl.classList.contains("win-maximized"));
+    },
+
+    _tooltipScale() {
+      if (!this._isPanelMaximized() || !this.dc) return 1;
+      const wFactor = (this.dc.w - 32) / 360;
+      const hFactor = (this.dc.h - 32) / 240;
+      const target = Math.min(1.7, Math.max(1.25, Math.min(wFactor * 0.72, hFactor * 0.78)));
+      return Math.round(target * 100) / 100;
+    },
 
     _isDarkTheme() {
       if (CANVAS_COLORS.bg === "#0f172a") return true;
@@ -444,12 +459,15 @@
         pinnedIdx: this.pinnedIdx,
         canvasW: this.dc ? this.dc.w : 0,
         canvasH: this.dc ? this.dc.h : 0,
+        panelMaximized: this._isPanelMaximized(),
+        tooltipScale: this._tooltipScale(),
         activePopup: r
           ? {
               symbol: r.symbol,
               accountName: r.accountName,
               title: this._popupTitle(r),
               rect: { x: r.x, y: r.y, w: r.w, h: r.h },
+              box: this.lastPopupBox,
               rows: this._buildTileDetailRows(r).map((row) => ({ k: row.k, v: row.v })),
             }
           : null,
@@ -526,7 +544,8 @@
       if (!this.dc.w || !this.dc.h) return;
       const scopeKey = `${(APP.scope && APP.scope.kind) || "all"}|${(APP.scope && APP.scope.value) || ""}|${APP.tmAggregate ? 1 : 0}`;
       const isDark = this._isDarkTheme();
-      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.tmMetric}|${scopeKey}|${isDark ? 1 : 0}|${APP.lang || "en"}`;
+      const isMax = this._isPanelMaximized();
+      const drawKey = `${this.dc.w}|${this.dc.h}|${this.dc.dpr}|${APP.derivedVersion}|${APP.privacyMode ? 1 : 0}|${APP.hideAccountNames ? 1 : 0}|${APP.tmMetric}|${scopeKey}|${isDark ? 1 : 0}|${isMax ? 1 : 0}|${APP.lang || "en"}`;
       if (drawKey === this.lastDrawKey) return;
       this.lastDrawKey = drawKey;
       if (this._lastScopeKey && this._lastScopeKey !== scopeKey) {
@@ -596,7 +615,10 @@
       if (!this.dc) return;
       this.dc.clearOverlay();
       const idx = this._activeIdx();
-      if (idx < 0 || idx >= this.rects.length) return;
+      if (idx < 0 || idx >= this.rects.length) {
+        this.lastPopupBox = null;
+        return;
+      }
       const r = this.rects[idx];
       const ctx = this.dc.octx;
       const isDark = this._isDarkTheme();
@@ -605,13 +627,16 @@
       ctx.save();
       drawRoundRect(ctx, r.x + 1.5, r.y + 1.5, Math.max(0, r.w - 3), Math.max(0, r.h - 3), 4);
       ctx.strokeStyle = isDark ? "rgba(248, 250, 252, 0.9)" : "#0f172a";
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = this._isPanelMaximized() ? 3.0 : 2.4;
       ctx.stroke();
       ctx.restore();
 
       const tipRows = this._buildTileDetailRows(r);
       const px = this.mx > 0 ? this.mx : (r.x + r.w / 2);
       const py = this.my > 0 ? this.my : (r.y + r.h / 2);
-      drawCanvasTooltip(ctx, px, py, this.dc.w, this.dc.h, this._popupTitle(r), tipRows);
+      this.lastPopupBox = drawCanvasTooltip(
+        ctx, px, py, this.dc.w, this.dc.h, this._popupTitle(r), tipRows,
+        { scale: this._tooltipScale() }
+      );
     },
   };

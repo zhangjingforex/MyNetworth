@@ -243,7 +243,7 @@
     ctx.restore();
   }
 
-  function drawCanvasTooltip(ctx, anchorX, anchorY, canvasW, canvasH, title, rows) {
+  function drawCanvasTooltip(ctx, anchorX, anchorY, canvasW, canvasH, title, rows, opts) {
     const tTitle = nwTr(String(title || ""));
     const tRows = (rows || []).map((r) => ({
       k: nwTr(String(r.k || "")),
@@ -252,65 +252,111 @@
       vColor: r.vColor,
     }));
     ctx.save();
-    const padX = 10;
-    const padY = 8;
-    const lineH = 16;
+    const reqScale = Math.max(1, Number((opts && opts.scale) || 1));
+
+    // Measure natural dimensions at scale = 1 first so enlarged tooltips never clip the canvas
+    const basePadX = 10;
+    const basePadY = 8;
+    const baseLineH = 16;
     ctx.font = `700 12px ${CANVAS_SANS_FONT}`;
-    let maxW = ctx.measureText(tTitle).width;
+    let baseMaxW = ctx.measureText(tTitle).width;
     for (const r of tRows) {
-      ctx.font = `600 11.5px ${CANVAS_SANS_FONT}`;
-      const kw = ctx.measureText(r.k).width;
+      ctx.font = `600 11px ${CANVAS_SANS_FONT}`;
+      const kw = ctx.measureText(r.k).width + (r.color ? 12 : 0);
       ctx.font = `700 11.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
       const vw = ctx.measureText(r.v).width;
-      maxW = Math.max(maxW, kw + vw + 26);
+      baseMaxW = Math.max(baseMaxW, kw + vw + 26);
     }
-    const maxBoxW = Math.min(360, Math.max(150, canvasW - 16));
-    const boxW = Math.min(maxBoxW, Math.max(150, maxW + padX * 2));
-    const boxH = padY * 2 + 18 + tRows.length * lineH;
+    const baseTitleGap = reqScale > 1.15 ? 21 : 19;
+    const baseBoxH = basePadY * 2 + baseTitleGap + tRows.length * baseLineH;
 
-    let bx = anchorX + 14;
-    if (bx + boxW > canvasW - 8) bx = anchorX - boxW - 14;
+    let sc = reqScale;
+    if (sc > 1) {
+      const fitW = Math.max(1, (canvasW - 16) / Math.max(1, baseMaxW + basePadX * 2));
+      const fitH = Math.max(1, (canvasH - 16) / Math.max(1, baseBoxH));
+      sc = Math.max(1, Math.min(reqScale, fitW, fitH));
+    }
+
+    const padX = Math.round(10 * sc);
+    const padY = Math.round(8 * sc);
+    const lineH = Math.round(16 * sc);
+    const titleSize = +(12 * sc).toFixed(1);
+    const keySize = +(11 * sc).toFixed(1);
+    const valSize = +(11.5 * sc).toFixed(1);
+    const titleGap = Math.round((sc > 1.15 ? 21 : 19) * sc);
+    const swatchSz = Math.round(7 * sc);
+    const swatchOffY = Math.round(3 * sc);
+    const swatchGap = Math.round(12 * sc);
+    const colGap = Math.round(26 * sc);
+    const radius = Math.round(7 * sc);
+    const anchorOff = Math.round(14 * sc);
+
+    ctx.font = `700 ${titleSize}px ${CANVAS_SANS_FONT}`;
+    let maxW = ctx.measureText(tTitle).width;
+    for (const r of tRows) {
+      ctx.font = `600 ${keySize}px ${CANVAS_SANS_FONT}`;
+      const kw = ctx.measureText(r.k).width + (r.color ? swatchGap : 0);
+      ctx.font = `700 ${valSize}px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+      const vw = ctx.measureText(r.v).width;
+      maxW = Math.max(maxW, kw + vw + colGap);
+    }
+    const maxBoxW = Math.min(Math.round(360 * sc), Math.max(150, canvasW - 16));
+    const boxW = Math.min(maxBoxW, Math.max(Math.round(150 * sc), Math.ceil(maxW + padX * 2)));
+    const boxH = padY * 2 + titleGap + tRows.length * lineH;
+
+    let bx = anchorX + anchorOff;
+    if (bx + boxW > canvasW - 8) bx = anchorX - boxW - anchorOff;
     if (bx < 8) bx = 8;
     let by = anchorY - boxH / 2;
     if (by + boxH > canvasH - 8) by = canvasH - boxH - 8;
     if (by < 8) by = 8;
 
     ctx.shadowColor = "rgba(15, 23, 42, 0.16)";
-    ctx.shadowBlur = 14;
-    ctx.shadowOffsetY = 4;
-    drawRoundRect(ctx, bx, by, boxW, boxH, 7);
+    ctx.shadowBlur = Math.round(14 * sc);
+    ctx.shadowOffsetY = Math.round(4 * sc);
+    drawRoundRect(ctx, bx, by, boxW, boxH, radius);
     ctx.fillStyle = "rgba(255, 255, 255, 0.97)";
     ctx.fill();
     ctx.shadowColor = "transparent";
-    ctx.lineWidth = 1;
+    ctx.lineWidth = sc > 1.2 ? 1.25 : 1;
     ctx.strokeStyle = "#cbd5e1";
     ctx.stroke();
 
     ctx.fillStyle = "#0f172a";
-    ctx.font = `700 12px ${CANVAS_SANS_FONT}`;
+    ctx.font = `700 ${titleSize}px ${CANVAS_SANS_FONT}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
     ctx.fillText(tTitle, bx + padX, by + padY);
 
-    let cy = by + padY + 19;
+    if (sc > 1.15) {
+      ctx.beginPath();
+      ctx.moveTo(bx + padX, by + padY + titleGap - Math.round(4.5 * sc));
+      ctx.lineTo(bx + boxW - padX, by + padY + titleGap - Math.round(4.5 * sc));
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    let cy = by + padY + titleGap;
     for (const r of tRows) {
       if (r.color) {
         ctx.fillStyle = r.color;
-        ctx.fillRect(bx + padX, cy + 3, 7, 7);
+        ctx.fillRect(bx + padX, cy + swatchOffY, swatchSz, swatchSz);
       }
-      const lx = bx + padX + (r.color ? 12 : 0);
+      const lx = bx + padX + (r.color ? swatchGap : 0);
       ctx.fillStyle = "#475569";
-      ctx.font = `600 11px ${CANVAS_SANS_FONT}`;
+      ctx.font = `600 ${keySize}px ${CANVAS_SANS_FONT}`;
       ctx.textAlign = "left";
       ctx.fillText(r.k, lx, cy);
 
       ctx.fillStyle = r.vColor || "#0f172a";
-      ctx.font = `700 11.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+      ctx.font = `700 ${valSize}px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
       ctx.textAlign = "right";
       ctx.fillText(r.v, bx + boxW - padX, cy);
       cy += lineH;
     }
     ctx.restore();
+    return { x: bx, y: by, w: boxW, h: boxH, scale: +(sc.toFixed(2)) };
   }
 
   // Return evenly sampled indices preserving first & last point for constant-time Canvas plotting on large histories

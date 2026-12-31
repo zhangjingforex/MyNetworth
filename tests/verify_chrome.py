@@ -500,15 +500,40 @@ def main() -> int:
       assert tm_ov_modes[m_key] > 12000, f"Pop-up window opaque area too small in mode {m_key}: {tm_ov_modes[m_key]}"
     cdp.eval("document.querySelector('#tm-color-group [data-metric=\"totalGainPct\"]').click()")
     wait_ms(100)
+    norm_popup_st = cdp.eval("window.__MYNETWORTH__.getTreemapState()")
+    norm_popup_box = norm_popup_st["activePopup"]["box"]
+    norm_popup_px = count_overlay_opaque_px()
+    assert norm_popup_box and norm_popup_box["scale"] == 1 and norm_popup_box["w"] >= 150, norm_popup_st
     if args.screenshots_dir:
       cdp.screenshot(args.screenshots_dir / "04_holdings_popup.png")
-    # 4b. Hovering a small tile also shows full legible pop-up window cleanly
+    # 4b. Maximizing Holdings Map enlarges the pop-up window proportionally without clipping, and restoring shrinks it back
+    cdp.eval("document.getElementById('btn-hld-map-max').click()")
+    wait_ms(220)
+    tmbox_max = cdp.eval("(() => { const r = document.getElementById('tm-canvas-overlay').getBoundingClientRect(); return {x: r.left + r.width*0.15, y: r.top + r.height*0.40}; })()")
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": tmbox_max["x"], "y": tmbox_max["y"]})
+    wait_ms(120)
+    max_popup_st = cdp.eval("window.__MYNETWORTH__.getTreemapState()")
+    max_popup_box = max_popup_st["activePopup"]["box"]
+    max_popup_px = count_overlay_opaque_px()
+    assert max_popup_st["panelMaximized"] is True and max_popup_box, max_popup_st
+    assert max_popup_box["scale"] >= 1.35, f"Expected maximized pop-up scale >= 1.35, got {max_popup_box}"
+    assert max_popup_box["w"] >= norm_popup_box["w"] * 1.30 and max_popup_box["h"] >= norm_popup_box["h"] * 1.30, (norm_popup_box, max_popup_box)
+    assert max_popup_px > norm_popup_px * 1.65, f"Expected maximized pop-up pixel area to grow substantially: norm={norm_popup_px}, max={max_popup_px}"
+    assert max_popup_box["x"] >= 0 and max_popup_box["y"] >= 0 and max_popup_box["x"] + max_popup_box["w"] <= max_popup_st["canvasW"] and max_popup_box["y"] + max_popup_box["h"] <= max_popup_st["canvasH"], (max_popup_box, max_popup_st)
+    # Restore Holdings Map back to normal layout and confirm pop-up returns to normal 1x size
+    cdp.eval("document.getElementById('btn-hld-map-max').click()")
+    wait_ms(220)
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": tmbox["x"], "y": tmbox["y"]})
+    wait_ms(100)
+    restored_popup_st = cdp.eval("window.__MYNETWORTH__.getTreemapState()")
+    assert restored_popup_st["panelMaximized"] is False and restored_popup_st["activePopup"]["box"]["scale"] == 1, restored_popup_st
+    # 4c. Hovering a small tile also shows full legible pop-up window cleanly
     cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": tmbox["smallX"], "y": tmbox["smallY"]})
     wait_ms(100)
     small_st = cdp.eval("window.__MYNETWORTH__.getTreemapState()")
     assert small_st["activePopup"] and small_st["activePopup"]["symbol"], small_st
     assert count_overlay_opaque_px() > 12000
-    # 4c. Clicking/tapping a tile pins its pop-up window (for touch/mobile) and Escape dismisses it cleanly
+    # 4d. Clicking/tapping a tile pins its pop-up window (for touch/mobile) and Escape dismisses it cleanly
     cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": tmbox["smallX"], "y": tmbox["smallY"], "button": "left", "clickCount": 1})
     cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": tmbox["smallX"], "y": tmbox["smallY"], "button": "left", "clickCount": 1})
     wait_ms(100)
@@ -521,7 +546,7 @@ def main() -> int:
     cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 5, "y": 5})
     if args.screenshots_dir:
       cdp.screenshot(args.screenshots_dir / "04_holdings.png")
-    print(f"[PASS] 4. Holdings Treemap Hover/Tap Pop-Up Window & Ledger OK (tm_px={tm_px}, rows={rows_cnt}, popup_ov={tm_ov_modes}, smallSym={small_st['activePopup']['symbol']})")
+    print(f"[PASS] 4. Holdings Treemap Hover/Tap Pop-Up Window & Ledger OK (tm_px={tm_px}, rows={rows_cnt}, popup_ov={tm_ov_modes}, maxPopup={max_popup_box['w']}x{max_popup_box['h']}@{max_popup_box['scale']}x vs norm={norm_popup_box['w']}x{norm_popup_box['h']}, smallSym={small_st['activePopup']['symbol']})")
 
     # === 5. Trading & Orders View (incl. Monthly P&L $ and % Toggle) ===
     cdp.eval("window.__MYNETWORTH__.setView('trading')")
