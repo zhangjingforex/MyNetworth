@@ -35,16 +35,20 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -60,13 +64,13 @@ jobs:
           python3 py/sync_android_assets.py
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.11.1"
 
@@ -169,7 +173,7 @@ jobs:
           keytool -printcert -jarfile dist-apk/MyNetWorth.apk | grep -E "Owner:|Valid from:|SHA256:" || true
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: MyNetWorth-Android-APK-v${{ steps.ver.outputs.name }}
           path: dist-apk/*
@@ -177,41 +181,106 @@ jobs:
 
       - name: Publish GitHub Release (automatic rolling android-latest on main push, plus tag/manual releases)
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.create_release) || github.event_name == 'release' }}
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+
+          retry_cmd() {
+            local max_attempts=5
+            local delay=4
+            local attempt=1
+            while true; do
+              if "$@"; then
+                return 0
+              fi
+              if [ "$attempt" -ge "$max_attempts" ]; then
+                echo "::error::Command failed after ${max_attempts} attempts: $*"
+                return 1
+              fi
+              echo "::warning::Attempt ${attempt}/${max_attempts} failed (transient GitHub API/network error). Retrying in ${delay}s: $*"
+              sleep "$delay"
+              attempt=$((attempt + 1))
+              delay=$((delay * 2))
+            done
+          }
+
+          release_exists() {
+            local tag="$1"
+            local out=""
+            local attempt=1
+            while [ "$attempt" -le 4 ]; do
+              if out="$(gh release view "$tag" 2>&1)"; then
+                return 0
+              fi
+              if echo "$out" | grep -qiE "release not found|HTTP 404"; then
+                return 1
+              fi
+              echo "::warning::gh release view attempt ${attempt}/4 failed (${out}); retrying in $((attempt * 3))s..."
+              sleep $((attempt * 3))
+              attempt=$((attempt + 1))
+            done
+            return 1
+          }
+
           VNAME="${{ steps.ver.outputs.name }}"
           VCODE="${{ steps.ver.outputs.code }}"
           COMMIT_MSG="$(git log -1 --pretty=%s)"
           NOTES="Automated standalone Android APK build for MyNetWorth **v${VNAME}** (Build #${VCODE}, commit \`${GITHUB_SHA::7}\`: ${COMMIT_MSG}) with embedded Python 3.12 engine — zero desktop server required. Update directly inside the Android app (**More → App Update**) or download **MyNetWorth.apk** on Android 8.0+."
+
+          CURRENT_VER_APK=""
+          for f in dist-apk/MyNetWorth-v*.apk; do
+            if [ -f "$f" ]; then
+              CURRENT_VER_APK="$(basename "$f")"
+              break
+            fi
+          done
+
           if [ "${{ github.event_name }}" = "release" ]; then
-            gh release upload "${{ github.ref_name }}" dist-apk/*.apk dist-apk/android-update.json --clobber
+            retry_cmd gh release upload "${{ github.ref_name }}" dist-apk/*.apk --clobber
+            retry_cmd gh release upload "${{ github.ref_name }}" dist-apk/android-update.json --clobber
           elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.create_release }}" = "true" ]; then
             TAG="android-v${VNAME}"
-            gh release create "$TAG" dist-apk/*.apk dist-apk/android-update.json \
-              --title "MyNetWorth Standalone Android v${VNAME}" \
-              --notes "$NOTES" \
-              --latest || gh release upload "$TAG" dist-apk/*.apk dist-apk/android-update.json --clobber
+            if release_exists "$TAG"; then
+              retry_cmd gh release upload "$TAG" dist-apk/*.apk --clobber
+              retry_cmd gh release upload "$TAG" dist-apk/android-update.json --clobber
+              retry_cmd gh release edit "$TAG" \
+                --title "MyNetWorth Standalone Android v${VNAME}" \
+                --notes "$NOTES" \
+                --latest
+            else
+              retry_cmd gh release create "$TAG" dist-apk/*.apk \
+                --title "MyNetWorth Standalone Android v${VNAME}" \
+                --notes "$NOTES" \
+                --latest
+              retry_cmd gh release upload "$TAG" dist-apk/android-update.json --clobber
+            fi
           else
             TAG="android-latest"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git tag -f "$TAG" "$GITHUB_SHA"
-            git push -f origin "refs/tags/${TAG}"
-            if gh release view "$TAG" >/dev/null 2>&1; then
-              # Remove previous versioned APK assets so rolling release stays tidy
-              for OLD_ASSET in $(gh release view "$TAG" --json assets --jq '.assets[].name' | grep -E '^MyNetWorth-v.*\.apk$' || true); do
-                gh release delete-asset "$TAG" "$OLD_ASSET" -y || true
+            retry_cmd git push -f origin "refs/tags/${TAG}"
+            if release_exists "$TAG"; then
+              # Upload APKs first so android-update.json is never published ahead of a matching APK
+              retry_cmd gh release upload "$TAG" dist-apk/*.apk --clobber
+              retry_cmd gh release upload "$TAG" dist-apk/android-update.json --clobber
+              retry_cmd gh release edit "$TAG" \
+                --title "MyNetWorth Standalone Android v${VNAME}" \
+                --notes "$NOTES" \
+                --latest
+              # Prune previous versioned APK assets only after the new release assets are live
+              for OLD_ASSET in $(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -E '^MyNetWorth-v.*\.apk$' || true); do
+                if [ "$OLD_ASSET" != "$CURRENT_VER_APK" ]; then
+                  gh release delete-asset "$TAG" "$OLD_ASSET" -y || true
+                fi
               done
-              gh release upload "$TAG" dist-apk/*.apk dist-apk/android-update.json --clobber
-              gh release edit "$TAG" \
-                --title "MyNetWorth Standalone Android v${VNAME}" \
-                --notes "$NOTES" \
-                --latest
             else
-              gh release create "$TAG" dist-apk/*.apk dist-apk/android-update.json \
+              retry_cmd gh release create "$TAG" dist-apk/*.apk \
                 --title "MyNetWorth Standalone Android v${VNAME}" \
                 --notes "$NOTES" \
                 --latest
+              retry_cmd gh release upload "$TAG" dist-apk/android-update.json --clobber
             fi
           fi

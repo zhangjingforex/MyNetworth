@@ -7284,6 +7284,12 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
     wf_yml = (ROOT / ".github/workflows/android-apk.yml").read_text(encoding="utf-8")
     self.assertIn("android-update.json", wf_yml)
     self.assertIn("android-latest", wf_yml)
+    self.assertIn("concurrency:", wf_yml)
+    self.assertIn("retry_cmd()", wf_yml)
+    # APKs must be uploaded before android-update.json so manifest never outruns APK bytes
+    idx_apk_up = wf_yml.index('retry_cmd gh release upload "$TAG" dist-apk/*.apk --clobber')
+    idx_json_up = wf_yml.index('retry_cmd gh release upload "$TAG" dist-apk/android-update.json --clobber', idx_apk_up)
+    self.assertGreater(idx_json_up, idx_apk_up)
 
     # 2. Verify HTTP endpoints end-to-end
     apk_bytes = b"PK\x03\x04" + (b"HTTP_APK_DATA" * 300)
