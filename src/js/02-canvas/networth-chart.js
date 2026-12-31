@@ -106,6 +106,76 @@
       return fmtMoney(val, { compact: true });
     },
 
+    _computePeriodMaxDrawdown(series) {
+      if (!series || series.length < 2) return null;
+      let runPeakVal = 0;
+      let runPeakIdx = -1;
+      let bestPct = 0;
+      let bestAmt = 0;
+      let bestPeakIdx = -1;
+      let bestTroughIdx = -1;
+      let bestPeakVal = 0;
+      let bestTroughVal = 0;
+      for (let i = 0; i < series.length; i++) {
+        const val = Number(series[i].total || 0);
+        if (val > runPeakVal) {
+          runPeakVal = val;
+          runPeakIdx = i;
+        }
+        if (runPeakVal > 0 && runPeakIdx >= 0) {
+          const amt = +(val - runPeakVal).toFixed(2);
+          const pct = +((amt / runPeakVal) * 100).toFixed(2);
+          if (pct < bestPct || (pct === bestPct && amt < bestAmt)) {
+            bestPct = pct;
+            bestAmt = amt;
+            bestPeakIdx = runPeakIdx;
+            bestTroughIdx = i;
+            bestPeakVal = runPeakVal;
+            bestTroughVal = val;
+          }
+        }
+      }
+      const hasDrawdown = bestPct < -0.005 && bestPeakIdx >= 0 && bestTroughIdx > bestPeakIdx;
+      if (!hasDrawdown) {
+        return {
+          hasDrawdown: false,
+          pct: 0,
+          amount: 0,
+          peakIdx: -1,
+          troughIdx: -1,
+          peakDate: "",
+          troughDate: "",
+          peakVal: 0,
+          troughVal: 0,
+          recoveryDate: null,
+          durationDays: 0,
+        };
+      }
+      let recoveryDate = null;
+      for (let j = bestTroughIdx + 1; j < series.length; j++) {
+        if (Number(series[j].total || 0) >= bestPeakVal - 0.005) {
+          recoveryDate = series[j].date;
+          break;
+        }
+      }
+      const peakDate = series[bestPeakIdx].date;
+      const troughDate = series[bestTroughIdx].date;
+      const durationDays = Math.max(1, Math.round((isoToMs(troughDate) - isoToMs(peakDate)) / 86400000));
+      return {
+        hasDrawdown: true,
+        pct: bestPct,
+        amount: bestAmt,
+        peakIdx: bestPeakIdx,
+        troughIdx: bestTroughIdx,
+        peakDate,
+        troughDate,
+        peakVal: bestPeakVal,
+        troughVal: bestTroughVal,
+        recoveryDate,
+        durationDays,
+      };
+    },
+
     getActiveData() {
       const d = APP.derived;
       if (!d) {
@@ -121,6 +191,7 @@
           periodPct: 0,
           periodDays: 0,
           periodCagr: null,
+          maxDrawdown: null,
           currentTotal: 0,
           isCustomAccounts: false,
           isCustomPeriod: false,
@@ -188,7 +259,8 @@
         ? `${res.activeStart || APP.nwDateStart || "--"} → ${res.activeEnd || APP.nwDateEnd || "--"}`
         : (res.periodMode === "GLOBAL" ? (APP.timeframe || "ALL") : res.periodMode);
 
-      return Object.assign({}, res, { scopeLabel, periodLabel });
+      const maxDrawdown = this._computePeriodMaxDrawdown(res.series || []);
+      return Object.assign({}, res, { scopeLabel, periodLabel, maxDrawdown });
     },
 
     getDebugState() {
@@ -212,6 +284,7 @@
         maxTotal: s.length ? Math.max(...s.map((p) => Number(p.total || 0))) : null,
         periodDelta: nwd.periodDelta,
         periodPct: nwd.periodPct,
+        maxDrawdown: nwd.maxDrawdown,
         scopeLabel: nwd.scopeLabel,
         periodLabel: nwd.periodLabel,
       };
@@ -454,6 +527,7 @@
       const acctLbl = document.getElementById("nw-acct-btn-lbl");
       const acctDot = document.getElementById("nw-acct-btn-dot");
       const sumEl = document.getElementById("nw-filter-summary");
+      const maxDdEl = document.getElementById("nw-filter-maxdd");
       const rstBtn = document.getElementById("nw-filter-reset-btn");
 
       if (sel) {
@@ -514,6 +588,26 @@
           sumEl.title = `${fmtShortDate(nwd.activeStart)} → ${fmtShortDate(nwd.activeEnd)}: ${fmtMoney(delta, { signed: true })}`;
         } else {
           sumEl.hidden = true;
+        }
+      }
+
+      if (maxDdEl) {
+        const md = nwd.maxDrawdown;
+        if (md && nwd.series && nwd.series.length >= 2) {
+          maxDdEl.hidden = false;
+          maxDdEl.className = `nw-filter-maxdd mono${md.hasDrawdown ? " has-dd" : ""}`;
+          if (md.hasDrawdown) {
+            maxDdEl.textContent = `${nwTr("Max DD")}: ${fmtPct(md.pct, { decimals: 1 })} (${fmtMoney(md.amount, { signed: true, compact: true })})`;
+            const recTxt = md.recoveryDate
+              ? `${nwTr("Recovered")} ${fmtShortDate(md.recoveryDate)}`
+              : nwTr("Not yet recovered");
+            maxDdEl.title = `${nwTr("Max Drawdown")}: ${fmtPct(md.pct, { decimals: 2 })} (${fmtMoney(md.amount, { signed: true })}) • ${nwTr("Peak")} ${fmtShortDate(md.peakDate)} (${fmtMoney(md.peakVal)}) → ${nwTr("Trough")} ${fmtShortDate(md.troughDate)} (${fmtMoney(md.troughVal)}) • ${recTxt}`;
+          } else {
+            maxDdEl.textContent = `${nwTr("Max DD")}: 0.0%`;
+            maxDdEl.title = `${nwTr("Max Drawdown")}: 0.0% (${fmtShortDate(nwd.activeStart)} → ${fmtShortDate(nwd.activeEnd)})`;
+          }
+        } else {
+          maxDdEl.hidden = true;
         }
       }
 
@@ -755,11 +849,12 @@
         return mainBot - frac * mainH;
       };
 
+      const maxDd = nwd.maxDrawdown || null;
       this.geom = {
         W, H, padL, axisR, plotW, mainTop, mainBot, mainH,
         showDd, ddTop, ddBot, ddH,
         showCf, cfTop, cfBot, cfH,
-        yMin, yMax, baseVal, series, accounts: activeAccounts, valToY,
+        yMin, yMax, baseVal, series, accounts: activeAccounts, maxDrawdown: maxDd, valToY,
       };
 
       // 1. Grid lines (batched)
@@ -963,6 +1058,74 @@
       }
       ctx.restore();
 
+      // Subtle Peak → Trough Max Drawdown markers on the main trajectory curve (Total / Capital modes)
+      if (maxDd && maxDd.hasDrawdown && (mode === "total" || mode === "capital")) {
+        const px = this._idxToX(maxDd.peakIdx);
+        const py = valToY(maxDd.peakVal);
+        const tx = this._idxToX(maxDd.troughIdx);
+        const ty = valToY(maxDd.troughVal);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(padL, mainTop, plotW, mainH);
+        ctx.clip();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = "rgba(217, 45, 32, 0.55)";
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(tx, py);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Peak marker
+        ctx.beginPath();
+        ctx.arc(px, py, 3.6, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.strokeStyle = "#475569";
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        // Trough marker (Max Drawdown point)
+        ctx.beginPath();
+        ctx.arc(tx, ty, 4.2, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.strokeStyle = CANVAS_COLORS.down;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // If Drawdown sub-pane is hidden/collapsed, render a compact Max DD pill inside top-left of main pane
+      // so exported PNG snapshots and chart-only views always display the period's Max Drawdown.
+      if (!showDd && maxDd && series.length >= 2) {
+        const isDark = CANVAS_COLORS.bg === "#0f172a";
+        const badgeTxt = maxDd.hasDrawdown
+          ? `${nwTr("Max DD")}: ${fmtPct(maxDd.pct, { decimals: 1 })} (${fmtMoney(maxDd.amount, { signed: true, compact: true })})`
+          : `${nwTr("Max DD")}: 0.0%`;
+        ctx.save();
+        ctx.font = `700 10.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+        const bw = ctx.measureText(badgeTxt).width + 14;
+        const bh = 20;
+        const bx = padL + 8;
+        const by = mainTop + 8;
+        drawRoundRect(ctx, bx, by, bw, bh, 999);
+        ctx.fillStyle = maxDd.hasDrawdown
+          ? (isDark ? "rgba(127, 29, 29, 0.50)" : "rgba(254, 242, 242, 0.92)")
+          : (isDark ? "rgba(30, 41, 59, 0.85)" : "rgba(248, 250, 252, 0.90)");
+        ctx.fill();
+        ctx.strokeStyle = maxDd.hasDrawdown ? "rgba(217, 45, 32, 0.40)" : "rgba(148, 163, 184, 0.45)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = maxDd.hasDrawdown ? (isDark ? "#fca5a5" : CANVAS_COLORS.down) : CANVAS_COLORS.muted;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(badgeTxt, bx + 7, by + bh / 2 + 0.5);
+        ctx.restore();
+      }
+
       // Main pane border lines
       ctx.strokeStyle = CANVAS_COLORS.axis;
       ctx.lineWidth = 1;
@@ -1003,12 +1166,59 @@
         ctx.lineWidth = 1.4;
         ctx.stroke();
 
-        // Pane label & right axis
+        // Highlight period Max Drawdown level & trough marker in Drawdown sub-pane
+        if (maxDd && maxDd.hasDrawdown) {
+          const mY = Math.round(ddToY(maxDd.pct)) + 0.5;
+          const mX = this._idxToX(maxDd.troughIdx);
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = "rgba(217, 45, 32, 0.45)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(padL, mY);
+          ctx.lineTo(padL + plotW, mY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.beginPath();
+          ctx.arc(mX, ddToY(maxDd.pct), 3.6, 0, Math.PI * 2);
+          ctx.fillStyle = "#ffffff";
+          ctx.fill();
+          ctx.strokeStyle = CANVAS_COLORS.down;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+
+        // Pane label, period Max Drawdown readout & right axis
+        const ddTitle = nwTr("DRAWDOWN");
+        ctx.font = `700 10px ${CANVAS_SANS_FONT}`;
+        const ddTitleW = ctx.measureText(ddTitle).width;
         ctx.fillStyle = CANVAS_COLORS.muted;
-        ctx.font = "700 10px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
-        ctx.fillText(nwTr("DRAWDOWN"), padL + 4, ddTop + 2);
+        ctx.fillText(ddTitle, padL + 4, ddTop + 2);
+
+        if (maxDd) {
+          const isDark = CANVAS_COLORS.bg === "#0f172a";
+          const ddStatTxt = maxDd.hasDrawdown
+            ? (plotW >= 420
+                ? `${nwTr("Max")}: ${fmtPct(maxDd.pct, { decimals: 1 })} (${fmtMoney(maxDd.amount, { signed: true, compact: true })}) • ${fmtShortDate(maxDd.peakDate)} → ${fmtShortDate(maxDd.troughDate)}`
+                : `${nwTr("Max")}: ${fmtPct(maxDd.pct, { decimals: 1 })} (${fmtMoney(maxDd.amount, { signed: true, compact: true })})`)
+            : `${nwTr("Max")}: 0.0%`;
+          ctx.font = `700 10px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
+          const statW = ctx.measureText(ddStatTxt).width;
+          const statX = padL + 4 + ddTitleW + 8;
+          if (statX + statW + 8 <= padL + plotW) {
+            drawRoundRect(ctx, statX - 4, ddTop + 1, statW + 8, 13, 3);
+            ctx.fillStyle = maxDd.hasDrawdown
+              ? (isDark ? "rgba(127, 29, 29, 0.48)" : "rgba(254, 242, 242, 0.90)")
+              : (isDark ? "rgba(30, 41, 59, 0.85)" : "rgba(248, 250, 252, 0.85)");
+            ctx.fill();
+            ctx.fillStyle = maxDd.hasDrawdown ? (isDark ? "#fca5a5" : CANVAS_COLORS.down) : CANVAS_COLORS.muted;
+            ctx.fillText(ddStatTxt, statX, ddTop + 2);
+          }
+        }
+
+        ctx.fillStyle = CANVAS_COLORS.muted;
         ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillText("0%", padL + plotW + 8, ddTop + 3);
         ctx.fillText(`${minDd}%`, padL + plotW + 8, ddBot - 12);
@@ -1104,8 +1314,10 @@
         ctx.setLineDash([]);
 
         const midX = (x0 + x1) / 2;
-        const label = `${fmtMoney(delta, { signed: true })} (${fmtPct(pct)})  •  ${fmtShortDate(p0.date)} → ${fmtShortDate(p1.date)}`;
-        ctx.font = "700 11.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+        const dragDd = this._computePeriodMaxDrawdown(g.series.slice(i0, i1 + 1));
+        const ddPart = (dragDd && dragDd.hasDrawdown) ? `  •  ${nwTr("Max DD")} ${fmtPct(dragDd.pct, { decimals: 1 })}` : "";
+        const label = `${fmtMoney(delta, { signed: true })} (${fmtPct(pct)})  •  ${fmtShortDate(p0.date)} → ${fmtShortDate(p1.date)}${ddPart}`;
+        ctx.font = `700 11.5px ui-monospace, SFMono-Regular, Menlo, ${CANVAS_SANS_FONT}`;
         const tw = ctx.measureText(label).width;
         const pw = tw + 18;
         const px = Math.max(g.padL + 6, Math.min(g.padL + g.plotW - pw - 6, midX - pw / 2));
@@ -1270,6 +1482,18 @@
           el("span", { class: "lg-k", text: nwTr("Drawdown") }),
           el("span", { class: `lg-v ${pt.winDrawdownPct < 0 ? "neg" : ""}`, text: fmtPct(pt.winDrawdownPct, { signed: true }) }),
         ]));
+        if (nwd.maxDrawdown) {
+          const md = nwd.maxDrawdown;
+          bar.appendChild(el("span", { class: "lg-item" }, [
+            el("span", { class: "lg-k", text: nwTr("Max DD") }),
+            el("span", {
+              class: `lg-v ${md.hasDrawdown ? "neg" : ""}`,
+              text: md.hasDrawdown
+                ? `${fmtPct(md.pct, { decimals: 1 })} (${fmtMoney(md.amount, { signed: true, compact: true })})`
+                : "0.0%",
+            }),
+          ]));
+        }
       }
     },
   };

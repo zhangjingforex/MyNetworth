@@ -3205,11 +3205,27 @@ def main() -> int:
     wait_ms(120)
     print(f"[PASS] 26. All 11 Chart & Diagram PNG Snapshots E2E OK (Desktop+Android+ZH+MinGuard, sample={snaps_ok['holdings-map']})")
 
-    # === 27. Net Worth Trajectory Custom Time Period & Arbitrary Account Combination E2E ===
+    # === 27. Net Worth Trajectory Custom Time Period, Max Drawdown & Arbitrary Account Combination E2E ===
     cdp.eval("window.__MYNETWORTH__.setView('overview')")
     wait_ms(260)
     base_nw = cdp.eval("window.__MYNETWORTH__.getNwTrajectoryState()")
     assert base_nw["pointsCount"] >= 24 and not base_nw["isCustomPeriod"] and not base_nw["isCustomAccounts"], base_nw
+    # 27.0 Verify Max Drawdown in specified period (baseline ALL period + pill + Privacy Mode + Drawdown sub-pane toggle)
+    base_dd = base_nw["maxDrawdown"]
+    assert base_dd is not None and isinstance(base_dd["pct"], (int, float)) and base_dd["pct"] <= 0, base_nw
+    base_dd_txt = cdp.eval("document.getElementById('nw-filter-maxdd')?.textContent || ''")
+    assert not cdp.eval("document.getElementById('nw-filter-maxdd').hidden") and "Max DD:" in base_dd_txt, base_dd_txt
+    if base_dd["hasDrawdown"]:
+      assert base_dd["peakDate"] < base_dd["troughDate"] and base_dd["amount"] < 0 and base_dd["peakVal"] > base_dd["troughVal"], base_dd
+      exp_pct = round(((base_dd["troughVal"] - base_dd["peakVal"]) / base_dd["peakVal"]) * 100.0, 2)
+      assert abs(base_dd["pct"] - exp_pct) <= 0.02, (base_dd, exp_pct)
+      assert f"{base_dd['pct']:.1f}%" in base_dd_txt, (base_dd_txt, base_dd)
+    # Verify Drawdown sub-pane OFF still renders cleanly with main-pane Max DD badge
+    cdp.eval("document.getElementById('chk-drawdown').click()")
+    wait_ms(140)
+    assert count_non_white_pixels(cdp, "nw-canvas-base") > 400, "NW chart blank when Drawdown sub-pane unchecked"
+    cdp.eval("document.getElementById('chk-drawdown').click()")
+    wait_ms(140)
     all_ids = base_nw["activeAccountIds"]
     assert len(all_ids) >= 4, f"Expected >=4 accounts in demo vault, got {all_ids}"
 
@@ -3222,6 +3238,7 @@ def main() -> int:
     wait_ms(120)
     empty_nw = cdp.eval("window.__MYNETWORTH__.getNwTrajectoryState()")
     assert empty_nw["pointsCount"] == 0 and empty_nw["activeAccountIds"] == [], empty_nw
+    assert cdp.eval("document.getElementById('nw-filter-maxdd').hidden"), "Max DD pill should hide when 0 accounts selected"
     assert cdp.eval("!document.getElementById('nw-empty').hidden && !document.getElementById('nw-empty-reset-btn').hidden")
     for aid in pick_two:
       cdp.eval(f"document.querySelector('#nw-acct-list input[data-acct-id={json.dumps(aid)}]').click()")
@@ -3230,7 +3247,7 @@ def main() -> int:
     wait_ms(140)
     assert cdp.eval("document.getElementById('nw-acct-pop').hidden"), "Done button should close popover"
 
-    # 27b. Choose an arbitrary custom date range inside history
+    # 27b. Choose an arbitrary custom date range inside history & verify period-scoped Max Drawdown recalculates strictly inside [cust_start, cust_end]
     cust_start = "2024-06-01"
     cust_end = "2025-06-30"
     cdp.eval(f"""(() => {{
@@ -3246,6 +3263,12 @@ def main() -> int:
     assert cust_nw["periodMode"] == "CUSTOM" and cust_nw["isCustomPeriod"] and cust_nw["isCustomAccounts"], cust_nw
     assert set(cust_nw["activeAccountIds"]) == set(pick_two), (cust_nw, pick_two)
     assert cust_nw["pointsCount"] >= 5 and cust_nw["firstPoint"]["date"] >= cust_start and cust_nw["lastPoint"]["date"] <= cust_end, cust_nw
+    cust_dd = cust_nw["maxDrawdown"]
+    assert cust_dd is not None and cust_dd["pct"] <= 0, cust_nw
+    if cust_dd["hasDrawdown"]:
+      assert cust_start <= cust_dd["peakDate"] < cust_dd["troughDate"] <= cust_end, cust_dd
+    cust_dd_txt = cdp.eval("document.getElementById('nw-filter-maxdd')?.textContent || ''")
+    assert not cdp.eval("document.getElementById('nw-filter-maxdd').hidden") and "Max DD:" in cust_dd_txt, cust_dd_txt
     assert 0 < cust_nw["lastPoint"]["total"] < base_nw["lastPoint"]["total"], (cust_nw, base_nw)
     assert count_non_white_pixels(cdp, "nw-canvas-base") > 400, "Custom trajectory chart blank"
 
@@ -3267,11 +3290,13 @@ def main() -> int:
     assert reloaded_nw["periodMode"] == "CUSTOM" and reloaded_nw["startDate"] == cust_start and reloaded_nw["endDate"] == cust_end, reloaded_nw
     assert set(reloaded_nw["activeAccountIds"]) == set(pick_two), reloaded_nw
 
-    # 27f. Verify Chinese (ZH) labels & Mobile 412x915 zero horizontal overflow
+    # 27f. Verify Chinese (ZH) labels (incl. 最大回撤) & Mobile 412x915 zero horizontal overflow
     cdp.eval("window.__MYNETWORTH__.setLang('zh')")
     wait_ms(160)
     zh_lbl = cdp.eval("document.getElementById('nw-acct-btn-lbl')?.textContent || ''")
+    zh_dd = cdp.eval("document.getElementById('nw-filter-maxdd')?.textContent || ''")
     assert "账户：" in zh_lbl, f"Expected Chinese account combination label, got {zh_lbl!r}"
+    assert "最大回撤:" in zh_dd, f"Expected Chinese Max DD pill, got {zh_dd!r}"
     cdp.call("Emulation.setDeviceMetricsOverride", {"width": 412, "height": 915, "deviceScaleFactor": 2, "mobile": True})
     wait_ms(220)
     mob_ovf = cdp.eval("Math.max(0, document.documentElement.scrollWidth - window.innerWidth)")
@@ -3285,7 +3310,7 @@ def main() -> int:
     wait_ms(200)
     rst_nw = cdp.eval("window.__MYNETWORTH__.getNwTrajectoryState()")
     assert not rst_nw["isCustomPeriod"] and not rst_nw["isCustomAccounts"] and len(rst_nw["activeAccountIds"]) == len(all_ids), rst_nw
-    print(f"[PASS] 27. Net Worth Trajectory Custom Period & Account Combination E2E OK (pts={cust_nw['pointsCount']}, {cust_nw['activeStart']}->{cust_nw['activeEnd']}, accts={len(pick_two)}, reloaded=OK, mobileOverflow=0px)")
+    print(f"[PASS] 27. Net Worth Trajectory Custom Period, Max Drawdown & Account Combination E2E OK (pts={cust_nw['pointsCount']}, {cust_nw['activeStart']}->{cust_nw['activeEnd']}, baseDD={base_dd['pct']}%, custDD={cust_dd['pct']}%, accts={len(pick_two)}, reloaded=OK, mobileOverflow=0px)")
 
     # === 28. Trading "By Ticker" Chart Renders ALL Traded Tickers (No 12-Ticker Truncation) ===
     with tempfile.TemporaryDirectory(prefix="nw_byticker_") as td_bt:

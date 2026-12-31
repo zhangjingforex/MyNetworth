@@ -332,7 +332,7 @@ SnapTrade typically exposes ~12–24 months of Fidelity transactions. For comple
 - **Net Worth Trajectory Chart:**
   - **Modes:** Total, By Institution, By Account, By Tax Bucket, Net Worth vs Invested.
   - **Scale & Sub-Panes:** Linear / Log / `%` return; toggleable **Underwater Drawdown** and **Monthly Net Cash Flow** sub-panes.
-  - **Custom Time Period & Account Combination:** Independently pick any period (`Header (TF)`, `1M`–`ALL`, or **Custom Range** with exact Start/End dates) and any custom combination of accounts via the searchable multi-select popover (with All/Clear, Tax Bucket chips, and Institution tri-state checkboxes). Shows live period `$` / `%` delta badge and persists across reloads.
+  - **Custom Time Period & Account Combination:** Independently pick any period (`Header (TF)`, `1M`–`ALL`, or **Custom Range** with exact Start/End dates) and any custom combination of accounts via the searchable multi-select popover (with All/Clear, Tax Bucket chips, and Institution tri-state checkboxes). Shows live period `$` / `%` delta and **Max Drawdown** (`%`, `$`, peak→trough dates & recovery status, highlighted directly on both the main curve and Drawdown sub-pane) and persists across reloads.
   - **Interactive Crosshair & Drag Measure:** Hover any day to inspect Net Worth, **Daily Change**, Drawdown, and Monthly Net Flow; click-and-drag across two dates to measure exact range `Δ$` and `Δ%`.
 - **Asset Allocation Donut & Top Holdings Concentration:** Slice by Asset Class, Institution, Tax Bucket, or Account.
 - **US Nationwide Net Worth Rank:** Benchmarks your Net Worth against official **Federal Reserve DFA (quarterly)** and **SCF (triennial)** household distributions by age group (click **Refresh Fed** to fetch latest releases).
