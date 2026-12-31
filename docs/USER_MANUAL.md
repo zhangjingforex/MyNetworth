@@ -308,7 +308,8 @@ MyNetWorth bridges both automatically:
 
 ### 4.7 Brokered CDs, Par-Quoted History, FDIC Sweeps & Reverse Splits
 
-- **Brokered CDs (9-character CUSIP CD holdings):** Fidelity & Schwab report brokered CDs with par-price units (`~100`) and sometimes inflate historical `/balanceHistory` points by 100× or report `$1` face cost basis (creating bogus `+9,800%` gains). MyNetWorth automatically:
+- **Brokered CDs & FDIC Core Sweep Reconciliation (`py/fidelity_cd.py`):** Fidelity & Schwab brokered CDs (9-character CUSIP CDs such as `69355NPP4`) interact with Fidelity IRA/HSA `FDIC99*` core cash deposit sweeps across Day 0 (order filled) and Day 1 (settled). MyNetWorth includes a dedicated Fidelity CD module (`py/fidelity_cd.py`) that automatically:
+  - Strictly distinguishes Fidelity `FDIC99*` core deposit sweeps from real brokered CDs so newly settled CDs + lagging un-debited `FDIC*` sweeps are reconciled against `/balances/v2` `net_value` and **never** double-counted in Net Worth or Today's Change (and self-heals any already double-counted snapshots or 1–3 day settlement spikes on load/merge).
   - Detects and normalizes brokered CDs to **0% return (like Cash & Core)** so Holdings Map and Unrealized P&L stay clean.
   - Sanitizes 100× par-inflated (`pos_par100`) historical balance points and prevents par-100 CD unit mismatches or split-repaired anchors from pushing the Net Worth trajectory negative or wildly distorted — automatically self-healing on startup and after every sync.
 - **Core Money Market & FDIC Deposit Sweeps (`SPAXX`, `FDRXX`, `FDIC99367`, etc.):** Automatically classified as `Cash & Core` and excluded from equity **FIFO Realized P&L** (while still preserved in raw Activity & Orders for full auditability).

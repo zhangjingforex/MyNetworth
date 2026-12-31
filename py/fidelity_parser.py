@@ -24,6 +24,7 @@ from typing import Any, Callable
 EMPOWER_PARSER_VERSION = 2
 
 from py.io_utils import write_bytes_atomic
+from py.fidelity_cd import is_trimmable_core_cash
 from py.state_schema import (
     MONEY_MARKET_SYMBOLS,
     OPTION_SYMBOL_RE,
@@ -531,7 +532,7 @@ def parse_positions_csv(text: str, filename: str = "") -> dict[str, Any]:
         if p["symbol"] == "PENDING" and float(p["currentValue"]) < -0.005:
           continue
         cv = float(p["currentValue"])
-        if remaining_debit > 0.005 and p.get("isCoreCash") and cv > 0.0:
+        if remaining_debit > 0.005 and is_trimmable_core_cash(p) and cv > 0.0:
           take = min(cv, remaining_debit)
           new_cv = round(cv - take, 2)
           remaining_debit = round(remaining_debit - take, 2)

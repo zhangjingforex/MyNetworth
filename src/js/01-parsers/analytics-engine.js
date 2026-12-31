@@ -2353,7 +2353,26 @@
         if (sym.length >= 8 && /\d/.test(sym) && /^[A-Z0-9]{8,12}$/.test(sym)) return false;
         return /^[A-Z][A-Z0-9.\-]{0,11}$/.test(sym);
       };
-      const isCdPositionClient = (sym, desc, holdingType) => {
+      const isFdicCoreSweepClient = (sym, desc, holdingType, isCore) => {
+        if (isCore) return true;
+        const s = String(sym || "").replace(/\*+$/, "").trim().toUpperCase();
+        const d = String(desc || "").toUpperCase();
+        const ht = String(holdingType || "").trim().toUpperCase();
+        if (ht === "SWEEP" || ht === "MONEY MARKET" || ht === "MONEY_MARKET") return true;
+        if (MONEY_MARKET_SET.has(s) || s === "CASH" || s === "USD" || s === "CORE" || s === "PENDING" || /^FDIC[0-9A-Z]*$/.test(s)) return true;
+        if (
+          d.includes("FDIC INSURED DEPOSIT")
+          || d.includes("FDIC-INSURED DEPOSIT")
+          || d.includes("DEPOSIT SWEEP")
+          || d.includes("NOT COVERED BY SIPC")
+          || d.includes("NOT COVERD BY SIPC")
+          || d.includes("CORE ACCOUNT")
+          || d.includes("CORE POSITION")
+        ) return true;
+        return false;
+      };
+      const isCdPositionClient = (sym, desc, holdingType, isCore) => {
+        if (isFdicCoreSweepClient(sym, desc, holdingType, isCore)) return false;
         const s = String(sym || "").replace(/\*+$/, "").trim().toUpperCase();
         const d = String(desc || "").toUpperCase();
         const ht = String(holdingType || "").trim().toUpperCase();
@@ -2361,7 +2380,7 @@
         if (d.includes("CERTIFICATE OF DEPOSIT") || d.includes("BROKERED CD")) return true;
         if (s.length >= 8 && /\d/.test(s) && /^[A-Z0-9]{8,12}$/.test(s)) {
           if (/(?:\b|\d{2})CD\b/.test(d)) return true;
-          if ((d.includes("FDIC INS") || d.includes("FDIC-INS") || d.includes("FDIC INSURED")) && !d.includes("DEPOSIT SWEEP")) return true;
+          if ((d.includes("FDIC INS") || d.includes("FDIC-INS") || d.includes("FDIC INSURED")) && (d.includes("%") || /\bDUE\s+\d{1,2}\/\d{1,2}\/\d{2,4}\b/.test(d))) return true;
         }
         return false;
       };
@@ -2373,7 +2392,7 @@
         for (let j = 0; j < list.length; j++) {
           const p = Object.assign({}, list[j]);
           const symUp = String(p.symbol || "").trim().toUpperCase();
-          const isCdPos = isCdPositionClient(symUp, p.description, p.holdingType);
+          const isCdPos = isCdPositionClient(symUp, p.description, p.holdingType, Boolean(p.isCoreCash));
           const isCashLike = Boolean(p.isCoreCash || isCdPos);
           if (isCdPos) {
             const oldTg = Number(p.totalGain || 0);

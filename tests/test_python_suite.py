@@ -7383,6 +7383,218 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
         gh_srv.shutdown()
         gh_srv.server_close()
 
+  def test_64_fidelity_cd_module_fdic_sweep_double_count_and_self_heal(self) -> None:
+    """Regression: Fidelity FDIC99* core cash sweeps must NEVER be misclassified as CDs;
+    newly settled brokered CDs (e.g. 69355NPP4) + un-debited FDIC* sweeps must never double-count
+    during live SnapTrade sync, CSV import, or startup/post-merge self-healing."""
+    import copy
+    from py.fidelity_cd import (
+        estimate_cd_face_value,
+        is_brokered_cd,
+        is_fdic_core_sweep,
+        is_trimmable_core_cash,
+        reconcile_cd_positions_against_reported_total,
+        repair_double_counted_cd_accounts,
+    )
+    from py.fidelity_parser import parse_fidelity_file
+    from py.snaptrade_client import fetch_and_normalize_snaptrade, repair_snaptrade_vault_anomalies
+    from py.state_schema import empty_vault, is_cd_position
+
+    # 1. Strict mutual exclusion between Fidelity FDIC* core sweeps and real brokered CDs
+    fdic_sweeps = [
+        ("FDIC99391", "FDIC INSURED DEPOSIT AT ASSOCIATED BK IRA NOT COVERED BY SIPC", "other"),
+        ("FDIC99433", "FDIC INSURED DEPOSIT AT BNY MELLON IRA NOT COVERED BY SIPC", "other"),
+        ("FDIC99367", "FDIC INSURED DEPOSIT AT CITIBANK IRA NOT COVERED BY SIPC", "other"),
+        ("FDIC99458", "FDIC INSURED DEPOSIT AT US BANK IRA NOT COVERED BY SIPC", "other"),
+        ("FDIC99417", "FDIC INSURED DEPOSIT AT CIBC BANK USA IRA NOT COVERED BY SIPC", "other"),
+        ("FDIC99359", "FDIC INSURED DEPOSIT AT CITIBANK HSA NOT COVERED BY SIPC", "other"),
+        ("FDIC99532", "FDIC INSURED DEPOSIT CITIZENS BK NA IRA NOT COVERD BY SIPC", "other"),
+        ("SPAXX", "FIDELITY GOVERNMENT MONEY MARKET", "other"),
+        ("FDRXX", "FIDELITY GOVERNMENT CASH RESERVES", "other"),
+    ]
+    for sym, desc, ht in fdic_sweeps:
+      self.assertTrue(is_fdic_core_sweep(sym, desc, ht), f"Expected sweep: {sym}")
+      self.assertFalse(is_brokered_cd(sym, desc, ht), f"FDIC sweep must NOT be CD: {sym}")
+      self.assertFalse(is_cd_position(sym, desc, ht), f"is_cd_position must reject sweep: {sym}")
+      self.assertTrue(is_trimmable_core_cash({"symbol": sym, "description": desc, "holdingType": ht, "isCoreCash": True}))
+
+    real_cds = [
+        ("69355NPP4", "PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027", "other"),
+        ("69355NPP4", "PNC BANK, NTNL AS 4.8%27CD FDIC INS DUE 12/31/27US", "other"),
+        ("46661FJ34", "JPMORGAN CHASE BK N A CD 4.70000% 08/21/2031", "bond"),
+        ("06051X5V0", "BANK OF AMERICA NA CD 3.90000% 01/11/2027", "other"),
+    ]
+    for sym, desc, ht in real_cds:
+      self.assertFalse(is_fdic_core_sweep(sym, desc, ht), f"CD must NOT be sweep: {sym}")
+      self.assertTrue(is_brokered_cd(sym, desc, ht), f"Expected CD: {sym} / {desc}")
+      self.assertTrue(is_cd_position(sym, desc, ht))
+      self.assertFalse(is_trimmable_core_cash({"symbol": sym, "description": desc, "holdingType": ht, "assetClass": "Cash & Core", "isCoreCash": False}))
+
+    self.assertEqual(
+        estimate_cd_face_value({"symbol": "69355NPP4", "quantity": 1100000.0, "lastPrice": 0.9996, "currentValue": 1099560.0}),
+        1100000.0,
+    )
+    self.assertEqual(
+        estimate_cd_face_value({"symbol": "69355NPP4", "quantity": 5000.0, "lastPrice": 99.9428, "currentValue": 499714.0}),
+        500000.0,
+    )
+
+    # 2. Live SnapTrade sync: Fidelity IRA with settled $1.1M CD + 5 un-debited FDIC* sweeps
+    #    must reconcile cleanly against /balances/v2 net_value ($1,218,066.18) with zero double-count!
+    class _MockFidelityCdClient:
+      def list_authorizations(self, uid: str, usec: str) -> list[dict]:
+        return [{"id": "c1", "brokerage": {"name": "Fidelity", "slug": "FIDELITY"}, "data_freshness": {"institution": "delayed", "snaptrade": "realtime"}}]
+
+      def list_accounts(self, uid: str, usec: str) -> list[dict]:
+        return [{
+            "id": "st-ira-1", "connection_id": "c1", "institution_name": "Fidelity",
+            "name": "SYNTHETIC IRA", "kind": "investment", "raw_type": "IRA",
+            "institution_account_id": "IRA900001", "masked_account_number": "****0001",
+            "net_value": {"amount": 1219172.39, "currency": "USD"},
+            "sync_status": {"balances": "2026-12-30T18:41:23+00:00", "positions": "2026-12-30T18:41:23+00:00"},
+        }]
+
+      def get_account_balances(self, aid: str, uid: str, usec: str) -> dict:
+        return {
+            "net_value": {"amount": "1218066.18", "currency": "USD"},
+            "cash": [{"currency": "USD", "amount": "1102166.36"}],
+        }
+
+      def get_account_positions(self, aid: str, uid: str, usec: str) -> list[dict]:
+        return [
+            {"instrument": {"symbol": "FDIC99391", "description": "FDIC INSURED DEPOSIT AT ASSOCIATED BK IRA NOT COVERED BY SIPC", "type": {"code": "other"}}, "units": 134369.92, "price": 1.0, "cost_basis": 1.0, "cash_equivalent": True},
+            {"instrument": {"symbol": "FDIC99433", "description": "FDIC INSURED DEPOSIT AT BNY MELLON IRA NOT COVERED BY SIPC", "type": {"code": "other"}}, "units": 245000.0, "price": 1.0, "cost_basis": 1.0, "cash_equivalent": True},
+            {"instrument": {"symbol": "FDIC99367", "description": "FDIC INSURED DEPOSIT AT CITIBANK IRA NOT COVERED BY SIPC", "type": {"code": "other"}}, "units": 245000.0, "price": 1.0, "cost_basis": 1.0, "cash_equivalent": True},
+            {"instrument": {"symbol": "FDIC99458", "description": "FDIC INSURED DEPOSIT AT US BANK IRA NOT COVERED BY SIPC", "type": {"code": "other"}}, "units": 232796.44, "price": 1.0, "cost_basis": 1.0, "cash_equivalent": True},
+            {"instrument": {"symbol": "FDIC99417", "description": "FDIC INSURED DEPOSIT AT CIBC BANK USA IRA NOT COVERED BY SIPC", "type": {"code": "other"}}, "units": 245000.0, "price": 1.0, "cost_basis": 1.0, "cash_equivalent": True},
+            {"instrument": {"symbol": "ETHD", "description": "ProShares UltraShort Ether ETF", "type": {"code": "etf"}}, "units": 1161.055, "price": 49.81, "cost_basis": 51.0003},
+            {"instrument": {"symbol": "TSLZ", "description": "T-Rex 2X Inverse Tesla ETF", "type": {"code": "etf"}}, "units": 7137.767, "price": 8.20, "cost_basis": 8.2799},
+            {"instrument": {"symbol": "69355NPP4", "description": "PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027", "type": {"code": "other"}}, "units": 1100000.0, "price": 0.9996, "cost_basis": 1.0},
+        ]
+
+      def get_account_balance_history(self, aid: str, uid: str, usec: str) -> list[dict]:
+        return [{"date": "2026-12-30", "total_value": "1219172.40"}]
+
+      def get_account_orders(self, aid: str, uid: str, usec: str) -> list[dict]:
+        return []
+
+      def get_account_transactions(self, aid: str, uid: str, usec: str) -> list[dict]:
+        return []
+
+    parsed_live = fetch_and_normalize_snaptrade(_MockFidelityCdClient(), "u1", "s1", quote_fetcher=None)
+    ira_acct = parsed_live["accounts"]["IRA900001"]
+    self.assertAlmostEqual(ira_acct["currentValue"], 1218066.18, places=1)
+    self.assertAlmostEqual(ira_acct["cashValue"], 2144.34, places=1)
+    cd_live = next(p for p in parsed_live["positions"] if p["symbol"] == "69355NPP4")
+    self.assertAlmostEqual(cd_live["currentValue"], 1099560.0, places=2)
+    self.assertEqual(cd_live["totalGain"], 0.0)
+    self.assertEqual(cd_live["dayGain"], 0.0)
+    fdic_sum_live = sum(p["currentValue"] for p in parsed_live["positions"] if p["symbol"].startswith("FDIC"))
+    self.assertAlmostEqual(fdic_sum_live, 2144.34, places=1)
+
+    # Schwab-style Cash & Core CD must NEVER be trimmed; only liquid CASH is trimmed
+    schwab_pos, sch_rec = reconcile_cd_positions_against_reported_total(
+        [
+            {"symbol": "69355NPP4", "description": "PNC BANK, NTNL AS 4.8%27CD FDIC INS DUE 12/31/27US", "quantity": 5000.0, "lastPrice": 99.9428, "currentValue": 499714.0, "costBasis": 499714.0, "assetClass": "Cash & Core", "isCoreCash": False},
+            {"symbol": "CASH", "description": "Schwab Cash", "quantity": 500939.92, "lastPrice": 1.0, "currentValue": 500939.92, "costBasis": 500939.92, "assetClass": "Cash & Core", "isCoreCash": True},
+        ],
+        500653.92,
+    )
+    self.assertAlmostEqual(sch_rec["posValueSum"], 500653.92, places=2)
+    self.assertEqual(next(p for p in schwab_pos if p["symbol"] == "69355NPP4")["currentValue"], 499714.0)
+    self.assertAlmostEqual(next(p for p in schwab_pos if p["symbol"] == "CASH")["currentValue"], 939.92, places=2)
+
+    # 3. Offline self-heal of an already-corrupted vault (2 accounts + 1-day spike + legitimate deposit control)
+    v = empty_vault()
+    v["accounts"] = {
+        "IRA_A": {
+            "id": "IRA_A", "name": "SYNTHETIC IRA A", "institution": "Fidelity",
+            "type": "Traditional IRA", "taxBucket": "tax_deferred",
+            "currentValue": 2312147.69, "cashValue": 1102166.36, "investedValue": 1209981.33,
+            "costBasis": 2320040.51, "dayGain": 1095785.82, "totalGain": -7892.82,
+            "asOf": "2026-12-31", "dayGainSource": "balance_history",
+        },
+        "IRA_LEGIT": {
+            "id": "IRA_LEGIT", "name": "SYNTHETIC DEPOSIT IRA", "institution": "Fidelity",
+            "type": "Traditional IRA", "taxBucket": "tax_deferred",
+            "currentValue": 605000.0, "cashValue": 305000.0, "investedValue": 300000.0,
+            "costBasis": 605000.0, "dayGain": 300000.0, "totalGain": 0.0,
+            "asOf": "2026-12-31", "dayGainSource": "balance_history",
+        },
+    }
+    v["positions"] = [
+        {"accountId": "IRA_A", "symbol": "FDIC99391", "description": "FDIC INSURED DEPOSIT AT ASSOCIATED BK IRA NOT COVERED BY SIPC", "quantity": 134369.92, "lastPrice": 1.0, "currentValue": 134369.92, "costBasis": 134369.92, "assetClass": "Cash & Core", "isCoreCash": True, "dayGain": 0.0, "totalGain": 0.0},
+        {"accountId": "IRA_A", "symbol": "FDIC99433", "description": "FDIC INSURED DEPOSIT AT BNY MELLON IRA NOT COVERED BY SIPC", "quantity": 245000.0, "lastPrice": 1.0, "currentValue": 245000.0, "costBasis": 245000.0, "assetClass": "Cash & Core", "isCoreCash": True, "dayGain": 0.0, "totalGain": 0.0},
+        {"accountId": "IRA_A", "symbol": "FDIC99367", "description": "FDIC INSURED DEPOSIT AT CITIBANK IRA NOT COVERED BY SIPC", "quantity": 245000.0, "lastPrice": 1.0, "currentValue": 245000.0, "costBasis": 245000.0, "assetClass": "Cash & Core", "isCoreCash": True, "dayGain": 0.0, "totalGain": 0.0},
+        {"accountId": "IRA_A", "symbol": "FDIC99458", "description": "FDIC INSURED DEPOSIT AT US BANK IRA NOT COVERED BY SIPC", "quantity": 232796.44, "lastPrice": 1.0, "currentValue": 232796.44, "costBasis": 232796.44, "assetClass": "Cash & Core", "isCoreCash": True, "dayGain": 0.0, "totalGain": 0.0},
+        {"accountId": "IRA_A", "symbol": "FDIC99417", "description": "FDIC INSURED DEPOSIT AT CIBC BANK USA IRA NOT COVERED BY SIPC", "quantity": 245000.0, "lastPrice": 1.0, "currentValue": 245000.0, "costBasis": 245000.0, "assetClass": "Cash & Core", "isCoreCash": True, "dayGain": 0.0, "totalGain": 0.0},
+        {"accountId": "IRA_A", "symbol": "ETHD", "description": "ProShares UltraShort Ether ETF", "quantity": 1161.055, "lastPrice": 44.755, "currentValue": 51963.02, "costBasis": 59214.15, "assetClass": "Crypto & Digital", "isCoreCash": False, "dayGain": -5869.13, "totalGain": -7251.13},
+        {"accountId": "IRA_A", "symbol": "TSLZ", "description": "T-Rex 2X Inverse Tesla ETF", "quantity": 7137.767, "lastPrice": 8.19, "currentValue": 58458.31, "costBasis": 59100.0, "assetClass": "US Index & ETFs", "isCoreCash": False, "dayGain": -71.38, "totalGain": -641.69},
+        {"accountId": "IRA_A", "symbol": "69355NPP4", "description": "PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027", "quantity": 1100000.0, "lastPrice": 0.9996, "currentValue": 1099560.0, "costBasis": 1099560.0, "assetClass": "Fixed Income", "isCoreCash": False, "dayGain": 0.0, "totalGain": 0.0},
+        # Negative control account: already holds $300K CD + received real $300K rollover transfer_in!
+        {"accountId": "IRA_LEGIT", "symbol": "FDIC99391", "description": "FDIC INSURED DEPOSIT AT ASSOCIATED BK IRA NOT COVERED BY SIPC", "quantity": 305000.0, "lastPrice": 1.0, "currentValue": 305000.0, "costBasis": 305000.0, "assetClass": "Cash & Core", "isCoreCash": True, "dayGain": 0.0, "totalGain": 0.0},
+        {"accountId": "IRA_LEGIT", "symbol": "69355NPP4", "description": "PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027", "quantity": 300000.0, "lastPrice": 1.0, "currentValue": 300000.0, "costBasis": 300000.0, "assetClass": "Fixed Income", "isCoreCash": False, "dayGain": 0.0, "totalGain": 0.0},
+    ]
+    v["balanceHistory"] = [
+        {"date": "2026-12-29", "accountId": "IRA_A", "balance": 1219172.41, "cash": 1100000.03, "invested": 119172.38, "source": "positions_csv"},
+        {"date": "2026-12-30", "accountId": "IRA_A", "balance": 1216361.87, "cash": 1100000.03, "invested": 116361.84, "source": "snaptrade_api"},
+        {"date": "2026-12-31", "accountId": "IRA_A", "balance": 2312147.69, "cash": 1102166.36, "invested": 1209981.33, "source": "snaptrade_api"},
+        {"date": "2026-12-30", "accountId": "IRA_LEGIT", "balance": 305000.0, "cash": 5000.0, "invested": 300000.0, "source": "snaptrade_api"},
+        {"date": "2026-12-31", "accountId": "IRA_LEGIT", "balance": 605000.0, "cash": 305000.0, "invested": 300000.0, "source": "snaptrade_api"},
+    ]
+    v["transactions"] = [
+        {"id": "dep1", "date": "2026-12-31", "accountId": "IRA_LEGIT", "category": "transfer_in", "isSweep": False, "amount": 300000.0, "description": "ROLLOVER TRANSFER IN"},
+    ]
+
+    rep = repair_double_counted_cd_accounts(v)
+    self.assertEqual(rep["accountsRepaired"], 1)
+    self.assertAlmostEqual(v["accounts"]["IRA_A"]["currentValue"], 1212147.69, places=2)
+    self.assertAlmostEqual(v["accounts"]["IRA_A"]["cashValue"], 2166.36, places=2)
+    self.assertAlmostEqual(v["accounts"]["IRA_A"]["dayGain"], -4214.18, places=2)
+    # Legitimate transfer_in account MUST remain untouched!
+    self.assertAlmostEqual(v["accounts"]["IRA_LEGIT"]["currentValue"], 605000.0, places=2)
+    self.assertAlmostEqual(v["accounts"]["IRA_LEGIT"]["cashValue"], 305000.0, places=2)
+    # Idempotency check
+    v_copy = copy.deepcopy(v)
+    rep_again = repair_double_counted_cd_accounts(v_copy)
+    self.assertEqual(rep_again["accountsRepaired"], 0)
+    self.assertEqual(v_copy["accounts"]["IRA_A"]["currentValue"], v["accounts"]["IRA_A"]["currentValue"])
+
+    # 4. Historical 1-day settlement spike repair (when Fidelity settles FDIC* the next day)
+    v_hist = empty_vault()
+    v_hist["accounts"]["IRA_H"] = {
+        "id": "IRA_H", "name": "SYNTHETIC IRA H", "institution": "Fidelity",
+        "type": "Traditional IRA", "taxBucket": "tax_deferred",
+        "currentValue": 1215000.0, "cashValue": 2000.0, "investedValue": 1213000.0,
+        "asOf": "2026-12-30",
+    }
+    v_hist["positions"] = [
+        {"accountId": "IRA_H", "symbol": "69355NPP4", "description": "PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027", "quantity": 1100000.0, "lastPrice": 0.9996, "currentValue": 1099560.0, "costBasis": 1099560.0, "assetClass": "Fixed Income", "isCoreCash": False},
+        {"accountId": "IRA_H", "symbol": "FDIC99391", "description": "FDIC INSURED DEPOSIT AT ASSOCIATED BK IRA NOT COVERED BY SIPC", "quantity": 2000.0, "lastPrice": 1.0, "currentValue": 2000.0, "costBasis": 2000.0, "assetClass": "Cash & Core", "isCoreCash": True},
+    ]
+    v_hist["balanceHistory"] = [
+        {"date": "2026-12-28", "accountId": "IRA_H", "balance": 1216000.0, "cash": 1100000.0, "invested": 116000.0, "source": "snaptrade_api"},
+        {"date": "2026-12-29", "accountId": "IRA_H", "balance": 2315000.0, "cash": 1102000.0, "invested": 1213000.0, "source": "snaptrade_api"},
+        {"date": "2026-12-30", "accountId": "IRA_H", "balance": 1215000.0, "cash": 2000.0, "invested": 1213000.0, "source": "snaptrade_api"},
+    ]
+    rep_h = repair_snaptrade_vault_anomalies(v_hist)
+    self.assertGreaterEqual(rep_h["balancePointsFixed"], 1)
+    dec29_pt = next(b for b in v_hist["balanceHistory"] if b["date"] == "2026-12-29")
+    self.assertAlmostEqual(dec29_pt["balance"], 1215000.0, places=2)
+    self.assertAlmostEqual(dec29_pt["cash"], 2000.0, places=2)
+
+    # 5. Fidelity Positions CSV: Day-0 CD + un-debited FDIC99391 + negative Pending Activity nets cleanly
+    csv_cd = (
+        "Account Number,Account Name,Symbol,Description,Quantity,Last Price,Last Price Change,Current Value,Today's Gain/Loss Dollar,Today's Gain/Loss Percent,Total Gain/Loss Dollar,Total Gain/Loss Percent,Percent Of Account,Cost Basis Total,Average Cost Basis,Type\n"
+        'IRA900001,SYNTHETIC IRA,FDIC99391**,FDIC INSURED DEPOSIT AT ASSOCIATED BK IRA NOT COVERED BY SIPC,,,--,"$1,102,000.00",--,--,--,--,50.00%,--,--,Cash\n'
+        'IRA900001,SYNTHETIC IRA,69355NPP4,PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027,1100000,$0.9996,$0.00,"$1,099,560.00",$0.00,0.00%,$0.00,0.00%,50.00%,"$1,099,560.00",$0.9996,Cash\n'
+        'IRA900001,SYNTHETIC IRA,Pending Activity,,,,--,"-$1,100,000.00",--,--,--,--,--,--,--,\n'
+    ).encode("utf-8")
+    parsed_csv = parse_fidelity_file("Portfolio_Positions_Dec-31-2026.csv", csv_cd)
+    self.assertAlmostEqual(parsed_csv["accounts"]["IRA900001"]["currentValue"], 1101560.0, places=2)
+    self.assertAlmostEqual(next(p for p in parsed_csv["positions"] if p["symbol"] == "FDIC99391")["currentValue"], 2000.0, places=2)
+    self.assertAlmostEqual(next(p for p in parsed_csv["positions"] if p["symbol"] == "69355NPP4")["currentValue"], 1099560.0, places=2)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

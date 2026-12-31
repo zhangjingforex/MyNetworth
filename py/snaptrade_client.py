@@ -43,6 +43,12 @@ from urllib.parse import urlencode, urlsplit
 import urllib.request
 from zoneinfo import ZoneInfo
 
+from py.fidelity_cd import (
+    is_par_quoted_cd_tx,
+    normalize_vault_cd_positions,
+    reconcile_cd_positions_against_reported_total,
+    repair_double_counted_cd_accounts,
+)
 from py.io_utils import write_json_atomic
 from py.market_quotes import (
     _order_trade_date,
@@ -1778,44 +1784,14 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
       a["taxBucket"] = "liability"
       banking_fixed += 1
 
-  # 4a. Normalize brokered CD positions (e.g. 69355NPP4) to 0% / $0.00 unrealized & day profit
-  #     just like cash, fixing SnapTrade par-unit cost-basis quirks (avgCost=$1 vs $100 par).
-  cd_pos_fixed = 0
-  cd_aids_touched: set[str] = set()
-  for p in positions:
-    if not isinstance(p, dict):
-      continue
-    if not is_cd_position(str(p.get("symbol") or ""), str(p.get("description") or ""), str(p.get("holdingType") or "")):
-      continue
-    cur_v = round(float(p.get("currentValue") or 0.0), 2)
-    last_px = float(p.get("lastPrice") or 0.0)
-    target_avg = round(last_px if last_px > 0.0 else 1.0, 4)
-    if (
-        abs(float(p.get("totalGain") or 0.0)) >= 0.005
-        or abs(float(p.get("totalGainPct") or 0.0)) >= 0.005
-        or abs(float(p.get("dayGain") or 0.0)) >= 0.005
-        or abs(float(p.get("dayGainPct") or 0.0)) >= 0.005
-        or abs(float(p.get("costBasis") or 0.0) - cur_v) > 0.01
-    ):
-      p["costBasis"] = cur_v
-      p["avgCost"] = target_avg
-      p["totalGain"] = 0.0
-      p["totalGainPct"] = 0.0
-      p["dayGain"] = 0.0
-      p["dayGainPct"] = 0.0
-      cd_pos_fixed += 1
-      if p.get("accountId"):
-        cd_aids_touched.add(str(p["accountId"]))
-  if cd_aids_touched:
-    for aid in cd_aids_touched:
-      a_obj = accts.get(aid)
-      if not isinstance(a_obj, dict):
-        continue
-      a_pos = [p for p in positions if isinstance(p, dict) and str(p.get("accountId") or "") == aid]
-      if a_pos:
-        a_obj["costBasis"] = round(sum(float(p.get("costBasis") or 0.0) for p in a_pos), 2)
-        a_obj["totalGain"] = round(sum(float(p.get("totalGain") or 0.0) for p in a_pos), 2)
-    banking_fixed += cd_pos_fixed
+  # 4a. Dedicated Fidelity CD module: normalize brokered CDs to 0% / $0.00 profit AND
+  #     self-heal any account where settled brokered CDs & stale FDIC*/core cash sweeps double-counted!
+  cd_pos_fixed = normalize_vault_cd_positions(vault)
+  banking_fixed += cd_pos_fixed
+  cd_dc_rep = repair_double_counted_cd_accounts(vault)
+  banking_fixed += cd_dc_rep["accountsRepaired"]
+  bh_fixed += cd_dc_rep["historyPointsRepaired"]
+  positions = vault.get("positions") or []
 
   # 4b. Reconcile ex-div/legacy prevClose against prior-day snapshots before stale-price check
   prev_fixed = reconcile_prev_close_with_snapshots(
@@ -2151,37 +2127,17 @@ def fetch_and_normalize_snaptrade(
       pos_cash_sum = pos_value_sum
       pos_cost_sum = pos_value_sum
 
-    # Reconcile unsettled T+1 core money-market cash (e.g. Fidelity SPAXX not yet debited for
-    # intraday purchases) against authoritative /balances/v2 net_value so Net Worth never double-counts!
-    if (
-        reported_total is not None
-        and reported_total >= 0.0
-        and acct_kind in ("investment", "stock_plan", "")
-        and pos_value_sum > reported_total + 1.0
-        and pos_cash_sum > 1.0
-    ):
-      overage = round(pos_value_sum - reported_total, 2)
-      remaining_trim = min(overage, pos_cash_sum)
-      trimmed_positions: list[dict[str, Any]] = []
-      for p in acct_positions:
-        cur_v = float(p.get("currentValue") or 0.0)
-        is_cd_p = is_cd_position(str(p.get("symbol") or ""), str(p.get("description") or ""), str(p.get("holdingType") or ""))
-        if remaining_trim > 0.005 and not is_cd_p and (p.get("isCoreCash") or p.get("assetClass") == "Cash & Core") and cur_v > 0.0:
-          take = min(cur_v, remaining_trim)
-          new_v = round(cur_v - take, 2)
-          remaining_trim = round(remaining_trim - take, 2)
-          pos_value_sum = round(pos_value_sum - take, 2)
-          pos_cash_sum = round(pos_cash_sum - take, 2)
-          pos_cost_sum = round(pos_cost_sum - take, 2)
-          if new_v > 0.005:
-            px = float(p.get("lastPrice") or 1.0) or 1.0
-            p["currentValue"] = new_v
-            p["quantity"] = round(new_v / px, 6)
-            p["costBasis"] = new_v
-            trimmed_positions.append(p)
-        else:
-          trimmed_positions.append(p)
-      acct_positions = trimmed_positions
+    # Reconcile unsettled/settled core cash sweeps (Fidelity FDIC99*, SPAXX, FDRXX, etc.)
+    # against authoritative /balances/v2 net_value via py/fidelity_cd.py so newly settled
+    # brokered CDs (e.g. 69355NPP4) + un-debited FDIC* sweeps NEVER double-count Net Worth!
+    acct_positions, cd_rec = reconcile_cd_positions_against_reported_total(
+        acct_positions,
+        reported_total,
+        acct_kind=acct_kind,
+    )
+    pos_value_sum = cd_rec["posValueSum"]
+    pos_cash_sum = cd_rec["posCashSum"]
+    pos_cost_sum = cd_rec["posCostSum"]
 
     final_val = round(reported_total if (reported_total is not None and abs(reported_total) > 0.01 and pos_value_sum == 0) else pos_value_sum, 2)
     for p in acct_positions:

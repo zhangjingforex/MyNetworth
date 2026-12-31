@@ -10,6 +10,8 @@ import hashlib
 import re
 from typing import Any
 
+from py.fidelity_cd import is_brokered_cd, is_fdic_core_sweep
+
 VAULT_SCHEMA_VERSION = 1
 
 ACCOUNT_TAX_BUCKETS = (
@@ -260,30 +262,13 @@ def classify_account_type(account_name: str, account_number: str = "") -> tuple[
   return ("Account", "other")
 
 
-_CD_CUSIP_RE = re.compile(r"^[A-Z0-9]{8,12}$")
-_CD_DESC_TOKEN_RE = re.compile(r"(?:\b|\d{2})CD\b")
-
-
-def is_cd_position(symbol: str, description: str = "", holding_type: str = "") -> bool:
+def is_cd_position(symbol: str, description: str = "", holding_type: str = "", is_core_cash: bool = False) -> bool:
   """Return True when a holding is a Certificate of Deposit (brokered or bank CD).
 
-  Brokered CDs (e.g. CUSIP `69355NPP4` — `PNC BANK, NTNL AS 4.8%27CD FDIC INS DUE 12/31/27US`)
-  are held for fixed coupon interest rather than capital gains and often carry par-unit broker
-  cost-basis quirks (`avgCost = $1` vs `$100` par); they should report 0% profit just like cash.
+  Delegates to `py.fidelity_cd.is_brokered_cd` which strictly excludes Fidelity `FDIC*`
+  core deposit sweeps (`FDIC99391`, `FDIC99433`, etc.) so they are never misclassified as CDs.
   """
-  sym = re.sub(r"\*+$", "", (symbol or "").strip().upper())
-  desc = (description or "").upper()
-  htype = (holding_type or "").upper().strip()
-  if htype in ("CD", "CERTIFICATE OF DEPOSIT"):
-    return True
-  if "CERTIFICATE OF DEPOSIT" in desc or "BROKERED CD" in desc:
-    return True
-  if sym and len(sym) >= 8 and any(ch.isdigit() for ch in sym) and _CD_CUSIP_RE.match(sym):
-    if _CD_DESC_TOKEN_RE.search(desc):
-      return True
-    if ("FDIC INS" in desc or "FDIC-INS" in desc or "FDIC INSURED" in desc) and "DEPOSIT SWEEP" not in desc:
-      return True
-  return False
+  return is_brokered_cd(symbol, description, holding_type, is_core_cash)
 
 
 def classify_asset_class(symbol: str, description: str = "", pos_type: str = "") -> str:
