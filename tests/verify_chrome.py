@@ -705,7 +705,25 @@ def main() -> int:
     wait_ms(120)
     applied_spend = cdp.eval("window.__MYNETWORTH__.getState().retirementPlan.annualRetirementSpend")
     assert applied_spend == hist_chk["est"]["plan"]["annualRetirementSpend"], (applied_spend, hist_chk["est"]["plan"])
-    # Verify pre/post retire returns have no upper bound and stay finite at high values (e.g. 28.5% / 22%)
+    # Verify pre/post retire returns support up to 200% (slider & input), clamp >200% cleanly at 200%, and stay finite on canvas
+    cdp.eval("""(() => {
+      const pre = document.getElementById('ret-in-pre-ret');
+      const post = document.getElementById('ret-in-post-ret');
+      pre.value = '250'; pre.dispatchEvent(new Event('input'));
+      post.value = '240'; post.dispatchEvent(new Event('input'));
+    })()""")
+    wait_ms(120)
+    cap_ret = cdp.eval("""({
+      plan: window.__MYNETWORTH__.getState().retirementPlan,
+      retReal: window.__MYNETWORTH__.getState().retirement.retireReal,
+      preMax: document.getElementById('ret-in-pre-ret').max,
+      postMax: document.getElementById('ret-in-post-ret').max,
+      preRngMax: document.getElementById('ret-rng-pre-ret').max,
+      postRngMax: document.getElementById('ret-rng-post-ret').max,
+    })""")
+    assert cap_ret["plan"]["preRetireReturn"] == 200 and cap_ret["plan"]["postRetireReturn"] == 200 and cap_ret["retReal"] > 0, cap_ret
+    assert cap_ret["preMax"] == "200" and cap_ret["postMax"] == "200" and cap_ret["preRngMax"] == "200" and cap_ret["postRngMax"] == "200", cap_ret
+    assert count_non_white_pixels(cdp, "ret-canvas-base") > 200, "Retirement canvas blank at 200% return"
     cdp.eval("""(() => {
       const pre = document.getElementById('ret-in-pre-ret');
       const post = document.getElementById('ret-in-post-ret');

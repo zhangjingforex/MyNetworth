@@ -414,7 +414,7 @@ Press `8` to open **Retirement**:
 ![Retirement Planning & Monte Carlo View](screenshots/09-retirement-en.png)
 
 - **Past-Year Baseline Auto-Estimator:** Automatically estimates reasonable defaults for **Annual Savings**, **Annual Spending**, and **Expected Return / Volatility** from your past 12 months of actual Income, Spending, and Portfolio Return (click **Apply Estimates** anytime).
-- **Unconstrained Return Controls:** Pre-Retirement and Post-Retirement expected return inputs have no artificial upper cap so you can model any return assumption freely.
+- **Wide Return Controls (0%–200%):** Pre-Retirement and Post-Retirement expected return inputs and sliders support up to **200%** so you can model conservative to aggressive return assumptions freely.
 - **Projections:** 500-run **Monte Carlo Fan** (`P10–P90` + Median), **By Tax Bucket** withdrawal sequencing (Taxable / Tax-Deferred / Roth & HSA), **Retirement Cash Flow**, Today's `$` vs Future `$` toggle, FI/FIRE milestone, Max Safe Spending, and year-by-year projection table.
 
 ### 5.9 Statements & Manual Balance Snapshots

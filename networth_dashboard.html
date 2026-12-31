@@ -9014,17 +9014,17 @@
                     <label for="ret-in-pre-ret">Pre-Retire Return (%)</label>
                     <div class="ret-field-right">
                       <button type="button" class="ret-live-pill" id="ret-use-live-ret" hidden>Est.</button>
-                      <input type="number" id="ret-in-pre-ret" class="ret-num" min="0" step="0.25" value="7">
+                      <input type="number" id="ret-in-pre-ret" class="ret-num" min="0" max="200" step="0.25" value="7">
                     </div>
                   </div>
-                  <input type="range" id="ret-rng-pre-ret" class="ret-range" min="0" max="30" data-base-max="30" step="0.25" value="7">
+                  <input type="range" id="ret-rng-pre-ret" class="ret-range" min="0" max="200" step="0.25" value="7">
                 </div>
                 <div class="ret-field">
                   <div class="ret-field-top">
                     <label for="ret-in-post-ret">Post-Retire Return (%)</label>
-                    <input type="number" id="ret-in-post-ret" class="ret-num" min="0" step="0.25" value="5.5">
+                    <input type="number" id="ret-in-post-ret" class="ret-num" min="0" max="200" step="0.25" value="5.5">
                   </div>
-                  <input type="range" id="ret-rng-post-ret" class="ret-range" min="0" max="25" data-base-max="25" step="0.25" value="5.5">
+                  <input type="range" id="ret-rng-post-ret" class="ret-range" min="0" max="200" step="0.25" value="5.5">
                 </div>
                 <div class="ret-field">
                   <div class="ret-field-top">
@@ -12666,6 +12666,8 @@
     const abs = Math.abs(val);
     const sign = val < 0 ? "-" : (signed && val > 0 ? "+" : "");
     if (compact) {
+      if (abs >= 1e15) return `${sign}$${abs.toExponential(1)}`;
+      if (abs >= 1e12) return `${sign}$${(abs / 1e12).toFixed(2)}T`;
       if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
       if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
       if (abs >= 1e4) return `${sign}$${(abs / 1e3).toFixed(1)}K`;
@@ -20993,8 +20995,8 @@
       socialSecurityAnnual: Math.round(clampNum(src.socialSecurityAnnual, 0, 200000, DEFAULT_RETIREMENT_PLAN.socialSecurityAnnual)),
       socialSecurityAge: ssAge,
       otherIncomeAnnual: Math.round(clampNum(src.otherIncomeAnnual, 0, 2000000, DEFAULT_RETIREMENT_PLAN.otherIncomeAnnual)),
-      preRetireReturn: +clampNum(src.preRetireReturn, 0, Infinity, DEFAULT_RETIREMENT_PLAN.preRetireReturn).toFixed(2),
-      postRetireReturn: +clampNum(src.postRetireReturn, 0, Infinity, DEFAULT_RETIREMENT_PLAN.postRetireReturn).toFixed(2),
+      preRetireReturn: +clampNum(src.preRetireReturn, 0, 200, DEFAULT_RETIREMENT_PLAN.preRetireReturn).toFixed(2),
+      postRetireReturn: +clampNum(src.postRetireReturn, 0, 200, DEFAULT_RETIREMENT_PLAN.postRetireReturn).toFixed(2),
       inflationRate: +clampNum(src.inflationRate, 0, 10, DEFAULT_RETIREMENT_PLAN.inflationRate).toFixed(2),
       volatility: +clampNum(src.volatility, 0, 35, DEFAULT_RETIREMENT_PLAN.volatility).toFixed(1),
       safeWithdrawalRate: +clampNum(src.safeWithdrawalRate, 2.0, 8.0, DEFAULT_RETIREMENT_PLAN.safeWithdrawalRate).toFixed(2),
