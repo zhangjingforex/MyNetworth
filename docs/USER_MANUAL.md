@@ -29,7 +29,7 @@ MyNetWorth is a **100% local, zero-dependency, bilingual (English / 简体中文
    - [4.4 Live Market Quotes & Extended-Hours Marking on CSV Holdings](#44-live-market-quotes--extended-hours-marking-on-csv-holdings)
    - [4.5 Pending Activity Netting & Today's Change Consistency](#45-pending-activity-netting--todays-change-consistency)
    - [4.6 Fidelity NetBenefits 401(k) Plan-ID & CUSIP Deduplication](#46-fidelity-netbenefits-401k-plan-id--cusip-deduplication)
-   - [4.7 Brokered CDs, Par-Quoted History, FDIC Sweeps & Reverse Splits](#47-brokered-cds-par-quoted-history-fdic-sweeps--reverse-splits)
+   - [4.7 Brokered CDs, FDIC Sweeps, Par-Quoted History & Reverse Splits](#47-brokered-cds-fdic-sweeps-par-quoted-history--reverse-splits)
    - [4.8 Multi-Year Fidelity Backfill (Activity CSV & Monthly Statement PDFs)](#48-multi-year-fidelity-backfill-activity-csv--monthly-statement-pdfs)
 5. [Complete Guide to All 9 Dashboard Views](#5-complete-guide-to-all-9-dashboard-views)
    - [5.1 Overview (Net Worth, Custom Period/Accounts & Next-Day Estimate)](#51-overview-net-worth-custom-periodaccounts--next-day-estimate)
@@ -121,7 +121,7 @@ cd android && CHAQUOPY_BUILD_PYTHON="$(which python3.12)" gradle assembleRelease
 
 **Seamless In-Place Upgrades Without Losing Data or Setup:**
 Android only allows upgrading an existing APK in-place (preserving `vault.json`, SnapTrade keys, and Plaid bank links) when the new APK is signed with the **same release signing keystore** and has a monotonically increasing `versionCode`.
-- Configure the four GitHub Actions secrets once (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) — every CI build automatically signs both debug and release APKs with your persistent key and increments `versionCode`.
+- Configure the four GitHub Actions secrets once (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) — every CI build automatically signs release APKs with your persistent key, increments `versionCode`, and publishes atomically to `android-latest` (with serialized workflow concurrency, 5× API retries, and APKs uploaded before `android-update.json` so the in-app SHA-256 updater never sees a partial release).
 - **Syncing Desktop ↔ Android (Automatic or Manual):**
   - **Automatic Two-Way Encrypted Sync (Recommended):** Enable **Home Wi-Fi Sync** (Tab 4), **GitHub Sync** (Tab 5), or **Google Drive Cloud Sync** (Tab 6) — see [Section 3.4](#34-multi-device-sync-desktop--android-choosing-a-method--conflict-free-merge) to keep Desktop and Android continuously merged (including optional encrypted SnapTrade/Plaid/AI keys and Fidelity intraday CSV overrides).
   - **One-Time Manual Migration:** On Desktop, click **Sync Accounts → CSV / PDF & Watcher → Export Full Backup (Data + Keys)** to save a single private JSON containing `vault.json` + all local provider/sync configs, copy it to your phone, and tap **Restore Backup JSON**.
@@ -306,13 +306,18 @@ MyNetWorth bridges both automatically:
 2. Canonicalizes CUSIP symbols onto the SnapTrade ticker **before** computing `positionsSig`, preventing duplicate 401(k) accounts, duplicate holdings rows, and false `csvOverrideChangedHoldings` triggers.
 3. Self-heals any historical duplicates automatically on startup.
 
-### 4.7 Brokered CDs, Par-Quoted History, FDIC Sweeps & Reverse Splits
+### 4.7 Brokered CDs, FDIC Sweeps, Par-Quoted History & Reverse Splits
 
-- **Brokered CDs & FDIC Core Sweep Reconciliation (`py/fidelity_cd.py`):** Fidelity & Schwab brokered CDs (9-character CUSIP CDs such as `69355NPP4`) interact with Fidelity IRA/HSA `FDIC99*` core cash deposit sweeps across Day 0 (order filled) and Day 1 (settled). MyNetWorth includes a dedicated Fidelity CD module (`py/fidelity_cd.py`) that automatically:
-  - Strictly distinguishes Fidelity `FDIC99*` core deposit sweeps from real brokered CDs so newly settled CDs + lagging un-debited `FDIC*` sweeps are reconciled against `/balances/v2` `net_value` and **never** double-counted in Net Worth or Today's Change (and self-heals any already double-counted snapshots or 1–3 day settlement spikes on load/merge).
-  - Detects and normalizes brokered CDs to **0% return (like Cash & Core)** so Holdings Map and Unrealized P&L stay clean.
-  - Sanitizes 100× par-inflated (`pos_par100`) historical balance points and prevents par-100 CD unit mismatches or split-repaired anchors from pushing the Net Worth trajectory negative or wildly distorted — automatically self-healing on startup and after every sync.
-- **Core Money Market & FDIC Deposit Sweeps (`SPAXX`, `FDRXX`, `FDIC99367`, etc.):** Automatically classified as `Cash & Core` and excluded from equity **FIFO Realized P&L** (while still preserved in raw Activity & Orders for full auditability).
+Fidelity brokered Certificates of Deposit (9-character CUSIPs such as `69355NPP4` — `PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027`) interact with Fidelity IRA/HSA `FDIC99*` core cash deposit sweeps (`FDIC99391`, `FDIC99433`, `FDIC99367`, `FDIC99458`, `FDIC99417`, etc.) and SnapTrade's experimental `/balanceHistory` engine across every phase of the trade lifecycle. MyNetWorth includes a dedicated **`py/fidelity_cd.py`** module plus merge-time structural guards to keep both live balances and multi-year history accurate:
+
+| CD Lifecycle Stage | What Fidelity / SnapTrade Sends | How MyNetWorth Handles It Automatically |
+|---|---|---|
+| **Day 0 (Order Filled)** | Positions CSV shows the new CD + un-debited `FDIC99*` / `FDRXX` cash + negative `Pending Activity`. | `is_fdic_core_sweep()` vs `is_brokered_cd()` strictly separates `FDIC99*` core sweeps from real brokered CDs, netting negative `Pending Activity` against core cash cleanly. |
+| **Day 1 (Settled)** | Akoya `/positions` often lists **both** the newly settled CD and the un-debited `FDIC99*` / `SPAXX` / `FDRXX` core sweeps, while `/balances/v2` `net_value` reflects the true balance. | `reconcile_cd_positions_against_reported_total()` trims the exact settlement overage exclusively from liquid core cash sweeps (never from real CDs). `repair_double_counted_cd_accounts()` also self-heals any already-saved double-counted snapshots or 1–3 day spikes offline and across syncs. |
+| **Day 1–2 (Overnight Tx Batch → `/balanceHistory`)** | SnapTrade receives `BUY <CD_CUSIP>` (`-$X`) and/or unmatched Fidelity `SWEEP_OUT: PURCHASE INTO CORE ACCOUNT FDIC99*` (`-$Y`, before T+1 `SWEEP_IN` lands). SnapTrade's backwards `/balanceHistory` walk reverses those cash outflows without unwinding the CD/FDIC position value — shifting the entire preceding 365-day history upward by `+$X` (HSA) or `+$X + $Y` (IRA). | `sanitize_cd_and_fdic_sweep_balance_history()` verifies the exact cliff against trusted anchors and de-shifts every inflated raw point (stopping cleanly at the pre-365-day boundary so older clean history is untouched). Runs during live syncs, on startup, and after multi-device merges (`cdSweepShiftApplied` tie-breaker). Additionally, `merge_parsed_into_vault()` enforces a **structural overwrite guard** blocking any uniformly shifted incoming SnapTrade `/balanceHistory` batch from overwriting clean historical balances. |
+| **Ongoing Valuation & History** | Brokered CDs report secondary-market mark quirks (`$0.9996` vs `$1.00`) or 100× par-quoted prices (`pos_par100`). | `normalize_vault_cd_positions()` keeps brokered CDs at **0.00% / $0.00** unrealized and day return (just like Cash & Core), and `_sanitize_account_balance_history()` removes 100× par-quoted spikes automatically. |
+
+- **Core Money Market & FDIC Deposit Sweeps (`SPAXX`, `FDRXX`, `FDIC99*`):** Automatically classified as `Cash & Core`, with SnapTrade `SWEEP_OUT` / `SWEEP_IN` actions normalized to `sweep_buy` / `sweep_sell` (`isSweep = true`) and excluded from equity **FIFO Realized P&L** (while still preserved in raw Activity & Orders for full auditability).
 - **Reverse-Split / CUSIP Renames:** Automatically detects split-corrupted `/balanceHistory` segments and repairs historical Net Worth using transaction-only EOD share ledgers calibrated to clean post-split history.
 
 ### 4.8 Multi-Year Fidelity Backfill (Activity CSV & Monthly Statement PDFs)
@@ -332,8 +337,8 @@ SnapTrade typically exposes ~12–24 months of Fidelity transactions. For comple
 - **Net Worth Trajectory Chart:**
   - **Modes:** Total, By Institution, By Account, By Tax Bucket, Net Worth vs Invested.
   - **Scale & Sub-Panes:** Linear / Log / `%` return; toggleable **Underwater Drawdown** and **Monthly Net Cash Flow** sub-panes.
-  - **Custom Time Period & Account Combination:** Independently pick any period (`Header (TF)`, `1M`–`ALL`, or **Custom Range** with exact Start/End dates) and any custom combination of accounts via the searchable multi-select popover (with All/Clear, Tax Bucket chips, and Institution tri-state checkboxes). Shows live period `$` / `%` delta and **Max Drawdown** (`%`, `$`, peak→trough dates & recovery status, highlighted directly on both the main curve and Drawdown sub-pane) and persists across reloads.
-  - **Interactive Crosshair & Drag Measure:** Hover any day to inspect Net Worth, **Daily Change**, Drawdown, and Monthly Net Flow; click-and-drag across two dates to measure exact range `Δ$` and `Δ%`.
+  - **Custom Time Period, Max Drawdown & Account Combination:** Independently pick any period (`Header (TF)`, `1M`–`ALL`, or **Custom Range** with exact Start/End dates) and any custom combination of accounts via the searchable multi-select popover (with All/Clear, Tax Bucket chips, and Institution tri-state checkboxes). Shows live period `$` / `%` delta and **Max Drawdown (`Max DD: -X.X% (-$Y)`)** computed strictly within the selected period (hover for Peak → Trough dates/values and Recovery status; highlighted with Peak→Trough markers on the main curve, a dashed level + trough marker + stat readout in the Drawdown sub-pane, and an automatic main-pane badge when Drawdown is hidden so PNG snapshots always include it). Persists across reloads.
+  - **Interactive Crosshair & Drag Measure:** Hover any day to inspect Net Worth, **Daily Change**, Drawdown, and Monthly Net Flow; click-and-drag across two dates to measure exact range `Δ$`, `Δ%`, and dragged-range **Max DD**.
 - **Asset Allocation Donut & Top Holdings Concentration:** Slice by Asset Class, Institution, Tax Bucket, or Account.
 - **US Nationwide Net Worth Rank:** Benchmarks your Net Worth against official **Federal Reserve DFA (quarterly)** and **SCF (triennial)** household distributions by age group (click **Refresh Fed** to fetch latest releases).
 - **Right Accounts Rail:** Toggle **By Type | By Inst**; click any account to isolate the entire dashboard to that account.
@@ -353,7 +358,7 @@ Press `2` (or tap **More → Wealth Flow** on Android) to inspect four interacti
 Press `3` to open **Holdings**:
 - **Squarified Holdings Map:** Color by **Total Return %**, **Day Return %**, **Ext. Return %**, or **Asset Class**; toggle **Combine same ticker across accounts**.
   - **Upper-Left Portfolio Weight Badge:** Each tile shows its exact `%` weight of the scoped portfolio in the upper-left corner.
-  - **Interactive Symbol Pop-Up Window:** Hover over any symbol tile on Desktop (or tap any tile on Android/touch, tap again or press `Esc` to dismiss) to open a crisp floating pop-up window showing Market Value, Portfolio Weight, **Open Time & Open Price**, Total P&L, Prev Close / Today's Basis, **Today's Profit**, After-Hours price/Est. Next-Day P&L, and Asset Class.
+  - **Interactive Symbol Pop-Up Window (Auto-Enlarges When Maximized):** Hover over any symbol tile on Desktop (or tap any tile on Android/touch, tap again or press `Esc` to dismiss) to open a crisp floating pop-up window showing Market Value, Portfolio Weight, **Open Time & Open Price**, Total P&L, Prev Close / Today's Basis, **Today's Profit**, After-Hours price/Est. Next-Day P&L, and Asset Class. When you **maximize (`⤢`) the Holdings Map panel**, the pop-up window automatically scales up proportionally (up to **1.7×** typography, padding, and dimensions, auto-clamped to fit the canvas) and returns cleanly to 1× when restored.
 - **Accurate "Today's Profit" Calculation:** Uses **whichever price is newer** between yesterday's 4:00 PM ET close (`prevClose`) and the position's open/execution price (`openPrice`), with exact blended calculation when you add shares intraday to an existing overnight position.
 - **Manual Asset Class Overrides:** Click the Asset Class badge on any row in the **Positions Ledger** to reclassify a holding (built-in classes or a **Custom Asset Class** name), apply to either that single account or **all accounts holding that ticker + future syncs**, and manage saved rules via **Class Overrides (N)**. Overrides update Holdings, Asset Allocation, and Flow charts immediately.
 
@@ -439,6 +444,7 @@ MyNetWorth Android adapts the full desktop engine to touch-first mobile ergonomi
 ## 7. Global Controls, Backups, Single-Account Reset & Shortcuts
 
 ### Header & Panel Tools
+- **Compact Single-Line Desktop Header:** All 9 navigation tabs (including **Statements**), enlarged global timeframe buttons (`1M`–`ALL`), Account Scope Picker, and quick-action controls fit cleanly on a single 44px row with zero clipping across laptop and desktop widths (`1024px`–`1600px+`) in both English and 简体中文.
 - **Account Scope Picker (`All Accounts`):** Filter the entire app to a single institution, tax bucket, or individual account.
 - **Bilingual Toggle (`中文` / `EN`):** Instantly switches all UI labels, Canvas charts, Holdings detail pop-ups, mobile navigation, and AI trading analysis between English and 简体中文.
 - **Hide Account Names Switch (`N` / ID-badge icon in top bar, or More → Quick Controls on Android):** Independently toggles whether financial account names display as generic **`Account Type ••••`** (default ON — e.g., `Roth IRA ••••`, `Traditional IRA #1 ••••`, `HSA ••••`) or reveal your **real account names** whenever you need to check which specific account is which. Persists across reloads.
@@ -507,6 +513,9 @@ Need to wipe and re-pull just one broken or stale account without touching any o
 
 **Q: Can GitHub Sync accidentally leak my financial data if I mistype a public repository name?**
 - **No — double protection:** MyNetWorth verifies `private: true` via the GitHub API before every config save and refuses to upload to any public repository; and even inside your private repository, every byte is encrypted locally (`MNWENC1`) using your passphrase before upload.
+
+**Q: I bought a Fidelity brokered CD (e.g., in an IRA or HSA) — why did Net Worth double-count it or jump across my historical chart?**
+- Fidelity brokered CDs trigger two distinct brokerage/API quirks: (1) on settlement day, Akoya `/positions` can briefly list both the settled CD and the un-debited `FDIC99*` core cash sweeps, and (2) once the `BUY <CD>` and unmatched `SWEEP_OUT FDIC99*` transactions settle overnight, SnapTrade's backwards `/balanceHistory` walk can shift the preceding 365 days upward by `+CD_buy + FDIC_SWEEP_OUT`. MyNetWorth's dedicated `py/fidelity_cd.py` module and structural merge overwrite guard handle both automatically — simply relaunch the Desktop app (or update to the latest Android APK) to self-heal existing history on startup and prevent future shifts.
 
 **Q: Why did my Net Worth curve previously show a negative dip or huge jump after a sync?**
 - Par-100 brokered CDs (`pos_par100` unit mismatch) or reverse-split anchoring can distort raw broker history points. MyNetWorth includes built-in **Net Worth curve integrity protection** (automatically self-healing on startup/sync) and an automated regression test run on every code change to guard against negative or corrupted balance curves.

@@ -49,9 +49,10 @@ Because open-banking APIs don't serve PDF files or 8+ year pre-connection histor
 
 ## Dashboard Views & Features
 
-- **Overview (`1`):** 2-layer HTML5 Canvas Net Worth Trajectory (Total Area/Line, **Stacked by Institution**, Stacked by Account, Stacked by Tax Bucket, Net Worth vs Invested Capital; custom time period & multi-account combination picker; Linear/Log/`%` scale; Underwater Drawdown & Monthly Cash Flow sub-panes; 60 FPS crosshair with daily change & drag-to-measure Δ) + CNBC Extended-Hours Next Trading Day Estimate + Interactive Allocation Donut + US Nationwide Federal Reserve Net Worth Rank + Right Accounts Rail (**By Type | By Inst** toggle).
+- **Overview (`1`):** 2-layer HTML5 Canvas Net Worth Trajectory (Total Area/Line, **Stacked by Institution**, Stacked by Account, Stacked by Tax Bucket, Net Worth vs Invested Capital; custom time period & multi-account combination picker; period **Max Drawdown** badge, Peak→Trough curve markers & Drawdown sub-pane readout; Linear/Log/`%` scale; Underwater Drawdown & Monthly Cash Flow sub-panes; 60 FPS crosshair with daily change & drag-to-measure Δ / Max DD) + CNBC Extended-Hours Next Trading Day Estimate + Interactive Allocation Donut + US Nationwide Federal Reserve Net Worth Rank + Right Accounts Rail (**By Type | By Inst** toggle).
 - **Accounts & Flow (`2`):** Interactive HTML5 Canvas **Wealth Sankey Flow**, **Institution Flow**, **Capital Growth Flow**, and draggable **Account-Asset Network Graph** highlighting multi-account shared holdings.
-- **Holdings (`3`):** Squarified HTML5 Canvas Holdings Map (interactive hover/tap detail pop-up window, upper-left portfolio weight badge, newer of `prevClose` vs `openPrice` Today's Profit, Fidelity intraday CSV override protection) + sortable/filterable Positions Ledger with manual **Asset Class Overrides**.
+- **Holdings (`3`):** Squarified HTML5 Canvas Holdings Map (interactive hover/tap detail pop-up window that auto-scales up to 1.7× when maximized, upper-left portfolio weight badge, newer of `prevClose` vs `openPrice` Today's Profit, Fidelity intraday CSV override protection) + sortable/filterable Positions Ledger with manual **Asset Class Overrides**.
+- **Fidelity Special Handling (`py/fidelity_cd.py`, `py/fidelity_parser.py`, `py/snaptrade_client.py`):** Automatic protection for Fidelity Akoya EOD Positions CSV overrides (with live quote marking), NetBenefits 401(k) plan-ID & CUSIP deduplication, `Pending Activity` cash netting, dedicated brokered CD + `FDIC99*` core sweep double-count elimination & 0% return normalization, and automatic sanitization + structural merge overwrite guard against SnapTrade `/balanceHistory` CD/`SWEEP_OUT` backward-walk shifts.
 - **Trading & Orders (`4`):** FIFO Long & Short Realized P&L + **Aggregated Same-Day Cross-Account Trades**, Cumulative P&L curve, **Monthly P&L (`$` / `%`)**, scrollable **By Ticker** (all traded tickers + full-height PNG snapshot), **By Tax Bucket** (Taxable incl. Cash & Bank Interest, Tax-Deferred, Tax-Free, HSA — click to drill down to all accounts), and pluggable bilingual **AI Trading Style & Net-Worth Risk Analysis**.
 - **Cash Flow (`5`), Statements (`6`), Spending (`7`), Retirement (`8`), Fixed Assets (`9`):** Monthly Cash Flow & Passive Income, Monthly PDF Statement reconciliation, Per-Institution Spending filter & editable Category Rules, 500-run Monte Carlo Retirement Planner, and online Real Estate & Vehicle valuation.
 - **Privacy Mode (`P`), Hide Account Names (`N`) & PNG Snapshots (`📷`):** Independent toggle for generic `Account Type ••••` vs real account names (`N`), full Privacy Mode (`P`), window minimize/maximize across panels, and high-res PNG snapshots on all 11 charts.
@@ -72,8 +73,10 @@ MyNetWorth/
 ├── py/
 │   ├── ai_analysis.py      # Pluggable AI trading style & net-worth risk analysis
 │   ├── android_server.py   # On-device Android embedded loopback server
+│   ├── app_updater.py      # Standalone Android in-app GitHub Releases APK updater (SHA-256 verified)
 │   ├── builder.py          # Modular HTML/CSS/JS assembler
 │   ├── desktop_app.py      # Standalone desktop app lifecycle & single-instance guard
+│   ├── fidelity_cd.py      # Dedicated Fidelity brokered CD & FDIC core sweep reconciliation/history repair
 │   ├── fidelity_parser.py  # Fidelity, Empower, BofA, Citi CSV & PDF Statement parsers + dedup merger
 │   ├── gdrive_sync.py      # MNWENC1 E2EE engine, conflict-free merge & Google Drive AppData sync
 │   ├── github_sync.py      # E2EE Private GitHub Repository sync (private guard, Blobs >1 MiB, CAS)
@@ -89,8 +92,8 @@ MyNetWorth/
 │   ├── css/                # Ordered light/dark/mobile stylesheets
 │   └── js/                 # Layered vanilla JS modules (manifest.json)
 └── tests/
-    ├── test_python_suite.py # Python stdlib unit & HTTP API test suite (61 tests)
-    └── verify_chrome.py     # Headless Chrome CDP E2E + Canvas verification suite (33 tests)
+    ├── test_python_suite.py # Python stdlib unit & HTTP API test suite (65 tests)
+    └── verify_chrome.py     # Headless Chrome CDP E2E + Canvas verification suite (35 tests)
 ```
 
 ---
