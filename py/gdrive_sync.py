@@ -965,10 +965,15 @@ def merge_vaults_for_sync(
       if p_new > p_old:
         bh_map[key] = copy.deepcopy(pt)
       elif p_new == p_old:
-        t_old = _parse_iso_ts(existing.get("updatedAt") or existing.get("asOf"))
-        t_new = _parse_iso_ts(pt.get("updatedAt") or pt.get("asOf"))
-        if t_new > t_old or (t_new == t_old and src_idx == 1 and src_upd_t > _parse_iso_ts(l_upd) and pt != existing):
+        san_old = 1 if existing.get("cdSweepShiftApplied") else 0
+        san_new = 1 if pt.get("cdSweepShiftApplied") else 0
+        if san_new > san_old:
           bh_map[key] = copy.deepcopy(pt)
+        elif san_new == san_old:
+          t_old = _parse_iso_ts(existing.get("updatedAt") or existing.get("asOf"))
+          t_new = _parse_iso_ts(pt.get("updatedAt") or pt.get("asOf"))
+          if t_new > t_old or (t_new == t_old and src_idx == 1 and src_upd_t > _parse_iso_ts(l_upd) and pt != existing):
+            bh_map[key] = copy.deepcopy(pt)
   merged["balanceHistory"] = [bh_map[k] for k in sorted(bh_map.keys())]
 
   # 3. Transactions (union by ID + posted/richer merge)

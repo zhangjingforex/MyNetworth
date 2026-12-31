@@ -3687,9 +3687,77 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
           if t_aid and t_d:
             traded_aid_dates.add((t_aid, t_d))
 
+    # Structural guard against a corrupted SnapTrade /balanceHistory backwards-walk offset
+    # overwriting months of already-clean historical vault points (e.g. unsettled CD buy or
+    # unmatched FDIC SWEEP_OUT shifting an entire 365-day series by +$300k..+$2.2M).
+    blocked_raw_bh_aids: set[str] = set()
+    if kind == "snaptrade_api" and snap_as_of_d:
+      try:
+        guard_cutoff = (dt.date.fromisoformat(snap_as_of_d) - dt.timedelta(days=3)).isoformat()
+      except ValueError:
+        guard_cutoff = ""
+      if guard_cutoff:
+        overlaps_by_aid: dict[str, list[tuple[str, float, float]]] = defaultdict(list)
+        for pt in new_bal:
+          if (
+              pt.get("source") != "snaptrade_api"
+              or pt.get("cash") is not None
+              or pt.get("eodSnapshot")
+          ):
+            continue
+          mapped_aid = acct_map.get(pt["accountId"], pt["accountId"])
+          d_pt = str(pt.get("date") or "")
+          if not d_pt or d_pt > guard_cutoff:
+            continue
+          prev = by_key.get((d_pt, mapped_aid))
+          if prev is None or prev.get("balance") is None:
+            continue
+          overlaps_by_aid[mapped_aid].append((
+              d_pt,
+              float(prev.get("balance") or 0.0),
+              float(pt.get("balance") or 0.0),
+          ))
+        for aid_g, rows_g in overlaps_by_aid.items():
+          if len(rows_g) < 10:
+            continue
+          acct_meta_g = existing_accts.get(aid_g) or {}
+          if str(acct_meta_g.get("taxBucket") or "") == "liability":
+            continue
+          rows_g.sort(key=lambda r: r[0])
+          diffs_g = sorted(r[2] - r[1] for r in rows_g)
+          prev_abs = sorted(abs(r[1]) for r in rows_g)
+          med_diff = diffs_g[len(diffs_g) // 2]
+          med_prev = prev_abs[len(prev_abs) // 2]
+          if abs(med_diff) < max(25_000.0, 0.15 * med_prev):
+            continue
+          band = max(15_000.0, 0.15 * abs(med_diff))
+          uniform_ratio = sum(1 for df in diffs_g if abs(df - med_diff) <= band) / len(diffs_g)
+          if uniform_ratio < 0.75:
+            continue
+          # Confirm existing history is continuous with live/trusted balance while incoming is shifted
+          last_ov_d, last_prev_b, last_new_b = rows_g[-1]
+          anchor_bal = float(acct_meta_g.get("currentValue") or 0.0)
+          for (bk_d, bk_aid), bk_pt in sorted(by_key.items()):
+            if bk_aid == aid_g and bk_d > last_ov_d and (
+                bk_pt.get("source") != "snaptrade_api"
+                or bk_pt.get("cash") is not None
+                or bk_pt.get("eodSnapshot")
+            ):
+              anchor_bal = float(bk_pt.get("balance") or 0.0)
+              break
+          if abs(last_new_b - anchor_bal) > abs(last_prev_b - anchor_bal) + max(20_000.0, 0.5 * abs(med_diff)):
+            blocked_raw_bh_aids.add(aid_g)
+
     for pt in new_bal:
       pt_copy = dict(pt)
       pt_copy["accountId"] = acct_map.get(pt["accountId"], pt["accountId"])
+      if (
+          pt_copy["accountId"] in blocked_raw_bh_aids
+          and pt_copy.get("source") == "snaptrade_api"
+          and pt_copy.get("cash") is None
+          and not pt_copy.get("eodSnapshot")
+      ):
+        continue
       if pt_copy["accountId"] in preserved_csv_aids:
         csv_d = preserved_csv_dates.get(pt_copy["accountId"], "")
         if csv_d and str(pt_copy.get("date") or "") >= csv_d:

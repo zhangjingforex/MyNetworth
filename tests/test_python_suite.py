@@ -7601,6 +7601,155 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
     self.assertAlmostEqual(next(p for p in parsed_csv["positions"] if p["symbol"] == "FDIC99391")["currentValue"], 2000.0, places=2)
     self.assertAlmostEqual(next(p for p in parsed_csv["positions"] if p["symbol"] == "69355NPP4")["currentValue"], 1099560.0, places=2)
 
+  def test_65_fidelity_cd_and_fdic_sweep_backward_history_shift_and_overwrite_guard(self) -> None:
+    """Regression: Fidelity CD buy + unmatched FDIC SWEEP_OUT backward-walk step shifts in
+    SnapTrade /balanceHistory (+$2.2M / +$600k / +$300k) must be sanitized during live sync,
+    self-healed offline (without touching pre-365-day clean dates), and blocked from
+    overwriting clean historical vault points during merge."""
+    import copy
+    from py.fidelity_cd import sanitize_cd_and_fdic_sweep_balance_history
+    from py.fidelity_parser import merge_parsed_into_vault
+    from py.snaptrade_client import repair_snaptrade_vault_anomalies
+    from py.state_schema import empty_vault
+
+    # 1. Offline repair of an already-corrupted vault (IRA with CD + FDIC SWEEP_OUT, HSA with CD only)
+    v = empty_vault()
+    v["accounts"]["SYN_IRA"] = {
+        "id": "SYN_IRA", "name": "SYNTHETIC IRA", "institution": "Fidelity",
+        "type": "Traditional IRA", "taxBucket": "tax_deferred",
+        "currentValue": 1217082.44, "cashValue": 2144.34, "investedValue": 1214938.10,
+        "asOf": "2026-12-31",
+    }
+    v["accounts"]["SYN_HSA"] = {
+        "id": "SYN_HSA", "name": "SYNTHETIC HSA", "institution": "Fidelity",
+        "type": "HSA", "taxBucket": "hsa",
+        "currentValue": 415849.13, "cashValue": 821.83, "investedValue": 415027.30,
+        "asOf": "2026-12-31",
+    }
+    v["positions"] = [
+        {"accountId": "SYN_IRA", "symbol": "69355NPP4", "description": "PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027", "quantity": 1100000.0, "lastPrice": 0.9996, "currentValue": 1099560.0, "costBasis": 1099560.0, "assetClass": "Fixed Income", "isCoreCash": False},
+        {"accountId": "SYN_IRA", "symbol": "FDIC99391", "description": "FDIC INSURED DEPOSIT AT ASSOCIATED BK IRA NOT COVERED BY SIPC", "quantity": 2144.34, "lastPrice": 1.0, "currentValue": 2144.34, "costBasis": 2144.34, "assetClass": "Cash & Core", "isCoreCash": True},
+        {"accountId": "SYN_HSA", "symbol": "69355NPP4", "description": "PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027", "quantity": 300000.0, "lastPrice": 0.9996, "currentValue": 299880.0, "costBasis": 299880.0, "assetClass": "Fixed Income", "isCoreCash": False},
+        {"accountId": "SYN_HSA", "symbol": "FDRXX", "description": "FIDELITY GOVERNMENT CASH RESERVES", "quantity": 821.83, "lastPrice": 1.0, "currentValue": 821.83, "costBasis": 821.83, "assetClass": "Cash & Core", "isCoreCash": True},
+    ]
+    v["transactions"] = [
+        {"id": "ira_cd", "date": "2026-12-30", "accountId": "SYN_IRA", "accountTypeFlag": "SnapTrade", "action": "BUY: YOU BOUGHT FACT SHEET TO FOLLOW PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027", "category": "trade_buy", "isSweep": False, "symbol": "69355NPP4", "description": "PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027", "quantity": 1100000.0, "price": 1.0, "amount": -1100000.0, "parQuoted": True},
+        {"id": "ira_sw1", "date": "2026-12-30", "accountId": "SYN_IRA", "accountTypeFlag": "SnapTrade", "action": "SWEEP_OUT: PURCHASE INTO CORE ACCOUNT FDIC INSURED DEPOSIT", "category": "other", "isSweep": True, "symbol": "FDIC99433", "description": "PURCHASE INTO CORE ACCOUNT FDIC INSURED DEPOSIT", "quantity": 245000.0, "price": 1.0, "amount": -245000.0},
+        {"id": "ira_sw2", "date": "2026-12-30", "accountId": "SYN_IRA", "accountTypeFlag": "SnapTrade", "action": "SWEEP_OUT: PURCHASE INTO CORE ACCOUNT FDIC INSURED DEPOSIT", "category": "other", "isSweep": True, "symbol": "FDIC99367", "description": "PURCHASE INTO CORE ACCOUNT FDIC INSURED DEPOSIT", "quantity": 857110.32, "price": 1.0, "amount": -857110.32},
+        {"id": "hsa_cd", "date": "2026-12-30", "accountId": "SYN_HSA", "accountTypeFlag": "SnapTrade", "action": "BUY: YOU BOUGHT FACT SHEET TO FOLLOW PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027", "category": "trade_buy", "isSweep": False, "symbol": "69355NPP4", "description": "PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027", "quantity": 300000.0, "price": 1.0, "amount": -300000.0, "parQuoted": True},
+        {"id": "hsa_sw", "date": "2026-12-30", "accountId": "SYN_HSA", "accountTypeFlag": "SnapTrade", "action": "BUY: PURCHASE INTO CORE ACCOUNT FIDELITY GOVT", "category": "sweep_buy", "isSweep": True, "symbol": "FDRXX", "description": "PURCHASE INTO CORE ACCOUNT FIDELITY GOVT", "quantity": 300806.26, "price": 1.0, "amount": -300806.26},
+    ]
+    ira_shift = 2202110.32
+    hsa_shift = 300000.00
+    v["balanceHistory"] = [
+        # Pre-365-day clean points (MUST NOT be touched!)
+        {"date": "2025-12-30", "accountId": "SYN_IRA", "balance": 317426.96, "source": "snaptrade_api"},
+        {"date": "2025-12-30", "accountId": "SYN_HSA", "balance": 97463.04, "source": "snaptrade_api"},
+        # Shifted 365-day raw /balanceHistory points (incl. a point with parAdjusted=True from prior CD)
+        {"date": "2025-12-31", "accountId": "SYN_IRA", "balance": round(326511.67 + ira_shift, 2), "source": "snaptrade_api"},
+        {"date": "2026-06-01", "accountId": "SYN_IRA", "balance": round(830834.27 + ira_shift, 2), "source": "snaptrade_api", "parAdjusted": True},
+        {"date": "2026-12-20", "accountId": "SYN_IRA", "balance": round(1021249.85 + ira_shift, 2), "source": "snaptrade_api", "parAdjusted": True},
+        {"date": "2026-12-21", "accountId": "SYN_IRA", "balance": 1027572.40, "source": "snaptrade_api", "eodSnapshot": True},
+        {"date": "2026-12-24", "accountId": "SYN_IRA", "balance": round(1182038.98 + ira_shift, 2), "source": "snaptrade_api"},
+        {"date": "2026-12-25", "accountId": "SYN_IRA", "balance": round(1182038.98 + ira_shift, 2), "source": "snaptrade_api"},
+        {"date": "2026-12-26", "accountId": "SYN_IRA", "balance": 1180180.64, "source": "snaptrade_api", "eodSnapshot": True},
+        {"date": "2026-12-30", "accountId": "SYN_IRA", "balance": 1218066.18, "cash": 2144.34, "source": "snaptrade_api", "eodSnapshot": True},
+        {"date": "2026-12-31", "accountId": "SYN_IRA", "balance": 1217082.44, "cash": 2144.34, "source": "snaptrade_api"},
+        # HSA shifted points
+        {"date": "2025-12-31", "accountId": "SYN_HSA", "balance": round(100624.65 + hsa_shift, 2), "source": "snaptrade_api"},
+        {"date": "2026-12-20", "accountId": "SYN_HSA", "balance": round(340286.51 + hsa_shift, 2), "source": "snaptrade_api", "parAdjusted": True},
+        {"date": "2026-12-21", "accountId": "SYN_HSA", "balance": 339843.87, "source": "snaptrade_api", "eodSnapshot": True},
+        {"date": "2026-12-24", "accountId": "SYN_HSA", "balance": round(401409.49 + hsa_shift, 2), "source": "snaptrade_api"},
+        {"date": "2026-12-25", "accountId": "SYN_HSA", "balance": round(401409.49 + hsa_shift, 2), "source": "snaptrade_api"},
+        {"date": "2026-12-26", "accountId": "SYN_HSA", "balance": 395569.42, "source": "snaptrade_api", "eodSnapshot": True},
+        {"date": "2026-12-30", "accountId": "SYN_HSA", "balance": 416827.01, "cash": 821.83, "source": "snaptrade_api", "eodSnapshot": True},
+        {"date": "2026-12-31", "accountId": "SYN_HSA", "balance": 415849.13, "cash": 821.83, "source": "snaptrade_api"},
+    ]
+
+    rep = repair_snaptrade_vault_anomalies(v)
+    self.assertEqual(rep["balancePointsFixed"], 9)  # 5 IRA + 4 HSA shifted raw points
+    ira_bh = {b["date"]: b["balance"] for b in v["balanceHistory"] if b["accountId"] == "SYN_IRA"}
+    hsa_bh = {b["date"]: b["balance"] for b in v["balanceHistory"] if b["accountId"] == "SYN_HSA"}
+    self.assertAlmostEqual(ira_bh["2025-12-30"], 317426.96, places=2)
+    self.assertAlmostEqual(ira_bh["2025-12-31"], 326511.67, places=2)
+    self.assertAlmostEqual(ira_bh["2026-06-01"], 830834.27, places=2)
+    self.assertAlmostEqual(ira_bh["2026-12-20"], 1021249.85, places=2)
+    self.assertAlmostEqual(ira_bh["2026-12-24"], 1182038.98, places=2)
+    self.assertAlmostEqual(hsa_bh["2025-12-30"], 97463.04, places=2)
+    self.assertAlmostEqual(hsa_bh["2025-12-31"], 100624.65, places=2)
+    self.assertAlmostEqual(hsa_bh["2026-12-20"], 340286.51, places=2)
+    self.assertAlmostEqual(hsa_bh["2026-12-24"], 401409.49, places=2)
+    # SWEEP_OUT transactions upgraded from other -> sweep_buy
+    self.assertEqual(next(t for t in v["transactions"] if t["id"] == "ira_sw1")["category"], "sweep_buy")
+    # 100% idempotent on repeat run
+    rep2 = repair_snaptrade_vault_anomalies(v)
+    self.assertEqual(rep2["balancePointsFixed"], 0)
+
+    # 2. Live sync sanitizer (`raw_window_only=True`) and zero false positives when already clean
+    clean_pts = [
+        {"date": "2026-01-01", "accountId": "SYN_HSA", "balance": 100624.65, "source": "snaptrade_api"},
+        {"date": "2026-12-29", "accountId": "SYN_HSA", "balance": 418928.83, "source": "snaptrade_api"},
+        {"date": "2026-12-30", "accountId": "SYN_HSA", "balance": 416827.01, "source": "snaptrade_api"},
+        {"date": "2026-12-31", "accountId": "SYN_HSA", "balance": 415849.13, "cash": 821.83, "source": "snaptrade_api"},
+    ]
+    hsa_txs = [t for t in v["transactions"] if t["accountId"] == "SYN_HSA"]
+    hsa_pos = [p for p in v["positions"] if p["accountId"] == "SYN_HSA"]
+    self.assertEqual(
+        sanitize_cd_and_fdic_sweep_balance_history(clean_pts, hsa_txs, hsa_pos, raw_window_only=True),
+        0,
+    )
+    self.assertAlmostEqual(clean_pts[0]["balance"], 100624.65, places=2)
+
+    # 3. Structural overwrite guard in merge_parsed_into_vault blocks shifted raw /balanceHistory
+    #    overwriting clean history, while still allowing a clean series to heal a corrupted vault!
+    v_guard = empty_vault()
+    v_guard["accounts"]["G_IRA"] = {
+        "id": "G_IRA", "name": "GUARD IRA", "institution": "Fidelity",
+        "type": "Traditional IRA", "taxBucket": "tax_deferred",
+        "currentValue": 438000.0, "cashValue": 800.0, "investedValue": 437200.0,
+        "asOf": "2026-12-30",
+    }
+    base_dates = [f"2026-11-{day:02d}" for day in range(1, 16)]
+    v_guard["balanceHistory"] = [
+        {"date": d, "accountId": "G_IRA", "balance": 350000.0 + idx * 5000.0, "source": "snaptrade_api"}
+        for idx, d in enumerate(base_dates)
+    ] + [
+        {"date": "2026-12-30", "accountId": "G_IRA", "balance": 438000.0, "cash": 800.0, "source": "snaptrade_api", "eodSnapshot": True},
+    ]
+    corrupted_incoming = {
+        "kind": "snaptrade_api",
+        "asOf": "2026-12-31",
+        "accounts": {"G_IRA": dict(v_guard["accounts"]["G_IRA"], asOf="2026-12-31", currentValue=436900.0)},
+        "positions": [],
+        "transactions": [],
+        "orders": [],
+        "balanceHistory": [
+            {"date": d, "accountId": "G_IRA", "balance": 350000.0 + idx * 5000.0 + 600000.0, "source": "snaptrade_api"}
+            for idx, d in enumerate(base_dates)
+        ] + [
+            {"date": "2026-12-31", "accountId": "G_IRA", "balance": 436900.0, "cash": 800.0, "source": "snaptrade_api"},
+        ],
+    }
+    merge_parsed_into_vault(v_guard, corrupted_incoming)
+    g_bh = {b["date"]: b["balance"] for b in v_guard["balanceHistory"] if b["accountId"] == "G_IRA"}
+    self.assertAlmostEqual(g_bh["2026-11-01"], 350000.0, places=2)
+    self.assertAlmostEqual(g_bh["2026-11-15"], 420000.0, places=2)
+    self.assertAlmostEqual(g_bh["2026-12-31"], 436900.0, places=2)
+
+    # Reverse test: if vault WAS shifted and incoming IS clean, merge_parsed_into_vault allows healing!
+    v_corrupt = copy.deepcopy(v_guard)
+    for b in v_corrupt["balanceHistory"]:
+      if b["date"] in base_dates:
+        b["balance"] += 600000.0
+    clean_incoming = copy.deepcopy(corrupted_incoming)
+    for b in clean_incoming["balanceHistory"]:
+      if b["date"] in base_dates:
+        b["balance"] -= 600000.0
+    merge_parsed_into_vault(v_corrupt, clean_incoming)
+    gc_bh = {b["date"]: b["balance"] for b in v_corrupt["balanceHistory"] if b["accountId"] == "G_IRA"}
+    self.assertAlmostEqual(gc_bh["2026-11-01"], 350000.0, places=2)
+    self.assertAlmostEqual(gc_bh["2026-11-15"], 420000.0, places=2)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

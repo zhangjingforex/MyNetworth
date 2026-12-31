@@ -48,6 +48,7 @@ from py.fidelity_cd import (
     normalize_vault_cd_positions,
     reconcile_cd_positions_against_reported_total,
     repair_double_counted_cd_accounts,
+    sanitize_cd_and_fdic_sweep_balance_history,
 )
 from py.io_utils import write_json_atomic
 from py.market_quotes import (
@@ -710,6 +711,10 @@ def _map_snaptrade_activity_type(raw_type: str, symbol: str, amount: float, desc
     return ("corporate_action", False)
   if t in ("REBATE", "CAP_GAIN", "CAPITAL_GAIN", "CAPITAL_GAINS_LONG", "CAPITAL_GAINS_SHORT"):
     return ("cap_gain", False)
+  if t in ("SWEEP_OUT", "SWEEP_IN") or (is_mm and "SWEEP" in t):
+    if t == "SWEEP_OUT" or amount < 0 or "PURCHASE" in desc_up:
+      return ("sweep_buy", True)
+    return ("sweep_sell", True)
   if t in ("OTHER", "ADJUSTMENTS", "ADJUSTMENT"):
     if "INTEREST XFR" in desc_up or _is_bank_transfer_or_card_payment(desc):
       return ("transfer_out" if amount < 0 else "transfer_in", False)
@@ -1673,7 +1678,8 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
     if aid:
       ord_by_aid.setdefault(aid, []).append(o)
 
-  # 1. De-inflate 100x par-quoted CD/bond spikes & bank CD positive-signed interest transfers
+  # 1. De-inflate 100x par-quoted CD/bond spikes, bank CD positive-signed interest transfers,
+  #    and Fidelity CD / FDIC SWEEP_OUT backward-walk balanceHistory step shifts
   bh_fixed = future_pruned
   cd_xfr_tx_fixed = 0
   for aid, pts in bh_by_aid.items():
@@ -1681,6 +1687,12 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
     xfr_bh_n, xfr_tx_n = _sanitize_cd_interest_xfr_balance_history(pts, txs_by_aid.get(aid, []))
     bh_fixed += xfr_bh_n
     cd_xfr_tx_fixed += xfr_tx_n
+    bh_fixed += sanitize_cd_and_fdic_sweep_balance_history(
+        pts,
+        txs_by_aid.get(aid, []),
+        pos_by_aid.get(aid, []),
+        raw_window_only=False,
+    )
 
   # 2. Normalize par-quoted CD/bond tx prices (100.00 -> 1.00) & tag FDIC* sweeps as isSweep=True
   par_tx_fixed = 0
@@ -1755,6 +1767,7 @@ def repair_snaptrade_vault_anomalies(vault: dict[str, Any]) -> dict[str, int]:
     if rp in (
         "CREDIT_TRANSACTION", "DIVIDEND_AND_INTEREST", "OTHER", "ADJUSTMENTS",
         "ADJUSTMENT", "CONTRIBUTION", "DEPOSIT", "WITHDRAWAL", "TRANSFER",
+        "SWEEP_OUT", "SWEEP_IN",
     ):
       amt_t = float(t.get("amount") or 0.0)
       new_cat, new_sweep = _map_snaptrade_activity_type(
@@ -2361,6 +2374,12 @@ def fetch_and_normalize_snaptrade(
           final_anchor_date=raw_bh_max_date,
       )
       _sanitize_cd_interest_xfr_balance_history(acct_bh_points, acct_transactions)
+      sanitize_cd_and_fdic_sweep_balance_history(
+          acct_bh_points,
+          acct_transactions,
+          acct_positions,
+          raw_window_only=True,
+      )
     for tx_obj in acct_transactions:
       tx_obj.pop("_rawPrice", None)
     balance_history.extend(acct_bh_points)

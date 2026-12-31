@@ -612,3 +612,277 @@ def repair_double_counted_cd_accounts(vault: dict[str, Any]) -> dict[str, int]:
       "accountsRepaired": accounts_repaired,
       "historyPointsRepaired": history_repaired,
   }
+
+
+def _is_sweep_out_in_tx(tx: dict[str, Any]) -> bool:
+  """Return True when a transaction is a SnapTrade SWEEP_OUT / SWEEP_IN core-sweep entry."""
+  act_up = str(tx.get("action") or "").upper()
+  if not (act_up.startswith("SWEEP_OUT") or act_up.startswith("SWEEP_IN")):
+    return False
+  return is_fdic_core_sweep(
+      str(tx.get("symbol") or ""),
+      str(tx.get("description") or "") + " " + act_up,
+      "",
+      bool(tx.get("isSweep")),
+  )
+
+
+def _is_trusted_bh_anchor(pt: dict[str, Any]) -> bool:
+  """Return True for non-reconstructed balance points (live snapshots, CSV, PDF, EOD)."""
+  if pt.get("source") != "snaptrade_api":
+    return True
+  if pt.get("cash") is not None:
+    return True
+  if pt.get("eodSnapshot"):
+    return True
+  return False
+
+
+def sanitize_cd_and_fdic_sweep_balance_history(
+    acct_bh_points: list[dict[str, Any]],
+    acct_txs: list[dict[str, Any]],
+    acct_positions: list[dict[str, Any]],
+    *,
+    raw_window_only: bool = False,
+) -> int:
+  """Undo SnapTrade /balanceHistory backward-walk step shifts from Fidelity CDs & FDIC SWEEP_OUTs.
+
+  When a Fidelity brokered CD purchase (e.g. `69355NPP4`, `amt = -$1.1M`) and/or Fidelity
+  `SWEEP_OUT: PURCHASE INTO CORE ACCOUNT FDIC99*` sweeps (`amt = -$1.102M`) settle into
+  SnapTrade `/transactions`, SnapTrade's backwards `/balanceHistory` walk reverses those cash
+  outflows (`+abs(amt)`) without unwinding the corresponding CD/FDIC position value, inflating
+  every reconstructed historical point strictly prior to the trade date by `+cd_buy + sweep_out`
+  (e.g. `+$2,202,110.32` in JING IRA, `+$600,769.62` in YINJUN IRA, `+$300,000.00` in JING HSA).
+
+  Only applies a correction when an actual matching cliff is observed between reconstructed raw
+  points and subsequent/trusted balance anchors, and when running offline (`raw_window_only=False`)
+  stops the backward walk at the pre-365-day boundary so older un-shifted dates are never altered.
+  """
+  if not acct_bh_points or not acct_txs:
+    return 0
+
+  bh_sorted = sorted(
+      [pt for pt in acct_bh_points if isinstance(pt, dict) and pt.get("date")],
+      key=lambda p: str(p.get("date") or ""),
+  )
+  if len(bh_sorted) < 2:
+    return 0
+
+  # Collect currently open brokered CD symbols in this account
+  open_cd_syms: set[str] = set()
+  for p in acct_positions or []:
+    if is_position_brokered_cd(p) and float(p.get("currentValue") or 0.0) >= 1000.0:
+      sym = str(p.get("symbol") or "").strip().upper()
+      if sym:
+        open_cd_syms.add(sym)
+
+  # Aggregate per-date open-CD buy outflows, SWEEP_OUT/SWEEP_IN flows, and external flows
+  cd_buy_by_date: dict[str, list[float]] = {}
+  sweep_net_by_date: dict[str, float] = {}
+  ext_flow_by_date: dict[str, float] = {}
+
+  for t in acct_txs:
+    if not isinstance(t, dict):
+      continue
+    d = str(t.get("date") or "")[:10]
+    if not d:
+      continue
+    amt = float(t.get("amount") or 0.0)
+    cat = str(t.get("category") or "")
+    sym = str(t.get("symbol") or "").strip().upper()
+    desc = str(t.get("description") or "")
+
+    if not t.get("isSweep") and cat in _EXTERNAL_FLOW_CATEGORIES:
+      ext_flow_by_date[d] = ext_flow_by_date.get(d, 0.0) + amt
+
+    if _is_sweep_out_in_tx(t) and abs(amt) >= 1.0:
+      sweep_net_by_date[d] = round(sweep_net_by_date.get(d, 0.0) + amt, 2)
+      continue
+
+    if (
+        cat == "trade_buy"
+        and amt < -900.0
+        and sym in open_cd_syms
+        and is_brokered_cd(sym, desc, "", bool(t.get("isSweep")))
+    ):
+      cd_buy_by_date.setdefault(d, []).append(round(abs(amt), 2))
+
+  if not cd_buy_by_date and not sweep_net_by_date:
+    return 0
+
+  # Compute trailing cumulative net SWEEP_OUT/SWEEP_IN cash flow from each event date onward
+  # (if a T+1 SWEEP_IN already settled and offset an earlier SWEEP_OUT, their sum cancels cleanly).
+  event_dates = sorted(set(cd_buy_by_date.keys()) | set(sweep_net_by_date.keys()), reverse=True)
+
+  def _ext_flow_between(d_from: str, d_to: str) -> float:
+    return sum(v for dt_k, v in ext_flow_by_date.items() if d_from < dt_k <= d_to)
+
+  def _days_between(d0: str, d1: str) -> int:
+    try:
+      return (dt.date.fromisoformat(d1) - dt.date.fromisoformat(d0)).days
+    except ValueError:
+      return 999
+
+  fixed = 0
+  for ev_d in event_dates:
+    cd_lots = cd_buy_by_date.get(ev_d) or []
+    cd_total = round(sum(cd_lots), 2)
+    # Trailing net SWEEP_OUT/SWEEP_IN from ev_d through latest date:
+    # negative net_sweep means net SWEEP_OUT (outflow -> SnapTrade backwards walk adds +abs(net_sweep))
+    # positive net_sweep means net SWEEP_IN (inflow -> SnapTrade backwards walk subtracts abs(net_sweep))
+    trailing_sweep = round(sum(v for d_k, v in sweep_net_by_date.items() if d_k >= ev_d), 2)
+    day_sweep = round(sweep_net_by_date.get(ev_d, 0.0), 2)
+    sweep_shift = round(-trailing_sweep, 2) if abs(trailing_sweep) >= 5000.0 else 0.0
+    day_sweep_shift = round(-day_sweep, 2) if abs(day_sweep) >= 5000.0 else 0.0
+
+    cand_shifts: list[float] = []
+    for cand in (
+        round(cd_total + sweep_shift, 2) if (cd_total >= 1000.0 and abs(sweep_shift) >= 5000.0) else 0.0,
+        round(cd_total + day_sweep_shift, 2) if (cd_total >= 1000.0 and abs(day_sweep_shift) >= 5000.0) else 0.0,
+        sweep_shift,
+        day_sweep_shift,
+        cd_total if cd_total >= 1000.0 else 0.0,
+        *(lot for lot in cd_lots if len(cd_lots) > 1 and lot >= 1000.0),
+    ):
+      if abs(cand) >= 1000.0 and all(abs(cand - x) > 1.0 for x in cand_shifts):
+        cand_shifts.append(cand)
+    if not cand_shifts:
+      continue
+
+    # Test cutoff = ev_d (strictly prior to trade date), plus ev_d + 1 day in case SnapTrade
+    # shifted ev_d itself when ev_d is a raw point followed by a live snapshot on ev_d + 1.
+    try:
+      ev_next = (dt.date.fromisoformat(ev_d) + dt.timedelta(days=1)).isoformat()
+    except ValueError:
+      ev_next = ""
+    cutoffs = [ev_d] + ([ev_next] if ev_next else [])
+
+    matched_shift = 0.0
+    matched_cutoff = ""
+
+    for cutoff in cutoffs:
+      raw_pre = [
+          pt for pt in bh_sorted
+          if str(pt["date"]) < cutoff
+          and not _is_trusted_bh_anchor(pt)
+          and not pt.get("cdSweepShiftApplied")
+      ]
+      if not raw_pre:
+        continue
+
+      # Collect nearby boundary pairs (raw_pt < cutoff, ref_pt > raw_pt) within 14 days of cutoff
+      boundary_pairs: list[tuple[dict[str, Any], dict[str, Any]]] = []
+      last_raw = raw_pre[-1]
+      # Primary boundary: last raw point before cutoff vs first point after it (either >= cutoff or trusted anchor)
+      for pt_a in bh_sorted:
+        da = str(pt_a["date"])
+        if da <= str(last_raw["date"]):
+          continue
+        if da >= cutoff or _is_trusted_bh_anchor(pt_a):
+          if 1 <= _days_between(str(last_raw["date"]), da) <= 14:
+            boundary_pairs.append((last_raw, pt_a))
+          break
+
+      # Secondary boundaries: any adjacent raw -> trusted transitions within 14 days before cutoff
+      for idx_b in range(len(bh_sorted) - 2, -1, -1):
+        p_cur = bh_sorted[idx_b]
+        p_nxt = bh_sorted[idx_b + 1]
+        d_cur = str(p_cur["date"])
+        d_nxt = str(p_nxt["date"])
+        if d_cur >= cutoff:
+          continue
+        if _days_between(d_cur, cutoff) > 14:
+          break
+        if (
+            not _is_trusted_bh_anchor(p_cur)
+            and not p_cur.get("cdSweepShiftApplied")
+            and _is_trusted_bh_anchor(p_nxt)
+            and 1 <= _days_between(d_cur, d_nxt) <= 7
+            and (p_cur, p_nxt) not in boundary_pairs
+        ):
+          boundary_pairs.append((p_cur, p_nxt))
+
+      if not boundary_pairs:
+        continue
+
+      # Choose the best candidate shift that matches the observed boundary cliff(s)
+      best_s = 0.0
+      best_err = float("inf")
+      for cand_s in cand_shifts:
+        errs: list[float] = []
+        all_ok = True
+        for p_raw, p_ref in boundary_pairs:
+          raw_b = float(p_raw.get("balance") or 0.0)
+          ref_b = float(p_ref.get("balance") or 0.0)
+          ext_f = _ext_flow_between(str(p_raw["date"]), str(p_ref["date"]))
+          # If raw_b was shifted by +cand_s, then (raw_b - cand_s) + ext_f ≈ ref_b -> raw_b - ref_b + ext_f ≈ cand_s
+          obs_cliff = (raw_b - ref_b) + ext_f
+          tol = min(abs(cand_s) * 0.35, max(12_000.0, 0.08 * abs(cand_s), 0.08 * abs(ref_b)))
+          err = abs(obs_cliff - cand_s)
+          if err > tol:
+            all_ok = False
+            break
+          # Resulting de-shifted balance on non-liability accounts must remain sensible
+          if cand_s > 0.0 and ref_b > 0.0 and (raw_b - cand_s) < -max(5_000.0, 0.05 * ref_b):
+            all_ok = False
+            break
+          errs.append(err)
+        if all_ok and errs:
+          avg_err = sum(errs) / len(errs)
+          if avg_err < best_err:
+            best_err = avg_err
+            best_s = cand_s
+
+      if abs(best_s) >= 1000.0:
+        matched_shift = best_s
+        matched_cutoff = cutoff
+        break
+
+    if abs(matched_shift) < 1000.0 or not matched_cutoff:
+      continue
+
+    raw_targets = [
+        pt for pt in bh_sorted
+        if str(pt["date"]) < matched_cutoff
+        and not _is_trusted_bh_anchor(pt)
+        and not pt.get("cdSweepShiftApplied")
+    ]
+    if not raw_targets:
+      continue
+
+    # Determine the exact contiguous backward span to adjust.
+    # For a single fresh SnapTrade API response (`raw_window_only=True`), all raw points before
+    # `matched_cutoff` belong to that same corrupted backwards walk. For an already-merged vault
+    # (`raw_window_only=False`), stop at the pre-365-day boundary where raw balance drops by ~matched_shift!
+    if raw_window_only:
+      span_start = 0
+    else:
+      span_start = len(raw_targets) - 1
+      for i in range(len(raw_targets) - 1, 0, -1):
+        p_hi = raw_targets[i]
+        p_lo = raw_targets[i - 1]
+        b_hi = float(p_hi.get("balance") or 0.0)
+        b_lo = float(p_lo.get("balance") or 0.0)
+        ext_f = _ext_flow_between(str(p_lo["date"]), str(p_hi["date"]))
+        step_delta = (b_hi - b_lo) - ext_f
+        if matched_shift > 0.0:
+          # Stop if stepping backward hits a ~matched_shift cliff down to pre-window clean history
+          if (
+              abs(step_delta - matched_shift) <= max(25_000.0, 0.15 * matched_shift)
+              or (step_delta >= matched_shift * 0.65 and b_lo < matched_shift * 1.15)
+              or (b_lo - matched_shift) < -max(5_000.0, 0.05 * matched_shift)
+          ):
+            break
+        else:
+          # Negative shift (e.g. single-day T+1 SWEEP_IN dip): stop when stepping back rises back by ~|matched_shift|
+          if abs(step_delta - matched_shift) <= max(25_000.0, 0.15 * abs(matched_shift)):
+            break
+        span_start = i - 1
+
+    for pt in raw_targets[span_start:]:
+      old_b = float(pt.get("balance") or 0.0)
+      pt["balance"] = round(old_b - matched_shift, 2)
+      pt["cdSweepShiftApplied"] = round(matched_shift, 2)
+      fixed += 1
+
+  return fixed
