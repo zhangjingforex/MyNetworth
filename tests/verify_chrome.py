@@ -4286,6 +4286,55 @@ def main() -> int:
         mock_gh_apk.shutdown()
         mock_gh_apk.server_close()
 
+    # 35. Desktop Header Zero-Clipping Regression (All 9 View Tabs incl. Statements fully visible across 1440/1280/1024px in EN & ZH)
+    cdp.call("Emulation.clearDeviceMetricsOverride")
+    cdp.call("Page.navigate", {"url": f"file://{html_path}"})
+    wait_ms(600)
+    for lang_code in ("en", "zh"):
+      cdp.eval(f"window.__MYNETWORTH__.setLang({json.dumps(lang_code)})")
+      wait_ms(140)
+      for vw, vh in ((1440, 900), (1280, 800), (1024, 768)):
+        cdp.call("Emulation.setDeviceMetricsOverride", {
+            "width": vw, "height": vh, "deviceScaleFactor": 1, "mobile": False,
+        })
+        wait_ms(120)
+        hdr_check = cdp.eval("""(() => {
+          const topbar = document.getElementById('topbar');
+          const nav = document.getElementById('view-tabs');
+          const tf = document.getElementById('tf-group');
+          const tabs = Array.from(nav.querySelectorAll('.view-tab'));
+          const stmt = nav.querySelector('.view-tab[data-view="statements"]');
+          const navR = nav.getBoundingClientRect();
+          const topR = topbar.getBoundingClientRect();
+          const stmtR = stmt.getBoundingClientRect();
+          const tfR = tf && getComputedStyle(tf).display !== 'none' ? tf.getBoundingClientRect() : null;
+          return {
+            tabCount: tabs.length,
+            navScrollW: nav.scrollWidth,
+            navClientW: nav.clientWidth,
+            stmtRight: Math.round(stmtR.right),
+            stmtLeft: Math.round(stmtR.left),
+            stmtWidth: Math.round(stmtR.width),
+            navRight: Math.round(navR.right),
+            topRight: Math.round(topR.right),
+            tfLeft: tfR ? Math.round(tfR.left) : null,
+            tfRight: tfR ? Math.round(tfR.right) : null,
+            pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+            stmtText: stmt.textContent.trim(),
+          };
+        })()""")
+        assert hdr_check["tabCount"] == 9, hdr_check
+        assert hdr_check["navScrollW"] <= hdr_check["navClientW"] + 1, f"View tabs clipped at {vw}x{vh} ({lang_code}): {hdr_check}"
+        assert hdr_check["stmtRight"] <= hdr_check["navRight"] + 1, f"Statements clipped by nav at {vw}x{vh} ({lang_code}): {hdr_check}"
+        assert hdr_check["stmtRight"] <= hdr_check["topRight"] + 1, f"Statements clipped by topbar at {vw}x{vh} ({lang_code}): {hdr_check}"
+        if hdr_check["tfLeft"] is not None:
+          assert hdr_check["stmtRight"] <= hdr_check["tfLeft"] + 1, f"Statements overlaps timeframe at {vw}x{vh} ({lang_code}): {hdr_check}"
+          assert hdr_check["tfRight"] <= hdr_check["topRight"] + 1, f"Timeframe clipped at {vw}x{vh} ({lang_code}): {hdr_check}"
+        assert hdr_check["pageOverflow"] <= 1, f"Desktop horizontal overflow at {vw}x{vh} ({lang_code}): {hdr_check}"
+    cdp.eval("window.__MYNETWORTH__.setLang('en')")
+    cdp.call("Emulation.clearDeviceMetricsOverride")
+    print("[PASS] 35. Desktop Header Zero-Clipping Regression OK (all 9 tabs incl. Statements unclipped at 1440/1280/1024px in EN & ZH)")
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

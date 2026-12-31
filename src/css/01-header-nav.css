@@ -1,14 +1,31 @@
   .topbar {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    height: 48px;
-    padding: 0 12px;
+    flex-direction: column;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
     z-index: 30;
+  }
+
+  .topbar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .topbar-primary {
+    height: 44px;
+    padding: 0 12px;
+  }
+
+  .topbar-nav-row {
+    min-height: 36px;
+    padding: 3px 12px 4px;
+    border-top: 1px solid var(--border);
+    background: var(--bg);
   }
 
   .topbar-left,
@@ -231,6 +248,8 @@
     border-radius: var(--radius-sm);
     background: var(--surface-2);
     border: 1px solid var(--border);
+    flex: 0 1 auto;
+    min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -238,16 +257,17 @@
 
   .view-tab {
     appearance: none;
-    height: 28px;
-    padding: 0 8px;
+    height: 27px;
+    padding: 0 10px;
     border: 1px solid transparent;
     border-radius: 4px;
     background: transparent;
     color: var(--muted);
-    font-size: 12px;
+    font-size: 12.2px;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
+    flex-shrink: 0;
     transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
   }
   .view-tab:hover {
@@ -264,6 +284,7 @@
   .tf-group {
     display: inline-flex;
     align-items: center;
+    flex-shrink: 0;
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
@@ -272,8 +293,8 @@
 
   .tf-btn {
     appearance: none;
-    height: 30px;
-    padding: 0 6px;
+    height: 28px;
+    padding: 0 7px;
     border: 0;
     border-right: 1px solid var(--border);
     background: transparent;
@@ -282,6 +303,7 @@
     font-size: 11.5px;
     font-weight: 600;
     cursor: pointer;
+    white-space: nowrap;
     transition: background 0.1s ease, color 0.1s ease;
   }
   .tf-btn:last-child { border-right: 0; }
@@ -387,85 +409,41 @@
     animation: nw-spin 0.9s linear infinite;
   }
 
-  @media (max-width: 1520px) {
-    .topbar {
+  @media (max-width: 1140px) {
+    .topbar-primary {
+      padding: 0 9px;
       gap: 6px;
-      padding: 0 9px;
+    }
+    .topbar-nav-row {
+      padding: 3px 9px 4px;
+      gap: 6px;
     }
     .topbar-left,
     .topbar-right {
       gap: 5px;
-    }
-    .acct-btn {
-      max-width: 156px;
-      padding: 0 7px;
-      font-size: 12px;
-    }
-    .view-tab {
-      padding: 0 6.5px;
-      font-size: 11.5px;
-    }
-    .tf-btn {
-      padding: 0 5px;
-      font-size: 11px;
-    }
-    .sync-cta {
-      padding: 0 9px;
-      font-size: 12px;
-    }
-  }
-
-  @media (max-width: 1380px) {
-    .topbar {
-      gap: 5px;
-      padding: 0 7px;
-    }
-    .topbar-left,
-    .topbar-right {
-      gap: 4px;
-    }
-    .brand {
-      gap: 4px;
-      padding-right: 0;
-    }
-    .brand-title {
-      font-size: 12.5px;
-    }
-    .acct-btn {
-      max-width: 128px;
-      height: 29px;
-      padding: 0 6px;
-      font-size: 11px;
-      gap: 4px;
     }
     .view-tab {
       height: 26px;
-      padding: 0 5px;
-      font-size: 11px;
+      padding: 0 7px;
+      font-size: 11.5px;
     }
     .tf-btn {
-      height: 27px;
-      padding: 0 4px;
-      font-size: 10px;
-    }
-    .icon-btn {
-      width: 27px;
-      height: 27px;
-    }
-    .sync-cta {
-      height: 27px;
-      padding: 0 7px;
-      font-size: 11px;
-      gap: 4px;
+      height: 26px;
+      padding: 0 5px;
+      font-size: 10.5px;
     }
   }
 
-  @media (max-width: 1160px) {
-    .topbar {
-      height: auto;
-      min-height: 44px;
-      padding: 6px 8px;
+  @media (max-width: 980px) {
+    .topbar-nav-row {
       flex-wrap: wrap;
-      row-gap: 6px;
+      row-gap: 4px;
+    }
+    .view-tab {
+      padding: 0 6px;
+      font-size: 11.2px;
+    }
+    .acct-btn {
+      max-width: 170px;
     }
   }
