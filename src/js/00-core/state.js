@@ -131,6 +131,7 @@
     spendTypeFilter: "all", // all | spending | income | transfers
     spendCategory: "",
     spendSearch: "",
+    spendSort: { key: "date", dir: "desc" }, // key: date | amount, dir: desc | asc
     spendLimit: 150,
     privacyMode: false,
     hideAccountNames: true,

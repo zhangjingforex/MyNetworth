@@ -626,7 +626,84 @@ def main() -> int:
     wait_ms(120)
     assert count_non_white_pixels(cdp, "spend-canvas-base") > 150
     cdp.eval("document.querySelector('#spend-mode-group [data-mode=\"monthly\"]').click()")
-    print(f"[PASS] 6b. Spending & Income Canvases & Ledger OK (sp_px={sp_px}, donut={sp_donut_px}, rows={sp_rows})")
+
+    # Verify Transactions sorting: default Date desc (newest on top) -> Date asc -> Amount desc (largest) -> Amount asc (smallest) -> dropdown restore
+    def _read_spend_rows():
+      return cdp.eval("""(() => {
+        const rows = Array.from(document.querySelectorAll('#spend-tbody tr')).filter(tr => tr.children.length === 6);
+        return {
+          sort: window.__MYNETWORTH__.getState().spendSort,
+          selVal: (document.getElementById('spend-sort-sel') || {}).value || '',
+          dateCls: (document.querySelector('#spend-table thead th[data-sort="date"]') || {}).className || '',
+          amtCls: (document.querySelector('#spend-table thead th[data-sort="amount"]') || {}).className || '',
+          dates: rows.map(tr => tr.children[0].textContent.trim()),
+          amts: rows.map(tr => {
+            const raw = tr.children[5].textContent.replace(/[^0-9.-]/g, '');
+            return Number(raw || 0);
+          }),
+        };
+      })()""")
+
+    s_def = _read_spend_rows()
+    assert s_def["sort"] == {"key": "date", "dir": "desc"} and s_def["selVal"] == "date_desc", s_def
+    assert "active-sort" in s_def["dateCls"] and "desc" in s_def["dateCls"], s_def
+    assert all(s_def["dates"][i] >= s_def["dates"][i + 1] for i in range(len(s_def["dates"]) - 1)), f"Default date desc order violated: {s_def['dates'][:8]}"
+
+    cdp.eval("document.querySelector('#spend-table thead th[data-sort=\"date\"]').click()")
+    wait_ms(100)
+    s_dasc = _read_spend_rows()
+    assert s_dasc["sort"] == {"key": "date", "dir": "asc"} and s_dasc["selVal"] == "date_asc", s_dasc
+    assert "active-sort" in s_dasc["dateCls"] and "asc" in s_dasc["dateCls"], s_dasc
+    assert all(s_dasc["dates"][i] <= s_dasc["dates"][i + 1] for i in range(len(s_dasc["dates"]) - 1)), f"Date asc order violated: {s_dasc['dates'][:8]}"
+    assert s_dasc["dates"][0] < s_def["dates"][0], (s_dasc["dates"][0], s_def["dates"][0])
+
+    cdp.eval("document.querySelector('#spend-table thead th[data-sort=\"amount\"]').click()")
+    wait_ms(100)
+    s_adesc = _read_spend_rows()
+    assert s_adesc["sort"] == {"key": "amount", "dir": "desc"} and s_adesc["selVal"] == "amount_desc", s_adesc
+    assert "active-sort" in s_adesc["amtCls"] and "desc" in s_adesc["amtCls"], s_adesc
+    abs_desc = [abs(x) for x in s_adesc["amts"]]
+    assert all(abs_desc[i] >= abs_desc[i + 1] for i in range(len(abs_desc) - 1)), f"Amount desc order violated: {s_adesc['amts'][:8]}"
+    assert abs_desc[0] > abs_desc[-1], (abs_desc[0], abs_desc[-1])
+
+    # Check Spending-only tab while sorted Amount desc puts the largest expense outflow on top
+    cdp.eval("document.querySelector('#spend-type-tabs [data-stype=\"spending\"]').click()")
+    wait_ms(100)
+    s_sp_adesc = _read_spend_rows()
+    sp_abs = [abs(x) for x in s_sp_adesc["amts"]]
+    assert len(sp_abs) >= 5 and all(sp_abs[i] >= sp_abs[i + 1] for i in range(len(sp_abs) - 1)), s_sp_adesc["amts"][:8]
+    cdp.eval("document.querySelector('#spend-type-tabs [data-stype=\"all\"]').click()")
+    wait_ms(100)
+
+    cdp.eval("document.querySelector('#spend-table thead th[data-sort=\"amount\"]').click()")
+    wait_ms(100)
+    s_aasc = _read_spend_rows()
+    assert s_aasc["sort"] == {"key": "amount", "dir": "asc"} and s_aasc["selVal"] == "amount_asc", s_aasc
+    abs_asc = [abs(x) for x in s_aasc["amts"]]
+    assert all(abs_asc[i] <= abs_asc[i + 1] for i in range(len(abs_asc) - 1)), f"Amount asc order violated: {s_aasc['amts'][:8]}"
+    assert abs_asc[0] <= abs_desc[0], (abs_asc[0], abs_desc[0])
+
+    # Restore via #spend-sort-sel dropdown back to date_desc and verify Chinese labels + 0px mobile overflow
+    cdp.eval("""(() => {
+      const sel = document.getElementById('spend-sort-sel');
+      sel.value = 'date_desc';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    })()""")
+    wait_ms(100)
+    s_rest = _read_spend_rows()
+    assert s_rest["sort"] == {"key": "date", "dir": "desc"} and s_rest["dates"][0] == s_def["dates"][0], s_rest
+    cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+    wait_ms(120)
+    zh_sort_opts = cdp.eval("Array.from(document.querySelectorAll('#spend-sort-sel option')).map(o => o.textContent)")
+    assert any("日期（最新优先）" in x for x in zh_sort_opts) and any("金额（由大到小）" in x for x in zh_sort_opts), zh_sort_opts
+    cdp.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True})
+    wait_ms(120)
+    ovf_sp_sort = cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
+    assert ovf_sp_sort <= 1, f"Mobile horizontal overflow on Spending sort controls: {ovf_sp_sort}px"
+    cdp.call("Emulation.clearDeviceMetricsOverride")
+    cdp.eval("window.__MYNETWORTH__.setLang('en')")
+    wait_ms(100)
+    print(f"[PASS] 6b. Spending & Income Canvases, Ledger & Date/Amount Sorting OK (sp_px={sp_px}, donut={sp_donut_px}, rows={sp_rows}, maxAmt=${abs_desc[0]:,.2f}, zh + mobile 0px)")
 
     # === 6c. Retirement Plan, Calculator & Net Worth Projection View ===
     cdp.eval("document.querySelector('#view-tabs [data-view=\"retirement\"]').click()")

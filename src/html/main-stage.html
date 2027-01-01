@@ -862,6 +862,12 @@
                   <select id="spend-cat-sel" class="ctrl-select">
                     <option value="">All Categories</option>
                   </select>
+                  <select id="spend-sort-sel" class="ctrl-select" aria-label="Sort transactions" title="Sort transactions">
+                    <option value="date_desc" selected>Sort: Date (Newest)</option>
+                    <option value="date_asc">Sort: Date (Oldest)</option>
+                    <option value="amount_desc">Sort: Amount (Largest)</option>
+                    <option value="amount_asc">Sort: Amount (Smallest)</option>
+                  </select>
                 </div>
                 <div class="win-ctrl-group" role="group" aria-label="Spending transactions window controls">
                   <button type="button" class="win-ctrl-btn" id="btn-sp-table-min" data-win-act="min" data-win-target="sp-table-panel" title="Minimize to title bar" aria-label="Minimize Spending transactions" aria-pressed="false">─</button>
@@ -873,12 +879,12 @@
               <table class="data-table" id="spend-table">
                 <thead>
                   <tr>
-                    <th>Date</th>
+                    <th data-sort="date" class="sortable active-sort desc" aria-sort="descending" title="Sort by date">Date</th>
                     <th>Account</th>
                     <th>Merchant / Description</th>
                     <th>Category</th>
                     <th>Type</th>
-                    <th class="num">Amount</th>
+                    <th data-sort="amount" class="sortable num" aria-sort="none" title="Sort by amount (largest / smallest)">Amount</th>
                   </tr>
                 </thead>
                 <tbody id="spend-tbody"></tbody>

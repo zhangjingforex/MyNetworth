@@ -401,7 +401,7 @@ Press `7` to open **Spending**:
 ![Spending & Income View](screenshots/08-spending-en.png)
 
 - **Per-Institution Account Selector:** Filter by institution pills or open **Select Accounts** to pick exact checking/savings/credit card accounts per institution (persists across reloads).
-- **Charts & Tables:** Income vs Spending monthly bar chart, Spending by Category interactive donut (click a slice to filter), Top Merchants & Payees, and searchable Transactions Ledger with `All | Spending | Income | Excluded Transfers` tabs.
+- **Charts & Tables:** Income vs Spending monthly bar chart, Spending by Category interactive donut (click a slice to filter), Top Merchants & Payees, and searchable Transactions Ledger with `All | Spending | Income | Excluded Transfers` tabs plus **Date** (default newest-first) and **Amount** (largest / smallest) sorting via either the clickable column headers or the Sort dropdown.
 - **Editable Spending Categories & Bulk Rules:** Click any transaction's category pill to re-categorize it (or create a **Custom Category**), optionally check **Also update all similar transactions & future syncs** with a customizable merchant pattern, and manage/reset rules in **Category Rules**.
 
 ### 5.7 Fixed Assets (Houses & Vehicles Online Valuation)

@@ -8568,6 +8568,12 @@
                   <select id="spend-cat-sel" class="ctrl-select">
                     <option value="">All Categories</option>
                   </select>
+                  <select id="spend-sort-sel" class="ctrl-select" aria-label="Sort transactions" title="Sort transactions">
+                    <option value="date_desc" selected>Sort: Date (Newest)</option>
+                    <option value="date_asc">Sort: Date (Oldest)</option>
+                    <option value="amount_desc">Sort: Amount (Largest)</option>
+                    <option value="amount_asc">Sort: Amount (Smallest)</option>
+                  </select>
                 </div>
                 <div class="win-ctrl-group" role="group" aria-label="Spending transactions window controls">
                   <button type="button" class="win-ctrl-btn" id="btn-sp-table-min" data-win-act="min" data-win-target="sp-table-panel" title="Minimize to title bar" aria-label="Minimize Spending transactions" aria-pressed="false">─</button>
@@ -8579,12 +8585,12 @@
               <table class="data-table" id="spend-table">
                 <thead>
                   <tr>
-                    <th>Date</th>
+                    <th data-sort="date" class="sortable active-sort desc" aria-sort="descending" title="Sort by date">Date</th>
                     <th>Account</th>
                     <th>Merchant / Description</th>
                     <th>Category</th>
                     <th>Type</th>
-                    <th class="num">Amount</th>
+                    <th data-sort="amount" class="sortable num" aria-sort="none" title="Sort by amount (largest / smallest)">Amount</th>
                   </tr>
                 </thead>
                 <tbody id="spend-tbody"></tbody>
@@ -11262,6 +11268,13 @@
     "Top Merchants & Payees": "主要消费商户",
     "0 payees": "0 个商户",
     "Excluded Transfers": "已排除内部转账",
+    "Sort: Date (Newest)": "排序：日期（最新优先）",
+    "Sort: Date (Oldest)": "排序：日期（最早优先）",
+    "Sort: Amount (Largest)": "排序：金额（由大到小）",
+    "Sort: Amount (Smallest)": "排序：金额（由小到大）",
+    "Sort by date": "按日期排序",
+    "Sort by amount (largest / smallest)": "按金额排序（由大到小 / 由小到大）",
+    "Sort transactions": "交易排序",
     "Date": "日期",
     "Merchant / Description": "商户 / 摘要",
     "Import Bank / Empower CSV": "导入银行 / Empower CSV",
@@ -13055,6 +13068,7 @@
     spendTypeFilter: "all", // all | spending | income | transfers
     spendCategory: "",
     spendSearch: "",
+    spendSort: { key: "date", dir: "desc" }, // key: date | amount, dir: desc | asc
     spendLimit: 150,
     privacyMode: false,
     hideAccountNames: true,
@@ -33928,6 +33942,24 @@
     return spendInstCacheData;
   }
 
+  function syncSpendSortControls() {
+    const sort = APP.spendSort || { key: "date", dir: "desc" };
+    const key = sort.key === "amount" ? "amount" : "date";
+    const dir = sort.dir === "asc" ? "asc" : "desc";
+    APP.spendSort = { key, dir };
+    const sortSel = document.getElementById("spend-sort-sel");
+    if (sortSel && sortSel.value !== `${key}_${dir}`) {
+      sortSel.value = `${key}_${dir}`;
+    }
+    document.querySelectorAll("#spend-table thead th.sortable").forEach((h) => {
+      const isActive = h.dataset.sort === key;
+      h.classList.toggle("active-sort", isActive);
+      h.classList.toggle("asc", isActive && dir === "asc");
+      h.classList.toggle("desc", isActive && dir === "desc");
+      h.setAttribute("aria-sort", isActive ? (dir === "asc" ? "ascending" : "descending") : "none");
+    });
+  }
+
   function initSpendingView() {
     document.querySelectorAll("#spend-mode-group .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -33954,6 +33986,43 @@
         renderSpendingLedger();
       });
     }
+
+    const sortSel = document.getElementById("spend-sort-sel");
+    if (sortSel) {
+      sortSel.addEventListener("change", () => {
+        const parts = String(sortSel.value || "date_desc").split("_");
+        APP.spendSort = {
+          key: parts[0] === "amount" ? "amount" : "date",
+          dir: parts[1] === "asc" ? "asc" : "desc",
+        };
+        APP.spendLimit = 150;
+        syncSpendSortControls();
+        renderSpendingLedger();
+        const tblEl = document.getElementById("spend-table");
+        const wrap = tblEl && tblEl.closest(".table-wrap");
+        if (wrap) wrap.scrollTop = 0;
+      });
+    }
+
+    document.querySelectorAll("#spend-table thead th.sortable").forEach((th) => {
+      th.addEventListener("click", () => {
+        const key = th.dataset.sort === "amount" ? "amount" : "date";
+        const cur = APP.spendSort || { key: "date", dir: "desc" };
+        if (cur.key === key) {
+          APP.spendSort = { key, dir: cur.dir === "desc" ? "asc" : "desc" };
+        } else {
+          APP.spendSort = { key, dir: "desc" };
+        }
+        APP.spendLimit = 150;
+        syncSpendSortControls();
+        renderSpendingLedger();
+        const tblEl = document.getElementById("spend-table");
+        const wrap = tblEl && tblEl.closest(".table-wrap");
+        if (wrap) wrap.scrollTop = 0;
+      });
+    });
+
+    syncSpendSortControls();
 
     const searchIn = document.getElementById("spend-search");
     if (searchIn) {
@@ -34728,8 +34797,7 @@
     const catFilter = APP.spendCategory || "";
     const limit = APP.spendLimit || 150;
 
-    const pageRows = [];
-    let totalMatches = 0;
+    const matchedRows = [];
     const catCfg = getActiveSpendCategoryConfig();
 
     for (let i = 0; i < srcIndices.length; i++) {
@@ -34744,9 +34812,34 @@
         const hay = `${cls.merchant} ${cls.category} ${tx.action || ""} ${fmtAccountName(tx.accountId, tx.accountName || "")} ${(acct && acct.institution) || ""}`.toLowerCase();
         if (!hay.includes(q)) continue;
       }
-      totalMatches++;
-      if (pageRows.length < limit) pageRows.push({ tx, acct, cls });
+      matchedRows.push({
+        tx,
+        acct,
+        cls,
+        dateStr: String(tx.date || ""),
+        amtNum: Number(tx.amount || 0),
+        absAmt: Math.abs(Number(tx.amount || 0)),
+        orig: i,
+      });
     }
+
+    syncSpendSortControls();
+    const { key: sortKey, dir: sortDir } = APP.spendSort || { key: "date", dir: "desc" };
+    const mult = sortDir === "asc" ? 1 : -1;
+    matchedRows.sort((a, b) => {
+      if (sortKey === "amount") {
+        if (a.absAmt !== b.absAmt) return (a.absAmt - b.absAmt) * mult;
+        if (a.amtNum !== b.amtNum) return b.amtNum - a.amtNum;
+        if (a.dateStr !== b.dateStr) return a.dateStr < b.dateStr ? 1 : -1;
+        return a.orig - b.orig;
+      }
+      if (a.dateStr !== b.dateStr) return (a.dateStr < b.dateStr ? -1 : 1) * mult;
+      if (a.absAmt !== b.absAmt) return b.absAmt - a.absAmt;
+      return a.orig - b.orig;
+    });
+
+    const totalMatches = matchedRows.length;
+    const pageRows = matchedRows.slice(0, limit);
 
     spendCurrentTotal = totalMatches;
     if (pill) pill.textContent = totalMatches.toLocaleString("en-US");
@@ -39445,6 +39538,7 @@
         spendAcctSelection: APP.spendAcctSelection || {},
         spendCategoryOverrides: APP.spendCategoryOverrides || {},
         spendCategoryRules: APP.spendCategoryRules || [],
+        spendSort: Object.assign({}, APP.spendSort || { key: "date", dir: "desc" }),
         holdingClassOverrides: APP.holdingClassOverrides || {},
         extQuotes: APP.extQuotes,
         extQuoteAutoSyncMinutes: APP.extQuoteAutoSyncMinutes,

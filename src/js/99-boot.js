@@ -396,6 +396,7 @@
         spendAcctSelection: APP.spendAcctSelection || {},
         spendCategoryOverrides: APP.spendCategoryOverrides || {},
         spendCategoryRules: APP.spendCategoryRules || [],
+        spendSort: Object.assign({}, APP.spendSort || { key: "date", dir: "desc" }),
         holdingClassOverrides: APP.holdingClassOverrides || {},
         extQuotes: APP.extQuotes,
         extQuoteAutoSyncMinutes: APP.extQuoteAutoSyncMinutes,

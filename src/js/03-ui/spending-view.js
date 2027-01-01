@@ -361,6 +361,24 @@
     return spendInstCacheData;
   }
 
+  function syncSpendSortControls() {
+    const sort = APP.spendSort || { key: "date", dir: "desc" };
+    const key = sort.key === "amount" ? "amount" : "date";
+    const dir = sort.dir === "asc" ? "asc" : "desc";
+    APP.spendSort = { key, dir };
+    const sortSel = document.getElementById("spend-sort-sel");
+    if (sortSel && sortSel.value !== `${key}_${dir}`) {
+      sortSel.value = `${key}_${dir}`;
+    }
+    document.querySelectorAll("#spend-table thead th.sortable").forEach((h) => {
+      const isActive = h.dataset.sort === key;
+      h.classList.toggle("active-sort", isActive);
+      h.classList.toggle("asc", isActive && dir === "asc");
+      h.classList.toggle("desc", isActive && dir === "desc");
+      h.setAttribute("aria-sort", isActive ? (dir === "asc" ? "ascending" : "descending") : "none");
+    });
+  }
+
   function initSpendingView() {
     document.querySelectorAll("#spend-mode-group .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -387,6 +405,43 @@
         renderSpendingLedger();
       });
     }
+
+    const sortSel = document.getElementById("spend-sort-sel");
+    if (sortSel) {
+      sortSel.addEventListener("change", () => {
+        const parts = String(sortSel.value || "date_desc").split("_");
+        APP.spendSort = {
+          key: parts[0] === "amount" ? "amount" : "date",
+          dir: parts[1] === "asc" ? "asc" : "desc",
+        };
+        APP.spendLimit = 150;
+        syncSpendSortControls();
+        renderSpendingLedger();
+        const tblEl = document.getElementById("spend-table");
+        const wrap = tblEl && tblEl.closest(".table-wrap");
+        if (wrap) wrap.scrollTop = 0;
+      });
+    }
+
+    document.querySelectorAll("#spend-table thead th.sortable").forEach((th) => {
+      th.addEventListener("click", () => {
+        const key = th.dataset.sort === "amount" ? "amount" : "date";
+        const cur = APP.spendSort || { key: "date", dir: "desc" };
+        if (cur.key === key) {
+          APP.spendSort = { key, dir: cur.dir === "desc" ? "asc" : "desc" };
+        } else {
+          APP.spendSort = { key, dir: "desc" };
+        }
+        APP.spendLimit = 150;
+        syncSpendSortControls();
+        renderSpendingLedger();
+        const tblEl = document.getElementById("spend-table");
+        const wrap = tblEl && tblEl.closest(".table-wrap");
+        if (wrap) wrap.scrollTop = 0;
+      });
+    });
+
+    syncSpendSortControls();
 
     const searchIn = document.getElementById("spend-search");
     if (searchIn) {
@@ -1161,8 +1216,7 @@
     const catFilter = APP.spendCategory || "";
     const limit = APP.spendLimit || 150;
 
-    const pageRows = [];
-    let totalMatches = 0;
+    const matchedRows = [];
     const catCfg = getActiveSpendCategoryConfig();
 
     for (let i = 0; i < srcIndices.length; i++) {
@@ -1177,9 +1231,34 @@
         const hay = `${cls.merchant} ${cls.category} ${tx.action || ""} ${fmtAccountName(tx.accountId, tx.accountName || "")} ${(acct && acct.institution) || ""}`.toLowerCase();
         if (!hay.includes(q)) continue;
       }
-      totalMatches++;
-      if (pageRows.length < limit) pageRows.push({ tx, acct, cls });
+      matchedRows.push({
+        tx,
+        acct,
+        cls,
+        dateStr: String(tx.date || ""),
+        amtNum: Number(tx.amount || 0),
+        absAmt: Math.abs(Number(tx.amount || 0)),
+        orig: i,
+      });
     }
+
+    syncSpendSortControls();
+    const { key: sortKey, dir: sortDir } = APP.spendSort || { key: "date", dir: "desc" };
+    const mult = sortDir === "asc" ? 1 : -1;
+    matchedRows.sort((a, b) => {
+      if (sortKey === "amount") {
+        if (a.absAmt !== b.absAmt) return (a.absAmt - b.absAmt) * mult;
+        if (a.amtNum !== b.amtNum) return b.amtNum - a.amtNum;
+        if (a.dateStr !== b.dateStr) return a.dateStr < b.dateStr ? 1 : -1;
+        return a.orig - b.orig;
+      }
+      if (a.dateStr !== b.dateStr) return (a.dateStr < b.dateStr ? -1 : 1) * mult;
+      if (a.absAmt !== b.absAmt) return b.absAmt - a.absAmt;
+      return a.orig - b.orig;
+    });
+
+    const totalMatches = matchedRows.length;
+    const pageRows = matchedRows.slice(0, limit);
 
     spendCurrentTotal = totalMatches;
     if (pill) pill.textContent = totalMatches.toLocaleString("en-US");
