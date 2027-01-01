@@ -658,9 +658,16 @@
         document.getElementById("gh-token").value = "";
         document.getElementById("gh-passphrase").value = "";
         const createdNote = gh.createdRepo ? ` Created private repo ${gh.fullRepo}!` : ` Verified private repo ${gh.fullRepo}.`;
-        const hint = gh.ready
-          ? ' Click "Sync with GitHub Now" in Step 2!'
-          : " Set an Encryption Passphrase to start syncing.";
+        let hint;
+        if (!gh.ready) {
+          hint = " Set an Encryption Passphrase to start syncing.";
+        } else if (gh.remoteExists && gh.localIsEmptyOrDemo) {
+          hint = ' Existing encrypted vault found on GitHub! Click "Use GitHub Data (Override Local)" (or "Sync with GitHub Now") — local sample data will NOT overwrite GitHub.';
+        } else if (gh.remoteExists) {
+          hint = ' Existing encrypted vault found on GitHub! Click "Sync with GitHub Now" to merge both devices, or "Use GitHub Data (Override Local)" to replace all local data & settings with GitHub.';
+        } else {
+          hint = ' Click "Sync with GitHub Now" in Step 2!';
+        }
         setGitHubSyncFeedback(`GitHub Sync saved locally (0600).${createdNote}${hint}`, "ok");
         showToast(gh.createdRepo ? `Created private GitHub repo ${gh.fullRepo}!` : `Verified private GitHub repo ${gh.fullRepo}!`, "ok");
       } catch (err) {
@@ -689,7 +696,23 @@
     }
 
     const ghSyncBtn = document.getElementById("gh-sync-now-btn");
-    if (ghSyncBtn) ghSyncBtn.addEventListener("click", () => runGitHubSyncUI(true));
+    if (ghSyncBtn) ghSyncBtn.addEventListener("click", () => runGitHubSyncUI(true, "merge"));
+
+    const ghPullOverrideBtn = document.getElementById("gh-pull-override-btn");
+    if (ghPullOverrideBtn) {
+      ghPullOverrideBtn.addEventListener("click", async () => {
+        const gh = APP.githubSync || {};
+        const isFresh = Boolean(gh.localIsEmptyOrDemo || (APP.vault && APP.vault.isDemo));
+        const yes = await askConfirm(
+          "Replace all local data & settings with GitHub?",
+          isFresh
+            ? "Downloads and decrypts your GitHub vault and replaces local sample data & default settings (plus synced API keys if enabled). Your GitHub repository is NOT modified."
+            : "Downloads and decrypts your GitHub vault and completely overrides all local accounts, history, settings (and synced API keys if enabled). Your GitHub repository is NOT modified. A local safety backup is saved in backups/ first."
+        );
+        if (!yes) return;
+        await runGitHubSyncUI(true, "pull_override");
+      });
+    }
 
     const ghAutoSel = document.getElementById("gh-auto-minutes");
     if (ghAutoSel) {
@@ -1328,14 +1351,21 @@
     fb.textContent = nwTr(msg);
   }
 
-  async function runGitHubSyncUI(force = false) {
+  async function runGitHubSyncUI(force = false, mode = "merge") {
     try {
-      const res = await syncGitHubNow(force);
+      const isOverride = mode === "pull_override";
+      const res = await syncGitHubNow(force, mode);
       if (res && res.syncing) {
         const msg = (res.githubSync && res.githubSync.syncProgress && res.githubSync.syncProgress.message)
-          || "Syncing encrypted vault with GitHub in the background…";
+          || (isOverride
+            ? "Pulling GitHub data to override local…"
+            : "Syncing encrypted vault with GitHub in the background…");
         setGitHubSyncFeedback(msg, "ok");
-        showToast("Encrypted GitHub Sync started in background", "info", 3000);
+        showToast(
+          isOverride ? "Pulling GitHub data to override local…" : "Encrypted GitHub Sync started in background",
+          "info",
+          3000
+        );
       } else if (res && res.summary) {
         const msg = formatGitHubSyncSummary(res.summary);
         setGitHubSyncFeedback(msg, "ok");
@@ -1842,6 +1872,7 @@
     const ghOnEditChk = document.getElementById("gh-sync-on-edit");
     const ghCfgChk = document.getElementById("gh-sync-configs");
     const ghSyncBtn = document.getElementById("gh-sync-now-btn");
+    const ghPullOverrideBtn = document.getElementById("gh-pull-override-btn");
     const ghAutoSel = document.getElementById("gh-auto-minutes");
     const ghDiscBtn = document.getElementById("gh-disconnect-btn");
     const ghDelRemBtn = document.getElementById("gh-delete-remote-btn");
@@ -1863,16 +1894,25 @@
       if (ghPathIn && document.activeElement !== ghPathIn && gh.filePath) ghPathIn.value = gh.filePath;
       if (ghOnEditChk && gh.syncOnEdit !== undefined) ghOnEditChk.checked = Boolean(gh.syncOnEdit);
       if (ghCfgChk && gh.syncConfigs !== undefined) ghCfgChk.checked = Boolean(gh.syncConfigs);
+      const promoteOverride = Boolean(ready && gh.remoteExists && gh.localIsEmptyOrDemo && !gh.lastSyncAt);
       if (ghSyncBtn) {
         ghSyncBtn.disabled = !ready || isGhSync;
+        ghSyncBtn.classList.toggle("btn-primary", !promoteOverride);
+        ghSyncBtn.classList.toggle("btn-secondary", promoteOverride);
         ghSyncBtn.textContent = nwTr(isGhSync ? "Syncing with GitHub…" : "Sync with GitHub Now");
+      }
+      if (ghPullOverrideBtn) {
+        ghPullOverrideBtn.disabled = !ready || isGhSync;
+        ghPullOverrideBtn.classList.toggle("btn-primary", promoteOverride);
+        ghPullOverrideBtn.classList.toggle("btn-secondary", !promoteOverride);
+        ghPullOverrideBtn.textContent = nwTr(isGhSync ? "Syncing with GitHub…" : "Use GitHub Data (Override Local)");
       }
       if (ghAutoSel) {
         ghAutoSel.value = String(gh.autoSyncMinutes !== undefined ? gh.autoSyncMinutes : 15);
         ghAutoSel.disabled = !ready;
       }
       if (ghDiscBtn) ghDiscBtn.hidden = !(cfgd || gh.hasPassphrase) || isGhSync;
-      if (ghDelRemBtn) ghDelRemBtn.hidden = !(ready && gh.remoteSha) || isGhSync;
+      if (ghDelRemBtn) ghDelRemBtn.hidden = !(ready && (gh.remoteSha || gh.remoteExists)) || isGhSync;
 
       if (ghTabPill) {
         ghTabPill.classList.toggle("busy", isGhSync);

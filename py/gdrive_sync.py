@@ -750,8 +750,14 @@ def merge_vaults_for_sync(
     remote_vault: dict[str, Any],
     *,
     device_id: str = "",
+    mode: str = "merge",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
   """Deterministically merge local and remote vaults without losing concurrent edits.
+
+  When `mode == "pull_override"`, unconditionally adopts `remote_vault` (overriding all local
+  data and non-local settings) and marks `remoteChanged = False` so the remote store is never
+  modified. Likewise, when `local_vault` is empty or contains demo/sample data (`isDemo=True`),
+  adopts `remote_vault` with `remoteChanged = False` so fresh installs never push back over remote.
 
   Returns `(merged_vault, summary)` where `summary` contains counts and boolean flags
   `localChanged` and `remoteChanged` indicating whether local disk or remote cloud
@@ -765,12 +771,14 @@ def merge_vaults_for_sync(
 
   l_empty = _is_vault_effectively_empty(lv)
   r_empty = _is_vault_effectively_empty(rv)
+  is_pull_override = str(mode or "merge").strip().lower() == "pull_override"
 
-  if l_empty and not r_empty:
-    # Fresh device (or demo portfolio) pulling real data from cloud
+  if (is_pull_override and not r_empty) or (l_empty and not r_empty):
+    # Fresh device / sample demo portfolio OR explicit "Use Remote (Override Local)":
+    # Adopt remote vault & settings verbatim (preserving only device-local folder watcher paths)
+    # and NEVER mark remoteChanged=True so remote saved data is untouched.
     merged = copy.deepcopy(empty_vault())
     merged.update(rv)
-    # Keep device-local watcher settings
     ls = lv.get("settings") if isinstance(lv.get("settings"), dict) else {}
     ms = dict(empty_vault()["settings"])
     if isinstance(rv.get("settings"), dict):
@@ -786,14 +794,14 @@ def merge_vaults_for_sync(
     repair_snaptrade_vault_anomalies(merged)
     merged_digest = _canonical_vault_digest(merged)
     return (merged, {
-        "mode": "adopted_remote",
+        "mode": "pulled_override" if is_pull_override else "adopted_remote",
         "accountsCount": len(merged.get("accounts") or {}),
         "positionsCount": len(merged.get("positions") or []),
         "transactionsCount": len(merged.get("transactions") or []),
         "fixedAssetsCount": len(merged.get("fixedAssets") or []),
         "overridesMerged": 0,
-        "localChanged": merged_digest != local_digest_before,
-        "remoteChanged": merged_digest != remote_digest_before,
+        "localChanged": is_pull_override or (merged_digest != local_digest_before) or bool(lv.get("isDemo")),
+        "remoteChanged": False,
     })
 
   if r_empty and not l_empty:
@@ -1245,14 +1253,26 @@ def merge_vaults_for_sync(
 def merge_provider_configs(
     local_cfgs: dict[str, Any],
     remote_cfgs: dict[str, Any],
+    *,
+    override_local: bool = False,
 ) -> tuple[dict[str, Any], list[str]]:
   """Merge optional encrypted API configs (SnapTrade, Plaid, AI) across devices.
 
+  When `override_local=True`, adopts remote provider configs verbatim over local configs
+  (used by "Use GitHub Data (Override Local)").
   Returns `(merged_configs, updated_local_keys)` where `updated_local_keys` lists
   which local provider configs should be updated from the merge.
   """
   merged: dict[str, Any] = {}
   updated_local: list[str] = []
+
+  if override_local:
+    for key in ("snaptrade", "plaid", "ai"):
+      rem = remote_cfgs.get(key) if isinstance(remote_cfgs.get(key), dict) else None
+      if rem:
+        merged[key] = copy.deepcopy(rem)
+        updated_local.append(key)
+    return (merged, updated_local)
 
   for key in ("snaptrade", "plaid", "ai"):
     loc = local_cfgs.get(key) if isinstance(local_cfgs.get(key), dict) else None

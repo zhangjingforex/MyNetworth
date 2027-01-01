@@ -4014,11 +4014,14 @@ def main() -> int:
           {"date": "2026-12-30", "accountId": "GH_REM_1", "balance": 320000.0, "cash": 320000.0, "source": "snaptrade_api"},
       ]
       rem_gh_v["settings"]["holdingClassOverrides"] = {"ETHD": "Crypto"}
+      rem_gh_v["settings"]["theme"] = "dark"
+      rem_gh_v["settings"]["retirementPlan"] = {"preRetireReturn": 14.5, "postRetireReturn": 8.0}
       enc_gh_rem = encrypt_sync_payload(
           {"format": "mynetworth_github_sync_v1", "vault": rem_gh_v},
           "gh-e2e-passphrase",
           kdf_iterations=10_000,
       )
+      gh_e2e_puts: list[str] = []
       gh_e2e_files: dict[str, dict[str, object]] = {
           "mynetworth_vault.enc": {"sha": _hl.sha1(enc_gh_rem).hexdigest(), "bytes": enc_gh_rem}
       }
@@ -4037,6 +4040,7 @@ def main() -> int:
               return (404, {}, b'{"message":"Not Found"}')
             return (200, {}, json.dumps({"type": "file", "sha": f["sha"], "size": len(f["bytes"]), "encoding": "base64", "content": _b64.b64encode(f["bytes"]).decode("ascii")}).encode("utf-8"))
           if method == "PUT":
+            gh_e2e_puts.append(fp)
             ro = json.loads((body or b"{}").decode("utf-8"))
             rb = _b64.b64decode(ro["content"])
             sha = _hl.sha1(rb).hexdigest()
@@ -4108,10 +4112,50 @@ def main() -> int:
         assert gh_ui["holdOv"].get("ETHD") == "Crypto", gh_ui
         assert gh_ui["githubSync"]["ready"] is True and gh_ui["user"] == "@e2euser", gh_ui
 
+        # Now verify explicit "Use GitHub Data (Override Local)" button replaces local data & settings with ZERO GitHub PUTs
+        gh_e2e_files["mynetworth_vault.enc"] = {"sha": _hl.sha1(enc_gh_rem).hexdigest(), "bytes": enc_gh_rem}
+        puts_before_ov = len(gh_e2e_puts)
+        cdp.eval("document.getElementById('gh-pull-override-btn').click()")
+        wait_ms(180)
+        confirm_open = cdp.eval("document.getElementById('confirm-modal') && !document.getElementById('confirm-modal').hidden")
+        assert confirm_open is True, "Expected confirm modal before GitHub pull override"
+        cdp.eval("document.getElementById('confirm-ok').click()")
+        for _ in range(25):
+          wait_ms(220)
+          st_ov = cdp.eval("window.__MYNETWORTH__.getState()")
+          if (
+              st_ov.get("accountCount") == 1
+              and st_ov.get("githubSync")
+              and (st_ov["githubSync"].get("lastSummary") or {}).get("action") == "pulled_override"
+          ):
+            break
+        gh_ov = cdp.eval("""(() => {
+          const st = window.__MYNETWORTH__.getState();
+          return {
+            accountCount: st.accountCount,
+            totalNetWorth: st.totalNetWorth,
+            spendOv: st.spendCategoryOverrides,
+            holdOv: st.holdingClassOverrides,
+            themeAttr: document.documentElement.getAttribute('data-theme') || '',
+            retPre: st.retirementPlan ? st.retirementPlan.preRetireReturn : null,
+            action: (st.githubSync && st.githubSync.lastSummary) ? st.githubSync.lastSummary.action : '',
+          };
+        })()""")
+        assert gh_ov["action"] == "pulled_override", gh_ov
+        assert gh_ov["accountCount"] == 1, gh_ov
+        assert abs(gh_ov["totalNetWorth"] - 320000.0) < 1.0, gh_ov
+        assert gh_ov["spendOv"] == {}, gh_ov
+        assert gh_ov["holdOv"].get("ETHD") == "Crypto", gh_ov
+        assert gh_ov["themeAttr"] == "dark", gh_ov
+        assert abs(float(gh_ov["retPre"] or 0) - 14.5) < 1e-6, gh_ov
+        assert len(gh_e2e_puts) == puts_before_ov, f"pull_override must NOT PUT to GitHub: {gh_e2e_puts[puts_before_ov:]}"
+
         cdp.eval("window.__MYNETWORTH__.setLang('zh')")
         wait_ms(180)
         zh_gh_tab = cdp.eval("document.querySelector('.sync-mode-tab[data-sync-tab=\"github\"]').textContent")
         assert "GitHub" in zh_gh_tab and "加密" in zh_gh_tab, zh_gh_tab
+        zh_ov_btn = cdp.eval("(document.getElementById('gh-pull-override-btn') || {}).textContent || ''")
+        assert "GitHub" in zh_ov_btn and "覆盖" in zh_ov_btn, zh_ov_btn
         cdp.call("Emulation.setDeviceMetricsOverride", {
             "width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True,
         })
@@ -4120,7 +4164,7 @@ def main() -> int:
         assert ovf_gh <= 1, f"Mobile horizontal overflow on GitHub Sync tab: {ovf_gh}px"
         cdp.call("Emulation.clearDeviceMetricsOverride")
         cdp.eval("window.__MYNETWORTH__.setLang('en')")
-        print(f"[PASS] 33. Encrypted GitHub Private-Repo Sync E2E OK (merged NW=${gh_ui['totalNetWorth']:,.2f}, accts=2, user={gh_ui['user']}, zh + mobile 0px overflow)")
+        print(f"[PASS] 33. Encrypted GitHub Private-Repo Sync + Pull Override E2E OK (merged NW=${gh_ui['totalNetWorth']:,.2f} -> override=${gh_ov['totalNetWorth']:,.2f}, 0 PUTs, theme=dark, retPre=14.5%, zh + mobile 0px)")
       finally:
         srv_gh.shutdown()
         srv_gh.server_close()

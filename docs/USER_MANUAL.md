@@ -209,7 +209,10 @@ Sync directly between Desktop and Android over your home Wi-Fi (or Tailscale/Wir
 Sync Desktop & Android from anywhere (home Wi-Fi, office, cellular) in 30 seconds without creating a Google Cloud OAuth app:
 1. **Create or Select a Private Repo:** Enter a private repo slug such as `yourname/mynetworth-vault` and a GitHub Personal Access Token (Fine-Grained PAT scoped to that single repo with *Contents: Read and write*, or Classic PAT with `repo` scope if using 1-click **Create Private Repo**).
 2. **Strict Private-Repo Guard:** Before saving or pushing, MyNetWorth verifies `private: true` via the GitHub REST API and **strictly refuses to sync to any public repository**.
-3. **Enter Same Settings on Both Devices:** Enter the same repo, PAT, and **Encryption Passphrase** on Desktop and Android, click **Save & Verify Repo**, then click **Sync with GitHub Now**.
+3. **Enter Same Settings on Both Devices:** Enter the same repo, PAT, and **Encryption Passphrase** on Desktop and Android, click **Save & Verify Repo**, then choose:
+   - **Use GitHub Data (Override Local)** *(Recommended on a freshly installed Android/Desktop app or when resetting a device):* Read-only pull from GitHub that completely replaces all local data, settings (theme, language, retirement plan, category/class overrides, chart filters), and synced API keys (if checked) directly from GitHub without modifying GitHub (saves a local backup in `backups/` first if local had real data).
+   - **Sync with GitHub Now:** Conflict-free two-way merge. Even if you click this on a fresh install showing sample/demo data, sample data and local defaults **never** overwrite GitHub — MyNetWorth detects the empty/demo local vault, adopts GitHub's data & settings verbatim, and writes **zero** commits back to GitHub (and refuses to upload sample demo data to an empty repo).
+   - Automatic background pushes stay paused until you explicitly complete your first sync choice so toggling preferences during setup can never race with your initial pull.
 4. **Large-Vault & Version History Support:** Automatically falls back to the GitHub Git Blobs API for encrypted vaults > 1 MiB (supporting up to 100 MiB), handles concurrent pushes via atomic blob `sha` Compare-And-Swap (re-merging automatically on HTTP 409/422), and preserves full encrypted commit history in your private repo.
 
 ### 3.7 End-to-End Encrypted Google Drive Cloud Sync — Hidden App Data Folder (Tab 6)
@@ -510,6 +513,9 @@ Need to wipe and re-pull just one broken or stale account without touching any o
 
 **Q: What happens if I make different changes on Desktop and Android before they sync?**
 - Neither device overwrites the other. All three sync methods run the exact same **conflict-free field-level merge** (merging transactions/orders/statements/AI reports by ID, per-key rules/overrides with delete tombstones, and highest-priority balance history per day), save a rolling `0600` pre-merge backup in `backups/`, and retry atomically on simultaneous pushes.
+
+**Q: On a freshly installed Android app (which shows sample data), will enabling GitHub Sync mess up my real data saved on GitHub?**
+- **No — triple protection:** (1) On a fresh install, sample/demo data (`isDemo: true`) and local defaults are ignored when pulling from GitHub and **zero** commits are pushed back to GitHub (and MyNetWorth refuses to upload sample data to an empty repo). (2) Background auto-sync stays paused after saving credentials until you complete your first explicit sync choice. (3) Click **Use GitHub Data (Override Local)** anytime on a new Android or Desktop install to perform a read-only pull that replaces 100% of local data, settings, and synced API keys directly from GitHub without touching GitHub.
 
 **Q: Can GitHub Sync accidentally leak my financial data if I mistype a public repository name?**
 - **No — double protection:** MyNetWorth verifies `private: true` via the GitHub API before every config save and refuses to upload to any public repository; and even inside your private repository, every byte is encrypted locally (`MNWENC1`) using your passphrase before upload.

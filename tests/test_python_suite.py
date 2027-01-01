@@ -7750,6 +7750,192 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
     self.assertAlmostEqual(gc_bh["2026-11-01"], 350000.0, places=2)
     self.assertAlmostEqual(gc_bh["2026-11-15"], 420000.0, places=2)
 
+  def test_66_github_sync_fresh_install_demo_safety_and_pull_override(self) -> None:
+    """Verify freshly installed device (demo data + local defaults) NEVER writes back to
+    or corrupts GitHub data, refuses uploading demo data to an empty repo, holds off on
+    auto-push until initial sync, and supports explicit `mode='pull_override'` overriding
+    ALL local data, settings, and provider configs read-only from GitHub."""
+    import base64
+    import hashlib
+    from urllib.parse import urlparse
+    from py.gdrive_sync import encrypt_sync_payload
+    from py.github_sync import GitHubContentsClient, GitHubSyncError, GitHubSyncManager
+    from py.server import VaultStore
+    from py.state_schema import empty_vault
+
+    gh_v = empty_vault()
+    gh_v["updatedAt"] = "2026-12-30T18:00:00Z"
+    gh_v["accounts"]["GH_REAL"] = {
+        "id": "GH_REAL", "name": "Authoritative GitHub IRA", "institution": "Fidelity",
+        "type": "Traditional IRA", "taxBucket": "tax_deferred",
+        "currentValue": 880000.0, "cashValue": 80000.0, "investedValue": 800000.0,
+        "asOf": "2026-12-30",
+    }
+    gh_v["balanceHistory"] = [
+        {"date": "2026-12-30", "accountId": "GH_REAL", "balance": 880000.0, "cash": 80000.0, "source": "snaptrade_api"},
+    ]
+    gh_v["settings"]["theme"] = "dark"
+    gh_v["settings"]["language"] = "zh"
+    gh_v["settings"]["defaultTimeframe"] = "YTD"
+    gh_v["settings"]["retirementPlan"] = {"preRetireReturn": 12.5, "postRetireReturn": 7.5}
+    gh_v["settings"]["holdingClassOverrides"] = {"VOO": "US Index & ETFs"}
+    gh_cfgs = {
+        "snaptrade": {"clientId": "gh_st_cid", "consumerKey": "gh_st_sec", "updatedAt": "2026-12-30T17:00:00Z"},
+    }
+    enc_gh = encrypt_sync_payload(
+        {"format": "mynetworth_github_sync_v1", "vault": gh_v, "configs": gh_cfgs},
+        "gh-override-pass",
+        kdf_iterations=10_000,
+    )
+    orig_sha = hashlib.sha1(enc_gh).hexdigest()
+    files_db: dict[str, dict[str, object]] = {
+        "mynetworth_vault.enc": {"sha": orig_sha, "bytes": enc_gh},
+    }
+    put_calls: list[str] = []
+
+    def _mock_gh(method: str, url: str, *, headers=None, body=None, timeout=30.0):
+      p = urlparse(url).path
+      if p == "/user":
+        return (200, {}, b'{"login":"alice"}')
+      if p == "/repos/alice/priv-vault" and method == "GET":
+        return (200, {}, b'{"full_name":"alice/priv-vault","private":true,"default_branch":"main"}')
+      if p.startswith("/repos/alice/priv-vault/contents/"):
+        fp = p.split("/contents/", 1)[1]
+        if method == "GET":
+          f = files_db.get(fp)
+          if not f:
+            return (404, {}, b'{"message":"Not Found"}')
+          return (200, {}, json.dumps({
+              "type": "file", "sha": f["sha"], "size": len(f["bytes"]),
+              "encoding": "base64", "content": base64.b64encode(f["bytes"]).decode("ascii"),
+          }).encode("utf-8"))
+        if method == "PUT":
+          put_calls.append(fp)
+          return (200, {}, json.dumps({"content": {"sha": "bad_overwrite", "size": 10}, "commit": {"sha": "c_bad"}}).encode("utf-8"))
+      return (404, {}, b"{}")
+
+    class _FakeCfgMgr:
+      def __init__(self, initial: dict | None = None) -> None:
+        self.cfg = dict(initial) if initial else {}
+
+      def export_raw_config(self) -> dict | None:
+        return dict(self.cfg) if self.cfg else None
+
+      def import_raw_config(self, raw: dict) -> dict:
+        self.cfg = dict(raw)
+        return self.cfg
+
+    with tempfile.TemporaryDirectory() as td:
+      p = Path(td)
+      # 1. Fresh Android install with demo vault (isDemo=True) + modified local defaults
+      demo_v = empty_vault()
+      demo_v["isDemo"] = True
+      demo_v["updatedAt"] = "2026-12-31T20:00:00Z"  # NEWER timestamp than GitHub!
+      demo_v["accounts"]["DEMO_1"] = {
+          "id": "DEMO_1", "name": "Demo Brokerage", "institution": "Fidelity",
+          "type": "Brokerage", "taxBucket": "taxable", "currentValue": 999999.0, "asOf": "2026-12-31",
+      }
+      demo_v["settings"]["theme"] = "light"
+      demo_v["settings"]["language"] = "en"
+      demo_v["settings"]["defaultTimeframe"] = "1M"
+      (p / "fresh_vault.json").write_text(json.dumps(demo_v), encoding="utf-8")
+
+      store_fresh = VaultStore(p / "fresh_vault.json")
+      st_fresh = _FakeCfgMgr()
+      mgr_fresh = GitHubSyncManager(
+          config_path=p / "fresh_gh.json",
+          vault_store=store_fresh,
+          backup_dir=p / "fresh_bak",
+          client=GitHubContentsClient(http_requester=_mock_gh),
+          config_providers={"snaptrade": st_fresh},
+          kdf_iterations=10_000,
+          android_mode=True,
+      )
+      cfg_st = mgr_fresh.configure(
+          repo="alice/priv-vault", token="ghp_tok", passphrase="gh-override-pass", sync_configs=True,
+      )
+      self.assertTrue(cfg_st["ready"] and cfg_st["remoteExists"] and cfg_st["localIsEmptyOrDemo"])
+      # Auto-push debounce MUST NOT fire before first explicit sync choice!
+      mgr_fresh.notify_local_change()
+      self.assertIsNone(mgr_fresh._debounce_timer)
+
+      # Even normal mode="merge" on a fresh/demo install must adopt GitHub verbatim with ZERO PUTs!
+      summ, _ = mgr_fresh.sync_now(force=True, mode="merge")
+      self.assertFalse(summ["uploaded"])
+      self.assertEqual(len(put_calls), 0, f"Fresh install unexpectedly pushed to GitHub: {put_calls}")
+      self.assertEqual(files_db["mynetworth_vault.enc"]["sha"], orig_sha)
+      _, adopted = store_fresh.snapshot()
+      self.assertFalse(adopted.get("isDemo"))
+      self.assertEqual(set(adopted["accounts"].keys()), {"GH_REAL"})
+      self.assertEqual(adopted["settings"]["theme"], "dark")
+      self.assertEqual(adopted["settings"]["language"], "zh")
+      self.assertEqual(adopted["settings"]["defaultTimeframe"], "YTD")
+      self.assertEqual(adopted["settings"]["retirementPlan"]["preRetireReturn"], 12.5)
+      self.assertEqual(st_fresh.cfg.get("clientId"), "gh_st_cid")
+
+      # 2. Device with REAL conflicting local data, NEWER local settings, and STALE local SnapTrade config
+      #    choosing explicit `mode="pull_override"` ("Use GitHub Data (Override Local)")!
+      dirty_v = empty_vault()
+      dirty_v["updatedAt"] = "2026-12-31T21:00:00Z"  # Newer than GitHub!
+      dirty_v["accounts"]["LOC_EXTRA"] = {
+          "id": "LOC_EXTRA", "name": "Unwanted Local Account", "institution": "Citi",
+          "type": "Checking", "taxBucket": "cash", "currentValue": 55555.0, "asOf": "2026-12-31",
+      }
+      dirty_v["settings"]["theme"] = "light"
+      dirty_v["settings"]["language"] = "en"
+      dirty_v["settings"]["defaultTimeframe"] = "3M"
+      dirty_v["settings"]["retirementPlan"] = {"preRetireReturn": 4.0, "postRetireReturn": 3.0}
+      dirty_v["settings"]["watchDownloads"] = True  # Device-local watcher stays local
+      (p / "dirty_vault.json").write_text(json.dumps(dirty_v), encoding="utf-8")
+
+      store_dirty = VaultStore(p / "dirty_vault.json")
+      st_dirty = _FakeCfgMgr({"clientId": "old_local_cid", "consumerKey": "old_local_sec", "updatedAt": "2026-12-31T21:00:00Z"})
+      mgr_dirty = GitHubSyncManager(
+          config_path=p / "dirty_gh.json",
+          vault_store=store_dirty,
+          backup_dir=p / "dirty_bak",
+          client=GitHubContentsClient(http_requester=_mock_gh),
+          config_providers={"snaptrade": st_dirty},
+          kdf_iterations=10_000,
+      )
+      cfg_dirty = mgr_dirty.configure(
+          repo="alice/priv-vault", token="ghp_tok", passphrase="gh-override-pass", sync_configs=True,
+      )
+      self.assertTrue(cfg_dirty["remoteExists"] and not cfg_dirty["localIsEmptyOrDemo"])
+
+      ov_summ, _ = mgr_dirty.sync_now(force=True, mode="pull_override")
+      self.assertEqual(ov_summ["action"], "pulled_override")
+      self.assertFalse(ov_summ["uploaded"])
+      self.assertEqual(len(put_calls), 0, "pull_override MUST NEVER write to GitHub!")
+      # Pre-override local safety backup saved!
+      self.assertGreaterEqual(len(list((p / "dirty_bak").glob("pre_github_sync_*.json"))), 1)
+      _, overridden = store_dirty.snapshot()
+      self.assertEqual(set(overridden["accounts"].keys()), {"GH_REAL"})
+      self.assertNotIn("LOC_EXTRA", overridden["accounts"])
+      self.assertEqual(overridden["settings"]["theme"], "dark")
+      self.assertEqual(overridden["settings"]["language"], "zh")
+      self.assertEqual(overridden["settings"]["defaultTimeframe"], "YTD")
+      self.assertEqual(overridden["settings"]["retirementPlan"]["preRetireReturn"], 12.5)
+      self.assertTrue(overridden["settings"]["watchDownloads"])
+      # Even though local SnapTrade config had a NEWER timestamp, pull_override replaced it from GitHub!
+      self.assertEqual(st_dirty.cfg.get("clientId"), "gh_st_cid")
+
+      # 3. Demo vault + empty GitHub repo MUST refuse uploading demo data!
+      files_db.clear()
+      (p / "demo_only.json").write_text(json.dumps(demo_v), encoding="utf-8")
+      store_demo = VaultStore(p / "demo_only.json")
+      mgr_demo = GitHubSyncManager(
+          config_path=p / "demo_gh.json",
+          vault_store=store_demo,
+          client=GitHubContentsClient(http_requester=_mock_gh),
+          kdf_iterations=10_000,
+      )
+      mgr_demo.configure(repo="alice/priv-vault", token="ghp_tok", passphrase="gh-override-pass")
+      with self.assertRaises(GitHubSyncError):
+        mgr_demo.sync_now(force=True, mode="merge")
+      self.assertEqual(len(put_calls), 0)
+      self.assertEqual(len(files_db), 0)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

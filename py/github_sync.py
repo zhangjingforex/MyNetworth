@@ -384,6 +384,7 @@ class GitHubSyncManager:
         "remoteSha": "",
         "remoteCommitSha": "",
         "remoteSize": 0,
+        "remoteFileExists": False,
         "lastSyncedLocalRev": 0,
         "lastSyncAt": None,
         "autoSyncMinutes": 15,
@@ -422,6 +423,12 @@ class GitHubSyncManager:
       has_pass = bool(str(c.get("passphrase") or ""))
       repo_priv = bool(c.get("repoPrivate"))
       ready = bool(has_repo and has_token and has_pass and repo_priv)
+      local_empty = True
+      try:
+        _, cur_v = self._store.snapshot()
+        local_empty = _is_vault_effectively_empty(cur_v)
+      except Exception:
+        local_empty = True
       return {
           "deviceId": str(c.get("deviceId") or ""),
           "configured": bool(has_repo and has_token),
@@ -438,6 +445,8 @@ class GitHubSyncManager:
           "remoteSha": str(c.get("remoteSha") or ""),
           "remoteCommitSha": str(c.get("remoteCommitSha") or ""),
           "remoteSize": int(c.get("remoteSize") or 0),
+          "remoteExists": bool(c.get("remoteFileExists") or c.get("remoteSha")),
+          "localIsEmptyOrDemo": bool(local_empty),
           "autoSyncMinutes": int(c.get("autoSyncMinutes") or 0),
           "syncOnEdit": bool(c.get("syncOnEdit", True)),
           "syncConfigs": bool(c.get("syncConfigs", False)),
@@ -518,6 +527,20 @@ class GitHubSyncManager:
       if r_info.get("default_branch") and not branch and not prev_repo:
         eff_branch = str(r_info["default_branch"])
 
+    # Read-only probe to check if an encrypted vault already exists on GitHub
+    remote_exists_probe: bool | None = None
+    remote_size_probe: int | None = None
+    if verify_remote or file_path is not None or branch is not None:
+      if owner and repo_name and eff_token and repo_private:
+        try:
+          probe_entry = self._client.get_file_entry(
+              eff_token, owner, repo_name, eff_path, branch=eff_branch
+          )
+          remote_exists_probe = probe_entry is not None
+          remote_size_probe = int(probe_entry.get("size") or 0) if probe_entry else 0
+        except Exception:
+          remote_exists_probe = None
+
     with self._lock:
       if verify_remote:
         switched = (owner != self._cfg.get("owner")) or (repo_name != self._cfg.get("repo"))
@@ -530,7 +553,13 @@ class GitHubSyncManager:
           self._cfg["remoteSha"] = ""
           self._cfg["remoteCommitSha"] = ""
           self._cfg["remoteSize"] = 0
+          self._cfg["remoteFileExists"] = False
           self._cfg["lastSyncedLocalRev"] = 0
+          self._cfg["lastSyncAt"] = None
+      if remote_exists_probe is not None:
+        self._cfg["remoteFileExists"] = bool(remote_exists_probe)
+        if remote_size_probe is not None and not self._cfg.get("remoteSha"):
+          self._cfg["remoteSize"] = int(remote_size_probe)
       self._cfg["branch"] = eff_branch
       self._cfg["filePath"] = eff_path
       if passphrase is not None and str(passphrase):
@@ -604,8 +633,19 @@ class GitHubSyncManager:
         except Exception:
           pass
 
-  def sync_now(self, *, force: bool = False) -> tuple[dict[str, Any], int]:
-    """Execute atomic Pull -> Decrypt -> Merge -> Encrypt -> SHA-guarded PUT cycle."""
+  def sync_now(self, *, force: bool = False, mode: str = "merge") -> tuple[dict[str, Any], int]:
+    """Execute atomic Pull -> Decrypt -> Merge (or Pull-Override) -> Encrypt -> SHA-guarded PUT cycle.
+
+    `mode="merge"` (default): conflict-free two-way merge; if local is empty/demo and remote exists,
+    adopts remote verbatim without writing anything back to GitHub.
+    `mode="pull_override"`: read-only pull from GitHub that unconditionally overrides ALL local vault
+    data, settings (and synced provider configs if enabled) from GitHub without modifying GitHub.
+    """
+    eff_mode = str(mode or "merge").strip().lower()
+    if eff_mode not in ("merge", "pull_override"):
+      raise ValueError(f"Unsupported GitHub sync mode: {mode}")
+    is_pull_override = eff_mode == "pull_override"
+
     with self._lock:
       if self._syncing:
         raise ValueError("GitHub sync is already in progress.")
@@ -630,7 +670,11 @@ class GitHubSyncManager:
       self._last_error = None
       self._sync_progress = {
           "phase": "check",
-          "message": f"Checking {owner}/{repo} on GitHub…",
+          "message": (
+              f"Fetching GitHub vault from {owner}/{repo} to override local…"
+              if is_pull_override
+              else f"Checking {owner}/{repo} on GitHub…"
+          ),
           "percent": 15,
           "updatedAt": _now_iso(),
       }
@@ -647,9 +691,22 @@ class GitHubSyncManager:
         local_rev_before, local_vault = self._store.snapshot()
         ensure_sync_meta(local_vault, device_id=device_id)
 
+        if is_pull_override and entry is None:
+          raise GitHubSyncError(
+              f"No encrypted vault file '{file_path}' exists in {owner}/{repo} ({branch}) yet — nothing to pull.",
+              status=404,
+          )
+
+        if not is_pull_override and entry is None and bool(local_vault.get("isDemo")):
+          raise GitHubSyncError(
+              "Local vault only contains sample demo data — refusing to upload sample data to GitHub. Check your repo/branch/file path or import real accounts first.",
+              status=400,
+          )
+
         # Fast path: neither remote SHA nor local rev changed since last sync
         if (
             not force
+            and not is_pull_override
             and attempt == 1
             and entry is not None
             and remote_sha
@@ -687,10 +744,19 @@ class GitHubSyncManager:
           if isinstance(remote_bundle.get("configs"), dict):
             remote_cfgs = remote_bundle["configs"]
 
-        self._set_progress("merge", "Merging multi-device changes conflict-free…", 62)
+        self._set_progress(
+            "merge",
+            "Replacing local data & settings from GitHub…" if is_pull_override else "Merging multi-device changes conflict-free…",
+            62,
+        )
         if remote_vault is not None:
+          if is_pull_override and _is_vault_effectively_empty(remote_vault):
+            raise GitHubSyncError(
+                "GitHub vault file is empty or contains sample data — refusing to wipe local data.",
+                status=400,
+            )
           merged_vault, merge_summary = merge_vaults_for_sync(
-              local_vault, remote_vault, device_id=device_id
+              local_vault, remote_vault, device_id=device_id, mode=eff_mode
           )
         else:
           merged_vault = copy.deepcopy(local_vault)
@@ -711,8 +777,15 @@ class GitHubSyncManager:
         configs_remote_changed = False
         if sync_configs:
           local_cfgs = self._collect_local_provider_configs()
-          merged_cfgs, updated_cfg_keys = merge_provider_configs(local_cfgs, remote_cfgs)
-          configs_remote_changed = merged_cfgs != remote_cfgs
+          merged_cfgs, updated_cfg_keys = merge_provider_configs(
+              local_cfgs, remote_cfgs, override_local=is_pull_override
+          )
+          if is_pull_override:
+            configs_remote_changed = False
+          elif merge_summary.get("mode") == "adopted_remote" and not local_cfgs:
+            configs_remote_changed = False
+          else:
+            configs_remote_changed = merged_cfgs != remote_cfgs
 
         # If local vault changed concurrently while downloading, restart loop cleanly
         if self._store.rev() != local_rev_before and attempt < max_attempts:
@@ -736,9 +809,13 @@ class GitHubSyncManager:
           self._apply_merged_provider_configs(merged_cfgs, updated_cfg_keys)
 
         need_upload = (
-            entry is None
-            or bool(merge_summary.get("remoteChanged"))
-            or configs_remote_changed
+            False
+            if is_pull_override
+            else (
+                entry is None
+                or bool(merge_summary.get("remoteChanged"))
+                or configs_remote_changed
+            )
         )
 
         new_sha = remote_sha
@@ -783,12 +860,16 @@ class GitHubSyncManager:
           new_size = int(content_obj.get("size") or len(encrypted_bytes))
 
         action = (
-            "initial_upload"
-            if entry is None
+            "pulled_override"
+            if is_pull_override
             else (
-                "merged_both"
-                if (merge_summary.get("localChanged") and need_upload)
-                else ("pulled" if merge_summary.get("localChanged") else ("pushed" if need_upload else "up_to_date"))
+                "initial_upload"
+                if entry is None
+                else (
+                    "merged_both"
+                    if (merge_summary.get("localChanged") and need_upload)
+                    else ("pulled" if merge_summary.get("localChanged") else ("pushed" if need_upload else "up_to_date"))
+                )
             )
         )
         final_summary = dict(merge_summary)
@@ -804,6 +885,7 @@ class GitHubSyncManager:
           self._cfg["remoteSha"] = new_sha
           self._cfg["remoteCommitSha"] = new_commit_sha
           self._cfg["remoteSize"] = new_size
+          self._cfg["remoteFileExists"] = bool(new_sha)
           self._cfg["lastSyncedLocalRev"] = int(final_rev)
           self._cfg["lastSyncAt"] = _now_iso()
           self._last_summary = copy.deepcopy(final_summary)
@@ -813,7 +895,11 @@ class GitHubSyncManager:
           self._schedule_next_auto_locked(failed=False)
         break
 
-      self._set_progress("done", "GitHub encrypted sync complete.", 100)
+      self._set_progress(
+          "done",
+          "Replaced local data & settings from GitHub." if is_pull_override else "GitHub encrypted sync complete.",
+          100,
+      )
       return (final_summary, final_rev)
     except Exception as exc:
       with self._lock:
@@ -825,7 +911,10 @@ class GitHubSyncManager:
       with self._lock:
         self._syncing = False
 
-  def start_sync_async(self, *, force: bool = False) -> tuple[bool, dict[str, Any]]:
+  def start_sync_async(self, *, force: bool = False, mode: str = "merge") -> tuple[bool, dict[str, Any]]:
+    eff_mode = str(mode or "merge").strip().lower()
+    if eff_mode not in ("merge", "pull_override"):
+      raise ValueError(f"Unsupported GitHub sync mode: {mode}")
     with self._lock:
       if self._syncing:
         return (False, self.public_status())
@@ -836,7 +925,7 @@ class GitHubSyncManager:
 
     def _runner() -> None:
       try:
-        self.sync_now(force=force)
+        self.sync_now(force=force, mode=eff_mode)
       except Exception:
         pass
 
@@ -850,10 +939,13 @@ class GitHubSyncManager:
       return
     with self._lock:
       c = self._cfg
+      # Never trigger an automatic edit-debounced push before the user completes
+      # their initial sync choice (Use GitHub Data vs Two-Way Sync).
       ready = bool(
           c.get("owner") and c.get("repo") and c.get("token") and c.get("repoPrivate")
           and str(c.get("passphrase") or "")
           and bool(c.get("syncOnEdit", True))
+          and bool(c.get("lastSyncAt"))
       )
       if not ready or self._auto_stop.is_set():
         return
@@ -936,9 +1028,12 @@ class GitHubSyncManager:
   def _schedule_next_auto_locked(self, *, failed: bool = False) -> None:
     c = self._cfg
     mins = int(c.get("autoSyncMinutes") or 0)
+    # Wait until the user completes their first explicit sync (Use GitHub Data vs Two-Way Sync)
+    # before arming periodic background auto-sync on a freshly configured device.
     ready = bool(
         c.get("owner") and c.get("repo") and c.get("token") and c.get("repoPrivate")
         and str(c.get("passphrase") or "")
+        and bool(c.get("lastSyncAt"))
     )
     if not ready or mins <= 0:
       self._next_auto_ts = None
@@ -965,6 +1060,7 @@ class GitHubSyncManager:
       ready = bool(
           c.get("owner") and c.get("repo") and c.get("token") and c.get("repoPrivate")
           and str(c.get("passphrase") or "")
+          and bool(c.get("lastSyncAt"))
       )
       if initial_pull and ready:
         self._next_auto_ts = time.time() + 3.0
@@ -1000,6 +1096,7 @@ class GitHubSyncManager:
         ready = bool(
             c.get("owner") and c.get("repo") and c.get("token") and c.get("repoPrivate")
             and str(c.get("passphrase") or "")
+            and bool(c.get("lastSyncAt"))
         )
       if not ready or mins <= 0 or nxt is None:
         self._auto_wake.wait(timeout=10.0)

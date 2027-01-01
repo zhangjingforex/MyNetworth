@@ -10067,6 +10067,8 @@
 
               <div class="st-sync-box">
                 <button type="button" class="btn-primary st-sync-cta-full" id="gh-sync-now-btn" disabled>Sync with GitHub Now</button>
+                <button type="button" class="btn-secondary st-sync-cta-full" id="gh-pull-override-btn" disabled title="Download &amp; decrypt GitHub vault and replace ALL local data, settings, and synced API keys without modifying GitHub">Use GitHub Data (Override Local)</button>
+                <p class="sync-help" id="gh-fresh-hint" style="margin:0;font-size:11px">Fresh installs / sample data never overwrite GitHub. Click <strong>Use GitHub Data (Override Local)</strong> to replace all local data &amp; settings directly from GitHub without modifying GitHub.</p>
                 <div class="pl-sync-row">
                   <label class="field st-auto-field" style="flex:1">
                     <span>Auto-Sync Interval</span>
@@ -12090,6 +12092,13 @@
     ", and commits the updated encrypted vault with atomic SHA conflict protection.": "自动保存本地备份，并通过原子 SHA 冲突保护提交更新后的加密文件。",
     "Sync with GitHub Now": "立即与 GitHub 同步",
     "Syncing with GitHub…": "正在与 GitHub 同步…",
+    "Use GitHub Data (Override Local)": "使用 GitHub 数据（覆盖本地）",
+    "Fresh installs / sample data never overwrite GitHub. Click": "全新安装或示例数据绝不会覆盖 GitHub。点击",
+    "to replace all local data & settings directly from GitHub without modifying GitHub.": "可直接以 GitHub 数据和设置覆盖本地（不修改 GitHub 远端文件）。",
+    "Replace all local data & settings with GitHub?": "确认使用 GitHub 数据覆盖全部本地数据与设置？",
+    "Downloads and decrypts your GitHub vault and replaces local sample data & default settings (plus synced API keys if enabled). Your GitHub repository is NOT modified.": "将从 GitHub 下载并解密账本，直接替换本地示例数据与默认设置（如勾选也会同步 API 密钥），绝不会修改 GitHub 仓库。",
+    "Downloads and decrypts your GitHub vault and completely overrides all local accounts, history, settings (and synced API keys if enabled). Your GitHub repository is NOT modified. A local safety backup is saved in backups/ first.": "将从 GitHub 下载并解密账本，完全覆盖本地全部账户、历史净值、设置（如勾选也会覆盖 API 密钥），绝不会修改 GitHub 仓库，且会先在 backups/ 保存本地安全备份。",
+    "Pulling GitHub data to override local…": "正在拉取 GitHub 数据以覆盖本地…",
     "Delete Remote File": "删除远端文件",
     "GitHub Account": "GitHub 账号",
     "Private Repo & File": "私有仓库与文件",
@@ -13340,9 +13349,11 @@
       saveLocalStorageVault(APP.vault);
       return Promise.resolve();
     }
+    // Never write in-memory demo/sample balanceHistory or statements onto an empty disk vault
+    const effectiveSettingsOnly = settingsOnly || (Boolean(APP.vault && APP.vault.isDemo) && !replaceFull);
     const payload = replaceFull
       ? { replaceFull: true, vault: APP.vault }
-      : (settingsOnly
+      : (effectiveSettingsOnly
           ? { settingsOnly: true, settings: APP.vault.settings }
           : {
               settings: APP.vault.settings,
@@ -13871,6 +13882,7 @@
     if (res.vault) {
       APP.vault = res.vault;
       APP.serverRev = res.rev || APP.serverRev;
+      applyVaultSettingsToUI(APP.vault, { forceAll: true });
     }
     notify("gdrive-sync-start");
     if (APP.gdrive && APP.gdrive.syncing) {
@@ -13965,6 +13977,7 @@
     if (res.vault) {
       APP.vault = res.vault;
       APP.serverRev = res.rev || APP.serverRev;
+      applyVaultSettingsToUI(APP.vault, { forceAll: true });
     }
     notify("wifi-sync-start");
     if (APP.wifiSync && APP.wifiSync.syncing) {
@@ -14000,11 +14013,11 @@
     return APP.githubSync;
   }
 
-  async function syncGitHubNow(force = false) {
+  async function syncGitHubNow(force = false, mode = "merge") {
     const resp = await fetch("/api/github-sync/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ force: Boolean(force) }),
+      body: JSON.stringify({ force: Boolean(force), mode: String(mode || "merge") }),
     });
     const res = await resp.json().catch(() => ({}));
     if (res && res.githubSync) APP.githubSync = res.githubSync;
@@ -14012,6 +14025,7 @@
     if (res.vault) {
       APP.vault = res.vault;
       APP.serverRev = res.rev || APP.serverRev;
+      applyVaultSettingsToUI(APP.vault, { forceAll: true });
     }
     notify("github-sync-start");
     if (APP.githubSync && APP.githubSync.syncing) {
@@ -14525,6 +14539,7 @@
     const repo = gs.fullRepo || "GitHub";
     const accts = Number(gs.accountsCount || 0);
     const txs = Number(gs.transactionsCount || 0);
+    if (act === "pulled_override") return `Replaced local data & settings from GitHub ${repo} (${accts} account(s), ${txs.toLocaleString("en-US")} txs — GitHub untouched).`;
     if (act === "up_to_date") return `GitHub (${repo}) is already up to date (${accts} account(s)).`;
     if (act === "initial_upload") return `Uploaded encrypted vault to GitHub ${repo} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
     if (act === "merged_both") return `Merged multi-device changes with GitHub ${repo} (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
@@ -14557,6 +14572,138 @@
     if (act === "pulled") return `Pulled & merged encrypted updates from Google Drive (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
     if (act === "pushed") return `Pushed encrypted updates to Google Drive (${accts} account(s), ${txs.toLocaleString("en-US")} txs).`;
     return `Google Drive sync complete (${accts} account(s)).`;
+  }
+
+  function applyVaultSettingsToUI(vault, { forceAll = false, prevSettings = null } = {}) {
+    if (APP.scope && APP.scope.kind === "account" && !(vault && vault.accounts && vault.accounts[APP.scope.value])) {
+      APP.scope = { kind: "all", value: "all", label: "All Accounts" };
+    }
+    const s = (vault && vault.settings && typeof vault.settings === "object") ? vault.settings : null;
+    if (!s) return;
+    if (forceAll && saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    const prev = (prevSettings && typeof prevSettings === "object") ? prevSettings : null;
+    const shouldApply = (key) => {
+      if (forceAll) return true;
+      if (saveTimer) return false;
+      if (!prev) return true;
+      try {
+        return JSON.stringify(prev[key]) !== JSON.stringify(s[key]);
+      } catch (_) {
+        return prev[key] !== s[key];
+      }
+    };
+    if (shouldApply("theme") && typeof s.theme === "string" && s.theme && s.theme !== APP.theme && typeof applyTheme === "function") {
+      applyTheme(s.theme);
+    }
+    if (shouldApply("language") && (s.language === "zh" || s.language === "en") && s.language !== APP.lang && typeof applyLang === "function") {
+      applyLang(s.language, { silent: true });
+    }
+    if (shouldApply("privacyMode") && typeof s.privacyMode === "boolean" && s.privacyMode !== APP.privacyMode && typeof applyPrivacy === "function") {
+      applyPrivacy(s.privacyMode);
+    }
+    if (shouldApply("hideAccountNames") && typeof s.hideAccountNames === "boolean" && s.hideAccountNames !== APP.hideAccountNames && typeof applyHideAccountNames === "function") {
+      applyHideAccountNames(s.hideAccountNames);
+    }
+    if (shouldApply("defaultTimeframe") && typeof s.defaultTimeframe === "string" && s.defaultTimeframe && s.defaultTimeframe !== APP.timeframe) {
+      APP.timeframe = s.defaultTimeframe;
+      document.querySelectorAll(".tf-btn, .m-tf-btn").forEach((b) => b.classList.toggle("active", b.dataset.tf === APP.timeframe));
+    }
+    if (shouldApply("chartMode") && typeof s.chartMode === "string" && s.chartMode && s.chartMode !== APP.nwMode) {
+      APP.nwMode = s.chartMode;
+      document.querySelectorAll("#nw-mode-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === APP.nwMode));
+    }
+    if (shouldApply("chartScale") && typeof s.chartScale === "string" && s.chartScale && s.chartScale !== APP.nwScale) {
+      APP.nwScale = s.chartScale;
+      document.querySelectorAll("#nw-scale-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.scale === APP.nwScale));
+    }
+    if (shouldApply("flowMode") && typeof s.flowMode === "string" && s.flowMode && s.flowMode !== APP.flowMode) {
+      APP.flowMode = s.flowMode;
+      document.querySelectorAll("#flow-mode-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.flow === APP.flowMode));
+    }
+    if (shouldApply("railGroupBy") && typeof s.railGroupBy === "string") {
+      const nextRail = s.railGroupBy === "institution" ? "institution" : "tax";
+      if (nextRail !== APP.railGroupBy) {
+        APP.railGroupBy = nextRail;
+        document.querySelectorAll("#rail-group-seg .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.railGrp === APP.railGroupBy));
+      }
+    }
+    if (shouldApply("rankAgeGroup") && typeof s.rankAgeGroup === "string" && typeof getUsRankCohort === "function") {
+      const nextAge = getUsRankCohort(s.rankAgeGroup).key;
+      if (nextAge !== APP.rankAgeGroup) {
+        APP.rankAgeGroup = nextAge;
+        const rSel = document.getElementById("us-rank-age-sel");
+        if (rSel) rSel.value = APP.rankAgeGroup;
+      }
+    }
+    if (shouldApply("rankBasis") && typeof s.rankBasis === "string") {
+      const nextBasis = s.rankBasis === "scf" ? "scf" : "dfa";
+      if (nextBasis !== APP.rankBasis) {
+        APP.rankBasis = nextBasis;
+        document.querySelectorAll("#us-rank-basis-group .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.basis === APP.rankBasis));
+      }
+    }
+    if (shouldApply("retirementPlan") && typeof sanitizeRetirementPlan === "function") {
+      const nextCust = Boolean(s.retirementPlan && typeof s.retirementPlan === "object");
+      const nextPlan = sanitizeRetirementPlan(s.retirementPlan);
+      if (nextCust !== APP.retirementPlanCustomized || JSON.stringify(nextPlan) !== JSON.stringify(APP.retirementPlan)) {
+        APP.retirementPlanCustomized = nextCust;
+        APP.retirementPlan = nextPlan;
+        APP.retProjVersion = (APP.retProjVersion || 0) + 1;
+        if (typeof syncRetirementInputsFromPlan === "function") syncRetirementInputsFromPlan();
+      }
+    }
+    if (shouldApply("includeFixedAssetsInNetWorth") && typeof s.includeFixedAssetsInNetWorth === "boolean") {
+      APP.includeFixedAssets = s.includeFixedAssetsInNetWorth;
+      const gfaChk = document.getElementById("fa-global-include-chk");
+      if (gfaChk) gfaChk.checked = APP.includeFixedAssets;
+    }
+    if (shouldApply("spendingCategoryOverrides")) {
+      if (s.spendingCategoryOverrides && typeof s.spendingCategoryOverrides === "object" && !Array.isArray(s.spendingCategoryOverrides)) {
+        APP.spendCategoryOverrides = Object.assign({}, s.spendingCategoryOverrides);
+      } else {
+        APP.spendCategoryOverrides = {};
+      }
+    }
+    if (shouldApply("spendingCategoryRules")) {
+      if (Array.isArray(s.spendingCategoryRules)) {
+        APP.spendCategoryRules = s.spendingCategoryRules.map((r) => Object.assign({}, r));
+      } else {
+        APP.spendCategoryRules = [];
+      }
+    }
+    if (shouldApply("holdingClassOverrides")) {
+      if (s.holdingClassOverrides && typeof s.holdingClassOverrides === "object" && !Array.isArray(s.holdingClassOverrides)) {
+        APP.holdingClassOverrides = Object.assign({}, s.holdingClassOverrides);
+      } else {
+        APP.holdingClassOverrides = {};
+      }
+    }
+    if (shouldApply("extQuoteAutoSyncMinutes") && typeof s.extQuoteAutoSyncMinutes === "number") {
+      APP.extQuoteAutoSyncMinutes = s.extQuoteAutoSyncMinutes;
+    }
+    if (shouldApply("spendingAccountSelection")) {
+      if (s.spendingAccountSelection && typeof s.spendingAccountSelection === "object" && !Array.isArray(s.spendingAccountSelection)) {
+        APP.spendAcctSelection = Object.assign({}, s.spendingAccountSelection);
+      } else {
+        APP.spendAcctSelection = {};
+      }
+      APP.spendAcctSelectionVersion = (APP.spendAcctSelectionVersion || 0) + 1;
+    }
+    if (shouldApply("spendingInstitutionFilter")) {
+      APP.spendInstFilter = (typeof s.spendingInstitutionFilter === "string") ? s.spendingInstitutionFilter : "";
+    }
+    if (shouldApply("nwPeriodMode") || shouldApply("nwDateStart") || shouldApply("nwDateEnd") || shouldApply("nwAccountIds")) {
+      if (typeof s.nwPeriodMode === "string") {
+        APP.nwPeriodMode = s.nwPeriodMode;
+        APP.nwDateStart = String(s.nwDateStart || "");
+        APP.nwDateEnd = String(s.nwDateEnd || "");
+        APP.nwAccountIds = Array.isArray(s.nwAccountIds) ? s.nwAccountIds.slice() : null;
+        APP.nwFilterVersion = (APP.nwFilterVersion || 0) + 1;
+      }
+    }
   }
 
   async function pollServerOnce() {
@@ -14688,42 +14835,22 @@
       if (!data.unchanged && data.vault) {
         const prevImp0 = (APP.vault && Array.isArray(APP.vault.imports) && APP.vault.imports[0]) ? APP.vault.imports[0] : null;
         const prevImpSig = prevImp0 ? `${prevImp0.importedAt || ""}|${prevImp0.filename || ""}|${prevImp0.rowsAdded || 0}` : "";
+        const prevWasDemo = Boolean(APP.vault && APP.vault.isDemo);
+        const prevSettings = (APP.vault && APP.vault.settings && typeof APP.vault.settings === "object") ? APP.vault.settings : null;
+        const syncJustCompleted = Boolean(
+          (prevGitHubSyncing && !nowGitHubSyncing)
+          || (prevGDriveSyncing && !nowGDriveSyncing)
+          || (prevWifiSyncing && !nowWifiSyncing)
+        );
         APP.vault = data.vault;
         APP.serverRev = data.rev;
         if (prevAiAnalyzing && !nowAiAnalyzing && APP.ai && APP.ai.lastReportId) {
           APP.trAiActiveReportId = APP.ai.lastReportId;
         }
-        if (APP.vault.settings && typeof APP.vault.settings.includeFixedAssetsInNetWorth === "boolean") {
-          APP.includeFixedAssets = APP.vault.settings.includeFixedAssetsInNetWorth;
-        }
-        if (APP.vault.settings && typeof APP.vault.settings === "object") {
-          if (APP.vault.settings.spendingCategoryOverrides && typeof APP.vault.settings.spendingCategoryOverrides === "object" && !Array.isArray(APP.vault.settings.spendingCategoryOverrides)) {
-            APP.spendCategoryOverrides = Object.assign({}, APP.vault.settings.spendingCategoryOverrides);
-          }
-          if (Array.isArray(APP.vault.settings.spendingCategoryRules)) {
-            APP.spendCategoryRules = APP.vault.settings.spendingCategoryRules.map((r) => Object.assign({}, r));
-          }
-          if (APP.vault.settings.holdingClassOverrides && typeof APP.vault.settings.holdingClassOverrides === "object" && !Array.isArray(APP.vault.settings.holdingClassOverrides)) {
-            APP.holdingClassOverrides = Object.assign({}, APP.vault.settings.holdingClassOverrides);
-          }
-          if (typeof APP.vault.settings.extQuoteAutoSyncMinutes === "number") {
-            APP.extQuoteAutoSyncMinutes = APP.vault.settings.extQuoteAutoSyncMinutes;
-          }
-          if (typeof APP.vault.settings.hideAccountNames === "boolean") {
-            applyHideAccountNames(APP.vault.settings.hideAccountNames);
-          }
-          if (APP.vault.settings.spendingAccountSelection && typeof APP.vault.settings.spendingAccountSelection === "object" && !Array.isArray(APP.vault.settings.spendingAccountSelection)) {
-            APP.spendAcctSelection = Object.assign({}, APP.vault.settings.spendingAccountSelection);
-            APP.spendAcctSelectionVersion = (APP.spendAcctSelectionVersion || 0) + 1;
-          }
-          if (typeof APP.vault.settings.nwPeriodMode === "string") {
-            APP.nwPeriodMode = APP.vault.settings.nwPeriodMode;
-            APP.nwDateStart = String(APP.vault.settings.nwDateStart || "");
-            APP.nwDateEnd = String(APP.vault.settings.nwDateEnd || "");
-            APP.nwAccountIds = Array.isArray(APP.vault.settings.nwAccountIds) ? APP.vault.settings.nwAccountIds.slice() : null;
-            APP.nwFilterVersion = (APP.nwFilterVersion || 0) + 1;
-          }
-        }
+        applyVaultSettingsToUI(APP.vault, {
+          forceAll: syncJustCompleted || (prevWasDemo && !APP.vault.isDemo),
+          prevSettings,
+        });
         notify("server-sync");
         if (typeof renderSyncModalState === "function") renderSyncModalState();
         if (prevWifiSyncing && !nowWifiSyncing && APP.wifiSync && APP.wifiSync.lastSummary) {
@@ -36727,9 +36854,16 @@
         document.getElementById("gh-token").value = "";
         document.getElementById("gh-passphrase").value = "";
         const createdNote = gh.createdRepo ? ` Created private repo ${gh.fullRepo}!` : ` Verified private repo ${gh.fullRepo}.`;
-        const hint = gh.ready
-          ? ' Click "Sync with GitHub Now" in Step 2!'
-          : " Set an Encryption Passphrase to start syncing.";
+        let hint;
+        if (!gh.ready) {
+          hint = " Set an Encryption Passphrase to start syncing.";
+        } else if (gh.remoteExists && gh.localIsEmptyOrDemo) {
+          hint = ' Existing encrypted vault found on GitHub! Click "Use GitHub Data (Override Local)" (or "Sync with GitHub Now") — local sample data will NOT overwrite GitHub.';
+        } else if (gh.remoteExists) {
+          hint = ' Existing encrypted vault found on GitHub! Click "Sync with GitHub Now" to merge both devices, or "Use GitHub Data (Override Local)" to replace all local data & settings with GitHub.';
+        } else {
+          hint = ' Click "Sync with GitHub Now" in Step 2!';
+        }
         setGitHubSyncFeedback(`GitHub Sync saved locally (0600).${createdNote}${hint}`, "ok");
         showToast(gh.createdRepo ? `Created private GitHub repo ${gh.fullRepo}!` : `Verified private GitHub repo ${gh.fullRepo}!`, "ok");
       } catch (err) {
@@ -36758,7 +36892,23 @@
     }
 
     const ghSyncBtn = document.getElementById("gh-sync-now-btn");
-    if (ghSyncBtn) ghSyncBtn.addEventListener("click", () => runGitHubSyncUI(true));
+    if (ghSyncBtn) ghSyncBtn.addEventListener("click", () => runGitHubSyncUI(true, "merge"));
+
+    const ghPullOverrideBtn = document.getElementById("gh-pull-override-btn");
+    if (ghPullOverrideBtn) {
+      ghPullOverrideBtn.addEventListener("click", async () => {
+        const gh = APP.githubSync || {};
+        const isFresh = Boolean(gh.localIsEmptyOrDemo || (APP.vault && APP.vault.isDemo));
+        const yes = await askConfirm(
+          "Replace all local data & settings with GitHub?",
+          isFresh
+            ? "Downloads and decrypts your GitHub vault and replaces local sample data & default settings (plus synced API keys if enabled). Your GitHub repository is NOT modified."
+            : "Downloads and decrypts your GitHub vault and completely overrides all local accounts, history, settings (and synced API keys if enabled). Your GitHub repository is NOT modified. A local safety backup is saved in backups/ first."
+        );
+        if (!yes) return;
+        await runGitHubSyncUI(true, "pull_override");
+      });
+    }
 
     const ghAutoSel = document.getElementById("gh-auto-minutes");
     if (ghAutoSel) {
@@ -37397,14 +37547,21 @@
     fb.textContent = nwTr(msg);
   }
 
-  async function runGitHubSyncUI(force = false) {
+  async function runGitHubSyncUI(force = false, mode = "merge") {
     try {
-      const res = await syncGitHubNow(force);
+      const isOverride = mode === "pull_override";
+      const res = await syncGitHubNow(force, mode);
       if (res && res.syncing) {
         const msg = (res.githubSync && res.githubSync.syncProgress && res.githubSync.syncProgress.message)
-          || "Syncing encrypted vault with GitHub in the background…";
+          || (isOverride
+            ? "Pulling GitHub data to override local…"
+            : "Syncing encrypted vault with GitHub in the background…");
         setGitHubSyncFeedback(msg, "ok");
-        showToast("Encrypted GitHub Sync started in background", "info", 3000);
+        showToast(
+          isOverride ? "Pulling GitHub data to override local…" : "Encrypted GitHub Sync started in background",
+          "info",
+          3000
+        );
       } else if (res && res.summary) {
         const msg = formatGitHubSyncSummary(res.summary);
         setGitHubSyncFeedback(msg, "ok");
@@ -37911,6 +38068,7 @@
     const ghOnEditChk = document.getElementById("gh-sync-on-edit");
     const ghCfgChk = document.getElementById("gh-sync-configs");
     const ghSyncBtn = document.getElementById("gh-sync-now-btn");
+    const ghPullOverrideBtn = document.getElementById("gh-pull-override-btn");
     const ghAutoSel = document.getElementById("gh-auto-minutes");
     const ghDiscBtn = document.getElementById("gh-disconnect-btn");
     const ghDelRemBtn = document.getElementById("gh-delete-remote-btn");
@@ -37932,16 +38090,25 @@
       if (ghPathIn && document.activeElement !== ghPathIn && gh.filePath) ghPathIn.value = gh.filePath;
       if (ghOnEditChk && gh.syncOnEdit !== undefined) ghOnEditChk.checked = Boolean(gh.syncOnEdit);
       if (ghCfgChk && gh.syncConfigs !== undefined) ghCfgChk.checked = Boolean(gh.syncConfigs);
+      const promoteOverride = Boolean(ready && gh.remoteExists && gh.localIsEmptyOrDemo && !gh.lastSyncAt);
       if (ghSyncBtn) {
         ghSyncBtn.disabled = !ready || isGhSync;
+        ghSyncBtn.classList.toggle("btn-primary", !promoteOverride);
+        ghSyncBtn.classList.toggle("btn-secondary", promoteOverride);
         ghSyncBtn.textContent = nwTr(isGhSync ? "Syncing with GitHub…" : "Sync with GitHub Now");
+      }
+      if (ghPullOverrideBtn) {
+        ghPullOverrideBtn.disabled = !ready || isGhSync;
+        ghPullOverrideBtn.classList.toggle("btn-primary", promoteOverride);
+        ghPullOverrideBtn.classList.toggle("btn-secondary", !promoteOverride);
+        ghPullOverrideBtn.textContent = nwTr(isGhSync ? "Syncing with GitHub…" : "Use GitHub Data (Override Local)");
       }
       if (ghAutoSel) {
         ghAutoSel.value = String(gh.autoSyncMinutes !== undefined ? gh.autoSyncMinutes : 15);
         ghAutoSel.disabled = !ready;
       }
       if (ghDiscBtn) ghDiscBtn.hidden = !(cfgd || gh.hasPassphrase) || isGhSync;
-      if (ghDelRemBtn) ghDelRemBtn.hidden = !(ready && gh.remoteSha) || isGhSync;
+      if (ghDelRemBtn) ghDelRemBtn.hidden = !(ready && (gh.remoteSha || gh.remoteExists)) || isGhSync;
 
       if (ghTabPill) {
         ghTabPill.classList.toggle("busy", isGhSync);

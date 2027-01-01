@@ -2215,10 +2215,11 @@ class NetWorthHandler(BaseHTTPRequestHandler):
       try:
         payload = json.loads(body.decode("utf-8")) if body else {}
         force_sync = bool(payload.get("force", False)) if isinstance(payload, dict) else False
+        sync_mode = str(payload.get("mode") or "merge").strip().lower() if isinstance(payload, dict) else "merge"
         qs = parse_qs(urlparse(self.path).query)
         wait_sync = (qs.get("wait") or ["0"])[0] in ("1", "true", "yes")
         if wait_sync:
-          summary, rev = self.server.github_mgr.sync_now(force=force_sync)
+          summary, rev = self.server.github_mgr.sync_now(force=force_sync, mode=sync_mode)
           self.server.ext_quote_mgr.sync_from_vault_settings()
           _, vault_bytes = self.server.vault_store.snapshot_json_bytes()
           self._send_json_with_vault_bytes(
@@ -2236,7 +2237,7 @@ class NetWorthHandler(BaseHTTPRequestHandler):
               vault_bytes,
           )
         else:
-          started, st = self.server.github_mgr.start_sync_async(force=force_sync)
+          started, st = self.server.github_mgr.start_sync_async(force=force_sync, mode=sync_mode)
           self._send_json(HTTPStatus.ACCEPTED, {
               "ok": True,
               "started": started,
