@@ -356,6 +356,7 @@ class GitHubSyncManager:
     self._sync_progress: dict[str, Any] | None = None
     self._last_error: str | None = None
     self._last_summary: dict[str, Any] | None = None
+    self._last_trigger: str = ""
     self._consecutive_errors = 0
     self._next_auto_sync_at: str | None = None
     self._next_auto_ts: float | None = None
@@ -456,6 +457,7 @@ class GitHubSyncManager:
           "syncProgress": copy.deepcopy(self._sync_progress),
           "lastError": self._last_error,
           "lastSummary": copy.deepcopy(self._last_summary),
+          "lastTrigger": self._last_trigger,
           "consecutiveErrors": self._consecutive_errors,
       }
 
@@ -633,18 +635,28 @@ class GitHubSyncManager:
         except Exception:
           pass
 
-  def sync_now(self, *, force: bool = False, mode: str = "merge") -> tuple[dict[str, Any], int]:
+  def sync_now(
+      self,
+      *,
+      force: bool = False,
+      mode: str = "merge",
+      trigger: str = "manual",
+  ) -> tuple[dict[str, Any], int]:
     """Execute atomic Pull -> Decrypt -> Merge (or Pull-Override) -> Encrypt -> SHA-guarded PUT cycle.
 
     `mode="merge"` (default): conflict-free two-way merge; if local is empty/demo and remote exists,
     adopts remote verbatim without writing anything back to GitHub.
     `mode="pull_override"`: read-only pull from GitHub that unconditionally overrides ALL local vault
     data, settings (and synced provider configs if enabled) from GitHub without modifying GitHub.
+    `trigger`: `"manual"` | `"local_change"` | `"auto"` (controls silent background UX).
     """
     eff_mode = str(mode or "merge").strip().lower()
     if eff_mode not in ("merge", "pull_override"):
       raise ValueError(f"Unsupported GitHub sync mode: {mode}")
     is_pull_override = eff_mode == "pull_override"
+    eff_trigger = str(trigger or "manual").strip().lower()
+    if eff_trigger not in ("manual", "local_change", "auto"):
+      eff_trigger = "manual"
 
     with self._lock:
       if self._syncing:
@@ -667,6 +679,7 @@ class GitHubSyncManager:
       if not passphrase:
         raise ValueError("Set your Encryption Passphrase before syncing with GitHub.")
       self._syncing = True
+      self._last_trigger = eff_trigger
       self._last_error = None
       self._sync_progress = {
           "phase": "check",
@@ -726,11 +739,14 @@ class GitHubSyncManager:
               "localChanged": False,
               "remoteChanged": False,
               "uploaded": False,
+              "trigger": eff_trigger,
               "attempts": attempt,
           }
           final_rev = local_rev_before
           with self._lock:
             self._cfg["lastSyncAt"] = _now_iso()
+            self._last_summary = copy.deepcopy(final_summary)
+            self._last_error = None
             self._save_locked()
           break
 
@@ -878,6 +894,7 @@ class GitHubSyncManager:
             "fullRepo": f"{owner}/{repo}",
             "uploaded": bool(need_upload),
             "configsUpdated": updated_cfg_keys,
+            "trigger": eff_trigger,
             "attempts": attempt,
         })
 
@@ -911,10 +928,19 @@ class GitHubSyncManager:
       with self._lock:
         self._syncing = False
 
-  def start_sync_async(self, *, force: bool = False, mode: str = "merge") -> tuple[bool, dict[str, Any]]:
+  def start_sync_async(
+      self,
+      *,
+      force: bool = False,
+      mode: str = "merge",
+      trigger: str = "manual",
+  ) -> tuple[bool, dict[str, Any]]:
     eff_mode = str(mode or "merge").strip().lower()
     if eff_mode not in ("merge", "pull_override"):
       raise ValueError(f"Unsupported GitHub sync mode: {mode}")
+    eff_trigger = str(trigger or "manual").strip().lower()
+    if eff_trigger not in ("manual", "local_change", "auto"):
+      eff_trigger = "manual"
     with self._lock:
       if self._syncing:
         return (False, self.public_status())
@@ -925,7 +951,7 @@ class GitHubSyncManager:
 
     def _runner() -> None:
       try:
-        self.sync_now(force=force, mode=eff_mode)
+        self.sync_now(force=force, mode=eff_mode, trigger=eff_trigger)
       except Exception:
         pass
 
@@ -957,7 +983,7 @@ class GitHubSyncManager:
           with self._lock:
             self._debounce_timer = None
           if not self._auto_stop.is_set():
-            self.start_sync_async(force=False)
+            self.start_sync_async(force=False, trigger="local_change")
         except Exception:
           pass
 
@@ -989,6 +1015,7 @@ class GitHubSyncManager:
         self._debounce_timer = None
       self._last_error = None
       self._last_summary = None
+      self._last_trigger = ""
       self._sync_progress = None
       self._consecutive_errors = 0
       self._next_auto_sync_at = None
@@ -1105,7 +1132,7 @@ class GitHubSyncManager:
       now = time.time()
       if now >= nxt:
         try:
-          self.sync_now(force=False)
+          self.sync_now(force=False, trigger="auto")
         except Exception:
           pass
         continue

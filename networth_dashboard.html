@@ -8654,7 +8654,7 @@
                   </div>
                 </div>
               </div>
-              <form class="fa-form-scroll" id="fa-form" autocomplete="off">
+              <form class="fa-form-scroll" id="fa-form" autocomplete="off" novalidate>
                 <div class="seg-group fa-kind-seg" id="fa-kind-seg" role="group" aria-label="Asset type">
                   <button type="button" class="seg-btn active" data-kind="house">House / Real Estate</button>
                   <button type="button" class="seg-btn" data-kind="car">Car / Vehicle</button>
@@ -8690,7 +8690,7 @@
                     </div>
                     <div class="fa-field">
                       <label for="fa-sqft">Living Sq Ft</label>
-                      <input type="number" id="fa-sqft" class="ctrl-input fa-input-full" min="0" max="30000" step="50" placeholder="Optional">
+                      <input type="number" id="fa-sqft" class="ctrl-input fa-input-full" min="0" max="30000" step="any" placeholder="Optional">
                     </div>
                   </div>
                 </div>
@@ -8732,7 +8732,7 @@
                     </div>
                     <div class="fa-field">
                       <label for="fa-car-mileage">Mileage</label>
-                      <input type="number" id="fa-car-mileage" class="ctrl-input fa-input-full mono" min="0" max="500000" step="1000" placeholder="Auto">
+                      <input type="number" id="fa-car-mileage" class="ctrl-input fa-input-full mono" min="0" max="500000" step="any" placeholder="Auto">
                     </div>
                     <div class="fa-field">
                       <label for="fa-car-cond">Condition</label>
@@ -8772,17 +8772,17 @@
                 <div class="fa-grid-2">
                   <div class="fa-field">
                     <label for="fa-value">Market Value ($)</label>
-                    <input type="number" id="fa-value" class="ctrl-input fa-input-full mono" min="0" step="100" placeholder="Estimated or manual">
+                    <input type="number" id="fa-value" class="ctrl-input fa-input-full mono" min="0" step="any" placeholder="Estimated or manual">
                   </div>
                   <div class="fa-field">
                     <label for="fa-loan" id="fa-loan-lbl">Linked Mortgage ($)</label>
-                    <input type="number" id="fa-loan" class="ctrl-input fa-input-full mono" min="0" step="100" value="0" title="Leave $0 if your mortgage/loan is already linked in Accounts">
+                    <input type="number" id="fa-loan" class="ctrl-input fa-input-full mono" min="0" step="any" value="0" title="Leave $0 if your mortgage/loan is already linked in Accounts">
                   </div>
                 </div>
                 <div class="fa-grid-2">
                   <div class="fa-field">
                     <label for="fa-purchase-price">Purchase Price ($)</label>
-                    <input type="number" id="fa-purchase-price" class="ctrl-input fa-input-full mono" min="0" step="500" placeholder="Optional">
+                    <input type="number" id="fa-purchase-price" class="ctrl-input fa-input-full mono" min="0" step="any" placeholder="Optional">
                   </div>
                   <div class="fa-field">
                     <label for="fa-purchase-date">Purchase Date</label>
@@ -14044,6 +14044,7 @@
     notify("github-sync-start");
     if (APP.githubSync && APP.githubSync.syncing) {
       wasGitHubSyncing = true;
+      githubSyncUserInitiated = true;
       scheduleFastPoll(900);
     }
     return res;
@@ -14409,6 +14410,7 @@
   let wasGDriveOAuthPending = false;
   let wasWifiSyncing = false;
   let wasGitHubSyncing = false;
+  let githubSyncUserInitiated = false;
   let wasAppUpdateChecking = false;
   let wasAppUpdateDownloading = false;
   let appUpdateSilentCheck = false;
@@ -14872,8 +14874,15 @@
           showToast(wfMsg, "ok", 4600);
           if (typeof setWifiSyncFeedback === "function") setWifiSyncFeedback(wfMsg, "ok");
         } else if (prevGitHubSyncing && !nowGitHubSyncing && APP.githubSync && APP.githubSync.lastSummary) {
+          const ghTrigger = String(
+            (APP.githubSync.lastSummary && APP.githubSync.lastSummary.trigger)
+            || APP.githubSync.lastTrigger
+            || ""
+          ).toLowerCase();
+          const ghSilentBg = !githubSyncUserInitiated && (ghTrigger === "local_change" || ghTrigger === "auto");
+          githubSyncUserInitiated = false;
           const ghMsg = formatGitHubSyncSummary(APP.githubSync.lastSummary);
-          showToast(ghMsg, "ok", 4800);
+          if (!ghSilentBg) showToast(ghMsg, "ok", 4800);
           if (typeof setGitHubSyncFeedback === "function") setGitHubSyncFeedback(ghMsg, "ok");
         } else if (prevGDriveSyncing && !nowGDriveSyncing && APP.gdrive && APP.gdrive.lastSummary) {
           const gdMsg = formatGDriveSyncSummary(APP.gdrive.lastSummary);
@@ -14977,12 +14986,19 @@
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
       } else if (prevGitHubSyncing && !nowGitHubSyncing) {
+        const ghTrigger = String(
+          (APP.githubSync && APP.githubSync.lastSummary && APP.githubSync.lastSummary.trigger)
+          || (APP.githubSync && APP.githubSync.lastTrigger)
+          || ""
+        ).toLowerCase();
+        const ghSilentBg = !githubSyncUserInitiated && (ghTrigger === "local_change" || ghTrigger === "auto");
+        githubSyncUserInitiated = false;
         if (APP.githubSync && APP.githubSync.lastError) {
-          showToast(`GitHub sync failed: ${APP.githubSync.lastError}`, "err", 6500);
+          if (!ghSilentBg) showToast(`GitHub sync failed: ${APP.githubSync.lastError}`, "err", 6500);
           if (typeof setGitHubSyncFeedback === "function") setGitHubSyncFeedback(APP.githubSync.lastError, "err");
         } else if (APP.githubSync && APP.githubSync.lastSummary) {
           const ghMsg = formatGitHubSyncSummary(APP.githubSync.lastSummary);
-          showToast(ghMsg, "ok", 4200);
+          if (!ghSilentBg) showToast(ghMsg, "ok", 4200);
           if (typeof setGitHubSyncFeedback === "function") setGitHubSyncFeedback(ghMsg, "ok");
         }
         renderHeaderAndStatus();

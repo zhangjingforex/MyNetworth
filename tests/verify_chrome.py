@@ -2119,10 +2119,12 @@ def main() -> int:
       tmp_ai = Path(td_ai)
       import datetime as _adt
       _ai_today = _adt.date.today()
-      _d1 = (_ai_today - _adt.timedelta(days=15)).isoformat()
-      _d2 = (_ai_today - _adt.timedelta(days=10)).isoformat()
-      _d3 = (_ai_today - _adt.timedelta(days=5)).isoformat()
-      _d4 = (_ai_today - _adt.timedelta(days=2)).isoformat()
+      _ytd_start = _adt.date(_ai_today.year, 1, 1)
+      _bh_start = (_ai_today - _adt.timedelta(days=15)).isoformat()
+      _d1 = max(_ytd_start, _ai_today - _adt.timedelta(days=15)).isoformat()
+      _d2 = max(_ytd_start, _ai_today - _adt.timedelta(days=10)).isoformat()
+      _d3 = max(_ytd_start, _ai_today - _adt.timedelta(days=5)).isoformat()
+      _d4 = max(_ytd_start, _ai_today - _adt.timedelta(days=2)).isoformat()
       _ai_vault = {
           "version": 1,
           "isDemo": False,
@@ -2161,9 +2163,9 @@ def main() -> int:
           ],
           "orders": [],
           "balanceHistory": [
-              {"date": _d1, "accountId": "FID_IRA", "balance": 780000.0},
-              {"date": _d1, "accountId": "FID_ROTH", "balance": 200000.0},
-              {"date": _d1, "accountId": "BOA_CHK", "balance": 250000.0},
+              {"date": _bh_start, "accountId": "FID_IRA", "balance": 780000.0},
+              {"date": _bh_start, "accountId": "FID_ROTH", "balance": 200000.0},
+              {"date": _bh_start, "accountId": "BOA_CHK", "balance": 250000.0},
               {"date": _ai_today.isoformat(), "accountId": "FID_IRA", "balance": 800000.0},
               {"date": _ai_today.isoformat(), "accountId": "FID_ROTH", "balance": 200000.0},
               {"date": _ai_today.isoformat(), "accountId": "BOA_CHK", "balance": 250000.0},
@@ -4099,6 +4101,8 @@ def main() -> int:
           kdf_iterations=10_000,
       )
       gh_e2e_puts: list[str] = []
+      gh_bg_hold_put = [False]
+      gh_bg_release_ev = threading.Event()
       gh_e2e_files: dict[str, dict[str, object]] = {
           "mynetworth_vault.enc": {"sha": _hl.sha1(enc_gh_rem).hexdigest(), "bytes": enc_gh_rem}
       }
@@ -4117,6 +4121,8 @@ def main() -> int:
               return (404, {}, b'{"message":"Not Found"}')
             return (200, {}, json.dumps({"type": "file", "sha": f["sha"], "size": len(f["bytes"]), "encoding": "base64", "content": _b64.b64encode(f["bytes"]).decode("ascii")}).encode("utf-8"))
           if method == "PUT":
+            if gh_bg_hold_put[0]:
+              gh_bg_release_ev.wait(timeout=6.0)
             gh_e2e_puts.append(fp)
             ro = json.loads((body or b"{}").decode("utf-8"))
             rb = _b64.b64decode(ro["content"])
@@ -4227,6 +4233,50 @@ def main() -> int:
         assert abs(float(gh_ov["retPre"] or 0) - 14.5) < 1e-6, gh_ov
         assert len(gh_e2e_puts) == puts_before_ov, f"pull_override must NOT PUT to GitHub: {gh_e2e_puts[puts_before_ov:]}"
 
+        # Verify background GitHub sync triggered by a local change runs silently (ZERO pop-up toasts!)
+        srv_gh.github_mgr._debounce_sec = 0.08
+        gh_bg_release_ev.clear()
+        gh_bg_hold_put[0] = True
+        puts_before_bg = len(gh_e2e_puts)
+        cdp.eval("""(() => {
+          const stack = document.getElementById('toast-stack');
+          if (stack) stack.innerHTML = '';
+          window.__GH_BG_TOASTS__ = [];
+          if (window.__GH_BG_OBS__) window.__GH_BG_OBS__.disconnect();
+          window.__GH_BG_OBS__ = new MutationObserver((muts) => {
+            for (const m of muts) {
+              for (const n of m.addedNodes) {
+                if (n && n.nodeType === 1) window.__GH_BG_TOASTS__.push((n.textContent || '').trim());
+              }
+            }
+          });
+          if (stack) window.__GH_BG_OBS__.observe(stack, { childList: true });
+          fetch('/api/vault', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ settings: { defaultTimeframe: '1Y' } }),
+          });
+        })()""")
+        saw_bg_syncing = False
+        for _ in range(40):
+          wait_ms(160)
+          st_bg = cdp.eval("window.__MYNETWORTH__.getState().githubSync") or {}
+          if st_bg.get("syncing") and st_bg.get("lastTrigger") == "local_change":
+            saw_bg_syncing = True
+            break
+        gh_bg_hold_put[0] = False
+        gh_bg_release_ev.set()
+        assert saw_bg_syncing is True, "Poller did not observe background local_change GitHub sync in progress"
+        for _ in range(30):
+          wait_ms(200)
+          st_bg_done = cdp.eval("window.__MYNETWORTH__.getState().githubSync") or {}
+          if (not st_bg_done.get("syncing")) and st_bg_done.get("lastTrigger") == "local_change" and len(gh_e2e_puts) > puts_before_bg:
+            break
+        wait_ms(300)
+        bg_toasts = cdp.eval("(() => { if (window.__GH_BG_OBS__) window.__GH_BG_OBS__.disconnect(); return window.__GH_BG_TOASTS__ || []; })()")
+        assert len(gh_e2e_puts) == puts_before_bg + 1, f"Expected 1 background GitHub PUT after local change, got {len(gh_e2e_puts) - puts_before_bg}"
+        assert bg_toasts == [], f"Background local-change GitHub sync must NOT show pop-up toast, got: {bg_toasts}"
+
         cdp.eval("window.__MYNETWORTH__.setLang('zh')")
         wait_ms(180)
         zh_gh_tab = cdp.eval("document.querySelector('.sync-mode-tab[data-sync-tab=\"github\"]').textContent")
@@ -4241,7 +4291,7 @@ def main() -> int:
         assert ovf_gh <= 1, f"Mobile horizontal overflow on GitHub Sync tab: {ovf_gh}px"
         cdp.call("Emulation.clearDeviceMetricsOverride")
         cdp.eval("window.__MYNETWORTH__.setLang('en')")
-        print(f"[PASS] 33. Encrypted GitHub Private-Repo Sync + Pull Override E2E OK (merged NW=${gh_ui['totalNetWorth']:,.2f} -> override=${gh_ov['totalNetWorth']:,.2f}, 0 PUTs, theme=dark, retPre=14.5%, zh + mobile 0px)")
+        print(f"[PASS] 33. Encrypted GitHub Private-Repo Sync + Pull Override + Silent Background Sync E2E OK (merged NW=${gh_ui['totalNetWorth']:,.2f} -> override=${gh_ov['totalNetWorth']:,.2f}, 0 PUTs on override, 0 toasts on local_change bg sync, theme=dark, retPre=14.5%, zh + mobile 0px)")
       finally:
         srv_gh.shutdown()
         srv_gh.server_close()

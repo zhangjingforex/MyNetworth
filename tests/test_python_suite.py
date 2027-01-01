@@ -7905,6 +7905,8 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
 
       ov_summ, _ = mgr_dirty.sync_now(force=True, mode="pull_override")
       self.assertEqual(ov_summ["action"], "pulled_override")
+      self.assertEqual(ov_summ["trigger"], "manual")
+      self.assertEqual(mgr_dirty.public_status()["lastTrigger"], "manual")
       self.assertFalse(ov_summ["uploaded"])
       self.assertEqual(len(put_calls), 0, "pull_override MUST NEVER write to GitHub!")
       # Pre-override local safety backup saved!
@@ -7920,7 +7922,26 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
       # Even though local SnapTrade config had a NEWER timestamp, pull_override replaced it from GitHub!
       self.assertEqual(st_dirty.cfg.get("clientId"), "gh_st_cid")
 
+      # 2b. Edit-triggered background sync (`notify_local_change`) tags trigger="local_change" (silent UX!)
+      mgr_dirty._debounce_sec = 0.05
+      store_dirty.replace_or_update({"settings": {"defaultTimeframe": "1Y"}})  # bumps rev -> change exists
+      mgr_dirty.notify_local_change()
+      deadline_lc = time.time() + 4.0
+      while time.time() < deadline_lc:
+        st_lc = mgr_dirty.public_status()
+        if st_lc.get("lastTrigger") == "local_change" and not st_lc.get("syncing"):
+          break
+        time.sleep(0.04)
+      st_lc = mgr_dirty.public_status()
+      self.assertEqual(st_lc["lastTrigger"], "local_change", st_lc)
+      self.assertEqual((st_lc.get("lastSummary") or {}).get("trigger"), "local_change", st_lc)
+      # Fast-path auto sync also tags trigger="auto"
+      auto_summ, _ = mgr_dirty.sync_now(force=False, trigger="auto")
+      self.assertEqual(auto_summ["trigger"], "auto")
+      self.assertEqual(mgr_dirty.public_status()["lastTrigger"], "auto")
+
       # 3. Demo vault + empty GitHub repo MUST refuse uploading demo data!
+      put_calls.clear()
       files_db.clear()
       (p / "demo_only.json").write_text(json.dumps(demo_v), encoding="utf-8")
       store_demo = VaultStore(p / "demo_only.json")

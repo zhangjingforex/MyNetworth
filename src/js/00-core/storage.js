@@ -749,6 +749,7 @@
     notify("github-sync-start");
     if (APP.githubSync && APP.githubSync.syncing) {
       wasGitHubSyncing = true;
+      githubSyncUserInitiated = true;
       scheduleFastPoll(900);
     }
     return res;
@@ -1114,6 +1115,7 @@
   let wasGDriveOAuthPending = false;
   let wasWifiSyncing = false;
   let wasGitHubSyncing = false;
+  let githubSyncUserInitiated = false;
   let wasAppUpdateChecking = false;
   let wasAppUpdateDownloading = false;
   let appUpdateSilentCheck = false;
@@ -1577,8 +1579,15 @@
           showToast(wfMsg, "ok", 4600);
           if (typeof setWifiSyncFeedback === "function") setWifiSyncFeedback(wfMsg, "ok");
         } else if (prevGitHubSyncing && !nowGitHubSyncing && APP.githubSync && APP.githubSync.lastSummary) {
+          const ghTrigger = String(
+            (APP.githubSync.lastSummary && APP.githubSync.lastSummary.trigger)
+            || APP.githubSync.lastTrigger
+            || ""
+          ).toLowerCase();
+          const ghSilentBg = !githubSyncUserInitiated && (ghTrigger === "local_change" || ghTrigger === "auto");
+          githubSyncUserInitiated = false;
           const ghMsg = formatGitHubSyncSummary(APP.githubSync.lastSummary);
-          showToast(ghMsg, "ok", 4800);
+          if (!ghSilentBg) showToast(ghMsg, "ok", 4800);
           if (typeof setGitHubSyncFeedback === "function") setGitHubSyncFeedback(ghMsg, "ok");
         } else if (prevGDriveSyncing && !nowGDriveSyncing && APP.gdrive && APP.gdrive.lastSummary) {
           const gdMsg = formatGDriveSyncSummary(APP.gdrive.lastSummary);
@@ -1682,12 +1691,19 @@
         renderHeaderAndStatus();
         if (typeof renderSyncModalState === "function") renderSyncModalState();
       } else if (prevGitHubSyncing && !nowGitHubSyncing) {
+        const ghTrigger = String(
+          (APP.githubSync && APP.githubSync.lastSummary && APP.githubSync.lastSummary.trigger)
+          || (APP.githubSync && APP.githubSync.lastTrigger)
+          || ""
+        ).toLowerCase();
+        const ghSilentBg = !githubSyncUserInitiated && (ghTrigger === "local_change" || ghTrigger === "auto");
+        githubSyncUserInitiated = false;
         if (APP.githubSync && APP.githubSync.lastError) {
-          showToast(`GitHub sync failed: ${APP.githubSync.lastError}`, "err", 6500);
+          if (!ghSilentBg) showToast(`GitHub sync failed: ${APP.githubSync.lastError}`, "err", 6500);
           if (typeof setGitHubSyncFeedback === "function") setGitHubSyncFeedback(APP.githubSync.lastError, "err");
         } else if (APP.githubSync && APP.githubSync.lastSummary) {
           const ghMsg = formatGitHubSyncSummary(APP.githubSync.lastSummary);
-          showToast(ghMsg, "ok", 4200);
+          if (!ghSilentBg) showToast(ghMsg, "ok", 4200);
           if (typeof setGitHubSyncFeedback === "function") setGitHubSyncFeedback(ghMsg, "ok");
         }
         renderHeaderAndStatus();
