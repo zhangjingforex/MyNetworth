@@ -7957,6 +7957,109 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
       self.assertEqual(len(put_calls), 0)
       self.assertEqual(len(files_db), 0)
 
+  def test_67_spending_anomaly_statuses_and_trusted_merchants_persistence_and_sync(self) -> None:
+    """Verify spendingAnomalyStatuses & spendingTrustedMerchants sanitize, persist via /api/vault, and merge conflict-free across devices."""
+    import copy
+    from py.gdrive_sync import merge_vaults_for_sync, record_settings_mutation
+    from py.state_schema import empty_vault, sanitize_spending_category_settings
+
+    # 1. Sanitization rules
+    s: dict[str, object] = {
+        "spendingAnomalyStatuses": {
+            "tx-1": "CONFIRMED_ANOMALY",
+            "tx-2": "safe",
+            "tx-3": "resolved",
+            "tx-bad": "not_a_valid_status",
+            "": "safe",
+        },
+        "spendingTrustedMerchants": {
+            "  ACME   Cloud  ": "trusted",
+            "x": "trusted",  # too short (<2 chars)
+            "valid_shop": "",  # empty value ignored
+        },
+    }
+    sanitize_spending_category_settings(s)
+    self.assertEqual(
+        s["spendingAnomalyStatuses"],
+        {"tx-1": "confirmed_anomaly", "tx-2": "safe", "tx-3": "resolved"},
+    )
+    self.assertEqual(s["spendingTrustedMerchants"], {"acme cloud": "trusted"})
+
+    # 2. HTTP /api/vault persistence
+    with tempfile.TemporaryDirectory() as td:
+      p = Path(td)
+      srv = create_server(
+          host="127.0.0.1", port=0, html_path=p / "index.html",
+          vault_path=p / "vault.json", imports_dir=p / "imp", archive_dir=p / "arch",
+          snaptrade_config_path=p / "st.json", plaid_config_path=p / "pl.json",
+          ai_config_path=p / "ai.json", gdrive_config_path=p / "gd.json",
+          wifi_config_path=p / "wf.json", wifi_enable_discovery_socket=False,
+          github_config_path=p / "gh.json", quote_fetcher=None,
+      )
+      threading.Thread(target=srv.serve_forever, daemon=True).start()
+      try:
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        req = urllib.request.Request(
+            f"{base}/api/vault",
+            data=json.dumps({
+                "settingsOnly": True,
+                "settings": {
+                    "spendingAnomalyStatuses": {"tx-unk-1": "confirmed_anomaly", "tx-dup-2": "safe"},
+                    "spendingTrustedMerchants": {"trusted boutique": "trusted"},
+                },
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+          body = json.loads(resp.read().decode("utf-8"))
+        self.assertTrue(body.get("ok"))
+        disk = json.loads((p / "vault.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            disk["settings"]["spendingAnomalyStatuses"],
+            {"tx-unk-1": "confirmed_anomaly", "tx-dup-2": "safe"},
+        )
+        self.assertEqual(disk["settings"]["spendingTrustedMerchants"], {"trusted boutique": "trusted"})
+      finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # 3. Conflict-free multi-device merge + delete tombstones
+    loc = empty_vault()
+    rem = empty_vault()
+    loc["accounts"]["A1"] = {"id": "A1", "name": "Card", "institution": "Citi", "type": "Credit Card", "taxBucket": "liability", "currentValue": -100.0, "asOf": "2026-12-30"}
+    rem["accounts"]["A1"] = dict(loc["accounts"]["A1"])
+    old_ls = copy.deepcopy(loc["settings"])
+    loc["settings"]["spendingAnomalyStatuses"] = {"tx-a": "confirmed_anomaly", "tx-shared": "safe"}
+    loc["settings"]["spendingTrustedMerchants"] = {"shop alpha": "trusted"}
+    record_settings_mutation(loc, old_ls, loc["settings"], now_iso="2026-12-30T10:00:00Z")
+
+    old_rs = copy.deepcopy(rem["settings"])
+    rem["settings"]["spendingAnomalyStatuses"] = {"tx-b": "resolved", "tx-shared": "confirmed_anomaly"}
+    rem["settings"]["spendingTrustedMerchants"] = {"shop beta": "trusted"}
+    record_settings_mutation(rem, old_rs, rem["settings"], now_iso="2026-12-30T11:00:00Z")
+
+    merged, _ = merge_vaults_for_sync(loc, rem, device_id="dev_loc")
+    self.assertEqual(
+        merged["settings"]["spendingAnomalyStatuses"],
+        {"tx-a": "confirmed_anomaly", "tx-b": "resolved", "tx-shared": "confirmed_anomaly"},
+    )
+    self.assertEqual(
+        merged["settings"]["spendingTrustedMerchants"],
+        {"shop alpha": "trusted", "shop beta": "trusted"},
+    )
+
+    # Delete tombstone on remote at T=12:00 removes "tx-a" and "shop alpha" on merge!
+    rem2 = copy.deepcopy(merged)
+    old_r2 = copy.deepcopy(rem2["settings"])
+    rem2["settings"]["spendingAnomalyStatuses"].pop("tx-a", None)
+    rem2["settings"]["spendingTrustedMerchants"].pop("shop alpha", None)
+    record_settings_mutation(rem2, old_r2, rem2["settings"], now_iso="2026-12-30T12:00:00Z")
+    merged2, _ = merge_vaults_for_sync(merged, rem2, device_id="dev_loc")
+    self.assertNotIn("tx-a", merged2["settings"]["spendingAnomalyStatuses"])
+    self.assertNotIn("shop alpha", merged2["settings"]["spendingTrustedMerchants"])
+    self.assertEqual(merged2["settings"]["spendingTrustedMerchants"], {"shop beta": "trusted"})
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

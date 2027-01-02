@@ -244,6 +244,10 @@ def ensure_sync_meta(vault: dict[str, Any], device_id: str = "") -> dict[str, An
       "spendingCategoryOverrides",
       "spendingCategoryOverridesDeleted",
       "spendingCategoryRulesDeleted",
+      "spendingAnomalyStatuses",
+      "spendingAnomalyStatusesDeleted",
+      "spendingTrustedMerchants",
+      "spendingTrustedMerchantsDeleted",
       "holdingClassOverrides",
       "holdingClassOverridesDeleted",
       "keys",
@@ -325,7 +329,25 @@ def record_settings_mutation(
     if pat not in new_rules:
       r_del[pat] = now
 
-  # 3. holdingClassOverrides (per-key LWW + delete tombstones)
+  # 3. spendingAnomalyStatuses & spendingTrustedMerchants (per-key LWW + delete tombstones)
+  for fld, del_fld in (
+      ("spendingAnomalyStatuses", "spendingAnomalyStatusesDeleted"),
+      ("spendingTrustedMerchants", "spendingTrustedMerchantsDeleted"),
+  ):
+    old_m = old_s.get(fld) if isinstance(old_s.get(fld), dict) else {}
+    new_m = new_settings.get(fld) if isinstance(new_settings.get(fld), dict) else {}
+    m_ts = s_upd[fld]
+    m_del = s_upd[del_fld]
+    for k, v in new_m.items():
+      if old_m.get(k) != v:
+        m_ts[str(k)] = now
+        m_del.pop(str(k), None)
+    for k in old_m:
+      if k not in new_m:
+        m_del[str(k)] = now
+        m_ts.pop(str(k), None)
+
+  # 4. holdingClassOverrides (per-key LWW + delete tombstones)
   old_hc = old_s.get("holdingClassOverrides") if isinstance(old_s.get("holdingClassOverrides"), dict) else {}
   new_hc = new_settings.get("holdingClassOverrides") if isinstance(new_settings.get("holdingClassOverrides"), dict) else {}
   hc_ts = s_upd["holdingClassOverrides"]
@@ -339,9 +361,15 @@ def record_settings_mutation(
       hc_del[str(k)] = now
       hc_ts.pop(str(k), None)
 
-  # 4. All other non-local-only scalar/object settings
+  # 5. All other non-local-only scalar/object settings
   key_ts = s_upd["keys"]
-  special = {"spendingCategoryOverrides", "spendingCategoryRules", "holdingClassOverrides"} | LOCAL_ONLY_SETTINGS
+  special = {
+      "spendingCategoryOverrides",
+      "spendingCategoryRules",
+      "spendingAnomalyStatuses",
+      "spendingTrustedMerchants",
+      "holdingClassOverrides",
+  } | LOCAL_ONLY_SETTINGS
   for k in set(old_s.keys()) | set(new_settings.keys()):
     if k in special:
       continue
@@ -584,6 +612,10 @@ def _merge_settings(
       "spendingCategoryOverrides": {},
       "spendingCategoryOverridesDeleted": {},
       "spendingCategoryRulesDeleted": {},
+      "spendingAnomalyStatuses": {},
+      "spendingAnomalyStatusesDeleted": {},
+      "spendingTrustedMerchants": {},
+      "spendingTrustedMerchantsDeleted": {},
       "holdingClassOverrides": {},
       "holdingClassOverridesDeleted": {},
       "keys": {},
@@ -644,6 +676,12 @@ def _merge_settings(
   merged_s["spendingCategoryOverrides"] = _merge_kv_map(
       "spendingCategoryOverrides", "spendingCategoryOverridesDeleted"
   )
+  merged_s["spendingAnomalyStatuses"] = _merge_kv_map(
+      "spendingAnomalyStatuses", "spendingAnomalyStatusesDeleted"
+  )
+  merged_s["spendingTrustedMerchants"] = _merge_kv_map(
+      "spendingTrustedMerchants", "spendingTrustedMerchantsDeleted"
+  )
   merged_s["holdingClassOverrides"] = _merge_kv_map(
       "holdingClassOverrides", "holdingClassOverridesDeleted"
   )
@@ -699,7 +737,13 @@ def _merge_settings(
   l_kts = l_su.get("keys") if isinstance(l_su.get("keys"), dict) else {}
   r_kts = r_su.get("keys") if isinstance(r_su.get("keys"), dict) else {}
   default_s = empty_vault()["settings"]
-  special = {"spendingCategoryOverrides", "spendingCategoryRules", "holdingClassOverrides"} | LOCAL_ONLY_SETTINGS
+  special = {
+      "spendingCategoryOverrides",
+      "spendingCategoryRules",
+      "spendingAnomalyStatuses",
+      "spendingTrustedMerchants",
+      "holdingClassOverrides",
+  } | LOCAL_ONLY_SETTINGS
   all_scalar_keys = (set(default_s.keys()) | set(ls.keys()) | set(rs.keys())) - special
   for k in all_scalar_keys:
     has_l = k in ls

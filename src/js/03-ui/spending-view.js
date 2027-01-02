@@ -4,6 +4,8 @@
   let spendCurrentTotal = 0;
   let spendInstCacheKey = "";
   let spendInstCacheData = null;
+  let spendIntelCacheKey = "";
+  let spendIntelCacheData = null;
   let spendCatEditCtx = null; // { tx, acct, cls } currently open in #spend-cat-modal
 
   const SPEND_ACCT_LS_KEY = "mynetworth_spend_accts_v1";
@@ -59,6 +61,8 @@
     });
     spendInstCacheKey = "";
     spendInstCacheData = null;
+    spendIntelCacheKey = "";
+    spendIntelCacheData = null;
     spendingChart.lastDrawKey = "";
     spendDonutChart.lastDrawKey = "";
     if (typeof persistVault === "function") {
@@ -101,6 +105,8 @@
     APP.spendAcctSelectionVersion = (APP.spendAcctSelectionVersion || 0) + 1;
     spendInstCacheKey = "";
     spendInstCacheData = null;
+    spendIntelCacheKey = "";
+    spendIntelCacheData = null;
     APP.spendLimit = 150;
     try {
       localStorage.setItem(SPEND_ACCT_LS_KEY, JSON.stringify(APP.spendAcctSelection || {}));
@@ -422,6 +428,32 @@
         if (wrap) wrap.scrollTop = 0;
       });
     }
+
+    document.querySelectorAll("#spend-rec-tabs .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.spendRecTab = btn.dataset.rectab || "upcoming";
+        document.querySelectorAll("#spend-rec-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        renderSpendingIntelPanels();
+      });
+    });
+
+    const recWinSel = document.getElementById("spend-rec-window");
+    if (recWinSel) {
+      recWinSel.addEventListener("change", () => {
+        APP.spendRecWindowDays = Math.max(7, Math.min(180, Number(recWinSel.value || 30)));
+        spendIntelCacheKey = "";
+        spendIntelCacheData = null;
+        renderSpendingIntelPanels();
+      });
+    }
+
+    document.querySelectorAll("#spend-anom-tabs .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        APP.spendAnomTab = btn.dataset.anomtab || "review";
+        document.querySelectorAll("#spend-anom-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        renderSpendingIntelPanels();
+      });
+    });
 
     document.querySelectorAll("#spend-table thead th.sortable").forEach((th) => {
       th.addEventListener("click", () => {
@@ -1187,6 +1219,9 @@
       }
     }
 
+    // 4b. Render Recurring & Upcoming Charges + Charge Anomalies panels
+    renderSpendingIntelPanels();
+
     // 5. Populate category filter dropdown & render paginated ledger
     const catSel = document.getElementById("spend-cat-sel");
     if (catSel) {
@@ -1200,6 +1235,533 @@
     }
 
     renderSpendingLedger();
+  }
+
+  function getSpendingAllowedAccountIds() {
+    const d = APP.derived;
+    if (!d || !d.spendingIncome) return null;
+    const base = d.spendingIncome;
+    const acctsByInst = getSpendAccountsByInstitution(base);
+    if (acctsByInst.size > 0) {
+      const instFilter = APP.spendInstFilter || "";
+      const target = instFilter ? normalizeInstitutionName(instFilter, instFilter) : "";
+      const allowed = new Set();
+      for (const [instName, instAccts] of acctsByInst.entries()) {
+        if (target && instName !== target) continue;
+        const selSet = getSelectedSetForInst(instName, instAccts);
+        for (const aid of selSet) allowed.add(aid);
+      }
+      return allowed;
+    }
+    const scoped = d.scopedAccounts || [];
+    return new Set(scoped.map((a) => a.id));
+  }
+
+  function getSpendingIntelligenceData() {
+    const d = APP.derived;
+    if (!d || !d.spendingIncome || !MAIN_KERNEL || typeof MAIN_KERNEL.analyzeSpendingIntelligence !== "function") {
+      return null;
+    }
+    const anomSt = APP.spendAnomalyStatuses || {};
+    const trusted = APP.spendTrustedMerchants || {};
+    const winDays = Math.max(7, Math.min(180, Number(APP.spendRecWindowDays || 30)));
+    const tf = APP.timeframe || "ALL";
+    const key = [
+      APP.vaultSeq,
+      APP.derivedVersion,
+      APP.spendInstFilter || "",
+      APP.spendAcctSelectionVersion || 0,
+      tf,
+      winDays,
+      JSON.stringify(anomSt),
+      JSON.stringify(trusted),
+    ].join("|");
+    if (key === spendIntelCacheKey && spendIntelCacheData) return spendIntelCacheData;
+
+    const allowedIds = getSpendingAllowedAccountIds();
+    const txs = (APP.vault && APP.vault.transactions) || [];
+    const acctMap = d.accountById || {};
+    const catCfg = getActiveSpendCategoryConfig();
+    let visibleStartDate = "";
+    if (tf !== "ALL") {
+      const baseMonths = (d.spendingIncome && d.spendingIncome.monthly) || [];
+      if (baseMonths.length) {
+        visibleStartDate = `${baseMonths[0].month}-01`;
+      }
+    }
+    const res = MAIN_KERNEL.analyzeSpendingIntelligence(txs, acctMap, allowedIds, {
+      catCfg,
+      anomalyStatuses: anomSt,
+      trustedMerchants: trusted,
+      upcomingDays: winDays,
+      visibleStartDate,
+    });
+    spendIntelCacheKey = key;
+    spendIntelCacheData = res;
+    return res;
+  }
+
+  function getSpendingIntelligenceSnapshot() {
+    const intel = getSpendingIntelligenceData();
+    if (!intel) return null;
+    return {
+      refDate: intel.refDate,
+      recurring: {
+        activeCount: intel.recurring.activeCount,
+        upcomingCount: intel.recurring.upcomingCount,
+        pausedCount: intel.recurring.pausedCount,
+        estMonthlyTotal: intel.recurring.estMonthlyTotal,
+        estAnnualTotal: intel.recurring.estAnnualTotal,
+        upcomingTotal: intel.recurring.upcomingTotal,
+        upcomingDays: intel.recurring.upcomingDays,
+        upcoming: intel.recurring.upcoming.slice(0, 20),
+        all: intel.recurring.all.slice(0, 20),
+      },
+      anomalies: {
+        needsReviewCount: intel.anomalies.needsReview.length,
+        confirmedCount: intel.anomalies.confirmed.length,
+        safeCount: intel.anomalies.safe.length,
+        needsReview: intel.anomalies.needsReview.slice(0, 20),
+        confirmed: intel.anomalies.confirmed.slice(0, 20),
+        safe: intel.anomalies.safe.slice(0, 20),
+        trustedMerchants: intel.anomalies.trustedMerchants,
+      },
+    };
+  }
+
+  function commitSpendAnomalyChanges(toastMsg, toastKind = "ok") {
+    APP.vault.settings = Object.assign({}, APP.vault.settings, {
+      spendingAnomalyStatuses: Object.assign({}, APP.spendAnomalyStatuses || {}),
+      spendingTrustedMerchants: Object.assign({}, APP.spendTrustedMerchants || {}),
+    });
+    spendIntelCacheKey = "";
+    spendIntelCacheData = null;
+    if (typeof persistVault === "function") {
+      persistVault({ replaceFull: false, settingsOnly: true });
+    } else if (typeof scheduleSettingsSave === "function") {
+      scheduleSettingsSave();
+    }
+    renderSpendingIntelPanels();
+    renderSpendingLedger();
+    if (toastMsg && typeof showToast === "function") showToast(toastMsg, toastKind, 3400);
+  }
+
+  function setSpendingAnomalyAction(txKey, action, simKey = "") {
+    if (!txKey) return;
+    if (!APP.spendAnomalyStatuses || typeof APP.spendAnomalyStatuses !== "object") APP.spendAnomalyStatuses = {};
+    if (!APP.spendTrustedMerchants || typeof APP.spendTrustedMerchants !== "object") APP.spendTrustedMerchants = {};
+    if (action === "confirm") {
+      APP.spendAnomalyStatuses[txKey] = "confirmed_anomaly";
+      commitSpendAnomalyChanges("Anomaly confirmed — pinned under Confirmed for follow-up", "info");
+    } else if (action === "safe") {
+      APP.spendAnomalyStatuses[txKey] = "safe";
+      commitSpendAnomalyChanges("Marked charge as recognized & safe", "ok");
+    } else if (action === "resolved") {
+      APP.spendAnomalyStatuses[txKey] = "resolved";
+      commitSpendAnomalyChanges("Marked anomaly as resolved", "ok");
+    } else if (action === "trust") {
+      APP.spendAnomalyStatuses[txKey] = "safe";
+      const sk = String(simKey || "").trim().toLowerCase().replace(/\s+/g, " ");
+      if (sk.length >= 2) APP.spendTrustedMerchants[sk] = "trusted";
+      commitSpendAnomalyChanges("Entity added to Trusted Entities & charge marked safe", "ok");
+    } else if (action === "undo") {
+      delete APP.spendAnomalyStatuses[txKey];
+      commitSpendAnomalyChanges("Moved charge back to Needs Review", "info");
+    }
+  }
+
+  function removeTrustedSpendMerchant(simKey) {
+    const sk = String(simKey || "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (!sk || !APP.spendTrustedMerchants || !APP.spendTrustedMerchants[sk]) return;
+    delete APP.spendTrustedMerchants[sk];
+    commitSpendAnomalyChanges(`Removed "${sk}" from Trusted Entities`, "info");
+  }
+
+  function fmtDueCountdown(daysUntil) {
+    if (daysUntil < 0) return nwTr("Due soon");
+    if (daysUntil === 0) return nwTr("Due today");
+    if (daysUntil === 1) return nwTr("Tomorrow");
+    return isZh() ? `${daysUntil}天后` : `In ${daysUntil}d`;
+  }
+
+  function renderSpendingIntelPanels() {
+    const intel = getSpendingIntelligenceData();
+    if (!intel) return;
+    renderSpendingRecurringCard(intel);
+    renderSpendingAnomalyCard(intel);
+  }
+
+  function renderSpendingRecurringCard(intel) {
+    const rec = intel.recurring;
+    const listEl = document.getElementById("spend-recurring-list");
+    const subEl = document.getElementById("spend-rec-summary");
+    const kpiEl = document.getElementById("spend-rec-kpi");
+    const winSel = document.getElementById("spend-rec-window");
+    if (!listEl) return;
+
+    const tab = APP.spendRecTab || "upcoming";
+    if (winSel) {
+      winSel.value = String(rec.upcomingDays || 30);
+      winSel.hidden = tab !== "upcoming";
+    }
+    if (kpiEl) {
+      kpiEl.textContent = `${fmtMoney(rec.estMonthlyTotal, { compact: true })}/${isZh() ? "月" : "mo"}`;
+      kpiEl.title = nwTr(`Estimated recurring spend: ${fmtMoney(rec.estMonthlyTotal)}/mo (${fmtMoney(rec.estAnnualTotal)}/yr)`);
+    }
+
+    document.querySelectorAll("#spend-rec-tabs .seg-btn").forEach((b) => {
+      const t = b.dataset.rectab;
+      b.classList.toggle("active", t === tab);
+      if (t === "upcoming") b.textContent = `${nwTr("Upcoming")} (${rec.upcomingCount})`;
+      else if (t === "all") b.textContent = `${nwTr("All Active")} (${rec.activeCount})`;
+      else if (t === "paused") b.textContent = `${nwTr("Paused")} (${rec.pausedCount})`;
+    });
+
+    if (subEl) {
+      clearEl(subEl);
+      if (tab === "upcoming") {
+        subEl.appendChild(el("span", {
+          text: isZh()
+            ? `未来 ${rec.upcomingDays} 天预计 ${rec.upcomingCount} 笔入账 • 合计约 ${fmtMoney(rec.upcomingTotal)}`
+            : `Next ${rec.upcomingDays}d: ${rec.upcomingCount} incoming charge(s) • Est. ${fmtMoney(rec.upcomingTotal)}`,
+          "data-no-i18n": true,
+        }));
+        subEl.appendChild(el("span", {
+          class: "mono",
+          text: isZh()
+            ? `年化约 ${fmtMoney(rec.estAnnualTotal, { compact: true })}/年`
+            : `Est. ${fmtMoney(rec.estAnnualTotal, { compact: true })}/yr`,
+          "data-no-i18n": true,
+        }));
+      } else if (tab === "all") {
+        subEl.appendChild(el("span", {
+          text: isZh()
+            ? `${rec.activeCount} 项活跃周期扣款 • 月均约 ${fmtMoney(rec.estMonthlyTotal)}`
+            : `${rec.activeCount} active recurring charge(s) • Est. ${fmtMoney(rec.estMonthlyTotal)}/mo`,
+          "data-no-i18n": true,
+        }));
+        subEl.appendChild(el("span", {
+          class: "mono",
+          text: isZh()
+            ? `年化约 ${fmtMoney(rec.estAnnualTotal, { compact: true })}/年`
+            : `${fmtMoney(rec.estAnnualTotal, { compact: true })}/yr`,
+          "data-no-i18n": true,
+        }));
+      } else {
+        subEl.appendChild(el("span", {
+          text: isZh()
+            ? `${rec.pausedCount} 项近期未扣款（可能已暂停或取消）`
+            : `${rec.pausedCount} inactive / possibly canceled recurring charge(s)`,
+          "data-no-i18n": true,
+        }));
+      }
+    }
+
+    const items = tab === "upcoming" ? rec.upcoming : (tab === "paused" ? rec.paused : rec.active);
+    clearEl(listEl);
+    if (!items.length) {
+      const emptyMsg = tab === "upcoming"
+        ? `No incoming recurring charges expected in the next ${rec.upcomingDays} days.`
+        : (tab === "paused"
+            ? "No paused or inactive recurring charges detected."
+            : "No recurring charges detected yet (needs 2+ regular charges from the same merchant).");
+      listEl.appendChild(el("div", { class: "muted-meta", style: { padding: "14px 8px", textAlign: "center" }, text: nwTr(emptyMsg), "data-no-i18n": true }));
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const r of items) {
+      const acctDisp = fmtAccountName(r.accountId, r.accountName);
+      const titleChildren = [
+        el("span", { class: "rail-inst-dot", style: { background: institutionColor(r.institution) } }),
+        el("span", { class: "spend-rec-name", text: r.merchant, "data-no-i18n": true }),
+        el("span", { class: "spend-cad-pill", text: nwTr(r.cadenceLabel), "data-no-i18n": true }),
+      ];
+      if (r.priceChangeAmt >= 1) {
+        titleChildren.push(el("span", {
+          class: "spend-hike-pill",
+          text: `↑ +${fmtMoney(r.priceChangeAmt)}`,
+          title: nwTr(`Latest charge rose +${r.priceChangePct}% vs prior cycle`),
+          "data-no-i18n": true,
+        }));
+      }
+
+      const metaTxt = tab === "upcoming"
+        ? `${nwTr(r.category)} • ${institutionShort(r.institution)} • ${acctDisp} • ${nwTr("Next")} ${r.nextDate}`
+        : `${nwTr(r.category)} • ${institutionShort(r.institution)} • ${acctDisp} • ${nwTr("Last")} ${r.lastDate} (${r.occurrences}×)`;
+
+      const rightChildren = [
+        el("span", {
+          class: "spend-rec-amt",
+          text: `${r.isVariable ? "~" : ""}${fmtMoney(r.expectedAmount)}`,
+          "data-no-i18n": true,
+        }),
+      ];
+      if (tab === "upcoming") {
+        rightChildren.push(el("span", {
+          class: `spend-due-pill${r.daysUntil <= 5 ? " soon" : ""}`,
+          text: r.windowOccurrences > 1
+            ? `${fmtDueCountdown(r.daysUntil)} (${r.windowOccurrences}×)`
+            : fmtDueCountdown(r.daysUntil),
+          "data-no-i18n": true,
+        }));
+      } else {
+        rightChildren.push(el("span", {
+          class: "muted-meta mono",
+          text: `${fmtMoney(r.monthlyEquiv, { compact: true })}/${isZh() ? "月" : "mo"}`,
+          "data-no-i18n": true,
+        }));
+      }
+
+      frag.appendChild(el("div", {
+        class: "spend-rec-row",
+        dataset: { recSimKey: r.simKey, recStatus: r.status },
+        title: nwTr(`Click to filter Transactions for ${r.merchant}`),
+        onClick: () => {
+          const inp = document.getElementById("spend-search");
+          const qVal = r.merchant.replace(/…$/, "");
+          APP.spendSearch = qVal.toLowerCase();
+          APP.spendCategory = "";
+          const catSel = document.getElementById("spend-cat-sel");
+          if (catSel) catSel.value = "";
+          if (inp) inp.value = qVal;
+          APP.spendLimit = 150;
+          renderSpendingLedger();
+          const tblPanel = document.getElementById("sp-table-panel");
+          if (tblPanel && typeof tblPanel.scrollIntoView === "function") {
+            tblPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }
+        },
+      }, [
+        el("div", { class: "spend-rec-main" }, [
+          el("div", { class: "spend-rec-title-row" }, titleChildren),
+          el("div", { class: "spend-rec-meta", text: metaTxt, "data-no-i18n": true }),
+        ]),
+        el("div", { class: "spend-rec-right" }, rightChildren),
+      ]));
+    }
+    listEl.appendChild(frag);
+  }
+
+  function renderSpendingAnomalyCard(intel) {
+    const anom = intel.anomalies;
+    const listEl = document.getElementById("spend-anomalies-list");
+    const subEl = document.getElementById("spend-anom-summary");
+    const pillEl = document.getElementById("spend-anom-alert-pill");
+    if (!listEl) return;
+
+    const revCnt = anom.needsReview.length;
+    const confCnt = anom.confirmed.length;
+    const safeCnt = anom.safe.length;
+
+    if (pillEl) {
+      const hasHigh = anom.needsReview.some((a) => a.severity === "high");
+      pillEl.classList.remove("has-alerts", "has-warn");
+      if (revCnt > 0) {
+        pillEl.classList.add(hasHigh ? "has-alerts" : "has-warn");
+        pillEl.textContent = isZh() ? `${revCnt} 笔待核查` : `${revCnt} to review`;
+      } else if (confCnt > 0) {
+        pillEl.classList.add("has-alerts");
+        pillEl.textContent = isZh() ? `${confCnt} 笔已确认异常` : `${confCnt} confirmed`;
+      } else {
+        pillEl.textContent = nwTr("All Clear");
+      }
+    }
+
+    const tab = APP.spendAnomTab || "review";
+    document.querySelectorAll("#spend-anom-tabs .seg-btn").forEach((b) => {
+      const t = b.dataset.anomtab;
+      b.classList.toggle("active", t === tab);
+      if (t === "review") b.textContent = `${nwTr("Needs Review")} (${revCnt})`;
+      else if (t === "confirmed") b.textContent = `${nwTr("Confirmed")} (${confCnt})`;
+      else if (t === "safe") b.textContent = `${nwTr("Safe")} (${safeCnt})`;
+    });
+
+    const items = tab === "confirmed" ? anom.confirmed : (tab === "safe" ? anom.safe : anom.needsReview);
+    const itemsSum = items.reduce((s, a) => s + Number(a.absAmt || 0), 0);
+
+    if (subEl) {
+      clearEl(subEl);
+      if (tab === "review") {
+        subEl.appendChild(el("span", {
+          text: revCnt
+            ? (isZh()
+                ? `检测到 ${revCnt} 笔疑似异常消费（合计 ${fmtMoney(itemsSum)}）— 请确认异常或标记正常`
+                : `${revCnt} flagged charge(s) totaling ${fmtMoney(itemsSum)} — confirm genuine anomalies or mark safe`)
+            : nwTr("No unreviewed charge anomalies detected in the current filter."),
+          "data-no-i18n": true,
+        }));
+      } else if (tab === "confirmed") {
+        subEl.appendChild(el("span", {
+          text: confCnt
+            ? (isZh()
+                ? `已确认 ${confCnt} 笔异常消费（合计 ${fmtMoney(itemsSum)}），待向银行申诉或处理`
+                : `${confCnt} confirmed anomaly charge(s) totaling ${fmtMoney(itemsSum)} flagged for bank follow-up`)
+            : nwTr("No confirmed anomalies yet."),
+          "data-no-i18n": true,
+        }));
+      } else {
+        subEl.appendChild(el("span", {
+          text: isZh()
+            ? `${safeCnt} 笔已标记正常/已解决 • ${anom.trustedMerchants.length} 个已信任商户`
+            : `${safeCnt} recognized/resolved charge(s) • ${anom.trustedMerchants.length} trusted entity(ies)`,
+          "data-no-i18n": true,
+        }));
+      }
+    }
+
+    clearEl(listEl);
+    const frag = document.createDocumentFragment();
+    if (!items.length) {
+      const emptyMsg = tab === "review"
+        ? "All clear — no unreviewed unknown entities, duplicate charges, or unusual spikes."
+        : (tab === "confirmed"
+            ? "No confirmed anomalies. Click \"Confirm Anomaly\" on any suspicious charge to track it here."
+            : "No charges marked safe or resolved yet.");
+      frag.appendChild(el("div", { class: "muted-meta", style: { padding: "14px 8px", textAlign: "center" }, text: nwTr(emptyMsg), "data-no-i18n": true }));
+    } else {
+      for (const a of items) {
+        const acctDisp = fmtAccountName(a.accountId, a.accountName);
+        const rowCls = [
+          "spend-anom-row",
+          a.severity === "high" ? "sev-high" : "sev-med",
+          a.status === "confirmed_anomaly" ? "st-confirmed" : "",
+          (a.status === "safe" || a.status === "resolved") ? "st-safe" : "",
+        ].filter(Boolean).join(" ");
+
+        const pillCls = [
+          "spend-anom-reason-pill",
+          a.severity === "high" ? "sev-high" : "",
+          (a.status === "safe" || a.status === "resolved") ? "st-safe" : "",
+        ].filter(Boolean).join(" ");
+
+        const statusBadge = a.status === "confirmed_anomaly"
+          ? el("span", { class: "spend-anom-reason-pill sev-high", text: nwTr("Confirmed Anomaly"), "data-no-i18n": true })
+          : (a.status === "resolved"
+              ? el("span", { class: "spend-anom-reason-pill st-safe", text: nwTr("Resolved"), "data-no-i18n": true })
+              : (a.status === "safe"
+                  ? el("span", { class: "spend-anom-reason-pill st-safe", text: nwTr("Recognized Safe"), "data-no-i18n": true })
+                  : null));
+
+        const titleLine = [
+          el("span", { class: pillCls, text: nwTr(a.primaryLabel), "data-no-i18n": true }),
+        ];
+        if (statusBadge) titleLine.push(statusBadge);
+        titleLine.push(el("span", { class: "spend-rec-name", text: a.merchant, "data-no-i18n": true }));
+
+        const btns = [];
+        if (a.status === "unreviewed") {
+          btns.push(el("button", {
+            type: "button",
+            class: "spend-anom-btn btn-confirm-anom",
+            dataset: { anomAct: "confirm", txKey: a.txKey },
+            text: nwTr("⚠ Confirm Anomaly"),
+            title: nwTr("Confirm this charge is an anomaly / unauthorized for follow-up"),
+            "data-no-i18n": true,
+            onClick: () => setSpendingAnomalyAction(a.txKey, "confirm", a.simKey),
+          }));
+          btns.push(el("button", {
+            type: "button",
+            class: "spend-anom-btn btn-mark-safe",
+            dataset: { anomAct: "safe", txKey: a.txKey },
+            text: nwTr("✓ Mark Safe"),
+            title: nwTr("Mark this charge as recognized and legitimate"),
+            "data-no-i18n": true,
+            onClick: () => setSpendingAnomalyAction(a.txKey, "safe", a.simKey),
+          }));
+          if (a.hasUnknownEntity) {
+            btns.push(el("button", {
+              type: "button",
+              class: "spend-anom-btn",
+              dataset: { anomAct: "trust", txKey: a.txKey, simKey: a.simKey },
+              text: nwTr("Trust Entity"),
+              title: nwTr("Mark safe and always trust future charges from this entity"),
+              "data-no-i18n": true,
+              onClick: () => setSpendingAnomalyAction(a.txKey, "trust", a.simKey),
+            }));
+          }
+        } else if (a.status === "confirmed_anomaly") {
+          btns.push(el("button", {
+            type: "button",
+            class: "spend-anom-btn btn-mark-safe",
+            dataset: { anomAct: "resolved", txKey: a.txKey },
+            text: nwTr("✓ Mark Resolved"),
+            title: nwTr("Mark this confirmed anomaly as resolved"),
+            "data-no-i18n": true,
+            onClick: () => setSpendingAnomalyAction(a.txKey, "resolved", a.simKey),
+          }));
+          btns.push(el("button", {
+            type: "button",
+            class: "spend-anom-btn",
+            dataset: { anomAct: "undo", txKey: a.txKey },
+            text: nwTr("Undo"),
+            "data-no-i18n": true,
+            onClick: () => setSpendingAnomalyAction(a.txKey, "undo", a.simKey),
+          }));
+        } else {
+          btns.push(el("button", {
+            type: "button",
+            class: "spend-anom-btn btn-confirm-anom",
+            dataset: { anomAct: "confirm", txKey: a.txKey },
+            text: nwTr("⚠ Confirm Anomaly"),
+            "data-no-i18n": true,
+            onClick: () => setSpendingAnomalyAction(a.txKey, "confirm", a.simKey),
+          }));
+          btns.push(el("button", {
+            type: "button",
+            class: "spend-anom-btn",
+            dataset: { anomAct: "undo", txKey: a.txKey },
+            text: nwTr("Undo"),
+            "data-no-i18n": true,
+            onClick: () => setSpendingAnomalyAction(a.txKey, "undo", a.simKey),
+          }));
+        }
+
+        frag.appendChild(el("div", {
+          class: rowCls,
+          dataset: { txKey: a.txKey, anomCode: a.primaryCode, anomStatus: a.status },
+        }, [
+          el("div", { class: "spend-anom-top" }, [
+            el("div", { class: "spend-anom-head-left" }, [
+              el("div", { class: "spend-anom-title-line" }, titleLine),
+              el("div", {
+                class: "spend-rec-meta",
+                text: `${a.date} • ${institutionShort(a.institution)} • ${acctDisp} • ${nwTr(a.category)}`,
+                "data-no-i18n": true,
+              }),
+            ]),
+            el("div", { class: "spend-rec-amt neg", text: fmtMoney(a.amount, { signed: true }), "data-no-i18n": true }),
+          ]),
+          el("div", { class: "spend-anom-detail", text: nwTr(a.detail), "data-no-i18n": true }),
+          el("div", { class: "spend-anom-actions" }, [
+            el("div", { class: "spend-anom-btn-group" }, btns),
+          ]),
+        ]));
+      }
+    }
+
+    if (tab === "safe" && anom.trustedMerchants.length > 0) {
+      const stripChildren = [
+        el("span", { text: `${nwTr("Trusted entities")}:`, "data-no-i18n": true }),
+      ];
+      for (const sk of anom.trustedMerchants) {
+        stripChildren.push(el("span", { class: "spend-trusted-chip" }, [
+          document.createTextNode(sk),
+          el("button", {
+            type: "button",
+            class: "spend-trusted-rm",
+            title: nwTr(`Remove ${sk} from Trusted Entities`),
+            "aria-label": `Remove ${sk}`,
+            text: "×",
+            dataset: { untrustSim: sk },
+            onClick: () => removeTrustedSpendMerchant(sk),
+          }),
+        ]));
+      }
+      frag.appendChild(el("div", { class: "spend-trusted-strip", id: "spend-trusted-strip" }, stripChildren));
+    }
+
+    listEl.appendChild(frag);
   }
 
   function renderSpendingLedger() {
@@ -1271,6 +1833,10 @@
       return;
     }
 
+    const intel = getSpendingIntelligenceData();
+    const recBySim = (intel && intel.recurring && intel.recurring.bySimKey) || {};
+    const anomByTx = (intel && intel.anomalies && intel.anomalies.byTxKey) || {};
+
     const frag = document.createDocumentFragment();
     for (const { tx, acct, cls } of pageRows) {
       const instName = (acct && acct.institution) || "Bank";
@@ -1288,13 +1854,42 @@
             ? "Click to change category (Custom override)"
             : "Click to change category");
 
+      const merchChildren = [document.createTextNode(cls.merchant)];
+      const recMatch = cls.role === "spending" ? recBySim[cls.simKey] : null;
+      if (recMatch) {
+        merchChildren.push(el("span", {
+          class: "tx-flag-badge tx-flag-rec",
+          title: nwTr(`Recurring (${recMatch.cadenceLabel}) — next expected ${recMatch.nextDate}`),
+          text: "↻",
+          "data-no-i18n": true,
+        }));
+      }
+      const anomMatch = anomByTx[cls.txKey];
+      if (anomMatch && (anomMatch.status === "unreviewed" || anomMatch.status === "confirmed_anomaly")) {
+        merchChildren.push(el("button", {
+          type: "button",
+          class: `tx-flag-badge tx-flag-anom${anomMatch.severity === "high" ? " sev-high" : ""}${anomMatch.status === "confirmed_anomaly" ? " st-confirmed" : ""}`,
+          title: nwTr(`${anomMatch.primaryLabel}: ${anomMatch.detail} — click to review`),
+          text: anomMatch.status === "confirmed_anomaly" ? "⚠!" : "⚠",
+          "data-no-i18n": true,
+          onClick: () => {
+            APP.spendAnomTab = anomMatch.status === "confirmed_anomaly" ? "confirmed" : "review";
+            renderSpendingIntelPanels();
+            const anomCard = document.getElementById("sp-anomaly-card");
+            if (anomCard && typeof anomCard.scrollIntoView === "function") {
+              anomCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }
+          },
+        }));
+      }
+
       frag.appendChild(el("tr", { dataset: { txKey: cls.txKey || "" } }, [
         el("td", { class: "mono", text: tx.date }),
         el("td", { title: `${instName} — ${fmtAccountName(tx.accountId, tx.accountName)}` }, [
           el("span", { class: "rail-inst-dot", style: { background: institutionColor(instName), marginRight: "5px" } }),
           document.createTextNode(`${institutionShort(instName)} • ${fmtAccountName(tx.accountId, tx.accountName)}`),
         ]),
-        el("td", { text: cls.merchant, title: tx.description || tx.action }),
+        el("td", { title: tx.description || tx.action }, merchChildren),
         el("td", {}, [
           el("button", {
             type: "button",

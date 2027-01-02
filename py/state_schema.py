@@ -377,6 +377,8 @@ def empty_vault() -> dict[str, object]:
           "spendingInstitutionFilter": "",
           "spendingCategoryOverrides": {},
           "spendingCategoryRules": [],
+          "spendingAnomalyStatuses": {},
+          "spendingTrustedMerchants": {},
           "holdingClassOverrides": {},
           "extQuoteAutoSyncMinutes": 5,
           "nwPeriodMode": "GLOBAL",
@@ -417,6 +419,29 @@ def sanitize_spending_category_settings(settings: dict[str, object]) -> None:
         if len(pat) >= 2 and cat:
           by_pat[pat] = {"pattern": pat, "category": cat, "updatedAt": upd}
     settings["spendingCategoryRules"] = list(by_pat.values())
+
+  if "spendingAnomalyStatuses" in settings:
+    raw_anom = settings.get("spendingAnomalyStatuses")
+    clean_anom: dict[str, str] = {}
+    valid_anom_st = {"confirmed_anomaly", "safe", "resolved"}
+    if isinstance(raw_anom, dict):
+      for k, v in raw_anom.items():
+        ks = str(k or "").strip()[:160]
+        vs = str(v or "").strip().lower()
+        if ks and vs in valid_anom_st:
+          clean_anom[ks] = vs
+    settings["spendingAnomalyStatuses"] = clean_anom
+
+  if "spendingTrustedMerchants" in settings:
+    raw_tm = settings.get("spendingTrustedMerchants")
+    clean_tm: dict[str, str] = {}
+    if isinstance(raw_tm, dict):
+      for k, v in raw_tm.items():
+        ks = " ".join(str(k or "").strip().lower().split())[:120]
+        vs = str(v or "").strip()[:40]
+        if len(ks) >= 2 and vs:
+          clean_tm[ks] = vs
+    settings["spendingTrustedMerchants"] = clean_tm
 
   if "holdingClassOverrides" in settings:
     raw_hc = settings.get("holdingClassOverrides")

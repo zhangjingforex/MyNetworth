@@ -347,6 +347,27 @@
     }
     APP.spendCategoryRules = cleanCatRules;
 
+    // Restore persisted Spending anomaly confirmations & trusted entities
+    const validAnomSt = new Set(["confirmed_anomaly", "safe", "resolved"]);
+    const cleanAnomSt = {};
+    if (s.spendingAnomalyStatuses && typeof s.spendingAnomalyStatuses === "object" && !Array.isArray(s.spendingAnomalyStatuses)) {
+      for (const [k, v] of Object.entries(s.spendingAnomalyStatuses)) {
+        const ks = String(k || "").trim();
+        const vs = String(v || "").trim().toLowerCase();
+        if (ks && validAnomSt.has(vs)) cleanAnomSt[ks] = vs;
+      }
+    }
+    APP.spendAnomalyStatuses = cleanAnomSt;
+    const cleanTrusted = {};
+    if (s.spendingTrustedMerchants && typeof s.spendingTrustedMerchants === "object" && !Array.isArray(s.spendingTrustedMerchants)) {
+      for (const [k, v] of Object.entries(s.spendingTrustedMerchants)) {
+        const ks = String(k || "").trim().toLowerCase().replace(/\s+/g, " ");
+        const vs = String(v || "").trim();
+        if (ks.length >= 2 && vs) cleanTrusted[ks] = vs;
+      }
+    }
+    APP.spendTrustedMerchants = cleanTrusted;
+
     // Restore persisted Holding Asset Class overrides
     const cleanHoldingOv = {};
     if (s.holdingClassOverrides && typeof s.holdingClassOverrides === "object" && !Array.isArray(s.holdingClassOverrides)) {
@@ -396,7 +417,10 @@
         spendAcctSelection: APP.spendAcctSelection || {},
         spendCategoryOverrides: APP.spendCategoryOverrides || {},
         spendCategoryRules: APP.spendCategoryRules || [],
+        spendAnomalyStatuses: APP.spendAnomalyStatuses || {},
+        spendTrustedMerchants: APP.spendTrustedMerchants || {},
         spendSort: Object.assign({}, APP.spendSort || { key: "date", dir: "desc" }),
+        spendIntel: typeof getSpendingIntelligenceSnapshot === "function" ? getSpendingIntelligenceSnapshot() : null,
         holdingClassOverrides: APP.holdingClassOverrides || {},
         extQuotes: APP.extQuotes,
         extQuoteAutoSyncMinutes: APP.extQuoteAutoSyncMinutes,

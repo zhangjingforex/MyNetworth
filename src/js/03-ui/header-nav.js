@@ -30,8 +30,11 @@
     spending: {
       viewId: "view-spending",
       layoutId: "spending-layout",
-      panels: ["sp-chart-panel", "sp-donut-card", "sp-merch-card", "sp-table-panel"],
-      pairRows: [{ rowId: "spend-mid-grid", left: "sp-donut-card", right: "sp-merch-card" }],
+      panels: ["sp-chart-panel", "sp-donut-card", "sp-merch-card", "sp-recurring-card", "sp-anomaly-card", "sp-table-panel"],
+      pairRows: [
+        { rowId: "spend-mid-grid", left: "sp-donut-card", right: "sp-merch-card" },
+        { rowId: "spend-intel-grid", left: "sp-recurring-card", right: "sp-anomaly-card" },
+      ],
       redraw() {
         if (typeof spendingChart !== "undefined" && spendingChart) { spendingChart.lastDrawKey = ""; spendingChart.draw(); }
         if (typeof spendDonutChart !== "undefined" && spendDonutChart) { spendDonutChart.lastDrawKey = ""; spendDonutChart.draw(); }

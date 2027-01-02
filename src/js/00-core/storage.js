@@ -57,6 +57,8 @@
       spendingInstitutionFilter: APP.spendInstFilter || "",
       spendingCategoryOverrides: APP.spendCategoryOverrides || {},
       spendingCategoryRules: APP.spendCategoryRules || [],
+      spendingAnomalyStatuses: APP.spendAnomalyStatuses || {},
+      spendingTrustedMerchants: APP.spendTrustedMerchants || {},
       holdingClassOverrides: APP.holdingClassOverrides || {},
       extQuoteAutoSyncMinutes: Number.isFinite(Number(APP.extQuoteAutoSyncMinutes)) ? Number(APP.extQuoteAutoSyncMinutes) : 5,
       nwPeriodMode: APP.nwPeriodMode || "GLOBAL",
@@ -1393,6 +1395,20 @@
         APP.spendCategoryRules = s.spendingCategoryRules.map((r) => Object.assign({}, r));
       } else {
         APP.spendCategoryRules = [];
+      }
+    }
+    if (shouldApply("spendingAnomalyStatuses")) {
+      if (s.spendingAnomalyStatuses && typeof s.spendingAnomalyStatuses === "object" && !Array.isArray(s.spendingAnomalyStatuses)) {
+        APP.spendAnomalyStatuses = Object.assign({}, s.spendingAnomalyStatuses);
+      } else {
+        APP.spendAnomalyStatuses = {};
+      }
+    }
+    if (shouldApply("spendingTrustedMerchants")) {
+      if (s.spendingTrustedMerchants && typeof s.spendingTrustedMerchants === "object" && !Array.isArray(s.spendingTrustedMerchants)) {
+        APP.spendTrustedMerchants = Object.assign({}, s.spendingTrustedMerchants);
+      } else {
+        APP.spendTrustedMerchants = {};
       }
     }
     if (shouldApply("holdingClassOverrides")) {

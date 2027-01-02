@@ -4511,6 +4511,189 @@ def main() -> int:
     cdp.call("Emulation.clearDeviceMetricsOverride")
     print("[PASS] 35. Desktop Single-Line Header Zero-Clipping Regression OK (1 row <=50px, all 9 tabs incl. Statements unclipped at 1440/1366/1280/1024px in EN & ZH)")
 
+    # 36. Spending Recurring Charges, Incoming Upcoming Bills & Charge Anomaly Detection + User Confirmation E2E
+    with tempfile.TemporaryDirectory(prefix="nw_spend_intel_e2e_") as td_si:
+      import datetime as _sdt
+      tdp_si = Path(td_si)
+      today_si = _sdt.date.today()
+
+      def _dago(days: int) -> str:
+        return (today_si - _sdt.timedelta(days=days)).isoformat()
+
+      v_si = {
+          "version": 1,
+          "isDemo": False,
+          "accounts": {
+              "CITI_CARD": {
+                  "id": "CITI_CARD", "name": "Citi Double Cash", "institution": "Citi",
+                  "type": "Credit Card", "taxBucket": "liability", "currentValue": -2400.0,
+                  "cashValue": 0.0, "investedValue": 0.0, "asOf": today_si.isoformat(),
+              },
+              "BOA_CHK": {
+                  "id": "BOA_CHK", "name": "BoA Checking", "institution": "Bank of America",
+                  "type": "Checking", "taxBucket": "cash", "currentValue": 40000.0,
+                  "cashValue": 40000.0, "investedValue": 0.0, "asOf": today_si.isoformat(),
+              },
+          },
+          "positions": [],
+          "balanceHistory": [
+              {"date": _dago(180), "accountId": "BOA_CHK", "balance": 38000.0},
+              {"date": today_si.isoformat(), "accountId": "BOA_CHK", "balance": 40000.0},
+          ],
+          "transactions": [
+              # 1. Active Monthly Recurring (Netflix $22.99) — last charged 20d ago -> upcoming in ~10d!
+              {"id": "rec-nf-1", "date": _dago(110), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "NETFLIX.COM SUBSCRIPTION", "description": "NETFLIX.COM SUBSCRIPTION", "category": "spending", "amount": -22.99},
+              {"id": "rec-nf-2", "date": _dago(80), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "NETFLIX.COM SUBSCRIPTION", "description": "NETFLIX.COM SUBSCRIPTION", "category": "spending", "amount": -22.99},
+              {"id": "rec-nf-3", "date": _dago(50), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "NETFLIX.COM SUBSCRIPTION", "description": "NETFLIX.COM SUBSCRIPTION", "category": "spending", "amount": -22.99},
+              {"id": "rec-nf-4", "date": _dago(20), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "NETFLIX.COM SUBSCRIPTION", "description": "NETFLIX.COM SUBSCRIPTION", "category": "spending", "amount": -22.99},
+              # 2. Active Monthly Recurring Utility with Price Hike (Xfinity $85 -> $85 -> $85 -> $130 -> recurring_hike anomaly!)
+              {"id": "rec-xf-1", "date": _dago(100), "accountId": "BOA_CHK", "accountName": "BoA Checking", "action": "XFINITY INTERNET AUTOPAY", "description": "XFINITY INTERNET AUTOPAY", "category": "spending", "amount": -85.00},
+              {"id": "rec-xf-2", "date": _dago(70), "accountId": "BOA_CHK", "accountName": "BoA Checking", "action": "XFINITY INTERNET AUTOPAY", "description": "XFINITY INTERNET AUTOPAY", "category": "spending", "amount": -85.00},
+              {"id": "rec-xf-3", "date": _dago(40), "accountId": "BOA_CHK", "accountName": "BoA Checking", "action": "XFINITY INTERNET AUTOPAY", "description": "XFINITY INTERNET AUTOPAY", "category": "spending", "amount": -85.00},
+              {"id": "rec-xf-4", "date": _dago(10), "accountId": "BOA_CHK", "accountName": "BoA Checking", "action": "XFINITY INTERNET AUTOPAY", "description": "XFINITY INTERNET AUTOPAY", "category": "spending", "amount": -130.00},
+              # 3. Paused Monthly Recurring (Old Gym Membership last charged 110d ago!)
+              {"id": "rec-gym-1", "date": _dago(200), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "IRONWORKS GYM MEMBERSHIP", "description": "IRONWORKS GYM MEMBERSHIP", "category": "spending", "amount": -59.00},
+              {"id": "rec-gym-2", "date": _dago(170), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "IRONWORKS GYM MEMBERSHIP", "description": "IRONWORKS GYM MEMBERSHIP", "category": "spending", "amount": -59.00},
+              {"id": "rec-gym-3", "date": _dago(140), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "IRONWORKS GYM MEMBERSHIP", "description": "IRONWORKS GYM MEMBERSHIP", "category": "spending", "amount": -59.00},
+              {"id": "rec-gym-4", "date": _dago(110), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "IRONWORKS GYM MEMBERSHIP", "description": "IRONWORKS GYM MEMBERSHIP", "category": "spending", "amount": -59.00},
+              # 4. Anomaly: Unknown First-Time Entity ($289.00)
+              {"id": "anom-unk-1", "date": _dago(2), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "ZQX99812 MYSTERY BILLING INTL", "description": "ZQX99812 MYSTERY BILLING INTL", "category": "spending", "amount": -289.00},
+              # 5. Anomaly: Second Unknown First-Time Entity to test "Trust Entity"
+              {"id": "anom-unk-2", "date": _dago(3), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "NORTHWOOD ARTISAN ROASTERY", "description": "NORTHWOOD ARTISAN ROASTERY", "category": "spending", "amount": -68.50},
+              # 6. Anomaly: Duplicate Charge (same merchant + exact amount within 1 day)
+              {"id": "anom-dup-1", "date": _dago(5), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "BLUE BOTTLE CAFE", "description": "BLUE BOTTLE CAFE", "category": "spending", "amount": -18.75},
+              {"id": "anom-dup-2", "date": _dago(4), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "BLUE BOTTLE CAFE", "description": "BLUE BOTTLE CAFE", "category": "spending", "amount": -18.75},
+              # 7. Normal frequent merchant (irregular grocery trips) with a sudden Amount Spike
+              {"id": "sp-norm-1", "date": _dago(88), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "TRADER JOES #102", "description": "TRADER JOES #102", "category": "spending", "amount": -60.00},
+              {"id": "sp-norm-2", "date": _dago(71), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "TRADER JOES #102", "description": "TRADER JOES #102", "category": "spending", "amount": -62.00},
+              {"id": "sp-norm-3", "date": _dago(29), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "TRADER JOES #102", "description": "TRADER JOES #102", "category": "spending", "amount": -58.00},
+              {"id": "anom-spike-1", "date": _dago(1), "accountId": "CITI_CARD", "accountName": "Citi Double Cash", "action": "TRADER JOES #102", "description": "TRADER JOES #102", "category": "spending", "amount": -420.00},
+          ],
+          "orders": [],
+          "statements": [],
+          "fixedAssets": [],
+          "aiTradingReports": [],
+          "imports": [],
+          "settings": {"privacyMode": False, "theme": "light", "language": "en"},
+      }
+      (tdp_si / "vault.json").write_text(json.dumps(v_si), encoding="utf-8")
+      srv_si = create_server(
+          host="127.0.0.1", port=0, html_path=html_path,
+          vault_path=tdp_si / "vault.json", imports_dir=tdp_si / "imp", archive_dir=tdp_si / "arch",
+          snaptrade_config_path=tdp_si / "st.json", plaid_config_path=tdp_si / "pl.json",
+          ai_config_path=tdp_si / "ai.json", gdrive_config_path=tdp_si / "gd.json",
+          wifi_config_path=tdp_si / "wf.json", wifi_enable_discovery_socket=False,
+          github_config_path=tdp_si / "gh.json", quote_fetcher=None,
+      )
+      threading.Thread(target=srv_si.serve_forever, daemon=True).start()
+      si_url = f"http://127.0.0.1:{srv_si.server_address[1]}/"
+      try:
+        cdp.call("Page.navigate", {"url": si_url})
+        wait_ms(600)
+        cdp.eval("window.__MYNETWORTH__.setView('spending')")
+        wait_ms(300)
+
+        si_init = cdp.eval("""(() => {
+          const st = window.__MYNETWORTH__.getState();
+          return {
+            intel: st.spendIntel,
+            recRows: document.querySelectorAll('#spend-recurring-list .spend-rec-row').length,
+            anomRows: document.querySelectorAll('#spend-anomalies-list .spend-anom-row').length,
+            alertPill: (document.getElementById('spend-anom-alert-pill') || {}).textContent || '',
+            kpiTxt: (document.getElementById('spend-rec-kpi') || {}).textContent || '',
+            inlineRecBadges: document.querySelectorAll('#spend-tbody .tx-flag-rec').length,
+            inlineAnomBadges: document.querySelectorAll('#spend-tbody .tx-flag-anom').length,
+          };
+        })()""")
+        rec_s = si_init["intel"]["recurring"]
+        anom_s = si_init["intel"]["anomalies"]
+        assert rec_s["activeCount"] == 2 and rec_s["upcomingCount"] == 2 and rec_s["pausedCount"] == 1, rec_s
+        assert abs(rec_s["estMonthlyTotal"] - 152.99) < 0.05, rec_s
+        assert si_init["recRows"] == 2 and si_init["inlineRecBadges"] >= 8, si_init
+        rev_codes = {a["txKey"]: a["primaryCode"] for a in anom_s["needsReview"]}
+        assert rev_codes.get("anom-unk-1") == "unknown_entity", rev_codes
+        assert rev_codes.get("anom-unk-2") == "unknown_entity", rev_codes
+        assert rev_codes.get("anom-dup-2") == "duplicate_charge", rev_codes
+        assert rev_codes.get("rec-xf-4") == "recurring_hike", rev_codes
+        assert rev_codes.get("anom-spike-1") == "amount_spike", rev_codes
+        assert si_init["anomRows"] >= 5 and "to review" in si_init["alertPill"], si_init
+
+        # Switch Recurring tabs: All Active -> Paused -> Upcoming
+        cdp.eval("document.querySelector('#spend-rec-tabs [data-rectab=\"paused\"]').click()")
+        wait_ms(100)
+        assert cdp.eval("document.querySelectorAll('#spend-recurring-list .spend-rec-row').length") == 1
+        cdp.eval("document.querySelector('#spend-rec-tabs [data-rectab=\"upcoming\"]').click()")
+        wait_ms(100)
+
+        # Confirm Anomaly on 'anom-unk-1', Trust Entity on 'anom-unk-2', Mark Safe on 'anom-dup-2'
+        cdp.eval("document.querySelector('#spend-anomalies-list button[data-anom-act=\"confirm\"][data-tx-key=\"anom-unk-1\"]').click()")
+        wait_ms(160)
+        cdp.eval("document.querySelector('#spend-anomalies-list button[data-anom-act=\"trust\"][data-tx-key=\"anom-unk-2\"]').click()")
+        wait_ms(160)
+        cdp.eval("document.querySelector('#spend-anomalies-list button[data-anom-act=\"safe\"][data-tx-key=\"anom-dup-2\"]').click()")
+        wait_ms(220)
+
+        si_after = cdp.eval("window.__MYNETWORTH__.getState()")
+        assert si_after["spendAnomalyStatuses"].get("anom-unk-1") == "confirmed_anomaly", si_after["spendAnomalyStatuses"]
+        assert si_after["spendAnomalyStatuses"].get("anom-unk-2") == "safe", si_after["spendAnomalyStatuses"]
+        assert si_after["spendAnomalyStatuses"].get("anom-dup-2") == "safe", si_after["spendAnomalyStatuses"]
+        assert len(si_after["spendTrustedMerchants"]) == 1, si_after["spendTrustedMerchants"]
+        assert si_after["spendIntel"]["anomalies"]["confirmedCount"] == 1, si_after["spendIntel"]["anomalies"]
+        assert si_after["spendIntel"]["anomalies"]["safeCount"] == 2, si_after["spendIntel"]["anomalies"]
+
+        # Switch to Confirmed tab & verify Mark Resolved / Reload Persistence!
+        cdp.eval("document.querySelector('#spend-anom-tabs [data-anomtab=\"confirmed\"]').click()")
+        wait_ms(100)
+        assert cdp.eval("document.querySelectorAll('#spend-anomalies-list .spend-anom-row[data-tx-key=\"anom-unk-1\"]').length") == 1
+
+        # Reload page from server and verify confirmed anomaly & trusted entity persisted cleanly!
+        cdp.call("Page.navigate", {"url": si_url})
+        wait_ms(600)
+        cdp.eval("window.__MYNETWORTH__.setView('spending')")
+        wait_ms(250)
+        si_rel = cdp.eval("window.__MYNETWORTH__.getState()")
+        assert si_rel["spendAnomalyStatuses"].get("anom-unk-1") == "confirmed_anomaly", si_rel["spendAnomalyStatuses"]
+        assert si_rel["spendAnomalyStatuses"].get("anom-dup-2") == "safe", si_rel["spendAnomalyStatuses"]
+        assert len(si_rel["spendTrustedMerchants"]) == 1, si_rel["spendTrustedMerchants"]
+        assert si_rel["spendIntel"]["anomalies"]["confirmedCount"] == 1, si_rel["spendIntel"]["anomalies"]
+
+        # Click Mark Resolved on confirmed anomaly -> moves to Safe tab
+        cdp.eval("document.querySelector('#spend-anom-tabs [data-anomtab=\"confirmed\"]').click()")
+        wait_ms(100)
+        cdp.eval("document.querySelector('#spend-anomalies-list button[data-anom-act=\"resolved\"][data-tx-key=\"anom-unk-1\"]').click()")
+        wait_ms(180)
+        assert cdp.eval("window.__MYNETWORTH__.getState().spendAnomalyStatuses['anom-unk-1']") == "resolved"
+
+        # Verify click-to-filter on recurring row + window minimize/maximize + ZH + mobile 0px overflow
+        cdp.eval("document.querySelector('#spend-recurring-list .spend-rec-row').click()")
+        wait_ms(120)
+        assert len(cdp.eval("document.getElementById('spend-search').value")) >= 4
+        cdp.eval("document.getElementById('btn-sp-rec-min').click()")
+        wait_ms(100)
+        assert cdp.eval("Math.round(document.getElementById('spend-recurring-list').getBoundingClientRect().height)") == 0
+        cdp.eval("document.getElementById('btn-sp-rec-min').click()")
+        wait_ms(100)
+        cdp.eval("document.querySelector('#spend-anom-tabs [data-anomtab=\"safe\"]').click()")
+        wait_ms(100)
+        assert cdp.eval("document.querySelectorAll('#spend-trusted-strip .spend-trusted-chip').length") == 1
+        cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+        wait_ms(140)
+        zh_si = cdp.eval("""({
+          recTitle: (document.querySelector('#sp-recurring-card .panel-title') || {}).textContent || '',
+          anomTitle: (document.querySelector('#sp-anomaly-card .panel-title') || {}).textContent || '',
+        })""")
+        assert "周期扣款" in zh_si["recTitle"] and "异常消费" in zh_si["anomTitle"], zh_si
+        cdp.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True})
+        wait_ms(140)
+        ovf_si = cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
+        assert ovf_si <= 1, f"Mobile horizontal overflow on Spending Recurring/Anomalies: {ovf_si}px"
+        cdp.call("Emulation.clearDeviceMetricsOverride")
+        cdp.eval("window.__MYNETWORTH__.setLang('en')")
+        print(f"[PASS] 36. Spending Recurring Charges, Upcoming Bills & Anomaly Detection + Confirmation E2E OK (active={rec_s['activeCount']}, upcoming={rec_s['upcomingCount']}, paused={rec_s['pausedCount']}, anomalies={len(rev_codes)}, confirm/trust/resolve persisted, zh + mobile 0px)")
+      finally:
+        srv_si.shutdown()
+        srv_si.server_close()
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

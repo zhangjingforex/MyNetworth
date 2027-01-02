@@ -844,6 +844,58 @@
             </div>
           </div>
 
+          <div class="spend-intel-grid" id="spend-intel-grid">
+            <div class="card-panel spend-rec-card" id="sp-recurring-card">
+              <div class="panel-bar spend-intel-bar">
+                <div class="panel-bar-left spend-intel-bar-left">
+                  <h3 class="panel-title">Recurring &amp; Upcoming Charges</h3>
+                  <div class="seg-group" id="spend-rec-tabs" role="group" aria-label="Recurring charges view">
+                    <button type="button" class="seg-btn active" data-rectab="upcoming">Upcoming</button>
+                    <button type="button" class="seg-btn" data-rectab="all">All Active</button>
+                    <button type="button" class="seg-btn" data-rectab="paused">Paused</button>
+                  </div>
+                </div>
+                <div class="panel-bar-right tr-bar-right-wrap">
+                  <select id="spend-rec-window" class="ctrl-select spend-mini-sel" aria-label="Upcoming lookahead window" title="Upcoming lookahead window">
+                    <option value="14">Next 14d</option>
+                    <option value="30" selected>Next 30d</option>
+                    <option value="60">Next 60d</option>
+                    <option value="90">Next 90d</option>
+                  </select>
+                  <span class="spend-kpi-chip" id="spend-rec-kpi">$0/mo</span>
+                  <div class="win-ctrl-group" role="group" aria-label="Recurring charges window controls">
+                    <button type="button" class="win-ctrl-btn" id="btn-sp-rec-min" data-win-act="min" data-win-target="sp-recurring-card" title="Minimize to title bar" aria-label="Minimize Recurring charges" aria-pressed="false">─</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-sp-rec-max" data-win-act="max" data-win-target="sp-recurring-card" title="Maximize to full space" aria-label="Maximize Recurring charges" aria-pressed="false">⤢</button>
+                  </div>
+                </div>
+              </div>
+              <div class="spend-intel-subbar" id="spend-rec-summary"></div>
+              <div class="movers-list spend-intel-list" id="spend-recurring-list"></div>
+            </div>
+
+            <div class="card-panel spend-anom-card" id="sp-anomaly-card">
+              <div class="panel-bar spend-intel-bar">
+                <div class="panel-bar-left spend-intel-bar-left">
+                  <h3 class="panel-title">Charge Anomalies</h3>
+                  <span class="spend-anom-alert-pill" id="spend-anom-alert-pill">All Clear</span>
+                  <div class="seg-group" id="spend-anom-tabs" role="group" aria-label="Charge anomaly status filter">
+                    <button type="button" class="seg-btn active" data-anomtab="review">Needs Review</button>
+                    <button type="button" class="seg-btn" data-anomtab="confirmed">Confirmed</button>
+                    <button type="button" class="seg-btn" data-anomtab="safe">Safe</button>
+                  </div>
+                </div>
+                <div class="panel-bar-right tr-bar-right-wrap">
+                  <div class="win-ctrl-group" role="group" aria-label="Charge anomalies window controls">
+                    <button type="button" class="win-ctrl-btn" id="btn-sp-anom-min" data-win-act="min" data-win-target="sp-anomaly-card" title="Minimize to title bar" aria-label="Minimize Charge anomalies" aria-pressed="false">─</button>
+                    <button type="button" class="win-ctrl-btn" id="btn-sp-anom-max" data-win-act="max" data-win-target="sp-anomaly-card" title="Maximize to full space" aria-label="Maximize Charge anomalies" aria-pressed="false">⤢</button>
+                  </div>
+                </div>
+              </div>
+              <div class="spend-intel-subbar" id="spend-anom-summary"></div>
+              <div class="movers-list spend-intel-list" id="spend-anomalies-list"></div>
+            </div>
+          </div>
+
           <div class="table-panel spend-table-panel" id="sp-table-panel">
             <div class="panel-bar">
               <div class="panel-bar-left">

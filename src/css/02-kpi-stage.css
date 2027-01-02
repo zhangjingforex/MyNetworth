@@ -1049,23 +1049,26 @@
     width: 100% !important;
   }
 
-  /* 2-column pair rows (Overview bottom row, Spending mid grid) when one/both cards are minimized */
+  /* 2-column pair rows (Overview bottom row, Spending mid & intel grids) when one/both cards are minimized */
   .overview-bottom-row.pair-min-left,
-  .spend-mid-grid.pair-min-left {
+  .spend-mid-grid.pair-min-left,
+  .spend-intel-grid.pair-min-left {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(180px, 1fr);
     flex: 0 0 auto;
     min-height: 230px;
   }
   .overview-bottom-row.pair-min-right,
-  .spend-mid-grid.pair-min-right {
+  .spend-mid-grid.pair-min-right,
+  .spend-intel-grid.pair-min-right {
     grid-template-columns: 1fr;
     grid-template-rows: minmax(180px, 1fr) auto;
     flex: 0 0 auto;
     min-height: 230px;
   }
   .overview-bottom-row.pair-min-both,
-  .spend-mid-grid.pair-min-both {
+  .spend-mid-grid.pair-min-both,
+  .spend-intel-grid.pair-min-both {
     grid-template-columns: 1fr 1fr;
     grid-template-rows: auto;
     flex: 0 0 auto !important;

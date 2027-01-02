@@ -32,6 +32,8 @@
         spendingInstitutionFilter: "",
         spendingCategoryOverrides: {},
         spendingCategoryRules: [],
+        spendingAnomalyStatuses: {},
+        spendingTrustedMerchants: {},
         holdingClassOverrides: {},
         extQuoteAutoSyncMinutes: 5,
         nwPeriodMode: "GLOBAL",
@@ -127,6 +129,11 @@
     spendAcctPickerOpen: false,
     spendCategoryOverrides: {},    // { [txOverrideKey]: categoryName }
     spendCategoryRules: [],        // [{ pattern, category, updatedAt }]
+    spendAnomalyStatuses: {},      // { [txOverrideKey]: "confirmed_anomaly" | "safe" | "resolved" }
+    spendTrustedMerchants: {},     // { [simKey]: "trusted" }
+    spendRecTab: "upcoming",       // upcoming | all | paused
+    spendRecWindowDays: 30,        // 14 | 30 | 60 | 90
+    spendAnomTab: "review",        // review | confirmed | safe
     holdingClassOverrides: {},     // { [SYM | accountId|SYM]: assetClassName }
     spendTypeFilter: "all", // all | spending | income | transfers
     spendCategory: "",

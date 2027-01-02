@@ -44,6 +44,8 @@
     } = deps;
 
     const SPEND_XFER_RE = /(?:ONLINE\s+TRANSFER|TRANSFER\s+(?:TO|FROM)\s+|TRANSFERRED\s+(?:TO|FROM)\s+(?:VS\s+|TRANSFER\b)|INTERNAL\s+TRANSFER|INTEREST\s+XFR|INTEREST\s+CREDIT\s+TRANSFER|BANK\s+OF\s+AMERICA\s+P2P|AUTOPAY|PAYMENT\s*[-–]?\s*THANK\s+YOU|ONLINE\s+PAYMENT|MOBILE\s+PAYMENT|CARD\s+PAYMENT|CREDIT\s+CARD\s+PAY|DISCOVER\s+E-?P|CHASE\s+CREDIT|AMEX\s+EPAY|CITI\s+CARD.*PAY|BANK\s+OF\s+AMERICA.*CARD|JOURNAL\s+FR|MONEY\s+MARKET\s+TRANSFER|AUTOMATIC\s+PAYMENT|ONLINE\s+BANKING\s+PAYMENT\s+TO\s+CRD|ELECTRONIC\s+FUNDS\s+TRANSFER)/i;
+    const UTILITY_BILL_AUTOPAY_RE = /(?:XFINITY|COMCAST|VERIZON|T-MOBILE|AT&T|ELECTRIC|WATER\b|SEWER|INTERNET|WIRELESS|UTILITY|INSURANCE|GEICO|STATE\s*FARM|ALLSTATE|PROGRESSIVE|PG&E|PSE\b|HOA\b|RENT\b|MORTGAGE|GYM\b|FITNESS|NETFLIX|SPOTIFY|HULU|DISNEY|YOUTUBE|SUBSCRIPTION|MEMBERSHIP)/i;
+    const CARD_ISSUER_XFER_RE = /(?:CREDIT\s*CARD|CARD\s+PAY|CITI\s*CARD|CHASE\s*CREDIT|AMEX|DISCOVER|CAPITAL\s*ONE|BARCLAYS|BANK\s+OF\s+AMERICA.*CARD|TRANSFER|THANK\s+YOU)/i;
     const PAYROLL_RE = /(?:PAYROLL|DIRECT\s+DEP|DIR\s+DEP|SALARY|PAYCHECK|GUSTO|ADP\s+PAY|WORKDAY|PAY\s+ROLL|\bPAY\b)/i;
 
     function normTradingTaxBucket(rawBucket) {
@@ -229,11 +231,15 @@
 
       const empLow = String(tx.empowerCategory || "").trim().toLowerCase();
       const txt = `${tx.action || ""} ${tx.description || ""}`;
+      const isUtilityAutopay = amt < 0
+        && !(cat === "transfer_in" || cat === "transfer_out")
+        && UTILITY_BILL_AUTOPAY_RE.test(txt)
+        && !CARD_ISSUER_XFER_RE.test(txt);
       if (
         cat === "transfer_in" || cat === "transfer_out"
         || empLow.includes("transfer") || empLow.includes("credit card payment")
         || empLow.includes("securities trade") || empLow === "savings"
-        || SPEND_XFER_RE.test(txt)
+        || (!isUtilityAutopay && SPEND_XFER_RE.test(txt))
       ) {
         return { role: "transfer", category: "Transfers & Card Payments", merchant: cleanMerchantName(tx) };
       }
@@ -556,6 +562,492 @@
         topMerchants,
         spendRowIndices: Int32Array.from(spendRowIndices),
         transferRowIndices: Int32Array.from(transferRowIndices),
+      };
+    }
+
+    function _medianNum(nums) {
+      if (!nums || !nums.length) return 0;
+      const sorted = nums.slice().sort((a, b) => a - b);
+      const mid = sorted.length >> 1;
+      return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    }
+
+    function _addDaysIsoUtc(iso, days) {
+      const ms = isoToMs(iso);
+      if (!Number.isFinite(ms)) return iso;
+      const d = new Date(ms + Math.round(days) * 86400000);
+      return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+    }
+
+    function _addMonthsIsoUtc(iso, months, anchorDay) {
+      const parts = String(iso || "").slice(0, 10).split("-").map(Number);
+      if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return iso;
+      const totalMo = (parts[0] * 12 + (parts[1] - 1)) + months;
+      const y = Math.floor(totalMo / 12);
+      const m = ((totalMo % 12) + 12) % 12;
+      const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+      const targetDay = Math.min(Math.max(1, anchorDay || parts[2]), lastDay);
+      return `${y}-${pad2(m + 1)}-${pad2(targetDay)}`;
+    }
+
+    function _diffDaysIsoUtc(isoA, isoB) {
+      const a = isoToMs(isoA);
+      const b = isoToMs(isoB);
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
+      return Math.round((b - a) / 86400000);
+    }
+
+    function analyzeSpendingIntelligence(txs, accountById, allowedAccountIds, opts) {
+      const options = opts || {};
+      const catCfg = options.catCfg || null;
+      const anomalyStatuses = (options.anomalyStatuses && typeof options.anomalyStatuses === "object")
+        ? options.anomalyStatuses
+        : {};
+      const trustedMerchants = (options.trustedMerchants && typeof options.trustedMerchants === "object")
+        ? options.trustedMerchants
+        : {};
+      const upcomingDays = Math.max(7, Math.min(180, Number(options.upcomingDays) || 30));
+      const visibleStartDate = String(options.visibleStartDate || "");
+      const hasAcctFilter = allowedAccountIds instanceof Set;
+      const acctMap = accountById || {};
+
+      // Collect ALL historical spending rows for the selected accounts (ignoring short timeframe cutoffs!)
+      const allSpendRows = [];
+      let latestSpendDate = "";
+      for (let i = 0; i < (txs || []).length; i++) {
+        const tx = txs[i];
+        if (!tx || !tx.date) continue;
+        if (hasAcctFilter && !allowedAccountIds.has(tx.accountId)) continue;
+        const acct = acctMap[tx.accountId];
+        const cls = classifySpendRole(tx, acct, catCfg);
+        if (cls.role !== "spending") continue;
+        const absAmt = Math.abs(Number(tx.amount || 0));
+        if (absAmt < 0.01) continue;
+        const dateIso = String(tx.date).slice(0, 10);
+        if (dateIso > latestSpendDate) latestSpendDate = dateIso;
+        const simKey = cls.simKey || merchantSimilarityKey(tx) || cls.merchant.toLowerCase();
+        allSpendRows.push({
+          tx,
+          acct,
+          cls,
+          txKey: cls.txKey || txOverrideKey(tx),
+          simKey,
+          date: dateIso,
+          absAmt,
+          rawDesc: `${tx.action || ""} ${tx.description || ""}`.trim(),
+        });
+      }
+
+      const sysToday = todayIso();
+      // Anchor reference date to today when data is live/current (within 60d), else latest tx date for historical/demo vaults
+      const refDate = (!latestSpendDate)
+        ? sysToday
+        : (Math.abs(_diffDaysIsoUtc(latestSpendDate, sysToday)) <= 60 ? sysToday : latestSpendDate);
+
+      // Group spending rows by normalized merchant entity (simKey)
+      const byEntity = new Map();
+      const allAmounts = [];
+      for (let i = 0; i < allSpendRows.length; i++) {
+        const r = allSpendRows[i];
+        allAmounts.push(r.absAmt);
+        let g = byEntity.get(r.simKey);
+        if (!g) {
+          g = {
+            simKey: r.simKey,
+            rows: [],
+            dateSet: new Set(),
+            amounts: [],
+            merchCounts: new Map(),
+            catCounts: new Map(),
+          };
+          byEntity.set(r.simKey, g);
+        }
+        g.rows.push(r);
+        g.dateSet.add(r.date);
+        g.amounts.push(r.absAmt);
+        g.merchCounts.set(r.cls.merchant, (g.merchCounts.get(r.cls.merchant) || 0) + 1);
+        g.catCounts.set(r.cls.category, (g.catCounts.get(r.cls.category) || 0) + 1);
+      }
+
+      const overallMedianAmt = _medianNum(allAmounts);
+
+      // 1. Recurring Charge & Upcoming Incoming Charge Detection
+      const CADENCES = [
+        { id: "weekly",     label: "Weekly",      minGap: 5,   maxGap: 9,   period: 7,        tol: 2,  months: 0,  days: 7,  monthlyFactor: 52 / 12 },
+        { id: "biweekly",   label: "Bi-weekly",   minGap: 12,  maxGap: 17,  period: 14,       tol: 3,  months: 0,  days: 14, monthlyFactor: 26 / 12 },
+        { id: "monthly",    label: "Monthly",     minGap: 25,  maxGap: 36,  period: 30.4375,  tol: 5,  months: 1,  days: 0,  monthlyFactor: 1 },
+        { id: "bimonthly",  label: "Bi-monthly",  minGap: 54,  maxGap: 68,  period: 60.875,   tol: 7,  months: 2,  days: 0,  monthlyFactor: 0.5 },
+        { id: "quarterly",  label: "Quarterly",   minGap: 82,  maxGap: 102, period: 91.3125,  tol: 10, months: 3,  days: 0,  monthlyFactor: 1 / 3 },
+        { id: "semiannual", label: "Semi-annual", minGap: 168, maxGap: 198, period: 182.625,  tol: 14, months: 6,  days: 0,  monthlyFactor: 1 / 6 },
+        { id: "annual",     label: "Annual",      minGap: 345, maxGap: 385, period: 365.25,   tol: 18, months: 12, days: 0,  monthlyFactor: 1 / 12 },
+      ];
+      const RECURRING_HINT_RE = /(RECURRING|SUBSCRIPTION|AUTOPAY|AUTO\s*PAY|MEMBERSHIP|UTILITY|ELECTRIC|WATER\b|INTERNET|WIRELESS|INSURANCE|MORTGAGE|RENT\b|HOA\b|NETFLIX|SPOTIFY|HULU|DISNEY|YOUTUBE|APPLE\.COM\/BILL|ICLOUD|OPENAI|CHATGPT|CLAUDE|GITHUB|DROPBOX|ADOBE|PRIME|GYM\b|FITNESS|COMCAST|XFINITY|VERIZON|T-MOBILE|AT&T|GEICO|STATE FARM|PROGRESSIVE|PG&E|PSE\b|DUES)/i;
+      const BILL_CAT_SET = new Set(["Bills & Utilities", "Housing & HOA", "Fees & Taxes", "Education & Family", "Entertainment & Media"]);
+
+      const recurringAll = [];
+      const recurringBySimKey = {};
+
+      for (const g of byEntity.values()) {
+        g.rows.sort((a, b) => (a.date < b.date ? -1 : (a.date > b.date ? 1 : 0)));
+        g.medianAmt = _medianNum(g.amounts);
+        // Pick canonical merchant display name & category
+        let bestMerch = g.rows[g.rows.length - 1].cls.merchant;
+        let bestMCnt = 0;
+        for (const [m, c] of g.merchCounts.entries()) {
+          if (c > bestMCnt) { bestMCnt = c; bestMerch = m; }
+        }
+        let bestCat = g.rows[g.rows.length - 1].cls.category;
+        let bestCCnt = 0;
+        for (const [ct, c] of g.catCounts.entries()) {
+          if (c > bestCCnt) { bestCCnt = c; bestCat = ct; }
+        }
+        g.merchant = bestMerch;
+        g.category = bestCat;
+
+        // Collapse same-day entries so accidental duplicates don't break cadence gaps
+        const byDay = [];
+        for (let i = 0; i < g.rows.length; i++) {
+          const r = g.rows[i];
+          if (byDay.length && byDay[byDay.length - 1].date === r.date) {
+            if (r.absAmt > byDay[byDay.length - 1].absAmt) byDay[byDay.length - 1] = r;
+          } else {
+            byDay.push(r);
+          }
+        }
+        if (byDay.length < 2) continue;
+
+        const recent = byDay.slice(-12);
+        const gaps = [];
+        for (let i = 1; i < recent.length; i++) {
+          const d = _diffDaysIsoUtc(recent[i - 1].date, recent[i].date);
+          if (d > 0) gaps.push(d);
+        }
+        if (!gaps.length) continue;
+
+        const medGap = _medianNum(gaps);
+        let cad = null;
+        for (let c = 0; c < CADENCES.length; c++) {
+          if (medGap >= CADENCES[c].minGap && medGap <= CADENCES[c].maxGap) {
+            cad = CADENCES[c];
+            break;
+          }
+        }
+        if (!cad) continue;
+
+        let inTol = 0;
+        for (let i = 0; i < gaps.length; i++) {
+          if (Math.abs(gaps[i] - cad.period) <= cad.tol) inTol++;
+        }
+        const gapRegularity = inTol / gaps.length;
+
+        const recAmts = recent.map((r) => r.absAmt);
+        const recMedAmt = _medianNum(recAmts);
+        const absDevs = recAmts.map((x) => Math.abs(x - recMedAmt));
+        const amtDispersion = recMedAmt > 0 ? (_medianNum(absDevs) / recMedAmt) : 1;
+        const maxDevRatio = recMedAmt > 0 ? (Math.max(...absDevs) / recMedAmt) : 1;
+        const sampleText = `${bestMerch} ${recent[recent.length - 1].rawDesc}`;
+        const hasHint = RECURRING_HINT_RE.test(sampleText);
+
+        let isRecurring = false;
+        if (recent.length >= 2 && gapRegularity >= 0.6 && amtDispersion <= 0.15) {
+          if (recent.length === 2 && (cad.id === "weekly" || cad.id === "biweekly")) {
+            isRecurring = (maxDevRatio <= 0.03) || hasHint;
+          } else if (recent.length === 2) {
+            isRecurring = (maxDevRatio <= 0.15) || hasHint;
+          } else {
+            isRecurring = true;
+          }
+        }
+        if (!isRecurring && recent.length >= 3 && cad.months >= 1 && gapRegularity >= 0.68) {
+          // Variable utility / recurring bill check (e.g., electric/water/gas/insurance with consistent billing day)
+          const doms = recent.map((r) => Number(r.date.slice(8, 10)) || 15);
+          const medDom = _medianNum(doms);
+          const domDisp = _medianNum(doms.map((d) => {
+            const rawDiff = Math.abs(d - medDom);
+            return Math.min(rawDiff, 30 - rawDiff);
+          }));
+          if (hasHint || BILL_CAT_SET.has(bestCat) || (amtDispersion <= 0.30 && domDisp <= 4)) {
+            isRecurring = true;
+          }
+        }
+        if (!isRecurring) continue;
+
+        const latestRow = recent[recent.length - 1];
+        const prevRow = recent.length >= 2 ? recent[recent.length - 2] : null;
+        const anchorDom = Math.round(_medianNum(recent.map((r) => Number(r.date.slice(8, 10)) || 15)));
+        const stepOnce = (dIso) => (cad.months > 0 ? _addMonthsIsoUtc(dIso, cad.months, anchorDom) : _addDaysIsoUtc(dIso, cad.days));
+
+        const daysSinceLast = _diffDaysIsoUtc(latestRow.date, refDate);
+        const activeCutoff = Math.min(415, Math.max(45, Math.round(cad.period * 1.65 + 10)));
+        const isActive = daysSinceLast <= activeCutoff;
+
+        let nextDate = stepOnce(latestRow.date);
+        // If still active and nextDate was > 5 days before refDate (e.g. slight missed/delayed cycle), advance to next cycle
+        let guard = 0;
+        while (isActive && _diffDaysIsoUtc(refDate, nextDate) < -5 && guard < 6) {
+          nextDate = stepOnce(nextDate);
+          guard++;
+        }
+        const daysUntil = _diffDaysIsoUtc(refDate, nextDate);
+
+        // Count expected occurrences within upcomingDays (for weekly/biweekly accuracy)
+        let windowOccurrences = 0;
+        if (isActive && daysUntil >= -5 && daysUntil <= upcomingDays) {
+          windowOccurrences = 1;
+          let probe = stepOnce(nextDate);
+          let pGuard = 0;
+          while (_diffDaysIsoUtc(refDate, probe) <= upcomingDays && pGuard < 26) {
+            windowOccurrences++;
+            probe = stepOnce(probe);
+            pGuard++;
+          }
+        }
+
+        const expectedAmount = +latestRow.absAmt.toFixed(2);
+        const monthlyEquiv = +(expectedAmount * cad.monthlyFactor).toFixed(2);
+        let priceChangeAmt = 0;
+        let priceChangePct = 0;
+        if (prevRow && prevRow.absAmt > 0) {
+          const diff = latestRow.absAmt - prevRow.absAmt;
+          if (Math.abs(diff) >= 1 && Math.abs(diff) / prevRow.absAmt >= 0.05) {
+            priceChangeAmt = +diff.toFixed(2);
+            priceChangePct = +((diff / prevRow.absAmt) * 100).toFixed(1);
+          }
+        }
+
+        const latestAcct = latestRow.acct;
+        const item = {
+          simKey: g.simKey,
+          merchant: bestMerch,
+          category: bestCat,
+          color: spendingCategoryColor(bestCat),
+          accountId: latestRow.tx.accountId || "",
+          accountName: latestRow.tx.accountName || (latestAcct && latestAcct.name) || "",
+          institution: (latestAcct && latestAcct.institution) || "Bank",
+          cadenceId: cad.id,
+          cadenceLabel: cad.label,
+          medianGapDays: Math.round(medGap),
+          occurrences: byDay.length,
+          expectedAmount,
+          medianAmount: +recMedAmt.toFixed(2),
+          monthlyEquiv,
+          annualEquiv: +(monthlyEquiv * 12).toFixed(2),
+          lastDate: latestRow.date,
+          nextDate,
+          daysSinceLast,
+          daysUntil,
+          status: isActive ? "active" : "paused",
+          isUpcoming: windowOccurrences > 0,
+          windowOccurrences,
+          windowTotal: +(expectedAmount * windowOccurrences).toFixed(2),
+          priceChangeAmt,
+          priceChangePct,
+          isVariable: amtDispersion > 0.08,
+        };
+        recurringAll.push(item);
+        recurringBySimKey[g.simKey] = item;
+      }
+
+      recurringAll.sort((a, b) => {
+        if (a.status !== b.status) return a.status === "active" ? -1 : 1;
+        return b.monthlyEquiv - a.monthlyEquiv || a.merchant.localeCompare(b.merchant);
+      });
+      const recurringActive = recurringAll.filter((r) => r.status === "active");
+      const recurringPaused = recurringAll.filter((r) => r.status !== "active");
+      const recurringUpcoming = recurringActive
+        .filter((r) => r.isUpcoming)
+        .sort((a, b) => a.daysUntil - b.daysUntil || b.expectedAmount - a.expectedAmount);
+
+      const estMonthlyTotal = +recurringActive.reduce((s, r) => s + r.monthlyEquiv, 0).toFixed(2);
+      const upcomingTotal = +recurringUpcoming.reduce((s, r) => s + r.windowTotal, 0).toFixed(2);
+
+      // 2. Charge Anomaly Detection (Unknown Entity, Duplicate Charge, Recurring Bill Hike, Amount Spike)
+      const SUSPICIOUS_ENTITY_RE = /(UNKNOWN|UNRECOGNIZED|SUSPICIOUS|FOREIGN|INTL\b|FX\s*FEE|\bTEST\b|CARD\s*CHECK|VERIF|CRYPT|WIRE|SQ\s*\*|SP\s+[A-Z0-9]|PAYPAL\s*\*|TST\*|BT\*|CKO\*|DNH\*|FS\s*\*|WEB\*|[A-Z]{2,4}\d{5,})/i;
+      const LARGE_OUTLIER_EXEMPT_CATS = new Set(["Housing & HOA", "Education & Family", "Fees & Taxes"]);
+
+      // Pre-detect duplicate charges (same accountId + simKey + exact absAmt >= $5 within 0..2 days)
+      const dupKeys = new Map(); // txKey -> { firstDate, gapDays }
+      const byAcctEntity = new Map();
+      for (let i = 0; i < allSpendRows.length; i++) {
+        const r = allSpendRows[i];
+        if (r.absAmt < 5) continue;
+        const k = `${r.tx.accountId || ""}|${r.simKey}|${r.absAmt.toFixed(2)}`;
+        let arr = byAcctEntity.get(k);
+        if (!arr) { arr = []; byAcctEntity.set(k, arr); }
+        arr.push(r);
+      }
+      for (const arr of byAcctEntity.values()) {
+        if (arr.length < 2) continue;
+        arr.sort((a, b) => (a.date < b.date ? -1 : (a.date > b.date ? 1 : 0)));
+        for (let i = 1; i < arr.length; i++) {
+          const gap = _diffDaysIsoUtc(arr[i - 1].date, arr[i].date);
+          if (gap >= 0 && gap <= 2) {
+            dupKeys.set(arr[i].txKey, { firstDate: arr[i - 1].date, gapDays: gap });
+          }
+        }
+      }
+
+      const anomaliesAll = [];
+      const anomalyByTxKey = {};
+
+      for (let i = 0; i < allSpendRows.length; i++) {
+        const r = allSpendRows[i];
+        const userStatus = String(anomalyStatuses[r.txKey] || "").trim().toLowerCase();
+        if (visibleStartDate && r.date < visibleStartDate && userStatus !== "confirmed_anomaly") continue;
+
+        const g = byEntity.get(r.simKey);
+        const rec = recurringBySimKey[r.simKey] || null;
+        const isTrusted = Boolean(trustedMerchants[r.simKey]);
+        const reasons = [];
+
+        // Signal 1: Duplicate charge
+        const dupInfo = dupKeys.get(r.txKey);
+        if (dupInfo) {
+          reasons.push({
+            code: "duplicate_charge",
+            label: "Duplicate Charge",
+            severity: "high",
+            detail: dupInfo.gapDays === 0
+              ? `Exact same amount charged twice on ${dupInfo.firstDate}`
+              : `Exact same amount charged again within ${dupInfo.gapDays}d (prior: ${dupInfo.firstDate})`,
+          });
+        }
+
+        // Signal 2: Unknown / First-Time Entity
+        if (!isTrusted && g && g.dateSet.size === 1 && g.rows.length <= 2) {
+          const isUnrecognized = r.cls.category === "Other Spending";
+          const hasSusp = SUSPICIOUS_ENTITY_RE.test(r.rawDesc);
+          const isMicroTest = isUnrecognized && r.absAmt > 0 && r.absAmt <= 2.0;
+          if ((isUnrecognized && r.absAmt >= 10) || isMicroTest || (hasSusp && r.absAmt >= 5) || r.absAmt >= 50) {
+            const sev = (isUnrecognized && (r.absAmt >= 150 || hasSusp || isMicroTest)) || r.absAmt >= 500
+              ? "high"
+              : "medium";
+            const detail = isMicroTest
+              ? "Possible card-test micro-charge from an unknown entity"
+              : (isUnrecognized
+                  ? "Unrecognized first-time entity — never seen in prior history"
+                  : "First-time merchant — never charged on your accounts before");
+            reasons.push({
+              code: "unknown_entity",
+              label: "Unknown Entity",
+              severity: sev,
+              detail,
+            });
+          }
+        }
+
+        // Signal 3: Recurring bill price jump
+        if (rec && rec.occurrences >= 3 && rec.medianAmount > 0) {
+          const ratio = r.absAmt / rec.medianAmount;
+          const delta = r.absAmt - rec.medianAmount;
+          if (ratio >= 1.25 && delta >= 10) {
+            const pctJump = Math.round((ratio - 1) * 100);
+            reasons.push({
+              code: "recurring_hike",
+              label: "Recurring Bill Hike",
+              severity: (ratio >= 1.5 || delta >= 100) ? "high" : "medium",
+              detail: `+${pctJump}% above typical recurring charge ($${rec.medianAmount.toFixed(2)})`,
+            });
+          }
+        }
+
+        // Signal 4: Unusual amount spike (merchant spike or overall outlier)
+        if (!reasons.some((x) => x.code === "recurring_hike") && g && g.rows.length >= 3 && g.medianAmt > 0) {
+          const ratio = r.absAmt / g.medianAmt;
+          const delta = r.absAmt - g.medianAmt;
+          if (ratio >= 2.5 && delta >= 75) {
+            reasons.push({
+              code: "amount_spike",
+              label: "Amount Spike",
+              severity: (ratio >= 3.5 || delta >= 300) ? "high" : "medium",
+              detail: `${ratio.toFixed(1)}× higher than your typical $${g.medianAmt.toFixed(2)} here (${g.rows.length} charges)`,
+            });
+          }
+        } else if (
+          !reasons.some((x) => x.code === "recurring_hike")
+          && overallMedianAmt > 0
+          && r.absAmt >= Math.max(500, overallMedianAmt * 4.5)
+          && !LARGE_OUTLIER_EXEMPT_CATS.has(r.cls.category)
+          && (!g || g.rows.length <= 2)
+        ) {
+          const ratio = r.absAmt / overallMedianAmt;
+          reasons.push({
+            code: "amount_spike",
+            label: "Unusual Large Charge",
+            severity: r.absAmt >= 1500 ? "high" : "medium",
+            detail: `${ratio.toFixed(1)}× your typical spending transaction ($${overallMedianAmt.toFixed(2)})`,
+          });
+        }
+
+        if (!reasons.length && !userStatus) continue;
+
+        const primary = reasons[0] || {
+          code: "manual_flag",
+          label: "Flagged Anomaly",
+          severity: "high",
+          detail: "Confirmed as an anomaly for follow-up",
+        };
+        const highestSev = reasons.some((x) => x.severity === "high") ? "high" : primary.severity;
+        const effStatus = userStatus || "unreviewed";
+        const anomItem = {
+          txKey: r.txKey,
+          simKey: r.simKey,
+          date: r.date,
+          merchant: r.cls.merchant,
+          rawDesc: r.rawDesc,
+          category: r.cls.category,
+          color: spendingCategoryColor(r.cls.category),
+          accountId: r.tx.accountId || "",
+          accountName: r.tx.accountName || (r.acct && r.acct.name) || "",
+          institution: (r.acct && r.acct.institution) || "Bank",
+          amount: Number(r.tx.amount || 0),
+          absAmt: +r.absAmt.toFixed(2),
+          severity: highestSev,
+          primaryCode: primary.code,
+          primaryLabel: primary.label,
+          detail: primary.detail,
+          reasons,
+          hasUnknownEntity: reasons.some((x) => x.code === "unknown_entity"),
+          status: effStatus,
+        };
+        anomaliesAll.push(anomItem);
+        anomalyByTxKey[r.txKey] = anomItem;
+      }
+
+      const sevRank = (s) => (s === "high" ? 2 : 1);
+      const sortAnom = (a, b) => (
+        (sevRank(b.severity) - sevRank(a.severity))
+        || (a.date < b.date ? 1 : (a.date > b.date ? -1 : 0))
+        || (b.absAmt - a.absAmt)
+      );
+      const needsReview = anomaliesAll.filter((a) => a.status === "unreviewed").sort(sortAnom);
+      const confirmed = anomaliesAll.filter((a) => a.status === "confirmed_anomaly").sort(sortAnom);
+      const safe = anomaliesAll.filter((a) => a.status === "safe" || a.status === "resolved").sort(sortAnom);
+
+      return {
+        refDate,
+        recurring: {
+          all: recurringAll,
+          active: recurringActive,
+          upcoming: recurringUpcoming,
+          paused: recurringPaused,
+          estMonthlyTotal,
+          estAnnualTotal: +(estMonthlyTotal * 12).toFixed(2),
+          upcomingTotal,
+          upcomingDays,
+          activeCount: recurringActive.length,
+          upcomingCount: recurringUpcoming.length,
+          pausedCount: recurringPaused.length,
+          bySimKey: recurringBySimKey,
+        },
+        anomalies: {
+          all: anomaliesAll,
+          needsReview,
+          confirmed,
+          safe,
+          byTxKey: anomalyByTxKey,
+          trustedMerchants: Object.keys(trustedMerchants).sort(),
+        },
       };
     }
 
@@ -3579,6 +4071,7 @@
       compileCategoryRules,
       makeSpendCategoryConfig,
       txMatchesRulePattern,
+      analyzeSpendingIntelligence,
       resolveHoldingAssetClass,
     };
   }

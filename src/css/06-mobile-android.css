@@ -521,7 +521,8 @@
     }
 
     .overview-bottom-row.pair-min-both,
-    .spend-mid-grid.pair-min-both {
+    .spend-mid-grid.pair-min-both,
+    .spend-intel-grid.pair-min-both {
       grid-template-columns: 1fr;
     }
 
@@ -664,15 +665,25 @@
       min-height: 270px;
     }
 
-    .spend-mid-grid {
+    .spend-mid-grid,
+    .spend-intel-grid {
       grid-template-columns: 1fr;
       flex: 0 0 auto;
       min-height: 0;
       gap: 9px;
     }
 
-    .spend-mid-grid > * {
+    .spend-mid-grid > *,
+    .spend-intel-grid > * {
       min-height: 0;
+    }
+
+    .spend-intel-list {
+      max-height: 320px;
+    }
+
+    .spend-rec-name {
+      max-width: 175px;
     }
 
     .spend-inst-bar {
