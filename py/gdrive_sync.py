@@ -1017,8 +1017,21 @@ def merge_vaults_for_sync(
       if p_new > p_old:
         bh_map[key] = copy.deepcopy(pt)
       elif p_new == p_old:
-        san_old = 1 if existing.get("cdSweepShiftApplied") else 0
-        san_new = 1 if pt.get("cdSweepShiftApplied") else 0
+        def _cd_san_rank(p_item: dict[str, Any]) -> int:
+          ver = int(p_item.get("cdSweepShiftVersion") or 0)
+          if ver >= 2:
+            return ver
+          sh = p_item.get("cdSweepShiftApplied")
+          if sh is not None:
+            try:
+              # Never let an unversioned v1 negative shift override a clean point
+              return 1 if float(sh) > 0.0 else -1
+            except (TypeError, ValueError):
+              return 0
+          return 0
+
+        san_old = _cd_san_rank(existing)
+        san_new = _cd_san_rank(pt)
         if san_new > san_old:
           bh_map[key] = copy.deepcopy(pt)
         elif san_new == san_old:

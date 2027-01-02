@@ -8060,6 +8060,176 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
     self.assertNotIn("shop alpha", merged2["settings"]["spendingTrustedMerchants"])
     self.assertEqual(merged2["settings"]["spendingTrustedMerchants"], {"shop beta": "trusted"})
 
+  def test_68_fidelity_cd_t1_sweep_in_single_day_dip_rollback_and_sync_regression(self) -> None:
+    """Regression: T+1 FDIC SWEEP_IN single-day dip must NEVER over-shift earlier clean days,
+    previously over-applied negative shifts must self-heal cleanly without touching valid CD shifts,
+    multi-device sync must never re-infect healed curves, and structural merge guard blocks shifted feeds."""
+    import copy
+    import datetime as dt
+    from py.fidelity_cd import sanitize_cd_and_fdic_sweep_balance_history
+    from py.fidelity_parser import merge_parsed_into_vault
+    from py.gdrive_sync import merge_vaults_for_sync
+    from py.snaptrade_client import repair_snaptrade_vault_anomalies
+    from py.state_schema import empty_vault
+
+    cd_pos = [{
+        "accountId": "IRA_J", "symbol": "69355NPP4",
+        "description": "PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027",
+        "assetClass": "Fixed Income", "isCoreCash": False,
+        "quantity": 1_100_000.0, "lastPrice": 0.9995, "currentValue": 1_099_450.0, "costBasis": 1_099_450.0,
+    }]
+    txs_settled = [
+        {"id": "cd_buy", "date": "2026-12-30", "accountId": "IRA_J", "symbol": "69355NPP4",
+         "description": "PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027",
+         "action": "BUY: YOU BOUGHT FACT SHEET TO FOLLOW PNC BANK CD",
+         "category": "trade_buy", "amount": -1_100_000.0, "isSweep": False},
+        {"id": "sw_out", "date": "2026-12-30", "accountId": "IRA_J", "symbol": "FDIC99367",
+         "description": "FDIC INSURED DEPOSIT AT CITIBANK IRA",
+         "action": "SWEEP_OUT: PURCHASE INTO CORE ACCOUNT FDIC INSURED DEPOSIT",
+         "category": "sweep_buy", "amount": -1_102_110.32, "isSweep": True},
+        {"id": "sw_in", "date": "2026-12-31", "accountId": "IRA_J", "symbol": "FDIC99367",
+         "description": "FDIC INSURED DEPOSIT AT CITIBANK IRA",
+         "action": "SWEEP_IN: REDEMPTION FROM CORE ACCOUNT FDIC INSURED DEPOSIT",
+         "category": "sweep_sell", "amount": 1_100_000.0, "isSweep": True},
+        {"id": "sw_int", "date": "2026-12-31", "accountId": "IRA_J", "symbol": "FDIC99367",
+         "description": "FDIC INSURED DEPOSIT AT CITIBANK IRA",
+         "action": "SWEEP_OUT: PURCHASE INTO CORE ACCOUNT FDIC INSURED DEPOSIT",
+         "category": "sweep_buy", "amount": -62.80, "isSweep": True},
+    ]
+
+    # --- 1. Fresh SnapTrade raw_window_only=True with 1-day T+1 SWEEP_IN dip on 2026-12-30 ---
+    # 2026-12-01..2026-12-29 are ALREADY CLEAN ($1.02M..$1.22M); ONLY 2026-12-30 dipped by -$1,099,937.20!
+    bh_b1: list[dict[str, object]] = []
+    d0 = dt.date(2026, 12, 1)
+    for off in range(29):  # Dec 1 .. Dec 29
+      di = (d0 + dt.timedelta(days=off)).isoformat()
+      bh_b1.append({"date": di, "accountId": "IRA_J", "balance": round(1_020_000.0 + off * 7000.0, 2), "source": "snaptrade_api"})
+    bh_b1.append({"date": "2026-12-30", "accountId": "IRA_J", "balance": round(1_218_066.18 - 1_099_937.20, 2), "source": "snaptrade_api"})
+    bh_b1.append({"date": "2026-12-31", "accountId": "IRA_J", "balance": 1_215_356.24, "cash": 2144.34, "source": "snaptrade_api"})
+    bh_b1.append({"date": "2027-01-01", "accountId": "IRA_J", "balance": 1_215_331.06, "cash": 2229.16, "source": "snaptrade_api"})
+
+    fixed_b1 = sanitize_cd_and_fdic_sweep_balance_history(bh_b1, txs_settled, cd_pos, raw_window_only=True)
+    self.assertEqual(fixed_b1, 1, "Only the single dipped day (2026-12-30) should be adjusted!")
+    by_d_b1 = {p["date"]: p for p in bh_b1}
+    self.assertAlmostEqual(float(by_d_b1["2026-12-30"]["balance"]), 1_218_066.18, places=2)
+    self.assertEqual(by_d_b1["2026-12-30"].get("cdSweepShiftVersion"), 2)
+    # Earlier clean days MUST stay untouched (NEVER inflated by +$1.1M!)
+    self.assertAlmostEqual(float(by_d_b1["2026-12-01"]["balance"]), 1_020_000.0, places=2)
+    self.assertAlmostEqual(float(by_d_b1["2026-12-20"]["balance"]), 1_153_000.0, places=2)
+    self.assertAlmostEqual(float(by_d_b1["2026-12-29"]["balance"]), 1_216_000.0, places=2)
+    self.assertIsNone(by_d_b1["2026-12-20"].get("cdSweepShiftApplied"))
+
+    # --- 2. Compound two-step raw_window_only=True (Dec 30 dipped -$1.1M AND Dec 1..29 shifted +$1.1M) ---
+    bh_b2: list[dict[str, object]] = []
+    for off in range(29):
+      di = (d0 + dt.timedelta(days=off)).isoformat()
+      bh_b2.append({"date": di, "accountId": "IRA_J", "balance": round(1_020_000.0 + off * 7000.0 + 1_100_000.0, 2), "source": "snaptrade_api"})
+    bh_b2.append({"date": "2026-12-30", "accountId": "IRA_J", "balance": round(1_218_066.18 - 1_099_937.20, 2), "source": "snaptrade_api"})
+    bh_b2.append({"date": "2026-12-31", "accountId": "IRA_J", "balance": 1_215_356.24, "cash": 2144.34, "source": "snaptrade_api"})
+
+    fixed_b2 = sanitize_cd_and_fdic_sweep_balance_history(bh_b2, txs_settled, cd_pos, raw_window_only=True)
+    self.assertEqual(fixed_b2, 30)
+    by_d_b2 = {p["date"]: p for p in bh_b2}
+    self.assertAlmostEqual(float(by_d_b2["2026-12-30"]["balance"]), 1_218_066.18, places=2)
+    self.assertAlmostEqual(float(by_d_b2["2026-12-29"]["balance"]), 1_216_000.0, places=2)
+    self.assertAlmostEqual(float(by_d_b2["2026-12-01"]["balance"]), 1_020_000.0, places=2)
+
+    # --- 3. Offline rollback of previously over-applied v1 negative shift (exact JING IRA + JING HSA topology) ---
+    v_corrupt = empty_vault()
+    v_corrupt["accounts"]["IRA_J"] = {
+        "id": "IRA_J", "name": "JING IRA", "institution": "Fidelity",
+        "type": "IRA", "taxBucket": "tax_deferred", "currentValue": 1_215_331.06, "asOf": "2027-01-02",
+    }
+    v_corrupt["accounts"]["HSA_J"] = {
+        "id": "HSA_J", "name": "JING HSA", "institution": "Fidelity",
+        "type": "HSA", "taxBucket": "hsa", "currentValue": 414_133.19, "asOf": "2027-01-02",
+    }
+    v_corrupt["positions"] = list(cd_pos) + [{
+        "accountId": "HSA_J", "symbol": "69355NPP4",
+        "description": "PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027",
+        "assetClass": "Fixed Income", "isCoreCash": False,
+        "quantity": 300_000.0, "lastPrice": 0.9995, "currentValue": 299_850.0, "costBasis": 299_850.0,
+    }]
+    v_corrupt["transactions"] = list(txs_settled) + [{
+        "id": "hsa_cd", "date": "2026-12-30", "accountId": "HSA_J", "symbol": "69355NPP4",
+        "description": "PNC BANK NATIONAL ASSOCIATION CD 4.80000% 12/31/2027",
+        "action": "BUY: YOU BOUGHT PNC BANK CD", "category": "trade_buy", "amount": -300_000.0, "isSweep": False,
+    }]
+    # JING IRA: 2025-12-31 validly shifted (+2.20M); 2026-12-15..20 & 2026-12-24..25 corrupted by v1 shift=-1,099,937.20!
+    v_corrupt["balanceHistory"] = [
+        {"date": "2025-12-30", "accountId": "IRA_J", "balance": 317_426.96, "source": "snaptrade_api"},
+        {"date": "2025-12-31", "accountId": "IRA_J", "balance": 326_511.67, "source": "snaptrade_api", "cdSweepShiftApplied": 2_202_110.32},
+        {"date": "2026-01-01", "accountId": "IRA_J", "balance": 1_428_621.99, "source": "snaptrade_api", "cdSweepShiftApplied": -1_099_937.20},
+        {"date": "2026-12-19", "accountId": "IRA_J", "balance": 2_123_113.47, "source": "snaptrade_api", "cdSweepShiftApplied": -1_099_937.20},
+        {"date": "2026-12-20", "accountId": "IRA_J", "balance": 2_122_851.50, "source": "snaptrade_api", "cdSweepShiftApplied": -1_099_937.20},
+        {"date": "2026-12-21", "accountId": "IRA_J", "balance": 1_027_572.40, "source": "snaptrade_api", "eodSnapshot": True},
+        {"date": "2026-12-22", "accountId": "IRA_J", "balance": 1_101_547.52, "cash": 0.01, "source": "snaptrade_api"},
+        {"date": "2026-12-23", "accountId": "IRA_J", "balance": 1_118_048.78, "cash": 0.33, "source": "snaptrade_api"},
+        {"date": "2026-12-24", "accountId": "IRA_J", "balance": 2_282_811.54, "source": "snaptrade_api", "cdSweepShiftApplied": -1_099_937.20},
+        {"date": "2026-12-25", "accountId": "IRA_J", "balance": 2_282_811.54, "source": "snaptrade_api", "cdSweepShiftApplied": -1_099_937.20},
+        {"date": "2026-12-26", "accountId": "IRA_J", "balance": 1_180_180.64, "source": "snaptrade_api", "eodSnapshot": True},
+        {"date": "2026-12-28", "accountId": "IRA_J", "balance": 1_231_038.24, "cash": 56.03, "source": "positions_csv"},
+        {"date": "2026-12-30", "accountId": "IRA_J", "balance": 1_218_066.18, "cash": 2144.34, "source": "snaptrade_api", "eodSnapshot": True},
+        {"date": "2027-01-02", "accountId": "IRA_J", "balance": 1_215_331.06, "cash": 2229.16, "source": "snaptrade_api"},
+        # JING HSA: validly shifted (+300,000.0) — MUST remain untouched!
+        {"date": "2026-12-20", "accountId": "HSA_J", "balance": 339_454.91, "source": "snaptrade_api", "cdSweepShiftApplied": 300_000.0},
+        {"date": "2026-12-21", "accountId": "HSA_J", "balance": 339_843.87, "source": "snaptrade_api", "eodSnapshot": True},
+        {"date": "2026-12-24", "accountId": "HSA_J", "balance": 401_409.49, "source": "snaptrade_api", "cdSweepShiftApplied": 300_000.0},
+        {"date": "2026-12-26", "accountId": "HSA_J", "balance": 395_569.42, "source": "snaptrade_api", "eodSnapshot": True},
+        {"date": "2027-01-02", "accountId": "HSA_J", "balance": 414_133.19, "cash": 860.47, "source": "snaptrade_api"},
+    ]
+    v_healed = copy.deepcopy(v_corrupt)
+    rep1 = repair_snaptrade_vault_anomalies(v_healed)
+    self.assertEqual(rep1["balancePointsFixed"], 5, rep1)
+    by_k = {(p["accountId"], p["date"]): p for p in v_healed["balanceHistory"]}
+    # Corrupted IRA_J points restored to exact true balances with cdSweepShiftVersion=2
+    self.assertAlmostEqual(float(by_k[("IRA_J", "2026-01-01")]["balance"]), 328_684.79, places=2)
+    self.assertAlmostEqual(float(by_k[("IRA_J", "2026-12-20")]["balance"]), 1_022_914.30, places=2)
+    self.assertAlmostEqual(float(by_k[("IRA_J", "2026-12-24")]["balance"]), 1_182_874.34, places=2)
+    self.assertAlmostEqual(float(by_k[("IRA_J", "2026-12-25")]["balance"]), 1_182_874.34, places=2)
+    self.assertIsNone(by_k[("IRA_J", "2026-12-20")].get("cdSweepShiftApplied"))
+    self.assertEqual(by_k[("IRA_J", "2026-12-20")].get("cdSweepShiftVersion"), 2)
+    # Validly shifted 2025-12-31 IRA_J & all HSA_J points stayed untouched!
+    self.assertAlmostEqual(float(by_k[("IRA_J", "2025-12-31")]["balance"]), 326_511.67, places=2)
+    self.assertAlmostEqual(float(by_k[("HSA_J", "2026-12-20")]["balance"]), 339_454.91, places=2)
+    self.assertAlmostEqual(float(by_k[("HSA_J", "2026-12-24")]["balance"]), 401_409.49, places=2)
+    # Strictly idempotent on 2nd pass
+    rep2 = repair_snaptrade_vault_anomalies(v_healed)
+    self.assertEqual(rep2["balancePointsFixed"], 0, rep2)
+
+    # --- 4. Bidirectional multi-device sync merge MUST NEVER re-infect healed curves ---
+    for m_in_l, m_in_r in ((v_healed, v_corrupt), (v_corrupt, v_healed)):
+      merged_m, summ_m = merge_vaults_for_sync(m_in_l, m_in_r, device_id="dev_cd_reg")
+      m_by_k = {(p["accountId"], p["date"]): p for p in merged_m["balanceHistory"]}
+      self.assertAlmostEqual(float(m_by_k[("IRA_J", "2026-01-01")]["balance"]), 328_684.79, places=2)
+      self.assertAlmostEqual(float(m_by_k[("IRA_J", "2026-12-20")]["balance"]), 1_022_914.30, places=2)
+      self.assertAlmostEqual(float(m_by_k[("IRA_J", "2026-12-24")]["balance"]), 1_182_874.34, places=2)
+      self.assertAlmostEqual(float(m_by_k[("HSA_J", "2026-12-20")]["balance"]), 339_454.91, places=2)
+
+    # --- 5. Structural overwrite guard blocks uniformly shifted incoming SnapTrade feed ---
+    v_clean_base = empty_vault()
+    v_clean_base["accounts"]["IRA_J"] = dict(v_corrupt["accounts"]["IRA_J"])
+    for off in range(15):  # Dec 6..Dec 20 clean raw points
+      di = (dt.date(2026, 12, 6) + dt.timedelta(days=off)).isoformat()
+      v_clean_base["balanceHistory"].append({"date": di, "accountId": "IRA_J", "balance": 1_020_000.0 + off * 200.0, "source": "snaptrade_api"})
+    v_clean_base["balanceHistory"].append({"date": "2026-12-21", "accountId": "IRA_J", "balance": 1_027_572.40, "source": "snaptrade_api", "eodSnapshot": True})
+    v_clean_base["balanceHistory"].append({"date": "2027-01-02", "accountId": "IRA_J", "balance": 1_215_331.06, "cash": 2229.16, "source": "snaptrade_api"})
+
+    bad_incoming_bh = [
+        {"date": (dt.date(2026, 12, 6) + dt.timedelta(days=off)).isoformat(),
+         "accountId": "IRA_J", "balance": 2_120_000.0 + off * 200.0, "source": "snaptrade_api"}
+        for off in range(15)
+    ] + [{"date": "2027-01-02", "accountId": "IRA_J", "balance": 1_215_331.06, "cash": 2229.16, "source": "snaptrade_api"}]
+    merge_parsed_into_vault(v_clean_base, {
+        "kind": "snaptrade_api",
+        "accounts": {"IRA_J": dict(v_corrupt["accounts"]["IRA_J"])},
+        "positions": [],
+        "transactions": [],
+        "balanceHistory": bad_incoming_bh,
+    })
+    post_m = {p["date"]: p["balance"] for p in v_clean_base["balanceHistory"] if p["accountId"] == "IRA_J"}
+    self.assertAlmostEqual(float(post_m["2026-12-20"]), 1_022_800.0, places=2)
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

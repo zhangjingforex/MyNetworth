@@ -3659,6 +3659,8 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
 
     is_bal_import = kind in ("balances_csv", "empower_balances_wide_csv")
     snap_as_of_d = str(parsed.get("asOf") or "")[:10] if kind == "snaptrade_api" else ""
+    if kind == "snaptrade_api" and not snap_as_of_d and new_bal:
+      snap_as_of_d = max((str(pt.get("date") or "")[:10] for pt in new_bal), default="")
     traded_aid_dates: set[tuple[str, str]] = set()
     if kind == "snaptrade_api":
       for src_o in (vault.get("orders") or [], parsed.get("orders") or []):
@@ -3734,19 +3736,47 @@ def merge_parsed_into_vault(vault: dict[str, Any], parsed: dict[str, Any]) -> di
           uniform_ratio = sum(1 for df in diffs_g if abs(df - med_diff) <= band) / len(diffs_g)
           if uniform_ratio < 0.75:
             continue
-          # Confirm existing history is continuous with live/trusted balance while incoming is shifted
-          last_ov_d, last_prev_b, last_new_b = rows_g[-1]
-          anchor_bal = float(acct_meta_g.get("currentValue") or 0.0)
-          for (bk_d, bk_aid), bk_pt in sorted(by_key.items()):
-            if bk_aid == aid_g and bk_d > last_ov_d and (
-                bk_pt.get("source") != "snaptrade_api"
-                or bk_pt.get("cash") is not None
-                or bk_pt.get("eodSnapshot")
-            ):
-              anchor_bal = float(bk_pt.get("balance") or 0.0)
-              break
-          if abs(last_new_b - anchor_bal) > abs(last_prev_b - anchor_bal) + max(20_000.0, 0.5 * abs(med_diff)):
-            blocked_raw_bh_aids.add(aid_g)
+          # Confirm existing history is continuous with live/trusted anchors while incoming is shifted
+          anchor_pts = [
+              (bk_d, float(bk_pt.get("balance") or 0.0))
+              for (bk_d, bk_aid), bk_pt in sorted(by_key.items())
+              if bk_aid == aid_g and (
+                  bk_pt.get("source") != "snaptrade_api"
+                  or bk_pt.get("cash") is not None
+                  or bk_pt.get("eodSnapshot")
+              )
+          ]
+          # Check all overlapping raw points adjacent (<= 7d) to any trusted anchor, plus last_ov_d
+          prev_anchor_errs: list[float] = []
+          new_anchor_errs: list[float] = []
+          for d_ov, prev_b_ov, new_b_ov in rows_g:
+            try:
+              dt_ov = dt.date.fromisoformat(d_ov)
+            except ValueError:
+              continue
+            for ad, ab in anchor_pts:
+              try:
+                gap_d = abs((dt.date.fromisoformat(ad) - dt_ov).days)
+              except ValueError:
+                continue
+              if 1 <= gap_d <= 7:
+                prev_anchor_errs.append(abs(prev_b_ov - ab))
+                new_anchor_errs.append(abs(new_b_ov - ab))
+                break
+          if prev_anchor_errs and new_anchor_errs:
+            avg_prev_err = sum(prev_anchor_errs) / len(prev_anchor_errs)
+            avg_new_err = sum(new_anchor_errs) / len(new_anchor_errs)
+            if avg_new_err > avg_prev_err + max(20_000.0, 0.5 * abs(med_diff)):
+              blocked_raw_bh_aids.add(aid_g)
+          else:
+            last_ov_d, last_prev_b, last_new_b = rows_g[-1]
+            anchor_bal = float(acct_meta_g.get("currentValue") or 0.0)
+            for ad, ab in anchor_pts:
+              if ad > last_ov_d:
+                anchor_bal = ab
+                break
+            if abs(last_new_b - anchor_bal) > abs(last_prev_b - anchor_bal) + max(20_000.0, 0.5 * abs(med_diff)):
+              blocked_raw_bh_aids.add(aid_g)
 
     for pt in new_bal:
       pt_copy = dict(pt)

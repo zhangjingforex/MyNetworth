@@ -638,6 +638,109 @@ def _is_trusted_bh_anchor(pt: dict[str, Any]) -> bool:
   return False
 
 
+def _rollback_misapplied_cd_sweep_shifts(
+    bh_sorted: list[dict[str, Any]],
+    ext_flow_between: Any,
+    days_between: Any,
+) -> int:
+  """Undo previously over-applied `cdSweepShiftApplied` tags that created cliffs against trusted anchors.
+
+  For example, an earlier v1 sanitizer pass with `raw_window_only=True` could match a 1-day
+  T+1 `SWEEP_IN` dip (e.g. `-$1,099,937.20` on Dec 30) and mistakenly subtract that negative
+  shift (adding `+$1,099,937.20`) across all 356 already-clean earlier days (`Jan 1..Dec 25`),
+  leaving huge `~+$1.1M` cliffs next to trusted EOD/CSV anchors. Comparing `keep` vs `undo`
+  (`cur_b + shift`) at every boundary against trusted anchors & un-shifted neighbors cleanly
+  restores the exact true historical balances and marks them `cdSweepShiftVersion = 2`.
+  """
+  by_shift: dict[float, list[int]] = {}
+  for idx, pt in enumerate(bh_sorted):
+    if _is_trusted_bh_anchor(pt):
+      continue
+    sh_raw = pt.get("cdSweepShiftApplied")
+    if sh_raw is None:
+      continue
+    try:
+      sh = round(float(sh_raw), 2)
+    except (TypeError, ValueError):
+      continue
+    if abs(sh) >= 1000.0:
+      by_shift.setdefault(sh, []).append(idx)
+
+  if not by_shift:
+    return 0
+
+  fixed = 0
+  n = len(bh_sorted)
+  for sh, indices in by_shift.items():
+    idx_set = set(indices)
+    # Collect boundary pairs (idx_in_cohort, idx_ref, is_trusted_ref)
+    boundaries: list[tuple[int, int, bool]] = []
+    seen_pairs: set[tuple[int, int]] = set()
+    for idx in indices:
+      for nb in (idx - 1, idx + 1):
+        if nb < 0 or nb >= n or nb in idx_set:
+          continue
+        d_a = str(bh_sorted[idx]["date"])
+        d_b = str(bh_sorted[nb]["date"])
+        gap = abs(days_between(d_a, d_b))
+        if gap < 1 or gap > 14:
+          continue
+        pair_key = (idx, nb)
+        if pair_key in seen_pairs:
+          continue
+        seen_pairs.add(pair_key)
+        boundaries.append((idx, nb, _is_trusted_bh_anchor(bh_sorted[nb])))
+
+    trusted_bounds = [b for b in boundaries if b[2]]
+    if not trusted_bounds:
+      continue
+
+    def _pair_votes_rollback(idx_s: int, idx_r: int) -> bool:
+      p_s = bh_sorted[idx_s]
+      p_r = bh_sorted[idx_r]
+      d_s = str(p_s["date"])
+      d_r = str(p_r["date"])
+      cur_b = float(p_s.get("balance") or 0.0)
+      ref_b = float(p_r.get("balance") or 0.0)
+      orig_b = round(cur_b + sh, 2)
+      if d_s < d_r:
+        ext_f = ext_flow_between(d_s, d_r)
+      else:
+        ext_f = -ext_flow_between(d_r, d_s)
+      keep_diff = (cur_b + ext_f) - ref_b
+      undo_diff = (orig_b + ext_f) - ref_b
+      tol = min(abs(sh) * 0.40, max(18_000.0, 0.12 * abs(sh), 0.12 * max(abs(ref_b), 1.0)))
+      return (
+          abs(keep_diff - (-sh)) <= tol
+          and abs(undo_diff) <= tol
+          and abs(undo_diff) < abs(keep_diff) * 0.35
+      )
+
+    if not all(_pair_votes_rollback(i_s, i_r) for i_s, i_r, _ in trusted_bounds):
+      continue
+    all_votes = sum(1 for i_s, i_r, _ in boundaries if _pair_votes_rollback(i_s, i_r))
+    if all_votes / len(boundaries) < 0.75:
+      continue
+
+    # Verify undoing `sh` does not drive positive-account history wildly negative
+    if any(
+        float(bh_sorted[i].get("balance") or 0.0) > 0.0
+        and (float(bh_sorted[i].get("balance") or 0.0) + sh) < -max(5_000.0, 0.05 * abs(sh))
+        for i in indices
+    ):
+      continue
+
+    for idx in indices:
+      pt = bh_sorted[idx]
+      old_b = float(pt.get("balance") or 0.0)
+      pt["balance"] = round(old_b + sh, 2)
+      pt.pop("cdSweepShiftApplied", None)
+      pt["cdSweepShiftVersion"] = 2
+      fixed += 1
+
+  return fixed
+
+
 def sanitize_cd_and_fdic_sweep_balance_history(
     acct_bh_points: list[dict[str, Any]],
     acct_txs: list[dict[str, Any]],
@@ -724,6 +827,9 @@ def sanitize_cd_and_fdic_sweep_balance_history(
       return 999
 
   fixed = 0
+  if not raw_window_only:
+    fixed += _rollback_misapplied_cd_sweep_shifts(bh_sorted, _ext_flow_between, _days_between)
+
   for ev_d in event_dates:
     cd_lots = cd_buy_by_date.get(ev_d) or []
     cd_total = round(sum(cd_lots), 2)
@@ -851,38 +957,62 @@ def sanitize_cd_and_fdic_sweep_balance_history(
       continue
 
     # Determine the exact contiguous backward span to adjust.
-    # For a single fresh SnapTrade API response (`raw_window_only=True`), all raw points before
-    # `matched_cutoff` belong to that same corrupted backwards walk. For an already-merged vault
-    # (`raw_window_only=False`), stop at the pre-365-day boundary where raw balance drops by ~matched_shift!
-    if raw_window_only:
-      span_start = 0
-    else:
-      span_start = len(raw_targets) - 1
-      for i in range(len(raw_targets) - 1, 0, -1):
-        p_hi = raw_targets[i]
-        p_lo = raw_targets[i - 1]
-        b_hi = float(p_hi.get("balance") or 0.0)
-        b_lo = float(p_lo.get("balance") or 0.0)
-        ext_f = _ext_flow_between(str(p_lo["date"]), str(p_hi["date"]))
-        step_delta = (b_hi - b_lo) - ext_f
-        if matched_shift > 0.0:
-          # Stop if stepping backward hits a ~matched_shift cliff down to pre-window clean history
-          if (
-              abs(step_delta - matched_shift) <= max(25_000.0, 0.15 * matched_shift)
-              or (step_delta >= matched_shift * 0.65 and b_lo < matched_shift * 1.15)
-              or (b_lo - matched_shift) < -max(5_000.0, 0.05 * matched_shift)
-          ):
-            break
-        else:
-          # Negative shift (e.g. single-day T+1 SWEEP_IN dip): stop when stepping back rises back by ~|matched_shift|
-          if abs(step_delta - matched_shift) <= max(25_000.0, 0.15 * abs(matched_shift)):
-            break
-        span_start = i - 1
+    # ALWAYS check for a return-cliff when stepping backward — EVEN for a fresh SnapTrade API
+    # response (`raw_window_only=True`)! A 1-day T+1 `SWEEP_IN` dip (e.g. Dec 30 dipping by -$1.1M
+    # while Dec 29..Jan 1 are already clean after the Dec 30 `SWEEP_OUT` cancels it) MUST stop at
+    # the Dec 29 return cliff instead of blindly adding +$1.1M to all 356 earlier clean days!
+    # Also stop if stepping backward crosses a trusted anchor that already agrees with `p_lo`.
+    trusted_anchors = [pt for pt in bh_sorted if _is_trusted_bh_anchor(pt)]
+
+    def _anchor_disagrees_with_shift(pt_cand: dict[str, Any]) -> bool:
+      dc = str(pt_cand["date"])
+      bc = float(pt_cand.get("balance") or 0.0)
+      for anc in trusted_anchors:
+        da = str(anc["date"])
+        gap = abs(_days_between(dc, da))
+        if gap < 1 or gap > 7:
+          continue
+        ba = float(anc.get("balance") or 0.0)
+        ext_f = _ext_flow_between(dc, da) if dc < da else -_ext_flow_between(da, dc)
+        err_keep = abs((bc + ext_f) - ba)
+        err_shift = abs((bc - matched_shift + ext_f) - ba)
+        if err_shift > err_keep + max(15_000.0, 0.45 * abs(matched_shift)):
+          return True
+      return False
+
+    span_start = len(raw_targets) - 1
+    if _anchor_disagrees_with_shift(raw_targets[span_start]):
+      continue
+
+    for i in range(len(raw_targets) - 1, 0, -1):
+      p_hi = raw_targets[i]
+      p_lo = raw_targets[i - 1]
+      b_hi = float(p_hi.get("balance") or 0.0)
+      b_lo = float(p_lo.get("balance") or 0.0)
+      ext_f = _ext_flow_between(str(p_lo["date"]), str(p_hi["date"]))
+      step_delta = (b_hi - b_lo) - ext_f
+      if matched_shift > 0.0:
+        # Stop if stepping backward hits a ~matched_shift cliff down to clean pre-window history
+        if (
+            abs(step_delta - matched_shift) <= max(25_000.0, 0.15 * matched_shift)
+            or (step_delta >= matched_shift * 0.65 and b_lo < matched_shift * 1.15)
+            or (b_lo - matched_shift) < -max(5_000.0, 0.05 * matched_shift)
+        ):
+          break
+      else:
+        # Negative shift (e.g. 1-day T+1 SWEEP_IN dip): stop as soon as stepping backward rises
+        # back up by >= 65% of |matched_shift| (whether back to clean OR up to a CD-only shift).
+        if step_delta <= matched_shift * 0.65:
+          break
+      if _anchor_disagrees_with_shift(p_lo):
+        break
+      span_start = i - 1
 
     for pt in raw_targets[span_start:]:
       old_b = float(pt.get("balance") or 0.0)
       pt["balance"] = round(old_b - matched_shift, 2)
       pt["cdSweepShiftApplied"] = round(matched_shift, 2)
+      pt["cdSweepShiftVersion"] = 2
       fixed += 1
 
   return fixed

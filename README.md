@@ -92,7 +92,7 @@ MyNetWorth/
 │   ├── css/                # Ordered light/dark/mobile stylesheets
 │   └── js/                 # Layered vanilla JS modules (manifest.json)
 └── tests/
-    ├── test_python_suite.py # Python stdlib unit & HTTP API test suite (67 tests)
+    ├── test_python_suite.py # Python stdlib unit & HTTP API test suite (68 tests)
     └── verify_chrome.py     # Headless Chrome CDP E2E + Canvas verification suite (36 tests)
 ```
 
