@@ -4722,6 +4722,161 @@ def main() -> int:
         srv_si.shutdown()
         srv_si.server_close()
 
+    # === 37. Hyperliquid 24/7 Weekend/Holiday Quotes + Implied Leveraged ETFs UI E2E ===
+    with tempfile.TemporaryDirectory(prefix="nw_hl247_e2e_") as td_hl:
+      tdp_hl = Path(td_hl)
+      v_hl = {
+          "version": 1,
+          "isDemo": False,
+          "accounts": {
+              "FID_IRA": {
+                  "id": "FID_IRA", "name": "JING IRA", "institution": "Fidelity",
+                  "type": "Traditional IRA", "taxBucket": "tax_deferred",
+                  "currentValue": 576290.0, "cashValue": 0.0, "investedValue": 576290.0,
+                  "costBasis": 550000.0, "dayGain": 1200.0, "totalGain": 26290.0, "asOf": "2026-12-31",
+              }
+          },
+          "positions": [
+              {
+                  "accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "ETHD",
+                  "description": "PROSHARES ULTRASHORT ETHER ETF", "quantity": 10000.0,
+                  "lastPrice": 48.06, "currentValue": 480600.0, "costBasis": 460000.0,
+                  "avgCost": 46.0, "dayGain": 1000.0, "dayGainPct": 0.22,
+                  "totalGain": 20600.0, "totalGainPct": 4.48, "assetClass": "Crypto & Digital",
+                  "isCoreCash": False, "asOf": "2026-12-31",
+                  "extPrice": 52.89, "extBasePrice": 48.06, "extChange": 4.83,
+                  "extChangePct": 10.05, "extGain": 48300.0, "extSession": "weekend",
+                  "extTime": "2027-01-02T12:55:00-05:00", "extDate": "2027-01-02",
+                  "extNextTradeDate": "2027-01-04", "extSource": "hyperliquid", "extProxy": "ETH (-2x)",
+              },
+              {
+                  "accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "TSLZ",
+                  "description": "T-REX 2X INVERSE TESLA ETF", "quantity": 10000.0,
+                  "lastPrice": 8.11, "currentValue": 81100.0, "costBasis": 76000.0,
+                  "avgCost": 7.6, "dayGain": 100.0, "dayGainPct": 0.13,
+                  "totalGain": 5100.0, "totalGainPct": 6.71, "assetClass": "US Equities",
+                  "isCoreCash": False, "asOf": "2026-12-31",
+                  "extPrice": 8.18, "extBasePrice": 8.11, "extChange": 0.07,
+                  "extChangePct": 0.86, "extGain": 700.0, "extSession": "weekend",
+                  "extTime": "2027-01-02T12:55:00-05:00", "extDate": "2027-01-02",
+                  "extNextTradeDate": "2027-01-04", "extSource": "hyperliquid", "extProxy": "xyz:TSLA (-2x)",
+              },
+              {
+                  "accountId": "FID_IRA", "accountName": "JING IRA", "symbol": "EOG",
+                  "description": "EOG RESOURCES INC", "quantity": 97.79,
+                  "lastPrice": 149.2, "currentValue": 14590.0, "costBasis": 14000.0,
+                  "avgCost": 143.16, "dayGain": 100.0, "dayGainPct": 0.71,
+                  "totalGain": 590.0, "totalGainPct": 4.21, "assetClass": "US Equities",
+                  "isCoreCash": False, "asOf": "2026-12-31",
+                  "extPrice": 151.68, "extBasePrice": 149.2, "extChange": 2.48,
+                  "extChangePct": 1.66, "extGain": 242.52, "extSession": "post",
+                  "extTime": "2026-12-31T20:00:00-05:00", "extDate": "2026-12-31",
+                  "extNextTradeDate": "2027-01-04", "extSource": "cnbc",
+              },
+          ],
+          "transactions": [],
+          "orders": [],
+          "balanceHistory": [
+              {"date": "2026-12-30", "accountId": "FID_IRA", "balance": 575090.0, "source": "snaptrade_api"},
+              {"date": "2026-12-31", "accountId": "FID_IRA", "balance": 576290.0, "source": "snaptrade_api"},
+          ],
+          "statements": [],
+          "imports": [],
+          "settings": {"hideAccountNames": False, "privacy": False},
+      }
+      (tdp_hl / "vault.json").write_text(json.dumps(v_hl), encoding="utf-8")
+      srv_hl = create_server(
+          host="127.0.0.1", port=0, html_path=html_path,
+          vault_path=tdp_hl / "vault.json", imports_dir=tdp_hl / "imp",
+          archive_dir=tdp_hl / "arch", snaptrade_config_path=tdp_hl / "st.json",
+          plaid_config_path=tdp_hl / "pl.json", ai_config_path=tdp_hl / "ai.json",
+          gdrive_config_path=tdp_hl / "gd.json", wifi_config_path=tdp_hl / "wf.json",
+          wifi_enable_discovery_socket=False, github_config_path=tdp_hl / "gh.json",
+          quote_fetcher=None,
+      )
+      threading.Thread(target=srv_hl.serve_forever, daemon=True).start()
+      hl_url = f"http://127.0.0.1:{srv_hl.server_address[1]}/"
+      try:
+        cdp.call("Page.navigate", {"url": hl_url})
+        wait_ms(650)
+        hl_ov = cdp.eval("""(() => {
+          const card = document.getElementById('next-day-card');
+          const badge = document.getElementById('nd-session-badge');
+          const asof = document.getElementById('nd-asof-meta');
+          const cov = document.getElementById('nd-coverage-sub');
+          const prof = document.getElementById('nd-est-profit');
+          const pills = Array.from(document.querySelectorAll('#nd-movers-row .nd-mover-pill')).map(p => ({
+            sym: p.dataset.symbol,
+            hl: p.classList.contains('hl-247'),
+            px: (p.querySelector('.nd-mover-px') || {}).textContent || '',
+            title: p.title || '',
+          }));
+          return {
+            hidden: card.hidden,
+            hasWkndClass: card.classList.contains('session-weekend'),
+            badgeText: badge.textContent,
+            badgeClass: badge.className,
+            asofText: asof.textContent,
+            covText: cov.textContent,
+            profText: prof.textContent,
+            pills,
+          };
+        })()""")
+        assert not hl_ov["hidden"] and hl_ov["hasWkndClass"], hl_ov
+        assert hl_ov["badgeText"] == "24/7 WEEKEND" and "weekend" in hl_ov["badgeClass"], hl_ov
+        assert hl_ov["asofText"].startswith("Hyperliquid 24/7 + CNBC"), hl_ov
+        assert "Hyperliquid 24/7 + after-hours" in hl_ov["covText"], hl_ov
+        assert "+$49,242.52" in hl_ov["profText"], hl_ov
+        by_sym_p = {p["sym"]: p for p in hl_ov["pills"]}
+        assert by_sym_p["ETHD"]["hl"] and by_sym_p["ETHD"]["px"].startswith("24/7 $52.89") and "Hyperliquid ETH (-2x)" in by_sym_p["ETHD"]["title"], by_sym_p["ETHD"]
+        assert by_sym_p["TSLZ"]["hl"] and by_sym_p["TSLZ"]["px"].startswith("24/7 $8.18") and "Hyperliquid xyz:TSLA (-2x)" in by_sym_p["TSLZ"]["title"], by_sym_p["TSLZ"]
+        assert (not by_sym_p["EOG"]["hl"]) and by_sym_p["EOG"]["px"].startswith("AH $151.68"), by_sym_p["EOG"]
+
+        # Verify Holdings table Ext. P&L shows 24/7 tag + Hyperliquid proxy tooltip
+        cdp.eval("window.__MYNETWORTH__.setView('holdings')")
+        wait_ms(220)
+        hl_tbl = cdp.eval("""(() => {
+          const rows = Array.from(document.querySelectorAll('#holdings-tbody tr'));
+          const out = {};
+          for (const tr of rows) {
+            const symEl = tr.querySelector('.sym-ticker');
+            const extSub = tr.querySelector('.ext-sub-tag');
+            if (symEl && extSub) {
+              out[symEl.textContent.trim()] = {
+                tag: extSub.textContent.trim(),
+                title: (extSub.closest('td') || {}).title || '',
+              };
+            }
+          }
+          return out;
+        })()""")
+        assert hl_tbl["ETHD"]["tag"].startswith("24/7 $52.89") and "Hyperliquid ETH (-2x)" in hl_tbl["ETHD"]["title"], hl_tbl
+        assert hl_tbl["EOG"]["tag"].startswith("AH $151.68"), hl_tbl
+
+        # Verify Simplified Chinese translations & mobile 0px overflow
+        cdp.eval("window.__MYNETWORTH__.setView('overview')")
+        wait_ms(160)
+        cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+        wait_ms(160)
+        hl_zh = cdp.eval("""({
+          badge: document.getElementById('nd-session-badge').textContent,
+          asof: document.getElementById('nd-asof-meta').textContent,
+          cov: document.getElementById('nd-coverage-sub').textContent,
+        })""")
+        assert hl_zh["badge"] == "周末 24/7 实时", hl_zh
+        assert "Hyperliquid 24/7 + CNBC" in hl_zh["asof"], hl_zh
+        assert "Hyperliquid 24/7 + 盘后行情" in hl_zh["cov"], hl_zh
+        cdp.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True})
+        wait_ms(140)
+        ovf_hl = cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
+        assert ovf_hl <= 1, f"Mobile horizontal overflow on Hyperliquid 24/7 card: {ovf_hl}px"
+        cdp.call("Emulation.clearDeviceMetricsOverride")
+        cdp.eval("window.__MYNETWORTH__.setLang('en')")
+        print(f"[PASS] 37. Hyperliquid 24/7 Weekend/Holiday Quotes & Implied Leveraged ETFs E2E OK (badge=24/7 WEEKEND, ETHD/TSLZ 24/7 + EOG AH, zh + mobile {ovf_hl}px)")
+      finally:
+        srv_hl.shutdown()
+        srv_hl.server_close()
+
     assert not cdp.console_errors, f"Console errors detected: {cdp.console_errors}"
     assert not cdp.exceptions, f"Uncaught JS exceptions detected: {cdp.exceptions}"
     print("[PASS] Zero JS/console errors across entire E2E suite!")

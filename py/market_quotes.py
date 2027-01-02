@@ -19,6 +19,10 @@ import urllib.parse
 import urllib.request
 from zoneinfo import ZoneInfo
 
+from py.hyperliquid_quotes import (
+    fetch_hyperliquid_weekend_quotes,
+    is_us_weekend_or_holiday_closed,
+)
 from py.state_schema import MONEY_MARKET_SYMBOLS
 
 _US_EASTERN = ZoneInfo("America/New_York")
@@ -781,7 +785,7 @@ def fetch_market_quotes(
   cnbc_quotes = fetch_cnbc_extended_quotes(to_fetch, timeout=max(timeout, 8.0))
   _cnbc_ext_fields = (
       "extPrice", "extBasePrice", "extChange", "extChangePct",
-      "extSession", "extTime", "extDate", "extNextTradeDate", "extSource",
+      "extSession", "extTime", "extDate", "extNextTradeDate", "extSource", "extProxy",
   )
   for sym in to_fetch:
     val, cacheable = fetched[sym]
@@ -808,9 +812,37 @@ def fetch_market_quotes(
       for k in _cnbc_ext_fields:
         if k in cq:
           val[k] = cq[k]
+        else:
+          val.pop(k, None)
     elif val is not None and cq.get("extClear"):
       val["extClear"] = True
     fetched[sym] = (val, cacheable)
+
+  # During US weekends and market holidays (when regular & CNBC extended sessions are closed),
+  # overlay live 24/7 Hyperliquid quotes (direct HIP-3 xyz equities + implied crypto/index/leveraged
+  # ETFs) while preserving CNBC's last after-hours quote for uncovered tickers.
+  if is_us_weekend_or_holiday_closed():
+    hl_reg_closes = {
+        sym: float(val["price"])
+        for sym, (val, _) in fetched.items()
+        if isinstance(val, dict) and float(val.get("price") or 0.0) > 0.0
+    }
+    if hl_reg_closes:
+      hl_quotes = fetch_hyperliquid_weekend_quotes(
+          list(hl_reg_closes.keys()),
+          hl_reg_closes,
+          timeout=max(timeout, 8.0),
+      )
+      for sym, hq in hl_quotes.items():
+        val, cacheable = fetched.get(sym, (None, False))
+        if isinstance(val, dict) and hq.get("extSession") and hq.get("extPrice"):
+          val.pop("extClear", None)
+          for k in _cnbc_ext_fields:
+            if k in hq:
+              val[k] = hq[k]
+            else:
+              val.pop(k, None)
+          fetched[sym] = (val, cacheable)
 
   done_ts = time.monotonic()
   with _CACHE_LOCK:
@@ -843,7 +875,7 @@ def fetch_extended_market_quotes(
   cnbc_quotes = fetch_cnbc_extended_quotes(clean_syms, timeout=timeout)
   _cnbc_ext_fields = (
       "extPrice", "extBasePrice", "extChange", "extChangePct",
-      "extSession", "extTime", "extDate", "extNextTradeDate", "extSource",
+      "extSession", "extTime", "extDate", "extNextTradeDate", "extSource", "extProxy",
   )
 
   now = time.monotonic()
@@ -896,6 +928,29 @@ def fetch_extended_market_quotes(
         v_copy = dict(val)
         v_copy["extOnly"] = True
         out[sym] = v_copy
+
+  # During US weekends and market holidays, overlay live 24/7 Hyperliquid quotes
+  if is_us_weekend_or_holiday_closed():
+    hl_reg_closes = {
+        sym: float(val["price"])
+        for sym, val in out.items()
+        if isinstance(val, dict) and float(val.get("price") or 0.0) > 0.0
+    }
+    if hl_reg_closes:
+      hl_quotes = fetch_hyperliquid_weekend_quotes(
+          list(hl_reg_closes.keys()),
+          hl_reg_closes,
+          timeout=timeout,
+      )
+      for sym, hq in hl_quotes.items():
+        val = out.get(sym)
+        if isinstance(val, dict) and hq.get("extSession") and hq.get("extPrice"):
+          val.pop("extClear", None)
+          for k in _cnbc_ext_fields:
+            if k in hq:
+              val[k] = hq[k]
+            else:
+              val.pop(k, None)
 
   done_ts = time.monotonic()
   with _CACHE_LOCK:
@@ -1062,7 +1117,7 @@ def enrich_positions_with_quotes(
 
   _EXT_KEYS = (
       "extPrice", "extBasePrice", "extChange", "extChangePct",
-      "extGain", "extSession", "extTime", "extDate", "extNextTradeDate", "extSource",
+      "extGain", "extSession", "extTime", "extDate", "extNextTradeDate", "extSource", "extProxy",
   )
 
   today_buys_cache: dict[str, dict[tuple[str, str], tuple[float, float]]] = {}
@@ -1080,19 +1135,22 @@ def enrich_positions_with_quotes(
     qty = float(p.get("quantity") or 0.0)
     pos_touched = False
 
-    # 1. Update Pre-Market / After-Hours extended quote fields for ALL quotable holdings
+    # 1. Update Pre-Market / After-Hours / Weekend 24/7 extended quote fields for ALL quotable holdings
     #    (never modifies regular-hours currentValue, lastPrice, or broker dayGain).
     ext_sess = str(q.get("extSession") or "").strip().lower()
     ext_px = float(q.get("extPrice") or 0.0)
     ext_base = float(q.get("extBasePrice") or mkt_px)
-    if ext_sess in ("pre", "post") and ext_px > 0.0 and ext_base > 0.0 and 0.5 <= (ext_px / ext_base) <= 2.0:
+    is_hl_247 = ext_sess in ("weekend", "holiday")
+    min_ratio, max_ratio = (0.2, 3.0) if is_hl_247 else (0.5, 2.0)
+    if ext_sess in ("pre", "post", "weekend", "holiday") and ext_px > 0.0 and ext_base > 0.0 and min_ratio <= (ext_px / ext_base) <= max_ratio:
       ext_chg = round(ext_px - ext_base, 4)
       ext_chg_pct = round((ext_chg / ext_base) * 100.0, 2)
       ext_gain = round(qty * (ext_px - ext_base), 2)
       ext_date = str(q.get("extDate") or q.get("tradeDate") or dt.datetime.now(_US_EASTERN).date().isoformat())
       ext_next = str(q.get("extNextTradeDate") or (ext_date if ext_sess == "pre" else next_us_trading_day(ext_date)))
       ext_time = str(q.get("extTime") or "")
-      ext_src = str(q.get("extSource") or "cnbc")
+      ext_src = str(q.get("extSource") or ("hyperliquid" if is_hl_247 else "cnbc"))
+      ext_proxy = str(q.get("extProxy") or "")
       if (
           p.get("extSession") != ext_sess
           or abs(float(p.get("extPrice") or 0.0) - ext_px) > 0.0001
@@ -1101,6 +1159,7 @@ def enrich_positions_with_quotes(
           or p.get("extTime") != ext_time
           or p.get("extNextTradeDate") != ext_next
           or p.get("extSource") != ext_src
+          or str(p.get("extProxy") or "") != ext_proxy
       ):
         p["extPrice"] = round(ext_px, 4)
         p["extBasePrice"] = round(ext_base, 4)
@@ -1112,6 +1171,10 @@ def enrich_positions_with_quotes(
         p["extDate"] = ext_date
         p["extNextTradeDate"] = ext_next
         p["extSource"] = ext_src
+        if ext_proxy:
+          p["extProxy"] = ext_proxy
+        else:
+          p.pop("extProxy", None)
         pos_touched = True
     elif any(k in p for k in _EXT_KEYS):
       # Only clear existing extended quotes when regular market is genuinely active or regular

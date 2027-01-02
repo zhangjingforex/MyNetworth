@@ -8230,6 +8230,268 @@ Z99999999,Youth Account,VOO,VANGUARD S&P 500,0.2,$500.00,+$10.00,"$100.00",+$2.0
     post_m = {p["date"]: p["balance"] for p in v_clean_base["balanceHistory"] if p["accountId"] == "IRA_J"}
     self.assertAlmostEqual(float(post_m["2026-12-20"]), 1_022_800.0, places=2)
 
+  def test_hyperliquid_24_7_weekend_holiday_quotes_and_scheduler(self) -> None:
+    """Verify Hyperliquid 24/7 weekend & US-holiday quotes: session windows, exact 4 PM / 1 PM ET
+    close baseline extraction & caching, direct HIP-3 xyz parity guard & collision blocklist,
+    1x & leveraged/inverse ETF implied moves, partial overlay over stale CNBC POST_MKT quotes,
+    enrichment cleanup on Monday CNBC open, and periodic weekend auto-sync scheduling."""
+    import datetime as dt
+    import time
+    from zoneinfo import ZoneInfo
+    from py.hyperliquid_quotes import (
+        clear_hyperliquid_cache,
+        fetch_hyperliquid_weekend_quotes,
+        hyperliquid_ext_session_name,
+        is_us_weekend_or_holiday_closed,
+        last_us_regular_close_dt,
+    )
+    from py.market_quotes import enrich_positions_with_quotes
+    from py.server import ExtQuoteAutoSyncManager, VaultStore
+
+    et = ZoneInfo("America/New_York")
+    clear_hyperliquid_cache()
+
+    # --- 1. US weekend / holiday closure windows, session labels & exact last close timestamps ---
+    ts_mon_reg = dt.datetime(2027, 1, 4, 11, 0, tzinfo=et).timestamp()
+    ts_mon_ah = dt.datetime(2027, 1, 4, 17, 0, tzinfo=et).timestamp()
+    ts_fri_ah = dt.datetime(2027, 1, 8, 19, 50, tzinfo=et).timestamp()
+    ts_fri_closed = dt.datetime(2027, 1, 8, 20, 5, tzinfo=et).timestamp()
+    ts_thu_nye_eve = dt.datetime(2026, 12, 31, 20, 30, tzinfo=et).timestamp()
+    ts_fri_nyd_noon = dt.datetime(2027, 1, 1, 12, 0, tzinfo=et).timestamp()
+    ts_fri_nyd_eve = dt.datetime(2027, 1, 1, 19, 0, tzinfo=et).timestamp()
+    ts_sat_jan2 = dt.datetime(2027, 1, 2, 12, 55, tzinfo=et).timestamp()
+    ts_sun_before = dt.datetime(2027, 1, 3, 19, 50, tzinfo=et).timestamp()
+    ts_sun_open = dt.datetime(2027, 1, 3, 20, 0, tzinfo=et).timestamp()
+    ts_mlk_noon = dt.datetime(2027, 1, 18, 12, 0, tzinfo=et).timestamp()
+    ts_mlk_eve = dt.datetime(2027, 1, 18, 19, 0, tzinfo=et).timestamp()
+    ts_xmas_noon = dt.datetime(2026, 12, 25, 12, 0, tzinfo=et).timestamp()
+
+    self.assertFalse(is_us_weekend_or_holiday_closed(ts_mon_reg))
+    self.assertFalse(is_us_weekend_or_holiday_closed(ts_mon_ah))
+    self.assertFalse(is_us_weekend_or_holiday_closed(ts_fri_ah))
+    self.assertTrue(is_us_weekend_or_holiday_closed(ts_fri_closed))
+    self.assertEqual(hyperliquid_ext_session_name(ts_fri_closed), "weekend")
+    self.assertEqual(last_us_regular_close_dt(ts_fri_closed).strftime("%Y-%m-%d %H:%M"), "2027-01-08 16:00")
+
+    # Holiday eve (Thu Dec 31 20:30 ET) & Friday New Year's Day (all day because Sat follows!)
+    self.assertTrue(is_us_weekend_or_holiday_closed(ts_thu_nye_eve))
+    self.assertEqual(hyperliquid_ext_session_name(ts_thu_nye_eve), "holiday")
+    self.assertTrue(is_us_weekend_or_holiday_closed(ts_fri_nyd_noon))
+    self.assertTrue(is_us_weekend_or_holiday_closed(ts_fri_nyd_eve))
+    self.assertEqual(hyperliquid_ext_session_name(ts_fri_nyd_noon), "holiday")
+    self.assertEqual(last_us_regular_close_dt(ts_fri_nyd_noon).strftime("%Y-%m-%d %H:%M"), "2026-12-31 16:00")
+
+    # Saturday Jan 2 -> weekend, last close is Thu Dec 31 16:00 ET (skips Fri Jan 1 holiday)
+    self.assertTrue(is_us_weekend_or_holiday_closed(ts_sat_jan2))
+    self.assertEqual(hyperliquid_ext_session_name(ts_sat_jan2), "weekend")
+    self.assertEqual(last_us_regular_close_dt(ts_sat_jan2).strftime("%Y-%m-%d %H:%M"), "2026-12-31 16:00")
+    self.assertTrue(is_us_weekend_or_holiday_closed(ts_sun_before))
+    self.assertFalse(is_us_weekend_or_holiday_closed(ts_sun_open))
+
+    # Monday holiday (MLK Day): closed during day, reopens 18:00 ET before Tuesday
+    self.assertTrue(is_us_weekend_or_holiday_closed(ts_mlk_noon))
+    self.assertEqual(hyperliquid_ext_session_name(ts_mlk_noon), "holiday")
+    self.assertEqual(last_us_regular_close_dt(ts_mlk_noon).strftime("%Y-%m-%d %H:%M"), "2027-01-15 16:00")
+    self.assertFalse(is_us_weekend_or_holiday_closed(ts_mlk_eve))
+
+    # Christmas Day 2026 -> last regular close was Christmas Eve 13:00 ET half-day
+    self.assertTrue(is_us_weekend_or_holiday_closed(ts_xmas_noon))
+    self.assertEqual(last_us_regular_close_dt(ts_xmas_noon).strftime("%Y-%m-%d %H:%M"), "2026-12-24 13:00")
+
+    # --- 2. Mocked Hyperliquid API: direct xyz, proxies, leveraged/inverse ETFs, collision guards & caching ---
+    bar_15_open_ms = int(dt.datetime(2026, 12, 31, 15, 0, tzinfo=et).timestamp() * 1000)
+    bar_15_close_ms = int(dt.datetime(2026, 12, 31, 15, 59, 59, 999000, tzinfo=et).timestamp() * 1000)
+    candle_closes = {
+        "ETH": 1600.0,
+        "BTC": 50000.0,
+        "xyz:TSLA": 400.0,
+        "xyz:SP500": 7200.0,
+        "xyz:XYZ100": 22000.0,
+        "xyz:RAMP": 140.0,   # private company perp colliding with NYSE RAMP ($32) -> must reject!
+        "xyz:FAKE": 95.0,    # unlisted ticker test
+    }
+    live_main = {"ETH": "1520.0", "BTC": "48000.0"}          # ETH -5.0%, BTC -4.0%
+    live_xyz = {
+        "xyz:TSLA": "396.0",      # -1.0%
+        "xyz:SP500": "7128.0",    # -1.0%
+        "xyz:XYZ100": "21780.0",  # -1.0%
+        "xyz:CL": "89.33",        # Oil perp — must NOT match Colgate-Palmolive CL!
+        "xyz:RAMP": "145.0",      # Private company perp — must NOT match NYSE RAMP!
+        "xyz:FAKE": "97.0",       # Parity mismatch vs $20 stock -> must reject!
+    }
+    api_calls: list[str] = []
+
+    def _fake_hl_post(body: dict[str, object]) -> object:
+      typ = str(body.get("type") or "")
+      if typ == "allMids":
+        dex = str(body.get("dex") or "")
+        api_calls.append(f"allMids:{dex}")
+        return dict(live_xyz if dex == "xyz" else live_main)
+      if typ == "candleSnapshot":
+        req = body.get("req") or {}
+        coin = str(req.get("coin") or "")
+        api_calls.append(f"candle:{coin}")
+        c_px = candle_closes.get(coin)
+        if c_px is None:
+          return []
+        return [{"t": bar_15_open_ms, "T": bar_15_close_ms, "o": str(c_px), "c": str(c_px)}]
+      return {}
+
+    reg_closes = {
+        "ETHD": 48.0,     # ETH x -2 -> -5% * -2 = +10% -> $52.80
+        "TSLZ": 8.0,      # xyz:TSLA x -2 -> -1% * -2 = +2% -> $8.16
+        "TSLA": 401.0,    # direct xyz:TSLA (400/401 = 0.9975 parity OK) -> -1% -> $396.99
+        "BITU": 50.0,     # BTC x +2 -> -4% * +2 = -8% -> $46.00
+        "VOO": 650.0,     # xyz:SP500 x +1 -> -1% -> $643.50
+        "SQQQ": 20.0,     # xyz:XYZ100 x -3 -> -1% * -3 = +3% -> $20.60
+        "EOG": 149.2,     # not on Hyperliquid -> omitted (preserves CNBC)
+        "CL": 90.0,       # blocklisted oil symbol -> omitted!
+        "RAMP": 32.0,     # blocklisted + parity fail -> omitted!
+        "FAKE": 20.0,     # unlisted parity fail (95 vs 20) -> omitted!
+    }
+
+    # Weekday regular/after-hours must return empty dict (CNBC stays primary)
+    self.assertEqual(
+        fetch_hyperliquid_weekend_quotes(list(reg_closes.keys()), reg_closes, now_ts=ts_mon_ah, http_post=_fake_hl_post),
+        {},
+    )
+    self.assertEqual(api_calls, [])
+
+    # Saturday Jan 2 -> live Hyperliquid 24/7 quotes!
+    hl_res = fetch_hyperliquid_weekend_quotes(list(reg_closes.keys()), reg_closes, now_ts=ts_sat_jan2, http_post=_fake_hl_post)
+    self.assertEqual(sorted(hl_res.keys()), ["BITU", "ETHD", "SQQQ", "TSLA", "TSLZ", "VOO"])
+    self.assertAlmostEqual(hl_res["ETHD"]["extPrice"], 52.80, places=2)
+    self.assertAlmostEqual(hl_res["ETHD"]["extChangePct"], 10.0, places=2)
+    self.assertEqual(hl_res["ETHD"]["extSession"], "weekend")
+    self.assertEqual(hl_res["ETHD"]["extSource"], "hyperliquid")
+    self.assertEqual(hl_res["ETHD"]["extProxy"], "ETH (-2x)")
+    self.assertEqual(hl_res["ETHD"]["extNextTradeDate"], "2027-01-04")
+
+    self.assertAlmostEqual(hl_res["TSLZ"]["extPrice"], 8.16, places=2)
+    self.assertAlmostEqual(hl_res["TSLZ"]["extChangePct"], 2.0, places=2)
+    self.assertEqual(hl_res["TSLZ"]["extProxy"], "xyz:TSLA (-2x)")
+
+    self.assertAlmostEqual(hl_res["TSLA"]["extPrice"], 396.99, places=2)
+    self.assertEqual(hl_res["TSLA"]["extProxy"], "xyz:TSLA")
+
+    self.assertAlmostEqual(hl_res["BITU"]["extPrice"], 46.00, places=2)
+    self.assertAlmostEqual(hl_res["BITU"]["extChangePct"], -8.0, places=2)
+    self.assertEqual(hl_res["BITU"]["extProxy"], "BTC (+2x)")
+
+    self.assertAlmostEqual(hl_res["VOO"]["extPrice"], 643.50, places=2)
+    self.assertEqual(hl_res["VOO"]["extProxy"], "xyz:SP500")
+
+    self.assertAlmostEqual(hl_res["SQQQ"]["extPrice"], 20.60, places=2)
+    self.assertAlmostEqual(hl_res["SQQQ"]["extChangePct"], 3.0, places=2)
+    self.assertEqual(hl_res["SQQQ"]["extProxy"], "xyz:XYZ100 (-3x)")
+
+    # 2nd weekend poll with moved ETH price uses cached 4 PM ET candles (ZERO candleSnapshot calls!)
+    candle_calls_first = [c for c in api_calls if c.startswith("candle:")]
+    self.assertGreaterEqual(len(candle_calls_first), 5)
+    api_calls.clear()
+    live_main["ETH"] = "1440.0"  # ETH -10% -> ETHD +20% -> $57.60
+    hl_res2 = fetch_hyperliquid_weekend_quotes(["ETHD", "TSLZ"], reg_closes, now_ts=ts_sat_jan2 + 300, http_post=_fake_hl_post)
+    self.assertEqual([c for c in api_calls if c.startswith("candle:")], [])
+    self.assertAlmostEqual(hl_res2["ETHD"]["extPrice"], 57.60, places=2)
+    self.assertAlmostEqual(hl_res2["ETHD"]["extChangePct"], 20.0, places=2)
+
+    # Holiday run (Fri Jan 1 New Year's Day) tags extSession='holiday'
+    hl_hol = fetch_hyperliquid_weekend_quotes(["ETHD"], reg_closes, now_ts=ts_fri_nyd_noon, http_post=_fake_hl_post)
+    self.assertEqual(hl_hol["ETHD"]["extSession"], "holiday")
+    self.assertEqual(hl_hol["ETHD"]["extNextTradeDate"], "2027-01-04")
+
+    # --- 3. Enrich positions with mixed Hyperliquid + CNBC quotes, then verify clean Monday handoff ---
+    positions = [
+        {"accountId": "A1", "symbol": "ETHD", "quantity": 1000.0, "lastPrice": 48.0, "currentValue": 48000.0, "costBasis": 48000.0, "dayGain": 0.0, "dayGainSource": "broker", "isCoreCash": False, "asOf": "2026-12-31"},
+        {"accountId": "A1", "symbol": "EOG", "quantity": 100.0, "lastPrice": 149.2, "currentValue": 14920.0, "costBasis": 14920.0, "dayGain": 0.0, "dayGainSource": "broker", "isCoreCash": False, "asOf": "2026-12-31"},
+    ]
+    mixed_quotes = {
+        "ETHD": dict({"symbol": "ETHD", "price": 48.0, "prevClose": 49.0, "tradeDate": "2026-12-31"}, **hl_res2["ETHD"]),
+        "EOG": {
+            "symbol": "EOG", "price": 149.2, "prevClose": 149.5, "tradeDate": "2026-12-31",
+            "extPrice": 151.68, "extBasePrice": 149.2, "extSession": "post",
+            "extTime": "2026-12-31T20:00:00-05:00", "extDate": "2026-12-31",
+            "extNextTradeDate": "2027-01-04", "extSource": "cnbc",
+        },
+    }
+    upd1 = enrich_positions_with_quotes(positions, fetcher=lambda _s: mixed_quotes, force=True)
+    self.assertEqual(upd1, 2)
+    self.assertEqual(positions[0]["extSession"], "weekend")
+    self.assertEqual(positions[0]["extSource"], "hyperliquid")
+    self.assertEqual(positions[0]["extProxy"], "ETH (-2x)")
+    self.assertAlmostEqual(positions[0]["extGain"], 9600.0, places=2)
+    self.assertEqual(positions[1]["extSession"], "post")
+    self.assertEqual(positions[1]["extSource"], "cnbc")
+    self.assertNotIn("extProxy", positions[1])
+
+    # Monday pre-market CNBC quote replaces weekend Hyperliquid quote and cleanly strips extProxy
+    mon_cnbc = {
+        "ETHD": {
+            "symbol": "ETHD", "price": 48.0, "prevClose": 49.0, "tradeDate": "2026-12-31",
+            "extPrice": 55.0, "extBasePrice": 48.0, "extSession": "pre",
+            "extTime": "2027-01-04T07:30:00-05:00", "extDate": "2027-01-04",
+            "extNextTradeDate": "2027-01-04", "extSource": "cnbc",
+        },
+    }
+    enrich_positions_with_quotes(positions, fetcher=lambda _s: mon_cnbc, force=True)
+    self.assertEqual(positions[0]["extSession"], "pre")
+    self.assertEqual(positions[0]["extSource"], "cnbc")
+    self.assertNotIn("extProxy", positions[0])
+
+    # --- 4. ExtQuoteAutoSyncManager actively ticks every interval on Saturday (24/7 mode!) ---
+    with tempfile.TemporaryDirectory() as td:
+      vpath = Path(td) / "vault.json"
+      v0 = empty_vault()
+      v0["accounts"] = {"A1": {"id": "A1", "name": "IRA", "institution": "Fidelity", "type": "Traditional IRA", "taxBucket": "tax_deferred", "currentValue": 48000.0, "cashValue": 0.0, "investedValue": 48000.0, "asOf": "2026-12-31"}}
+      v0["positions"] = [{
+          "accountId": "A1", "accountName": "IRA", "symbol": "ETHD", "description": "2x Short ETH",
+          "quantity": 1000.0, "lastPrice": 48.0, "currentValue": 48000.0, "costBasis": 48000.0,
+          "dayGain": 0.0, "dayGainPct": 0.0, "dayGainSource": "broker", "isCoreCash": False, "asOf": "2026-12-31",
+      }]
+      vpath.write_text(json.dumps(v0), encoding="utf-8")
+      store = VaultStore(vpath)
+      fake_now = [ts_sat_jan2]
+      ticks = {"n": 0, "px": 52.80}
+
+      def _wknd_fetcher(_syms: list[str]) -> dict[str, object]:
+        ticks["n"] += 1
+        return {
+            "ETHD": {
+                "symbol": "ETHD", "price": 48.0, "prevClose": 49.0, "tradeDate": "2026-12-31",
+                "extPrice": ticks["px"], "extBasePrice": 48.0, "extSession": "weekend",
+                "extTime": "2027-01-02T13:00:00-05:00", "extDate": "2027-01-02",
+                "extNextTradeDate": "2027-01-04", "extSource": "hyperliquid", "extProxy": "ETH (-2x)",
+                "extOnly": True,
+            }
+        }
+
+      mgr = ExtQuoteAutoSyncManager(store, quote_fetcher=_wknd_fetcher, poll_interval_sec=0.02, clock_fn=lambda: fake_now[0])
+      try:
+        st0 = mgr.public_status()
+        self.assertFalse(st0["inExtendedWindow"])
+        self.assertTrue(st0["inWeekend247Window"])
+        self.assertTrue(st0["autoSyncActiveNow"])
+        mgr.start_auto_sync()
+        fake_now[0] += 6.0
+        deadline = time.time() + 3.0
+        while ticks["n"] < 1 and time.time() < deadline:
+          time.sleep(0.02)
+        self.assertGreaterEqual(ticks["n"], 1)
+        # Advance 5m on Saturday -> runs 2nd live tick automatically (NOT paused until Sunday!)
+        prev_n = ticks["n"]
+        ticks["px"] = 54.00
+        fake_now[0] += 305.0
+        deadline = time.time() + 3.0
+        while ticks["n"] <= prev_n and time.time() < deadline:
+          time.sleep(0.02)
+        self.assertGreater(ticks["n"], prev_n)
+        _, snap_sat = store.snapshot()
+        self.assertAlmostEqual(snap_sat["positions"][0]["extPrice"], 54.00, places=2)
+        self.assertEqual(snap_sat["positions"][0]["extProxy"], "ETH (-2x)")
+      finally:
+        mgr.stop_auto_sync()
+        clear_hyperliquid_cache()
+
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

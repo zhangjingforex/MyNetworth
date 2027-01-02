@@ -390,6 +390,10 @@
     border-color: rgba(217, 119, 6, 0.42);
     background: linear-gradient(135deg, rgba(217, 119, 6, 0.065) 0%, var(--bg) 52%);
   }
+  .next-day-card.session-weekend {
+    border-color: rgba(8, 153, 129, 0.42);
+    background: linear-gradient(135deg, rgba(8, 153, 129, 0.065) 0%, var(--bg) 52%);
+  }
 
   .nd-top-row {
     display: flex;
@@ -438,12 +442,26 @@
     border: 1px solid var(--accent-border);
     color: var(--accent-hover);
   }
+  .nd-session-badge.weekend,
+  .nd-session-badge.holiday {
+    background: rgba(8, 153, 129, 0.14);
+    border: 1px solid rgba(8, 153, 129, 0.42);
+    color: #047857;
+  }
   :root[data-theme="dark"] .nd-session-badge.post {
     color: #a5b4fc;
+  }
+  :root[data-theme="dark"] .nd-session-badge.weekend,
+  :root[data-theme="dark"] .nd-session-badge.holiday {
+    color: #34d399;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) .nd-session-badge.post {
       color: #a5b4fc;
+    }
+    :root:not([data-theme="light"]) .nd-session-badge.weekend,
+    :root:not([data-theme="light"]) .nd-session-badge.holiday {
+      color: #34d399;
     }
   }
 
@@ -611,6 +629,10 @@
     font-family: var(--mono);
     font-size: 10px;
     color: var(--muted);
+  }
+  .nd-mover-pill.hl-247 .nd-mover-px {
+    color: var(--up);
+    font-weight: 700;
   }
 
   .ext-cell {

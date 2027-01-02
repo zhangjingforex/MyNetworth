@@ -2834,6 +2834,10 @@
       let extQuotableCount = 0;
       let extPreCount = 0;
       let extPostCount = 0;
+      let extWeekendCount = 0;
+      let extHolidayCount = 0;
+      let extHyperliquidCount = 0;
+      let extCnbcCount = 0;
       let extLatestTime = "";
       let extNextTradeDate = "";
       const extQuotedTickers = new Set();
@@ -3076,23 +3080,30 @@
           const extDateStr = String(p.extDate || "").slice(0, 10);
           const qDateStr = String(p.quoteTradeDate || "").slice(0, 10);
           const extFresh = !qDateStr || !extDateStr || extDateStr >= qDateStr;
+          const isHl247Sess = rawExtSess === "weekend" || rawExtSess === "holiday";
+          const minExtRatio = isHl247Sess ? 0.2 : 0.5;
+          const maxExtRatio = isHl247Sess ? 3.0 : 2.0;
           const extValid = Boolean(
             quotablePos
-            && (rawExtSess === "pre" || rawExtSess === "post")
+            && (rawExtSess === "pre" || rawExtSess === "post" || isHl247Sess)
             && rawExtPx > 0
             && rawExtBase > 0
             && p.quantity > 1e-8
             && extFresh
-            && (rawExtPx / rawExtBase) >= 0.5
-            && (rawExtPx / rawExtBase) <= 2.0
+            && (rawExtPx / rawExtBase) >= minExtRatio
+            && (rawExtPx / rawExtBase) <= maxExtRatio
           );
           if (extValid) {
             const extChg = +(rawExtPx - rawExtBase).toFixed(4);
             const extChgPct = +(((rawExtPx - rawExtBase) / rawExtBase) * 100).toFixed(2);
             const extGain = +(p.quantity * (rawExtPx - rawExtBase)).toFixed(2);
             const extBaseVal = +(p.quantity * rawExtBase).toFixed(2);
+            const rawExtSrc = String(p.extSource || (isHl247Sess ? "hyperliquid" : "cnbc")).trim().toLowerCase();
+            const rawExtProxy = String(p.extProxy || "").trim();
             p.hasExtQuote = true;
             p.extSession = rawExtSess;
+            p.extSource = rawExtSrc;
+            p.extProxy = rawExtProxy;
             p.extPrice = +rawExtPx.toFixed(4);
             p.extBasePrice = +rawExtBase.toFixed(4);
             p.extChange = extChg;
@@ -3105,7 +3116,11 @@
             extQuotedCount++;
             extQuotedTickers.add(symUp);
             if (rawExtSess === "pre") extPreCount++;
+            else if (rawExtSess === "weekend") extWeekendCount++;
+            else if (rawExtSess === "holiday") extHolidayCount++;
             else extPostCount++;
+            if (rawExtSrc === "hyperliquid") extHyperliquidCount++;
+            else extCnbcCount++;
             const et = String(p.extTime || "");
             if (et && (!extLatestTime || et > extLatestTime)) extLatestTime = et;
             const ntd = String(p.extNextTradeDate || "").slice(0, 10);
@@ -3113,6 +3128,8 @@
           } else {
             p.hasExtQuote = false;
             p.extSession = "";
+            p.extSource = "";
+            p.extProxy = "";
             p.extPrice = 0;
             p.extBasePrice = 0;
             p.extChange = 0;
@@ -3165,6 +3182,8 @@
             totalGain: 0,
             hasExtQuote: false,
             extSession: "",
+            extSource: "",
+            extProxy: "",
             extPrice: 0,
             extBasePrice: 0,
             extChange: 0,
@@ -3202,6 +3221,8 @@
           cur.extBaseValue = +(cur.extBaseValue + (p.extBaseValue || 0)).toFixed(2);
           if (!cur.extTime || (p.extTime && p.extTime >= cur.extTime)) {
             cur.extSession = p.extSession;
+            cur.extSource = p.extSource || cur.extSource;
+            cur.extProxy = p.extProxy || "";
             cur.extPrice = p.extPrice;
             cur.extBasePrice = p.extBasePrice;
             cur.extChange = p.extChange;
@@ -3268,11 +3289,21 @@
         .sort((a, b) => b.currentValue - a.currentValue);
       const top5Pct = aggregatedPositions.slice(0, 5).reduce((s, g) => s + g.weight, 0);
 
+      const hasHl247 = (extWeekendCount + extHolidayCount) > 0;
+      const ndSession = hasHl247
+        ? (extHolidayCount > 0 && extWeekendCount === 0 ? "holiday" : "weekend")
+        : ((extPreCount > 0 && extPostCount > 0) ? "mixed" : (extPreCount > 0 ? "pre" : (extPostCount > 0 ? "post" : null)));
       const nextDayEstimate = {
         hasData: extQuotedCount > 0,
-        session: (extPreCount > 0 && extPostCount > 0) ? "mixed" : (extPreCount > 0 ? "pre" : (extPostCount > 0 ? "post" : null)),
+        session: ndSession,
+        hasHyperliquid: extHyperliquidCount > 0,
+        hasCnbc: extCnbcCount > 0,
         preCount: extPreCount,
         postCount: extPostCount,
+        weekendCount: extWeekendCount,
+        holidayCount: extHolidayCount,
+        hyperliquidCount: extHyperliquidCount,
+        cnbcCount: extCnbcCount,
         quotedCount: extQuotedCount,
         quotableCount: extQuotableCount,
         quotedTickers: extQuotedTickers.size,
@@ -3293,6 +3324,8 @@
           .map((g) => ({
             symbol: g.symbol,
             extSession: g.extSession,
+            extSource: g.extSource || "",
+            extProxy: g.extProxy || "",
             extPrice: g.extPrice,
             extBasePrice: g.extBasePrice,
             extChange: g.extChange,

@@ -16,8 +16,15 @@
     };
 
     const nd = d.nextDayEstimate;
+    const ndSessLbl = nd && nd.session === "pre"
+      ? "Pre-Market"
+      : (nd && nd.session === "weekend"
+          ? "24/7 Weekend"
+          : (nd && nd.session === "holiday"
+              ? "24/7 Holiday"
+              : (nd && nd.session === "mixed" ? "Pre/After-Hours" : "After-Hours")));
     const nwTip = (nd && nd.hasData)
-      ? `Est. Next Trading Day: ${fmtMoney(nd.estimatedNetWorth)} (${fmtMoney(nd.estimatedProfit, { signed: true })} in ${nd.session === "pre" ? "Pre-Market" : (nd.session === "mixed" ? "Pre/After-Hours" : "After-Hours")})`
+      ? `Est. Next Trading Day: ${fmtMoney(nd.estimatedNetWorth)} (${fmtMoney(nd.estimatedProfit, { signed: true })} in ${ndSessLbl})`
       : "";
     setTxt("kpi-networth", fmtMoney(k.totalNetWorth), null, nwTip);
     setTxt("kpi-asof", k.asOf !== "--" ? fmtMonthDay(k.asOf) : "--", null, k.asOf !== "--" ? `As of ${fmtShortDate(k.asOf)}` : "");
@@ -89,12 +96,20 @@
     }
     card.hidden = false;
     const sess = nd.session || "post";
+    const isHl247 = sess === "weekend" || sess === "holiday";
     card.classList.toggle("session-pre", sess === "pre");
+    card.classList.toggle("session-weekend", isHl247);
 
     const badge = document.getElementById("nd-session-badge");
     if (badge) {
       badge.className = `nd-session-badge ${sess}`;
-      const badgeTxt = sess === "pre" ? "PRE-MARKET" : (sess === "mixed" ? "PRE + AH" : "AFTER-HOURS");
+      const badgeTxt = sess === "pre"
+        ? "PRE-MARKET"
+        : (sess === "weekend"
+            ? "24/7 WEEKEND"
+            : (sess === "holiday"
+                ? "24/7 HOLIDAY"
+                : (sess === "mixed" ? "PRE + AH" : "AFTER-HOURS")));
       badge.textContent = nwTr(badgeTxt);
     }
 
@@ -117,7 +132,10 @@
       ? eq.autoSyncMinutes
       : (typeof APP.extQuoteAutoSyncMinutes === "number" ? APP.extQuoteAutoSyncMinutes : 5);
     if (asofEl) {
-      asofEl.textContent = nd.latestExtTime ? nwTr(`CNBC • ${fmtLocalDateTime(nd.latestExtTime)}`) : "";
+      const srcPrefix = nd.hasHyperliquid
+        ? (nd.hasCnbc ? "Hyperliquid 24/7 + CNBC" : "Hyperliquid 24/7")
+        : "CNBC";
+      asofEl.textContent = nd.latestExtTime ? nwTr(`${srcPrefix} • ${fmtLocalDateTime(nd.latestExtTime)}`) : "";
       if (APP.serverMode) {
         if (eqMins > 0) {
           const nextTxt = eq.nextSyncAt ? ` • Next: ${fmtLocalDateTime(eq.nextSyncAt)}` : "";
@@ -137,9 +155,12 @@
       if (Array.from(autoSel.options).some((o) => o.value === strVal)) {
         autoSel.value = strVal;
       }
+      const syncActiveNow = eq.autoSyncActiveNow !== undefined
+        ? Boolean(eq.autoSyncActiveNow)
+        : Boolean(eq.inExtendedWindow !== false);
       if (autoDot) {
-        autoDot.classList.toggle("on", eqMins > 0 && Boolean(eq.inExtendedWindow !== false));
-        autoDot.classList.toggle("paused", eqMins > 0 && eq.inExtendedWindow === false);
+        autoDot.classList.toggle("on", eqMins > 0 && syncActiveNow);
+        autoDot.classList.toggle("paused", eqMins > 0 && !syncActiveNow);
       }
       autoWrap.title = eqMins > 0
         ? nwTr(eq.nextSyncAt
@@ -210,7 +231,9 @@
     const covSub = document.getElementById("nd-coverage-sub");
     if (covVal) covVal.textContent = nwTr(`${nd.quotedTickers} / ${Math.max(nd.quotedTickers, nd.quotableTickers)} tickers`);
     if (covSub) {
-      const sessDesc = sess === "pre" ? "Pre-market quotes applied" : (sess === "mixed" ? "Pre-market + after-hours quotes" : "After-hours quotes applied");
+      const sessDesc = nd.hasHyperliquid
+        ? (nd.hasCnbc ? "Hyperliquid 24/7 + after-hours" : "Hyperliquid 24/7 live quotes")
+        : (sess === "pre" ? "Pre-market quotes applied" : (sess === "mixed" ? "Pre-market + after-hours quotes" : "After-hours quotes applied"));
       covSub.textContent = nwTr(`${fmtMoney(nd.quotedBaseValue, { compact: true })} quoted • ${sessDesc}`);
     }
 
@@ -220,12 +243,16 @@
       const movers = (nd.topMovers || []).slice(0, 8);
       for (const m of movers) {
         const mCls = m.extGain > 0 ? "pos" : (m.extGain < 0 ? "neg" : "muted");
-        const tag = m.extSession === "pre" ? "PM" : "AH";
+        const isMover247 = m.extSession === "weekend" || m.extSession === "holiday";
+        const tag = m.extSession === "pre" ? "PM" : (isMover247 ? "24/7" : "AH");
+        const srcNote = m.extSource === "hyperliquid"
+          ? (m.extProxy ? ` • Hyperliquid ${m.extProxy}` : " • Hyperliquid 24/7")
+          : "";
         const pill = el("button", {
           type: "button",
-          class: "nd-mover-pill",
+          class: isMover247 ? "nd-mover-pill hl-247" : "nd-mover-pill",
           dataset: { symbol: m.symbol },
-          title: nwTr(`${m.symbol}: ${fmtPrice(m.extBasePrice)} → ${fmtPrice(m.extPrice)} (${fmtPct(m.extChangePct)}) • Est. ${fmtMoney(m.extGain, { signed: true })}`),
+          title: nwTr(`${m.symbol}: ${fmtPrice(m.extBasePrice)} → ${fmtPrice(m.extPrice)} (${fmtPct(m.extChangePct)}) • Est. ${fmtMoney(m.extGain, { signed: true })}${srcNote}`),
           onClick: () => {
             APP.holdingsSearch = String(m.symbol || "").toLowerCase();
             APP.holdingsLimit = 150;

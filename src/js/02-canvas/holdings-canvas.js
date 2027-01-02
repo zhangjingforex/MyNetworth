@@ -335,11 +335,18 @@
         { k: "Today's Profit", v: `${fmtMoney(r.dayGainClose, { signed: true })} (${fmtPct(r.dayGainClosePct)})`, vColor: r.dayGainClose >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
       ];
       if (r.hasExtQuote) {
-        const extLbl = r.extSession === "pre" ? "Pre-Market" : "After-Hours";
+        const extLbl = r.extSession === "pre"
+          ? "Pre-Market"
+          : (r.extSession === "weekend"
+              ? "24/7 Weekend"
+              : (r.extSession === "holiday" ? "24/7 Holiday" : "After-Hours"));
         tipRows.push(
           { k: extLbl, v: `${this._fmtTilePx(r.extBasePrice || r.curPrice)} → ${this._fmtTilePx(r.extPrice)} (${fmtPct(r.extChangePct)})`, vColor: r.extChangePct >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
           { k: "Est. Next-Day P&L", v: fmtMoney(r.extGain, { signed: true }), vColor: r.extGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down }
         );
+        if (r.extProxy) {
+          tipRows.push({ k: "24/7 Source", v: `Hyperliquid ${r.extProxy}` });
+        }
       }
       tipRows.push({ k: "Asset Class", v: r.assetClass, color: assetClassColor(r.assetClass) });
       return tipRows;
@@ -381,7 +388,7 @@
         const baseMetricTxt = APP.tmMetric === "dayGainPct"
           ? fmtPct(r.dayGainPct, { decimals: 1 })
           : (APP.tmMetric === "extChangePct"
-              ? (r.hasExtQuote ? `${r.extSession === "pre" ? "PM" : "AH"} ${fmtPct(r.extChangePct, { decimals: 1 })}` : "--")
+              ? (r.hasExtQuote ? `${r.extSession === "pre" ? "PM" : ((r.extSession === "weekend" || r.extSession === "holiday") ? "24/7" : "AH")} ${fmtPct(r.extChangePct, { decimals: 1 })}` : "--")
               : fmtPct(r.totalGainPct, { decimals: 1 }));
         const compactValTxt = fmtMoney(r.value, { compact: true });
         const fullSub = `${compactValTxt} • ${baseMetricTxt}`;
@@ -577,6 +584,8 @@
           dayBasisPrice: p.dayBasisPrice || p.prevClose || 0,
           hasExtQuote: Boolean(p.hasExtQuote),
           extSession: p.extSession || "",
+          extSource: p.extSource || "",
+          extProxy: p.extProxy || "",
           extPrice: p.extPrice || 0,
           extBasePrice: p.extBasePrice || 0,
           extChangePct: p.extChangePct || 0,

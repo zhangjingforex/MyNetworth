@@ -60,6 +60,7 @@ from py.market_quotes import (
     fetch_market_quotes,
     is_us_extended_hours_window,
     is_us_regular_market_open,
+    is_us_weekend_or_holiday_closed,
     next_us_extended_hours_ts,
     reconcile_stale_position_prices,
 )
@@ -246,7 +247,7 @@ class VaultStore:
         if summary.get("preservedCsvAccounts"):
           _sync_ext_keys = (
               "extPrice", "extBasePrice", "extChange", "extChangePct",
-              "extGain", "extSession", "extTime", "extDate", "extNextTradeDate", "extSource",
+              "extGain", "extSession", "extTime", "extDate", "extNextTradeDate", "extSource", "extProxy",
           )
           live_by_sym: dict[str, dict[str, object]] = {}
           for p_in in parsed.get("positions") or []:
@@ -280,6 +281,8 @@ class VaultStore:
                 for ek in _sync_ext_keys:
                   if ek in q_ref:
                     p_cur[ek] = q_ref[ek]
+                  else:
+                    p_cur.pop(ek, None)
                 if ebase > 0.0 and qty_c > 1e-8:
                   p_cur["extGain"] = round(qty_c * (epx - ebase), 2)
         repair_snaptrade_vault_anomalies(self._vault)
@@ -688,7 +691,7 @@ class VaultStore:
     # Key enriched results per (accountId, symbol) so intraday-buy & extended-hours P&L stay exact per account
     _ext_keys = (
         "extPrice", "extBasePrice", "extChange", "extChangePct",
-        "extGain", "extSession", "extTime", "extDate", "extNextTradeDate", "extSource",
+        "extGain", "extSession", "extTime", "extDate", "extNextTradeDate", "extSource", "extProxy",
     )
     by_acct_sym: dict[tuple[str, str], dict[str, object]] = {}
     for p in pos_copy:
@@ -714,6 +717,8 @@ class VaultStore:
             for ek in _ext_keys:
               if ek in ep:
                 p[ek] = ep[ek]
+              else:
+                p.pop(ek, None)
             row_changed = True
           elif any(ek in p for ek in _ext_keys):
             for ek in _ext_keys:
@@ -987,7 +992,7 @@ class ExtQuoteAutoSyncManager:
       backoff = min(interval_sec, max(30.0, 30.0 * (2 ** min(4, max(0, self._consecutive_errors - 1)))))
       self._next_sync_ts = now + backoff
       return
-    if is_us_extended_hours_window(now):
+    if is_us_extended_hours_window(now) or is_us_weekend_or_holiday_closed(now):
       self._weekend_checked = False
       self._next_sync_ts = (now + min(interval_sec, 5.0)) if self._last_sync_at is None else (now + interval_sec)
     elif is_us_regular_market_open(now):
@@ -995,7 +1000,7 @@ class ExtQuoteAutoSyncManager:
       self._weekend_checked = False
       self._next_sync_ts = (now + min(interval_sec, 15.0)) if self._vault_has_stale_ext() else next_us_extended_hours_ts(now)
     else:
-      # Weekend dead zone (Sat 00:05 - Sun 19:55 ET): run once if not yet synced, else wait for Sunday open
+      # Fallback guard if neither regular nor extended/24x7 window is active
       if not self._weekend_checked and self._last_sync_at is None:
         self._next_sync_ts = now + min(interval_sec, 30.0)
       else:
@@ -1034,7 +1039,7 @@ class ExtQuoteAutoSyncManager:
       self._last_updated = int(updated or 0)
       self._last_error = None
       self._consecutive_errors = 0
-      if not is_us_extended_hours_window(self._now()) and not is_us_regular_market_open(self._now()):
+      if not is_us_extended_hours_window(self._now()) and not is_us_weekend_or_holiday_closed(self._now()) and not is_us_regular_market_open(self._now()):
         self._weekend_checked = True
       self._schedule_next_locked(failed=False)
       self._wake_event.set()
@@ -1044,6 +1049,8 @@ class ExtQuoteAutoSyncManager:
       now = self._now()
       mins = self._interval_minutes
       enabled = bool(mins > 0 and self._custom_fetcher is not None)
+      in_ext = bool(is_us_extended_hours_window(now))
+      in_wknd = bool(is_us_weekend_or_holiday_closed(now))
       next_iso = (
           dt.datetime.fromtimestamp(self._next_sync_ts, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
           if (enabled and self._next_sync_ts is not None)
@@ -1053,7 +1060,9 @@ class ExtQuoteAutoSyncManager:
           "enabled": enabled,
           "autoSyncMinutes": mins,
           "running": bool(self._syncing),
-          "inExtendedWindow": bool(is_us_extended_hours_window(now)),
+          "inExtendedWindow": in_ext,
+          "inWeekend247Window": in_wknd,
+          "autoSyncActiveNow": bool(in_ext or in_wknd),
           "inRegularMarket": bool(is_us_regular_market_open(now)),
           "lastSyncAt": self._last_sync_at,
           "nextSyncAt": next_iso,
@@ -1102,7 +1111,7 @@ class ExtQuoteAutoSyncManager:
         self._last_updated = int(updated or 0)
         self._last_error = None
         self._consecutive_errors = 0
-        if not is_us_extended_hours_window(self._now()) and not is_us_regular_market_open(self._now()):
+        if not is_us_extended_hours_window(self._now()) and not is_us_weekend_or_holiday_closed(self._now()) and not is_us_regular_market_open(self._now()):
           self._weekend_checked = True
         self._schedule_next_locked(failed=False)
       return int(updated or 0)
@@ -1132,7 +1141,7 @@ class ExtQuoteAutoSyncManager:
           self._schedule_next_locked(failed=False)
           nxt = self._next_sync_ts
       if nxt is not None and now >= nxt:
-        if is_us_extended_hours_window(now) or (is_us_regular_market_open(now) and self._vault_has_stale_ext()) or (not is_us_regular_market_open(now) and not self._weekend_checked):
+        if is_us_extended_hours_window(now) or is_us_weekend_or_holiday_closed(now) or (is_us_regular_market_open(now) and self._vault_has_stale_ext()) or (not is_us_regular_market_open(now) and not self._weekend_checked):
           self.run_once()
         else:
           with self._lock:

@@ -640,11 +640,11 @@
         p.hasExtQuote
           ? el("td", {
               class: `num ${p.extGain > 0 ? "pos" : (p.extGain < 0 ? "neg" : "muted")}`,
-              title: nwTr(`${p.extSession === "pre" ? "Pre-Market" : "After-Hours"}: ${fmtPrice(p.extBasePrice)} → ${fmtPrice(p.extPrice)} (${fmtPct(p.extChangePct)})${p.extTime ? ` • ${fmtLocalDateTime(p.extTime)}` : ""}`),
+              title: nwTr(`${p.extSession === "pre" ? "Pre-Market" : (p.extSession === "weekend" ? "24/7 Weekend" : (p.extSession === "holiday" ? "24/7 Holiday" : "After-Hours"))}: ${fmtPrice(p.extBasePrice)} → ${fmtPrice(p.extPrice)} (${fmtPct(p.extChangePct)})${p.extProxy ? ` • Hyperliquid ${p.extProxy}` : ""}${p.extTime ? ` • ${fmtLocalDateTime(p.extTime)}` : ""}`),
             }, [
               el("div", { class: "ext-cell" }, [
                 el("span", { text: fmtMoney(p.extGain, { signed: true }) }),
-                el("span", { class: "ext-sub-tag", text: `${p.extSession === "pre" ? "PM" : "AH"} ${fmtPrice(p.extPrice)} (${fmtPct(p.extChangePct, { decimals: 1 })})` }),
+                el("span", { class: "ext-sub-tag", text: `${p.extSession === "pre" ? "PM" : ((p.extSession === "weekend" || p.extSession === "holiday") ? "24/7" : "AH")} ${fmtPrice(p.extPrice)} (${fmtPct(p.extChangePct, { decimals: 1 })})` }),
               ]),
             ])
           : el("td", { class: "num muted", text: "--" }),

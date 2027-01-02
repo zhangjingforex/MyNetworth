@@ -1156,6 +1156,10 @@
     border-color: rgba(217, 119, 6, 0.42);
     background: linear-gradient(135deg, rgba(217, 119, 6, 0.065) 0%, var(--bg) 52%);
   }
+  .next-day-card.session-weekend {
+    border-color: rgba(8, 153, 129, 0.42);
+    background: linear-gradient(135deg, rgba(8, 153, 129, 0.065) 0%, var(--bg) 52%);
+  }
 
   .nd-top-row {
     display: flex;
@@ -1204,12 +1208,26 @@
     border: 1px solid var(--accent-border);
     color: var(--accent-hover);
   }
+  .nd-session-badge.weekend,
+  .nd-session-badge.holiday {
+    background: rgba(8, 153, 129, 0.14);
+    border: 1px solid rgba(8, 153, 129, 0.42);
+    color: #047857;
+  }
   :root[data-theme="dark"] .nd-session-badge.post {
     color: #a5b4fc;
+  }
+  :root[data-theme="dark"] .nd-session-badge.weekend,
+  :root[data-theme="dark"] .nd-session-badge.holiday {
+    color: #34d399;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) .nd-session-badge.post {
       color: #a5b4fc;
+    }
+    :root:not([data-theme="light"]) .nd-session-badge.weekend,
+    :root:not([data-theme="light"]) .nd-session-badge.holiday {
+      color: #34d399;
     }
   }
 
@@ -1377,6 +1395,10 @@
     font-family: var(--mono);
     font-size: 10px;
     color: var(--muted);
+  }
+  .nd-mover-pill.hl-247 .nd-mover-px {
+    color: var(--up);
+    font-weight: 700;
   }
 
   .ext-cell {
@@ -11449,8 +11471,13 @@
     "AFTER-HOURS": "盘后交易",
     "PRE-MARKET": "盘前交易",
     "PRE + AH": "盘前 + 盘后",
+    "24/7 WEEKEND": "周末 24/7 实时",
+    "24/7 HOLIDAY": "节假日 24/7 实时",
     "After-Hours": "盘后交易",
     "Pre-Market": "盘前交易",
+    "24/7 Weekend": "周末 24/7",
+    "24/7 Holiday": "节假日 24/7",
+    "24/7 Source": "24/7 报价来源",
     "Est. Next-Day Net Worth": "预估下日净资产",
     "Est. Next-Day Profit": "预估下日盈亏",
     "Est. Next-Day P&L": "预估下日盈亏",
@@ -12766,13 +12793,17 @@
     [/^Estimated for next trading day \((.+)\)$/, "预计下个交易日 ($1)"],
     [/^Quotes (.+)$/, "行情更新于 $1"],
     [/^CNBC • (.+)$/, "CNBC 盘前/盘后 • $1"],
+    [/^Hyperliquid 24\/7 \+ CNBC • (.+)$/, "Hyperliquid 24/7 + CNBC • $1"],
+    [/^Hyperliquid 24\/7 • (.+)$/, "Hyperliquid 24/7 实时 • $1"],
     [/^vs (.+) regular close$/, "对比常规收盘 $1"],
     [/^(.+) of NW • (.+) on quoted$/, "占净资产 $1 • 已报价持仓 $2"],
     [/^(\d+) \/ (\d+) tickers$/, "$1 / $2 只标的"],
     [/^(.+) quoted • Pre-market quotes applied$/, "已报价 $1 • 已应用盘前行情"],
     [/^(.+) quoted • After-hours quotes applied$/, "已报价 $1 • 已应用盘后行情"],
     [/^(.+) quoted • Pre-market \+ after-hours quotes$/, "已报价 $1 • 已应用盘前与盘后行情"],
-    [/^Est\. Next Trading Day: (.+) \((.+) in (Pre-Market|After-Hours|Pre\/After-Hours)\)$/, (_, nw, prof, s) => `下个交易日预估：${nw}（${s === "Pre-Market" ? "盘前" : (s === "After-Hours" ? "盘后" : "盘前/盘后")} ${prof}）`],
+    [/^(.+) quoted • Hyperliquid 24\/7 live quotes$/, "已报价 $1 • 已应用 Hyperliquid 24/7 实时报价"],
+    [/^(.+) quoted • Hyperliquid 24\/7 \+ after-hours$/, "已报价 $1 • Hyperliquid 24/7 + 盘后行情"],
+    [/^Est\. Next Trading Day: (.+) \((.+) in (Pre-Market|After-Hours|Pre\/After-Hours|24\/7 Weekend|24\/7 Holiday)\)$/, (_, nw, prof, s) => `下个交易日预估：${nw}（${s === "Pre-Market" ? "盘前" : (s === "After-Hours" ? "盘后" : (s === "24/7 Weekend" ? "周末 24/7" : (s === "24/7 Holiday" ? "节假日 24/7" : "盘前/盘后")))} ${prof}）`],
     [/^Theme: System$/, "主题：跟随系统"],
     [/^Theme: Light$/, "主题：浅色模式"],
     [/^Theme: Dark$/, "主题：深色模式"],
@@ -15275,6 +15306,7 @@
         const prevExtMins = APP.extQuotes ? APP.extQuotes.autoSyncMinutes : null;
         const prevExtLast = APP.extQuotes ? APP.extQuotes.lastSyncAt : null;
         const prevExtWin = APP.extQuotes ? APP.extQuotes.inExtendedWindow : null;
+        const prevExtActive = APP.extQuotes ? APP.extQuotes.autoSyncActiveNow : null;
         APP.extQuotes = data.extQuotes;
         if (typeof data.extQuotes.autoSyncMinutes === "number") {
           APP.extQuoteAutoSyncMinutes = data.extQuotes.autoSyncMinutes;
@@ -15286,6 +15318,7 @@
             || prevExtMins !== data.extQuotes.autoSyncMinutes
             || prevExtLast !== data.extQuotes.lastSyncAt
             || prevExtWin !== data.extQuotes.inExtendedWindow
+            || prevExtActive !== data.extQuotes.autoSyncActiveNow
           )
         ) {
           if (typeof renderNextDayEstimate === "function") renderNextDayEstimate();
@@ -20220,6 +20253,10 @@
       let extQuotableCount = 0;
       let extPreCount = 0;
       let extPostCount = 0;
+      let extWeekendCount = 0;
+      let extHolidayCount = 0;
+      let extHyperliquidCount = 0;
+      let extCnbcCount = 0;
       let extLatestTime = "";
       let extNextTradeDate = "";
       const extQuotedTickers = new Set();
@@ -20462,23 +20499,30 @@
           const extDateStr = String(p.extDate || "").slice(0, 10);
           const qDateStr = String(p.quoteTradeDate || "").slice(0, 10);
           const extFresh = !qDateStr || !extDateStr || extDateStr >= qDateStr;
+          const isHl247Sess = rawExtSess === "weekend" || rawExtSess === "holiday";
+          const minExtRatio = isHl247Sess ? 0.2 : 0.5;
+          const maxExtRatio = isHl247Sess ? 3.0 : 2.0;
           const extValid = Boolean(
             quotablePos
-            && (rawExtSess === "pre" || rawExtSess === "post")
+            && (rawExtSess === "pre" || rawExtSess === "post" || isHl247Sess)
             && rawExtPx > 0
             && rawExtBase > 0
             && p.quantity > 1e-8
             && extFresh
-            && (rawExtPx / rawExtBase) >= 0.5
-            && (rawExtPx / rawExtBase) <= 2.0
+            && (rawExtPx / rawExtBase) >= minExtRatio
+            && (rawExtPx / rawExtBase) <= maxExtRatio
           );
           if (extValid) {
             const extChg = +(rawExtPx - rawExtBase).toFixed(4);
             const extChgPct = +(((rawExtPx - rawExtBase) / rawExtBase) * 100).toFixed(2);
             const extGain = +(p.quantity * (rawExtPx - rawExtBase)).toFixed(2);
             const extBaseVal = +(p.quantity * rawExtBase).toFixed(2);
+            const rawExtSrc = String(p.extSource || (isHl247Sess ? "hyperliquid" : "cnbc")).trim().toLowerCase();
+            const rawExtProxy = String(p.extProxy || "").trim();
             p.hasExtQuote = true;
             p.extSession = rawExtSess;
+            p.extSource = rawExtSrc;
+            p.extProxy = rawExtProxy;
             p.extPrice = +rawExtPx.toFixed(4);
             p.extBasePrice = +rawExtBase.toFixed(4);
             p.extChange = extChg;
@@ -20491,7 +20535,11 @@
             extQuotedCount++;
             extQuotedTickers.add(symUp);
             if (rawExtSess === "pre") extPreCount++;
+            else if (rawExtSess === "weekend") extWeekendCount++;
+            else if (rawExtSess === "holiday") extHolidayCount++;
             else extPostCount++;
+            if (rawExtSrc === "hyperliquid") extHyperliquidCount++;
+            else extCnbcCount++;
             const et = String(p.extTime || "");
             if (et && (!extLatestTime || et > extLatestTime)) extLatestTime = et;
             const ntd = String(p.extNextTradeDate || "").slice(0, 10);
@@ -20499,6 +20547,8 @@
           } else {
             p.hasExtQuote = false;
             p.extSession = "";
+            p.extSource = "";
+            p.extProxy = "";
             p.extPrice = 0;
             p.extBasePrice = 0;
             p.extChange = 0;
@@ -20551,6 +20601,8 @@
             totalGain: 0,
             hasExtQuote: false,
             extSession: "",
+            extSource: "",
+            extProxy: "",
             extPrice: 0,
             extBasePrice: 0,
             extChange: 0,
@@ -20588,6 +20640,8 @@
           cur.extBaseValue = +(cur.extBaseValue + (p.extBaseValue || 0)).toFixed(2);
           if (!cur.extTime || (p.extTime && p.extTime >= cur.extTime)) {
             cur.extSession = p.extSession;
+            cur.extSource = p.extSource || cur.extSource;
+            cur.extProxy = p.extProxy || "";
             cur.extPrice = p.extPrice;
             cur.extBasePrice = p.extBasePrice;
             cur.extChange = p.extChange;
@@ -20654,11 +20708,21 @@
         .sort((a, b) => b.currentValue - a.currentValue);
       const top5Pct = aggregatedPositions.slice(0, 5).reduce((s, g) => s + g.weight, 0);
 
+      const hasHl247 = (extWeekendCount + extHolidayCount) > 0;
+      const ndSession = hasHl247
+        ? (extHolidayCount > 0 && extWeekendCount === 0 ? "holiday" : "weekend")
+        : ((extPreCount > 0 && extPostCount > 0) ? "mixed" : (extPreCount > 0 ? "pre" : (extPostCount > 0 ? "post" : null)));
       const nextDayEstimate = {
         hasData: extQuotedCount > 0,
-        session: (extPreCount > 0 && extPostCount > 0) ? "mixed" : (extPreCount > 0 ? "pre" : (extPostCount > 0 ? "post" : null)),
+        session: ndSession,
+        hasHyperliquid: extHyperliquidCount > 0,
+        hasCnbc: extCnbcCount > 0,
         preCount: extPreCount,
         postCount: extPostCount,
+        weekendCount: extWeekendCount,
+        holidayCount: extHolidayCount,
+        hyperliquidCount: extHyperliquidCount,
+        cnbcCount: extCnbcCount,
         quotedCount: extQuotedCount,
         quotableCount: extQuotableCount,
         quotedTickers: extQuotedTickers.size,
@@ -20679,6 +20743,8 @@
           .map((g) => ({
             symbol: g.symbol,
             extSession: g.extSession,
+            extSource: g.extSource || "",
+            extProxy: g.extProxy || "",
             extPrice: g.extPrice,
             extBasePrice: g.extBasePrice,
             extChange: g.extChange,
@@ -26510,11 +26576,18 @@
         { k: "Today's Profit", v: `${fmtMoney(r.dayGainClose, { signed: true })} (${fmtPct(r.dayGainClosePct)})`, vColor: r.dayGainClose >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
       ];
       if (r.hasExtQuote) {
-        const extLbl = r.extSession === "pre" ? "Pre-Market" : "After-Hours";
+        const extLbl = r.extSession === "pre"
+          ? "Pre-Market"
+          : (r.extSession === "weekend"
+              ? "24/7 Weekend"
+              : (r.extSession === "holiday" ? "24/7 Holiday" : "After-Hours"));
         tipRows.push(
           { k: extLbl, v: `${this._fmtTilePx(r.extBasePrice || r.curPrice)} → ${this._fmtTilePx(r.extPrice)} (${fmtPct(r.extChangePct)})`, vColor: r.extChangePct >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down },
           { k: "Est. Next-Day P&L", v: fmtMoney(r.extGain, { signed: true }), vColor: r.extGain >= 0 ? CANVAS_COLORS.up : CANVAS_COLORS.down }
         );
+        if (r.extProxy) {
+          tipRows.push({ k: "24/7 Source", v: `Hyperliquid ${r.extProxy}` });
+        }
       }
       tipRows.push({ k: "Asset Class", v: r.assetClass, color: assetClassColor(r.assetClass) });
       return tipRows;
@@ -26556,7 +26629,7 @@
         const baseMetricTxt = APP.tmMetric === "dayGainPct"
           ? fmtPct(r.dayGainPct, { decimals: 1 })
           : (APP.tmMetric === "extChangePct"
-              ? (r.hasExtQuote ? `${r.extSession === "pre" ? "PM" : "AH"} ${fmtPct(r.extChangePct, { decimals: 1 })}` : "--")
+              ? (r.hasExtQuote ? `${r.extSession === "pre" ? "PM" : ((r.extSession === "weekend" || r.extSession === "holiday") ? "24/7" : "AH")} ${fmtPct(r.extChangePct, { decimals: 1 })}` : "--")
               : fmtPct(r.totalGainPct, { decimals: 1 }));
         const compactValTxt = fmtMoney(r.value, { compact: true });
         const fullSub = `${compactValTxt} • ${baseMetricTxt}`;
@@ -26752,6 +26825,8 @@
           dayBasisPrice: p.dayBasisPrice || p.prevClose || 0,
           hasExtQuote: Boolean(p.hasExtQuote),
           extSession: p.extSession || "",
+          extSource: p.extSource || "",
+          extProxy: p.extProxy || "",
           extPrice: p.extPrice || 0,
           extBasePrice: p.extBasePrice || 0,
           extChangePct: p.extChangePct || 0,
@@ -30585,8 +30660,15 @@
     };
 
     const nd = d.nextDayEstimate;
+    const ndSessLbl = nd && nd.session === "pre"
+      ? "Pre-Market"
+      : (nd && nd.session === "weekend"
+          ? "24/7 Weekend"
+          : (nd && nd.session === "holiday"
+              ? "24/7 Holiday"
+              : (nd && nd.session === "mixed" ? "Pre/After-Hours" : "After-Hours")));
     const nwTip = (nd && nd.hasData)
-      ? `Est. Next Trading Day: ${fmtMoney(nd.estimatedNetWorth)} (${fmtMoney(nd.estimatedProfit, { signed: true })} in ${nd.session === "pre" ? "Pre-Market" : (nd.session === "mixed" ? "Pre/After-Hours" : "After-Hours")})`
+      ? `Est. Next Trading Day: ${fmtMoney(nd.estimatedNetWorth)} (${fmtMoney(nd.estimatedProfit, { signed: true })} in ${ndSessLbl})`
       : "";
     setTxt("kpi-networth", fmtMoney(k.totalNetWorth), null, nwTip);
     setTxt("kpi-asof", k.asOf !== "--" ? fmtMonthDay(k.asOf) : "--", null, k.asOf !== "--" ? `As of ${fmtShortDate(k.asOf)}` : "");
@@ -30658,12 +30740,20 @@
     }
     card.hidden = false;
     const sess = nd.session || "post";
+    const isHl247 = sess === "weekend" || sess === "holiday";
     card.classList.toggle("session-pre", sess === "pre");
+    card.classList.toggle("session-weekend", isHl247);
 
     const badge = document.getElementById("nd-session-badge");
     if (badge) {
       badge.className = `nd-session-badge ${sess}`;
-      const badgeTxt = sess === "pre" ? "PRE-MARKET" : (sess === "mixed" ? "PRE + AH" : "AFTER-HOURS");
+      const badgeTxt = sess === "pre"
+        ? "PRE-MARKET"
+        : (sess === "weekend"
+            ? "24/7 WEEKEND"
+            : (sess === "holiday"
+                ? "24/7 HOLIDAY"
+                : (sess === "mixed" ? "PRE + AH" : "AFTER-HOURS")));
       badge.textContent = nwTr(badgeTxt);
     }
 
@@ -30686,7 +30776,10 @@
       ? eq.autoSyncMinutes
       : (typeof APP.extQuoteAutoSyncMinutes === "number" ? APP.extQuoteAutoSyncMinutes : 5);
     if (asofEl) {
-      asofEl.textContent = nd.latestExtTime ? nwTr(`CNBC • ${fmtLocalDateTime(nd.latestExtTime)}`) : "";
+      const srcPrefix = nd.hasHyperliquid
+        ? (nd.hasCnbc ? "Hyperliquid 24/7 + CNBC" : "Hyperliquid 24/7")
+        : "CNBC";
+      asofEl.textContent = nd.latestExtTime ? nwTr(`${srcPrefix} • ${fmtLocalDateTime(nd.latestExtTime)}`) : "";
       if (APP.serverMode) {
         if (eqMins > 0) {
           const nextTxt = eq.nextSyncAt ? ` • Next: ${fmtLocalDateTime(eq.nextSyncAt)}` : "";
@@ -30706,9 +30799,12 @@
       if (Array.from(autoSel.options).some((o) => o.value === strVal)) {
         autoSel.value = strVal;
       }
+      const syncActiveNow = eq.autoSyncActiveNow !== undefined
+        ? Boolean(eq.autoSyncActiveNow)
+        : Boolean(eq.inExtendedWindow !== false);
       if (autoDot) {
-        autoDot.classList.toggle("on", eqMins > 0 && Boolean(eq.inExtendedWindow !== false));
-        autoDot.classList.toggle("paused", eqMins > 0 && eq.inExtendedWindow === false);
+        autoDot.classList.toggle("on", eqMins > 0 && syncActiveNow);
+        autoDot.classList.toggle("paused", eqMins > 0 && !syncActiveNow);
       }
       autoWrap.title = eqMins > 0
         ? nwTr(eq.nextSyncAt
@@ -30779,7 +30875,9 @@
     const covSub = document.getElementById("nd-coverage-sub");
     if (covVal) covVal.textContent = nwTr(`${nd.quotedTickers} / ${Math.max(nd.quotedTickers, nd.quotableTickers)} tickers`);
     if (covSub) {
-      const sessDesc = sess === "pre" ? "Pre-market quotes applied" : (sess === "mixed" ? "Pre-market + after-hours quotes" : "After-hours quotes applied");
+      const sessDesc = nd.hasHyperliquid
+        ? (nd.hasCnbc ? "Hyperliquid 24/7 + after-hours" : "Hyperliquid 24/7 live quotes")
+        : (sess === "pre" ? "Pre-market quotes applied" : (sess === "mixed" ? "Pre-market + after-hours quotes" : "After-hours quotes applied"));
       covSub.textContent = nwTr(`${fmtMoney(nd.quotedBaseValue, { compact: true })} quoted • ${sessDesc}`);
     }
 
@@ -30789,12 +30887,16 @@
       const movers = (nd.topMovers || []).slice(0, 8);
       for (const m of movers) {
         const mCls = m.extGain > 0 ? "pos" : (m.extGain < 0 ? "neg" : "muted");
-        const tag = m.extSession === "pre" ? "PM" : "AH";
+        const isMover247 = m.extSession === "weekend" || m.extSession === "holiday";
+        const tag = m.extSession === "pre" ? "PM" : (isMover247 ? "24/7" : "AH");
+        const srcNote = m.extSource === "hyperliquid"
+          ? (m.extProxy ? ` • Hyperliquid ${m.extProxy}` : " • Hyperliquid 24/7")
+          : "";
         const pill = el("button", {
           type: "button",
-          class: "nd-mover-pill",
+          class: isMover247 ? "nd-mover-pill hl-247" : "nd-mover-pill",
           dataset: { symbol: m.symbol },
-          title: nwTr(`${m.symbol}: ${fmtPrice(m.extBasePrice)} → ${fmtPrice(m.extPrice)} (${fmtPct(m.extChangePct)}) • Est. ${fmtMoney(m.extGain, { signed: true })}`),
+          title: nwTr(`${m.symbol}: ${fmtPrice(m.extBasePrice)} → ${fmtPrice(m.extPrice)} (${fmtPct(m.extChangePct)}) • Est. ${fmtMoney(m.extGain, { signed: true })}${srcNote}`),
           onClick: () => {
             APP.holdingsSearch = String(m.symbol || "").toLowerCase();
             APP.holdingsLimit = 150;
@@ -31904,11 +32006,11 @@
         p.hasExtQuote
           ? el("td", {
               class: `num ${p.extGain > 0 ? "pos" : (p.extGain < 0 ? "neg" : "muted")}`,
-              title: nwTr(`${p.extSession === "pre" ? "Pre-Market" : "After-Hours"}: ${fmtPrice(p.extBasePrice)} → ${fmtPrice(p.extPrice)} (${fmtPct(p.extChangePct)})${p.extTime ? ` • ${fmtLocalDateTime(p.extTime)}` : ""}`),
+              title: nwTr(`${p.extSession === "pre" ? "Pre-Market" : (p.extSession === "weekend" ? "24/7 Weekend" : (p.extSession === "holiday" ? "24/7 Holiday" : "After-Hours"))}: ${fmtPrice(p.extBasePrice)} → ${fmtPrice(p.extPrice)} (${fmtPct(p.extChangePct)})${p.extProxy ? ` • Hyperliquid ${p.extProxy}` : ""}${p.extTime ? ` • ${fmtLocalDateTime(p.extTime)}` : ""}`),
             }, [
               el("div", { class: "ext-cell" }, [
                 el("span", { text: fmtMoney(p.extGain, { signed: true }) }),
-                el("span", { class: "ext-sub-tag", text: `${p.extSession === "pre" ? "PM" : "AH"} ${fmtPrice(p.extPrice)} (${fmtPct(p.extChangePct, { decimals: 1 })})` }),
+                el("span", { class: "ext-sub-tag", text: `${p.extSession === "pre" ? "PM" : ((p.extSession === "weekend" || p.extSession === "holiday") ? "24/7" : "AH")} ${fmtPrice(p.extPrice)} (${fmtPct(p.extChangePct, { decimals: 1 })})` }),
               ]),
             ])
           : el("td", { class: "num muted", text: "--" }),

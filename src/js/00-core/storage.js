@@ -1477,6 +1477,7 @@
         const prevExtMins = APP.extQuotes ? APP.extQuotes.autoSyncMinutes : null;
         const prevExtLast = APP.extQuotes ? APP.extQuotes.lastSyncAt : null;
         const prevExtWin = APP.extQuotes ? APP.extQuotes.inExtendedWindow : null;
+        const prevExtActive = APP.extQuotes ? APP.extQuotes.autoSyncActiveNow : null;
         APP.extQuotes = data.extQuotes;
         if (typeof data.extQuotes.autoSyncMinutes === "number") {
           APP.extQuoteAutoSyncMinutes = data.extQuotes.autoSyncMinutes;
@@ -1488,6 +1489,7 @@
             || prevExtMins !== data.extQuotes.autoSyncMinutes
             || prevExtLast !== data.extQuotes.lastSyncAt
             || prevExtWin !== data.extQuotes.inExtendedWindow
+            || prevExtActive !== data.extQuotes.autoSyncActiveNow
           )
         ) {
           if (typeof renderNextDayEstimate === "function") renderNextDayEstimate();
