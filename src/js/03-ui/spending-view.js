@@ -455,6 +455,13 @@
       });
     });
 
+    const markAllSafeBtn = document.getElementById("btn-sp-anom-mark-all-safe");
+    if (markAllSafeBtn) {
+      markAllSafeBtn.addEventListener("click", () => {
+        markAllSpendingAnomaliesSafe();
+      });
+    }
+
     document.querySelectorAll("#spend-table thead th.sortable").forEach((th) => {
       th.addEventListener("click", () => {
         const key = th.dataset.sort === "amount" ? "amount" : "date";
@@ -1377,6 +1384,27 @@
     commitSpendAnomalyChanges(`Removed "${sk}" from Trusted Entities`, "info");
   }
 
+  async function markAllSpendingAnomaliesSafe() {
+    const intel = getSpendingIntelligenceData();
+    const list = (intel && intel.anomalies && intel.anomalies.needsReview) || [];
+    if (!list.length) return;
+    const count = list.length;
+    if (typeof askConfirm === "function") {
+      const yes = await askConfirm(
+        nwTr(`Mark all ${count} unreviewed anomalies as safe?`),
+        nwTr(`Marks all ${count} currently flagged charges in Needs Review as recognized & safe. Previously confirmed anomalies stay under Confirmed, and you can undo any item from the Safe tab.`)
+      );
+      if (!yes) return;
+    }
+    if (!APP.spendAnomalyStatuses || typeof APP.spendAnomalyStatuses !== "object") {
+      APP.spendAnomalyStatuses = {};
+    }
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] && list[i].txKey) APP.spendAnomalyStatuses[list[i].txKey] = "safe";
+    }
+    commitSpendAnomalyChanges(`Marked ${count} charge(s) as recognized & safe`, "ok");
+  }
+
   function fmtDueCountdown(daysUntil) {
     if (daysUntil < 0) return nwTr("Due soon");
     if (daysUntil === 0) return nwTr("Due today");
@@ -1569,6 +1597,10 @@
     }
 
     const tab = APP.spendAnomTab || "review";
+    const markAllSafeBtn = document.getElementById("btn-sp-anom-mark-all-safe");
+    if (markAllSafeBtn) {
+      markAllSafeBtn.hidden = !(tab === "review" && revCnt > 0);
+    }
     document.querySelectorAll("#spend-anom-tabs .seg-btn").forEach((b) => {
       const t = b.dataset.anomtab;
       b.classList.toggle("active", t === tab);

@@ -473,6 +473,8 @@
     "Recognized Safe": "已确认正常",
     "⚠ Confirm Anomaly": "⚠ 确认异常",
     "✓ Mark Safe": "✓ 标记正常",
+    "✓ Mark All Safe": "✓ 全部标记正常",
+    "Mark all unreviewed anomalies in the current view as safe": "将当前视图中所有待核查异常标记为正常",
     "Trust Entity": "信任此商户",
     "✓ Mark Resolved": "✓ 标记已解决",
     "Undo": "撤销",
@@ -1617,6 +1619,9 @@
     [/^No incoming recurring charges expected in the next (\d+) days\.$/, "未来 $1 天内暂无预计入账的周期扣款。"],
     [/^Removed "(.+)" from Trusted Entities$/, "已将“$1”从已信任商户列表移除"],
     [/^Click to filter Transactions for (.+)$/, "点击在交易流水中筛选 $1"],
+    [/^Mark all (\d+) unreviewed anomalies as safe\?$/, "确定将全部 $1 笔待核查异常标记为正常？"],
+    [/^Marks all (\d+) currently flagged charges in Needs Review as recognized & safe\. Previously confirmed anomalies stay under Confirmed, and you can undo any item from the Safe tab\.$/, "将“待核查”中当前全部 $1 笔疑似异常标记为正常。已确认的异常仍保留在“已确认异常”中，您随时可在“已标记正常”标签页撤销。"],
+    [/^Marked (\d+) charge\(s\) as recognized & safe$/, "已将 $1 笔消费标记为正常"],
   ];
 
   function nwTr(raw) {

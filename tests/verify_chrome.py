@@ -4664,6 +4664,34 @@ def main() -> int:
         wait_ms(180)
         assert cdp.eval("window.__MYNETWORTH__.getState().spendAnomalyStatuses['anom-unk-1']") == "resolved"
 
+        # Verify "Mark All Safe" clears all remaining unreviewed anomalies (with confirmation dialog) & persists!
+        cdp.eval("document.querySelector('#spend-anom-tabs [data-anomtab=\"review\"]').click()")
+        wait_ms(100)
+        mas_before = cdp.eval("""({
+          btnHidden: Boolean(document.getElementById('btn-sp-anom-mark-all-safe')?.hidden),
+          revCount: window.__MYNETWORTH__.getState().spendIntel.anomalies.needsReviewCount,
+        })""")
+        assert not mas_before["btnHidden"] and mas_before["revCount"] >= 2, mas_before
+        cdp.eval("window.__MYNETWORTH__.setLang('zh')")
+        wait_ms(100)
+        assert "全部标记正常" in cdp.eval("document.getElementById('btn-sp-anom-mark-all-safe').textContent")
+        cdp.eval("window.__MYNETWORTH__.setLang('en')")
+        wait_ms(100)
+        cdp.eval("document.getElementById('btn-sp-anom-mark-all-safe').click()")
+        wait_ms(140)
+        assert cdp.eval("document.getElementById('confirm-modal') && !document.getElementById('confirm-modal').hidden") is True
+        cdp.eval("document.getElementById('confirm-ok').click()")
+        wait_ms(220)
+        mas_after = cdp.eval("""({
+          btnHidden: Boolean(document.getElementById('btn-sp-anom-mark-all-safe')?.hidden),
+          revCount: window.__MYNETWORTH__.getState().spendIntel.anomalies.needsReviewCount,
+          alertPill: (document.getElementById('spend-anom-alert-pill') || {}).textContent || '',
+          statuses: window.__MYNETWORTH__.getState().spendAnomalyStatuses,
+        })""")
+        assert mas_after["btnHidden"] is True and mas_after["revCount"] == 0 and mas_after["alertPill"] == "All Clear", mas_after
+        assert mas_after["statuses"].get("rec-xf-4") == "safe" and mas_after["statuses"].get("anom-spike-1") == "safe", mas_after["statuses"]
+        assert mas_after["statuses"].get("anom-unk-1") == "resolved", mas_after["statuses"]
+
         # Verify click-to-filter on recurring row + window minimize/maximize + ZH + mobile 0px overflow
         cdp.eval("document.querySelector('#spend-recurring-list .spend-rec-row').click()")
         wait_ms(120)

@@ -923,6 +923,9 @@
     background: rgba(8, 153, 129, 0.18);
     border-color: var(--pos);
   }
+  .spend-anom-bulk-btn {
+    white-space: nowrap;
+  }
 
   .spend-trusted-strip {
     display: flex;

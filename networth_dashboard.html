@@ -3512,6 +3512,9 @@
     background: rgba(8, 153, 129, 0.18);
     border-color: var(--pos);
   }
+  .spend-anom-bulk-btn {
+    white-space: nowrap;
+  }
 
   .spend-trusted-strip {
     display: flex;
@@ -8961,6 +8964,7 @@
                   </div>
                 </div>
                 <div class="panel-bar-right tr-bar-right-wrap">
+                  <button type="button" class="spend-anom-btn btn-mark-safe spend-anom-bulk-btn" id="btn-sp-anom-mark-all-safe" hidden title="Mark all unreviewed anomalies in the current view as safe">✓ Mark All Safe</button>
                   <div class="win-ctrl-group" role="group" aria-label="Charge anomalies window controls">
                     <button type="button" class="win-ctrl-btn" id="btn-sp-anom-min" data-win-act="min" data-win-target="sp-anomaly-card" title="Minimize to title bar" aria-label="Minimize Charge anomalies" aria-pressed="false">─</button>
                     <button type="button" class="win-ctrl-btn" id="btn-sp-anom-max" data-win-act="max" data-win-target="sp-anomaly-card" title="Maximize to full space" aria-label="Maximize Charge anomalies" aria-pressed="false">⤢</button>
@@ -11734,6 +11738,8 @@
     "Recognized Safe": "已确认正常",
     "⚠ Confirm Anomaly": "⚠ 确认异常",
     "✓ Mark Safe": "✓ 标记正常",
+    "✓ Mark All Safe": "✓ 全部标记正常",
+    "Mark all unreviewed anomalies in the current view as safe": "将当前视图中所有待核查异常标记为正常",
     "Trust Entity": "信任此商户",
     "✓ Mark Resolved": "✓ 标记已解决",
     "Undo": "撤销",
@@ -12878,6 +12884,9 @@
     [/^No incoming recurring charges expected in the next (\d+) days\.$/, "未来 $1 天内暂无预计入账的周期扣款。"],
     [/^Removed "(.+)" from Trusted Entities$/, "已将“$1”从已信任商户列表移除"],
     [/^Click to filter Transactions for (.+)$/, "点击在交易流水中筛选 $1"],
+    [/^Mark all (\d+) unreviewed anomalies as safe\?$/, "确定将全部 $1 笔待核查异常标记为正常？"],
+    [/^Marks all (\d+) currently flagged charges in Needs Review as recognized & safe\. Previously confirmed anomalies stay under Confirmed, and you can undo any item from the Safe tab\.$/, "将“待核查”中当前全部 $1 笔疑似异常标记为正常。已确认的异常仍保留在“已确认异常”中，您随时可在“已标记正常”标签页撤销。"],
+    [/^Marked (\d+) charge\(s\) as recognized & safe$/, "已将 $1 笔消费标记为正常"],
   ];
 
   function nwTr(raw) {
@@ -35058,6 +35067,13 @@
       });
     });
 
+    const markAllSafeBtn = document.getElementById("btn-sp-anom-mark-all-safe");
+    if (markAllSafeBtn) {
+      markAllSafeBtn.addEventListener("click", () => {
+        markAllSpendingAnomaliesSafe();
+      });
+    }
+
     document.querySelectorAll("#spend-table thead th.sortable").forEach((th) => {
       th.addEventListener("click", () => {
         const key = th.dataset.sort === "amount" ? "amount" : "date";
@@ -35980,6 +35996,27 @@
     commitSpendAnomalyChanges(`Removed "${sk}" from Trusted Entities`, "info");
   }
 
+  async function markAllSpendingAnomaliesSafe() {
+    const intel = getSpendingIntelligenceData();
+    const list = (intel && intel.anomalies && intel.anomalies.needsReview) || [];
+    if (!list.length) return;
+    const count = list.length;
+    if (typeof askConfirm === "function") {
+      const yes = await askConfirm(
+        nwTr(`Mark all ${count} unreviewed anomalies as safe?`),
+        nwTr(`Marks all ${count} currently flagged charges in Needs Review as recognized & safe. Previously confirmed anomalies stay under Confirmed, and you can undo any item from the Safe tab.`)
+      );
+      if (!yes) return;
+    }
+    if (!APP.spendAnomalyStatuses || typeof APP.spendAnomalyStatuses !== "object") {
+      APP.spendAnomalyStatuses = {};
+    }
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] && list[i].txKey) APP.spendAnomalyStatuses[list[i].txKey] = "safe";
+    }
+    commitSpendAnomalyChanges(`Marked ${count} charge(s) as recognized & safe`, "ok");
+  }
+
   function fmtDueCountdown(daysUntil) {
     if (daysUntil < 0) return nwTr("Due soon");
     if (daysUntil === 0) return nwTr("Due today");
@@ -36172,6 +36209,10 @@
     }
 
     const tab = APP.spendAnomTab || "review";
+    const markAllSafeBtn = document.getElementById("btn-sp-anom-mark-all-safe");
+    if (markAllSafeBtn) {
+      markAllSafeBtn.hidden = !(tab === "review" && revCnt > 0);
+    }
     document.querySelectorAll("#spend-anom-tabs .seg-btn").forEach((b) => {
       const t = b.dataset.anomtab;
       b.classList.toggle("active", t === tab);
